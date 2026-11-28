@@ -3265,3 +3265,27 @@ Dois defeitos que os testes acharam: o handler de `sistema.driver-celular` usava
 handlers rodam), e o meu primeiro teste de “nome desconhecido” exigia minúscula
 numa mensagem que lista os nomes certos.
 
+### 0.95.6 — Mickey, ARTEX, e a porta que não abre no Windows de 2016
+
+> *“adicione mickey.hypedeveloper.com, BaaRai/ARTEX, DevComputaria/ARTEX e
+> jiwoochris/artex-global”*
+
+Três dos quatro pedidos são o **mesmo programa**: o ARTEX, uma plataforma
+autônoma de pentest com LLM (Go + Next.js, AGPL-3.0, 24 mil estrelas), e duas
+cópias/edições dela. O quarto é o **Mickey**: teclado e mouse compartilhados
+entre PCs, em Rust, GPL-3.0, com release assinada.
+
+Nenhum dos dois é skill do JARVIS, então não entram em `catalogo.py` (que guarda
+`SKILL.md`). Nasceu `ferramentas_fora.py`: ficha de programa de terceiro com
+**veredito desta máquina**.
+
+O caso que obrigou o módulo a existir: o ARTEX exige Docker, e o Docker Desktop
+**recusa instalar** abaixo do build 19044. O Windows do dono é **14393**. Dizer
+“instale o ARTEX” seria mandá-lo bater numa porta fechada — a ficha responde
+`roda_aqui: false`, cita os dois números e oferece VM Linux, VirtualBox ou
+atualizar o Windows.
+
+E ficou registrada uma reincidência minha: a vírgula faltando no fim de um
+`SkillDefinition` derrubou o arquivo **três vezes** (0.95.2, 0.95.5, 0.95.6).
+`test_todo_o_registro_de_skills_compila` faz `ast.parse` antes de importar.
+

@@ -49,7 +49,7 @@ def _salvar(relatorio: dict) -> Path:
     pasta = _pasta()
     pasta.mkdir(parents=True, exist_ok=True)
     carimbo = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-    # 0.95.5 — o nome do arquivo levava o **serial do aparelho** (RXCW400ZV3F),
+    # 0.95.6 — o nome do arquivo levava o **serial do aparelho** (RXCW400ZV3F),
     # que é identificador do dono. O modelo basta para reconhecer o relatório.
     modelo = (relatorio.get("titulo") or "").split("·")[0].strip() or "aparelho"
     seguro = "".join(c if c.isalnum() or c in "-_" else "-" for c in modelo)[:40]
@@ -100,7 +100,7 @@ def _perguntar_sintomas() -> list[str]:
 def _instalar_driver(como_json: bool) -> int:
     """Baixa e instala o driver do celular — o passo que o dono não faz à mão.
 
-    0.95.5 — nasceu de um pedido literal: *"pq vc nao faz javris instalar para
+    0.95.6 — nasceu de um pedido literal: *"pq vc nao faz javris instalar para
     mim"*. O dono não digita comando de terminal e não caça arquivo em site.
 
     O `.env` é lido no começo (`_ambiente()`), então basta a linha lá dentro; o
@@ -109,7 +109,7 @@ def _instalar_driver(como_json: bool) -> int:
     """
     from server import sistema
 
-    # 0.95.5 — antes de baixar 33 MB, pergunte ao Windows se já está lá.
+    # 0.95.6 — antes de baixar 33 MB, pergunte ao Windows se já está lá.
     # O dono roda `.bat` em sequência; não pode pagar o download toda vez.
     estado = sistema.driver_instalado("samsung")
     if estado.get("instalado"):
@@ -192,6 +192,14 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--ferramentas",
+        action="store_true",
+        help=(
+            "Ficha dos programas de fora: Mickey e as três cópias do ARTEX. Diz o "
+            "que é, o que exige e se roda NESTE computador."
+        ),
+    )
+    parser.add_argument(
         "--sistemas",
         action="store_true",
         help=(
@@ -213,6 +221,12 @@ def main(argv: list[str] | None = None) -> int:
         "--completo",
         action="store_true",
         help="Em vez do scanner: a passagem completa (anatomia + scanner + pastas e partições).",
+    )
+    parser.add_argument(
+        "--uma",
+        default="",
+        metavar="NOME",
+        help="Com --ferramentas: a ficha completa de uma só (mickey, artex, artex global, devcomputaria).",
     )
     argumentos = parser.parse_args(argv)
 
@@ -236,6 +250,37 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(refeito, ensure_ascii=False, indent=2))
         else:
             print(varredura.em_texto(refeito))
+        return 0
+
+    if argumentos.ferramentas:
+        from server import ferramentas_fora as fora
+
+        if argumentos.uma.strip():
+            if argumentos.json:
+                print(json.dumps(fora.avaliar(argumentos.uma), ensure_ascii=False, indent=2))
+                return 0
+            try:
+                print()
+                print(fora.em_texto(argumentos.uma))
+                print()
+                return 0
+            except Exception as exc:  # noqa: BLE001 - a frase do módulo já é a boa
+                print()
+                print(f"  {exc}")
+                print()
+                return 1
+        if argumentos.json:
+            print(json.dumps({"ferramentas": fora.listar()}, ensure_ascii=False, indent=2))
+            return 0
+        print()
+        for item in fora.listar():
+            marca = {"alto": "(!)", "baixo": "   "}.get(item["risco"], "   ")
+            print(f"  {marca} {item['nome']:28} {item['linguagem']}")
+            print(f"      {item['o_que_e'][:96]}")
+        print()
+        print("  Detalhe de um:  escanear-celular.py --ferramentas --uma mickey")
+        print("  No chat: \"o Mickey roda aqui?\"")
+        print()
         return 0
 
     if argumentos.sistemas:
