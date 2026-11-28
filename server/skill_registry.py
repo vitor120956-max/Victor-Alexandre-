@@ -2335,7 +2335,7 @@ class CelularFecharAppInput(BaseModel):
     @field_validator("pacote")
     @classmethod
     def _so_nome_de_pacote(cls, valor: str) -> str:
-        """Recusa a frase inteira — 0.95.11.
+        """Recusa a frase inteira — 0.95.12.
 
         O dono pediu “vai chover amanhã?” e recebeu a recusa desta skill: o
         modelo escolheu a ferramenta errada e o texto foi como `pacote`. A
@@ -6535,7 +6535,8 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         ),
         SkillDefinition("celular.cartao", "Tirar as fotos do celular pelo cartao microSD (sem conector)", "Para quando o conector do celular perdeu os pinos de dados — testado em todos os angulos e com cabos que passam dados em outro aparelho, e o Windows nao ve nada. Nao ha driver que conserte pino, e sem dados na USB nao existe `scrcpy`, `adb` nem MTP. A saida de graca: o cartao microSD sai do aparelho, entra no leitor e as fotos vem para o PC com `resgatar-cartao.bat` (mostra o que vai copiar antes, progresso com velocidade e tempo restante, e pula o que ja existe). O cartao e tratado como somente leitura. Diz o limite sem rodeio: o que estava na memoria interna so sai com o conector funcionando.", "Celular", EmptyInput, celular_cartao_handler, timeout_seconds=30),
         SkillDefinition("celular.eventos", "O que passou na USB (histórico do Windows)", "Lê o log de eventos do Windows (canal System, sem precisar de administrador) e mostra o que o sistema registrou de USB/PnP nos últimos minutos — inclusive um aparelho que apareceu por menos de um segundo, que a vigia de 2 s pode não pegar. Diz se algum evento cita Samsung, VID_04E8 ou Android, e o que isso significa: com mau contato no conector, o aparelho pisca e some.", "Celular", CelularEventosInput, celular_eventos_handler, timeout_seconds=60),
-        SkillDefinition("celular.rede", "Dispositivos na rede local e no Wi-Fi (celular sem cabo)", "Se o aparelho está conectado no Wi-Fi de casa, responde se dá para entrar nele e acessar pela rede sem cabo: varre a rede local (só leitura) e mostra o IP, o MAC, o nome e as portas abertas de cada dispositivo, marcando o que tem prefixo Samsung e o que tem a 5555 do adb sem fio. Diz sem rodeio que o Wi-Fi não substitui o cabo — o Android não abre porta nenhuma sem Depuração USB já ligada (ou sem `adb tcpip 5555` feito antes pelo cabo) — e que derrubar o Wi-Fi para o aparelho reconectar, ou cair a rede e voltar, não dá acesso a ele.", "Celular", EmptyInput, celular_rede_handler, timeout_seconds=60),
+        SkillDefinition("celular.rede", "Dispositivos na rede local (quem está no Wi-Fi)", "Se o aparelho está conectado no Wi-Fi de casa, responde se dá para entrar nele e acessar pela rede sem cabo: varre a rede local (só leitura) e mostra o IP, o MAC, o nome e as portas abertas de cada dispositivo, marcando o que tem prefixo Samsung e o que tem a 5555 do adb sem fio. Diz sem rodeio que o Wi-Fi não substitui o cabo — o Android não abre porta nenhuma sem Depuração USB já ligada (ou sem `adb tcpip 5555` feito antes pelo cabo) — e que derrubar o Wi-Fi para o aparelho reconectar, ou cair a rede e voltar, não dá acesso a ele.", "Celular", EmptyInput, celular_rede_handler, timeout_seconds=60,
+                        keywords=("aparelhos conectados", "dispositivos conectados", "tao conectados")),
         SkillDefinition("celular.sem-fio", "Depuração por Wi-Fi (sem cabo)", "Faz o `adb` falar com o celular por Wi-Fi, das duas formas que existem: **`adb tcpip 5555`** (precisa do cabo uma vez; cai quando o aparelho reinicia) e **Depuração sem fio do Android 11+** (pareamento com código de seis dígitos, sem cabo em momento nenhum). Ações: `estado` (retrato de quem está por cabo e por rede), `ligar`, `parear`, `conectar`, `desconectar`, `explicar`. Não adivinha IP nem porta: os três valores vêm da tela do celular, e chutar significa conectar no aparelho errado da casa. Ligar o modo rede exige `confirmado: true` — muda o `adbd` do aparelho.", "Celular", CelularSemFioInput, celular_sem_fio_handler, side_effects=True, requires_confirmation=True, timeout_seconds=90, keywords=("wifi", "wi-fi", "sem fio", "sem cabo", "depuracao sem fio", "tcpip", "parear", "conectar por rede")),
         SkillDefinition("casa.rede", "Quem está na minha rede", "Lista os aparelhos na rede local com IP, MAC, **fabricante** e tipo (Samsung, Apple, PC, TV, câmera, lâmpada smart) — tudo por leitura, **sem senha do roteador**. Compara com a lista de aparelhos seus e aponta os que sobram, sem acusar MAC aleatório (privacidade do iOS/Android) como intruso. Também devolve, sem rodeio, o que a senha do roteador compraria e o que não: ver aparelho desligado, trocar canal, bloquear. Não guarda senha de roteador.", "Casa", CasaRedeInput, casa_rede_handler, timeout_seconds=120, keywords=("quem esta na minha rede", "dispositivos na rede", "intruso", "wifi", "roteador", "mac", "invasor")),
         SkillDefinition("celular.plano", "Plano para destravar o celular sem tela", "Mede o aparelho com `adb devices` e monta o caminho exato para o estado encontrado — inclusive quando a Depuração USB nunca foi ligada. Traz os comandos, a sequência de teclas do `scrcpy --otg`, o TalkBack, a tela de teste e o limite do flash sem Desbloqueio OEM.", "Celular", CelularPlanoInput, celular_plano_handler, timeout_seconds=40),
@@ -6696,6 +6697,41 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
     return registry
 
 
+def _detalhe_da_validacao(exc: Exception) -> str:
+    """Diz o campo, o motivo e o que fazer — em vez de só o nome do campo.
+
+    0.95.12 — a mensagem era `Parâmetros inválidos: codigo.` e não dizia que o
+    valor tinha 26 caracteres num campo de 12. O dono não tem como adivinhar;
+    o erro tem de ensinar. Campo com default é opcional: omitir é caminho válido.
+    """
+    erros = getattr(exc, "errors", lambda: [])() or []
+    partes: list[str] = []
+    for erro in erros:
+        campo = ".".join(str(parte) for parte in (erro.get("loc") or [])) or "parameters"
+        tipo = str(erro.get("type") or "")
+        contexto = erro.get("ctx") or {}
+        if tipo == "string_too_long" and contexto.get("max_length"):
+            motivo = f"passou de {contexto['max_length']} caracteres"
+        elif tipo == "string_too_short" and contexto.get("min_length"):
+            motivo = f"tem menos de {contexto['min_length']} caracteres"
+        elif tipo == "missing":
+            motivo = "é obrigatório e não foi informado"
+        elif tipo == "extra_forbidden":
+            motivo = "não existe nesta skill"
+        elif tipo.startswith("literal_error") or tipo == "enum":
+            motivo = "não é uma das opções aceitas"
+        else:
+            motivo = str(erro.get("msg") or "valor recusado")
+        partes.append(f"{campo}: {motivo}")
+    if not partes:
+        return "o pedido enviado não bate com o formulário da skill."
+    texto = "; ".join(partes)
+    opcoes = sorted({str(erro.get("ctx", {}).get("expected")) for erro in erros if erro.get("ctx", {}).get("expected")})
+    if opcoes:
+        texto += f" (opções: {', '.join(opcoes)})"
+    return texto + " Se o campo for opcional, o padrão dele vale — não precisa mandar."
+
+
 class SkillRegistry:
     def __init__(self, definitions: list[SkillDefinition], files_root: Path) -> None:
         self._definitions = {definition.id: definition for definition in definitions}
@@ -6717,8 +6753,7 @@ class SkillRegistry:
         try:
             validated = definition.input_model.model_validate(parameters)
         except ValidationError as exc:
-            fields = [".".join(str(part) for part in error["loc"]) or "parameters" for error in exc.errors()]
-            raise SkillError(f"Parâmetros inválidos: {', '.join(fields)}.") from exc
+            raise SkillError(f"Parâmetros inválidos: {_detalhe_da_validacao(exc)}") from exc
         try:
             return await asyncio.wait_for(asyncio.to_thread(definition.handler, validated, dry_run), timeout=definition.timeout_seconds)
         except TimeoutError as exc:

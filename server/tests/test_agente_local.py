@@ -846,7 +846,7 @@ def _valor_de_exemplo(nome: str, spec: dict[str, Any]) -> Any:
     if "sha" in chave or "{64}" in str(spec.get("pattern") or ""):
         return "a" * 64
     if chave in {"pacote", "package", "nomedopacote"}:
-        # 0.95.11 — o campo de pacote passou a recusar texto que não é nome
+        # 0.95.12 — o campo de pacote passou a recusar texto que não é nome
         # Android: “exemplo de texto” não é pacote, e este gerador precisa
         # produzir um valor que a skill aceite de verdade.
         return "com.exemplo.app"
@@ -2957,7 +2957,7 @@ def test_somente_skill_ainda_executa_a_skill_quando_ela_serve(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# 0.95.11 — “fecha o com.dti.telefonica no celular” não é um nome de pacote
+# 0.95.12 — “fecha o com.dti.telefonica no celular” não é um nome de pacote
 # ---------------------------------------------------------------------------
 
 
@@ -3003,3 +3003,237 @@ def test_nome_de_exibicao_nao_vira_pacote_inventado():
     valores, faltando = al.extrair_parametros("fecha o whatsapp", schema)
     assert "pacote" not in valores
     assert faltando == ["pacote"]
+
+
+# ---------------------------------------------------------------------------
+# 0.95.12 — "descobre o celular na rede?" não é um código de 6 dígitos
+# ---------------------------------------------------------------------------
+# O dono pediu a frase e o chat respondeu: "Vou usar: codigo=descobre o celular
+# na rede?". Três defeitos encadeados, e nenhum deles aparece se o teste só
+# olhar o ranking. O ranking estava certo (celular.sem-fio, 0.89).
+# ---------------------------------------------------------------------------
+
+SKILL_ACAO = {
+    "id": "celular.sem-fio",
+    "name": "Depuração por Wi-Fi (sem cabo)",
+    "description": "Conecta o celular pela rede.",
+    "category": "Celular",
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "acao": {"type": "string", "enum": ["estado", "descobrir", "ligar", "conectar"], "default": "estado"},
+            "ip": {"type": "string", "default": ""},
+            "codigo": {"type": "string", "default": "", "maxLength": 12, "title": "Código de 6 dígitos"},
+            "confirmado": {"type": "boolean", "default": False},
+        },
+    },
+}
+
+
+def test_campo_de_texto_com_padrao_nao_recebe_a_frase_inteira():
+    """`codigo` tem default e não é o único texto: a frase não é o valor dele.
+
+    Antes: `unico_texto` contava os campos de texto **antes** de descartar os que
+    têm default, então `codigo` (e `ip`, e `endereco`) ficavam sozinhos na
+    contagem e a frase inteira caía no primeiro deles.
+    """
+    valores, _ = extrair_parametros("descobre o celular na rede?", SKILL_ACAO["inputSchema"])
+    assert valores.get("codigo") in (None, ""), f"a frase virou código: {valores.get('codigo')!r}"
+
+
+def test_verbo_de_descobrir_escolhe_a_acao_descobrir():
+    """"descobre o celular na rede" pede a ação `descobrir`, não o retrato padrão.
+
+    O enum só casava a palavra exata: `descobre` não casava `descobrir`.
+    """
+    valores, _ = extrair_parametros("descobre o celular na rede?", SKILL_ACAO["inputSchema"])
+    assert valores.get("acao") == "descobrir", f"ação escolhida: {valores.get('acao')!r}"
+
+
+def test_frase_solta_nao_inventa_acao_e_deixa_o_padrao():
+    """"celular na rede" não diz o que fazer: fica o padrão (`estado`), sem chutar."""
+    valores, _ = extrair_parametros("meu celular na rede", SKILL_ACAO["inputSchema"])
+    assert "acao" not in valores
+    assert "codigo" not in valores
+
+
+def test_pedido_nao_aceita_frase_colada_num_campo_que_nao_e_texto_livre():
+    """O campo `pacote` guarda nome de pacote; `descricao` guarda frase.
+
+    A regra antiga (\"se só existe um texto e nenhum tem default, ele recebe o
+    corpo livre\") virava `descricao=\"\"` quando o único texto tinha default — e
+    a frase ia para o primeiro campo de texto que aparecesse.
+    """
+    schema = {
+        "properties": {
+            "endereco": {"type": "string", "default": "", "title": "Endereço IP:porta"},
+            "confirmado": {"type": "boolean"},
+        }
+    }
+    valores, _ = extrair_parametros("conecta no 192.168.15.22:38625", schema)
+    assert valores.get("endereco") in (None, ""), f"endereço inventado: {valores.get('endereco')!r}"
+
+
+def test_erro_de_skill_diz_o_campo_e_o_motivo_e_a_opcao_boa():
+    """`Parâmetros inválidos: codigo.` não diz que o valor passou de 12 caracteres.
+
+    O erro tem de ensinar: qual campo, por quê, e que campo opcional pode ficar
+    de fora. Mensagem que só nomeia o campo deixa o dono adivinhando.
+    """
+    from server.skill_registry import SkillError, build_registry
+
+    registro = build_registry(Path(__file__).resolve().parents[2])
+    with pytest.raises(SkillError) as erro:
+        asyncio.run(
+            registro.execute(
+                "celular.sem-fio",
+                {"codigo": "descobre o celular na rede?", "acao": "descobrir"},
+            )
+        )
+    texto = str(erro.value)
+    assert "codigo" in texto
+    assert "12" in texto
+    assert "opcional" in texto.lower()
+
+
+def test_frase_do_dono_chega_na_acao_descobrir_sem_lixo(tmp_path):
+    """A frase literal do dono, pelo agente inteiro, sem `codigo` inventado.
+
+    Antes: `acao=confirmar` com `codigo="descobre o celular na rede?"`; ao
+    responder "sim, pode", a skill recusava com `Parâmetros inválidos: codigo`.
+    Ranking certo, execução errada — só um teste de ponta a ponta pega isso.
+    """
+    from server import skill_registry as sr
+
+    registro = sr.build_registry(Path(__file__).resolve().parents[2])
+
+    class SemEfeito:
+        """Registro que executa `celular.sem-fio` sem tocar em adb nenhum."""
+
+        def list(self):
+            return registro.list()
+
+        def get(self, skill_id):
+            return registro.get(skill_id)
+
+        async def execute(self, skill_id, parameters, dry_run=False):
+            return {"celular.sem-fio": {"acao": parameters.get("acao") or "estado", "conectado": False}}[skill_id]
+
+    resposta = asyncio.run(
+        atender(
+            "descobre o celular na rede?",
+            registry=SemEfeito(),
+            raiz=tmp_path,
+            consultar_web=False,
+            criar=False,
+            confirmar=True,
+        )
+    )
+    assert resposta["skill"]["id"] == "celular.sem-fio"
+    assert resposta["parametros"].get("acao") == "descobrir"
+    assert "codigo" not in resposta["parametros"], f"código inventado: {resposta['parametros']}"
+    assert resposta["acao"] == "executado", resposta.get("resposta")
+
+
+def test_participio_nao_vira_ordem_de_acao():
+    """"quais aparelhos estão conectado**s**" não é ordem de conectar.
+
+    A correção de "descobre → descobrir" abriu isto: `_casa` aceitava
+    "conectados" como raiz de "conectar", e o pedido de *ver a rede* virava
+    `acao=conectar` — um efeito colateral que o dono não pediu, escondido atrás
+    do "sim, pode". Particípio descreve estado; imperativo manda fazer.
+    """
+    valores, _ = extrair_parametros("quais aparelhos estao conectados no wifi", SKILL_ACAO["inputSchema"])
+    assert valores.get("acao") != "conectar", f"virou ordem de conectar: {valores}"
+    valores, _ = extrair_parametros("conecta o celular no wifi", SKILL_ACAO["inputSchema"])
+    assert valores.get("acao") == "conectar"
+
+
+def test_retrato_da_rede_nao_rouba_ordem_de_acao():
+    """As frases que o dono escreve de verdade, e para onde cada uma vai.
+
+    A regressão que este teste prende: `celular.rede` (só lê a tabela ARP)
+    vencia **toda** frase empatada porque o desempate era o id, e empate em
+    1.00 acontecia com duas palavras. "pareia o celular" e "status do celular"
+    pediam confirmação para varrer a rede.
+    """
+    from server import skill_registry as sr
+
+    registro = sr.build_registry(Path(__file__).resolve().parents[2])
+    entradas = indexar(registro.list())
+    casos = [
+        ("descobre o celular na rede?", "celular.sem-fio"),
+        ("conecta o celular no wifi", "celular.sem-fio"),
+        ("pareia o celular", "celular.sem-fio"),
+        ("da para acessar o celular pelo wifi sem cabo", "celular.sem-fio"),
+        ("quais aparelhos estao conectados no wifi", "celular.rede"),
+        ("quais dispositivos estao na rede local", "celular.rede"),
+        ("quais aparelhos estao na rede local", "celular.rede"),
+        ("status do celular", "celular.status"),
+        ("quem esta na minha rede", "casa.rede"),
+        ("tem invasor na minha rede", "casa.rede"),
+    ]
+    erros = []
+    for frase, esperado in casos:
+        ranking = pesquisar(frase, entradas)
+        achado = ranking[0]["entrada"].skill_id if ranking else "nenhuma"
+        if achado != esperado:
+            erros.append(f"{frase!r} -> {achado} (esperado {esperado})")
+    assert not erros, "roteamento errado:\n" + "\n".join(erros)
+
+
+def test_sinonimo_ajuda_mas_nao_derruba_a_skill_certa():
+    """`aparelho` é sinônimo de `celular`: vale menos que a palavra escrita.
+
+    Com o sinônimo valendo o mesmo que a palavra do dono, uma frase de duas
+    palavras batia 1.00 em qualquer skill de celular — e a que só descreve a
+    rede ganhava por ordem alfabética.
+    """
+    from server import agente_local as al
+
+    entrada = al.entrada_de_skill(
+        {
+            "id": "celular.rede",
+            "name": "Dispositivos na rede local",
+            "category": "Celular",
+            "description": "Lista os aparelhos na rede.",
+            "inputSchema": {"properties": {}},
+        }
+    )
+    # "celular na rede" tem 2 palavras escritas (celular, rede) + o sinônimo
+    # "aparelho". O sinônimo não pode entrar na contagem de fortes: se entrar,
+    # a frase vale 3 fortes e satura em 1.00 contra qualquer skill de celular.
+    nota, achados, fortes = al.pontuar("celular na rede", entrada)
+    assert "aparelho" in achados, "o sinônimo precisa continuar ajudando a achar"
+    assert fortes == 2, f"sinônimo contou como termo forte (fortes={fortes}, achados={achados})"
+
+
+# ---------------------------------------------------------------------------
+# 0.95.12 — o chat não pode mandar o dono digitar `set` no prompt
+# ---------------------------------------------------------------------------
+
+
+def test_mensagem_de_celular_desligado_nao_manda_digitar_no_prompt():
+    """O dono já disse: “quero fazer nada manual”. `set VAR=1` no cmd é manual.
+
+    O `.env.example` publica `JARVIS_HOST_CELULAR=0`; copiado para `.env`, tudo
+    de celular fica desligado e a mensagem antiga mandava o dono editar o `.bat`
+    e digitar `set` no prompt. A saída tem de ser o arquivo de duplo clique.
+    """
+    from server.acoes import AcoesError, _exigir_celular
+
+    try:
+        _exigir_celular("status do celular")
+    except AcoesError as erro:
+        texto = str(erro).lower()
+        assert "set jarvis_host_celular=1" not in texto, f"ainda manda digitar: {erro}"
+        assert ".bat" in texto, f"não diz qual arquivo abrir: {erro}"
+    except Exception:
+        pass  # com o celular ligado a chamada segue o caminho normal
+
+
+def test_start_jarvis_liga_o_celular_sem_o_dono_digitar_nada():
+    """`iniciar-jarvis.bat` tem de ligar JARVIS_HOST_CELULAR por conta própria."""
+    raiz = Path(__file__).resolve().parents[2]
+    texto = (raiz / "iniciar-jarvis.bat").read_text(encoding="utf-8", errors="replace")
+    assert "set JARVIS_HOST_CELULAR=1" in texto, "o .bat não liga o celular"

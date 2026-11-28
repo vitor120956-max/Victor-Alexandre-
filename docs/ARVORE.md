@@ -3406,3 +3406,62 @@ desligado, trocar canal, bloquear) está listado junto do que não compraria.
 
 Entraram `casa.rede` (skill 363) e três testes de mDNS. Suíte: **4409 passed**, com
 as mesmas 6 falhas de ambiente.
+
+## 0.95.12 — "descobre o celular na rede?" não era um código de seis dígitos
+
+A pergunta era simples: *"eu uso o atualizar.bat e depois peço pro jarvis descobre
+o celular na rede?"*. Rodei a frase pelo agente, não pelo ranking, e a resposta
+foi esta:
+
+```
+Vou usar: codigo=descobre o celular na rede?. Responda "sim, pode" para eu seguir.
+```
+
+Três defeitos encadeados, e **nenhum** aparece num teste que só olha o ranking —
+que estava certo (`celular.sem-fio`, 0.89):
+
+1. `extrair_parametros` contava os campos de texto **antes** de descartar os que
+   têm `default`. Com `codigo`/`ip`/`endereco` sobrando sozinhos na contagem, a
+   frase inteira caía no primeiro deles.
+2. `codigo` estava em `_CAMPOS_TEXTO` (trecho de código). Em `celular.sem-fio` é
+   o código de 6 dígitos do pareamento; em `escritorio.erros`, o código de saída.
+   Virou caso próprio, e o valor precisa ter dígito — foi assim que "descobre"
+   quase virou código.
+3. O enum só casava a palavra exata: `descobre` não escolhia `descobrir`, e a
+   ação ficava no padrão. Agora a conjugação escolhe — com uma regra que o
+   particípio não passa: **"conectados" descreve estado, "conecta" manda fazer**.
+
+A mensagem de erro também mudou. `Parâmetros inválidos: codigo.` não dizia que o
+valor passou de 12 caracteres; agora diz o campo, o motivo e que campo opcional
+pode ficar de fora.
+
+## O segundo achado: quem só lê a rede vencia toda frase empatada
+
+Com o extrator consertado, "descobre o celular na rede" passou a cair em
+`celular.rede` — a skill que só varre a tabela ARP e **não conecta nada**. A
+causa não era a frase: era o desempate. Duas notas em 1.00 eram decididas pelo
+id, e `celular.rede` < `celular.sem-fio`. Toda frase curta de celular
+("pareia o celular", "status do celular") pedia confirmação para varrer a rede.
+
+Três mudanças, cada uma com teste:
+
+- **sinônimo não conta como termo forte** — "celular" → "aparelho" ajuda a achar,
+  mas não pode encher a nota; antes duas palavras já saturavam;
+- **bônus de nome exige o nome inteiro** — bastava "rede" no pedido para
+  "Dispositivos na rede local (quem está no Wi-Fi)" levar +0.25;
+- **o verbo do formulário vale evidência** — quem declara a ação `descobrir`/
+  `conectar`/`parear` faz o pedido; skill de retrato não declara ação nenhuma.
+
+10 frases reais ficam presas num teste só, porque essa é a parte que se quebra
+em silêncio.
+
+## O terceiro: o `.bat` não ligava o celular
+
+`iniciar-jarvis.bat` ligava `JARVIS_HOST_ARRUMAR`, `JARVIS_HOST_REDE` e não
+ligava `JARVIS_HOST_CELULAR`. Com o `.env` copiado do `.env.example`
+(`=0`), a frase do dono morreria em "o controle do celular está desligado" — e a
+mensagem mandava **digitar `set` no prompt**, que é exatamente o que ele já disse
+que não quer fazer. O `.bat` agora liga; o `.env.example` publica `=1`; e as
+mensagens apontam o arquivo de duplo clique em vez de um comando.
+
+Suíte: **4419 passed**, com as mesmas 6 falhas de ambiente.

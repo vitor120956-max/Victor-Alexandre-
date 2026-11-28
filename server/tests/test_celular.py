@@ -1400,20 +1400,25 @@ def test_a_frase_dos_aparelhos_na_rede_chega_na_skill(tmp_path):
 
     registro = build_registry(tmp_path)
     entradas = [entrada_de_skill(item) for item in registro.list()]
-    # 0.95.11 — "dá para acessar pelo wifi" deixou de ser pergunta sobre a rede:
+    # 0.95.12 — "dá para acessar pelo wifi" deixou de ser pergunta sobre a rede:
     # agora existe skill que FAZ a depuração por Wi-Fi (`celular.sem-fio`).
     # `celular.rede` continua sendo o retrato da rede local.
-    # 0.95.11 — a rede deixou de ser só diagnóstico: existe skill que FAZ a
+    # 0.95.12 — a rede deixou de ser só diagnóstico: existe skill que FAZ a
     # depuração por Wi-Fi. Perguntas de "quem está na rede" continuam em
     # `celular.rede`; perguntas de "conectar sem cabo" vão para `celular.sem-fio`.
     ranking = pesquisar("quais dispositivos estao na rede local", entradas)
     assert ranking[0]["entrada"].skill_id == "celular.rede"
     assert ranking[0]["score"] >= 0.5
 
-    for frase in (
-        "quais aparelhos estao conectados no wifi",
-        "da para acessar o celular pelo wifi sem cabo",
-    ):
+    # 0.95.12 — "quais aparelhos estao conectados no wifi" é pedido de RETRATO:
+    # quer a lista de quem está na rede. `celular.sem-fio` sem ação devolve só a
+    # lista do `adb` — não responde a pergunta. A asserção anterior (0.95.9)
+    # mandava essa frase para a skill que CONECTA, e estava errada.
+    ranking = pesquisar("quais aparelhos estao conectados no wifi", entradas)
+    assert ranking[0]["entrada"].skill_id == "celular.rede"
+    assert ranking[0]["score"] >= 0.5
+
+    for frase in ("da para acessar o celular pelo wifi sem cabo", "descobre o celular na rede"):
         ranking = pesquisar(frase, entradas)
         assert ranking[0]["entrada"].skill_id == "celular.sem-fio", frase
         assert ranking[0]["score"] >= 0.5, (frase, ranking[0]["score"])

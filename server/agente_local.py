@@ -101,13 +101,26 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
 
 
 def _termos_de_busca(consulta: str) -> list[str]:
+    """Palavras do pedido + sinônimos que ajudam a achar a skill.
+
+    A ordem importa: os primeiros são os que o dono escreveu. `pontuar` conta
+    quantos são fortes, e sinônimo não pode inflar essa conta (0.95.12).
+    """
+    return _termos_do_pedido(consulta) + _sinonimos_do_pedido(consulta)
+
+
+def _termos_do_pedido(consulta: str) -> list[str]:
+    return palavras(consulta)
+
+
+def _sinonimos_do_pedido(consulta: str) -> list[str]:
     termos = palavras(consulta)
     extras: list[str] = []
     for termo in termos:
         for sinonimo in _SINONIMOS.get(termo, ()):
             if sinonimo not in termos and sinonimo not in extras:
                 extras.append(sinonimo)
-    return termos + extras
+    return extras
 
 
 # --------------------------------------------------------------------- índice
@@ -210,6 +223,33 @@ def _casa(termo: str, vocabulario: frozenset[str]) -> bool:
     return False
 
 
+# 0.95.12 — a ordem de FAZER contra o pedido de RETRATO. “Descobre o celular na
+# rede” manda fazer alguma coisa; “quais aparelhos estão na rede” pede um
+# retrato. As duas frases têm as mesmas palavras-nome (celular, rede) e as duas
+# notas batem no teto de 1.00 — quem decidia era o id, e `celular.rede` <
+# `celular.sem-fio` dava a vitória a quem só lê a tabela ARP.
+#
+# O verbo não vem de uma lista minha: vem do **formulário da própria skill**.
+# Se a skill declara a ação `descobrir`/`conectar`/`parear` e a frase usa esse
+# verbo conjugado, é ela que faz o pedido. Skill de retrato não declara ação
+# nenhuma, então não ganha o desempate por acidente.
+def _verbo_do_formulario(consulta: str, entrada: Entrada) -> bool:
+    termos = [termo for termo in palavras(consulta) if len(termo) >= 4]
+    if not termos:
+        return False
+    for spec in ((entrada.schema.get("properties") or {}).values()):
+        if not isinstance(spec, dict):
+            continue
+        for opcao in spec.get("enum") or []:
+            partes = normalizar(str(opcao).replace("-", " ").replace("_", " ")).split()
+            if not partes:
+                continue
+            alvo = partes[-1]
+            if _eh_verbo(alvo) and any(_verbo_conjugado(termo, alvo) for termo in termos):
+                return True
+    return False
+
+
 def pontuar(consulta: str, entrada: Entrada) -> tuple[float, list[str], int]:
     """Nota de 0 a 1, as palavras que a justificaram e quantas são fortes.
 
@@ -229,17 +269,33 @@ def pontuar(consulta: str, entrada: Entrada) -> tuple[float, list[str], int]:
     peso = 0.0
     achados: list[str] = []
     fortes = 0
+    # 0.95.12 — sinônimo (ex.: "celular" → "aparelho") continua somando peso,
+    # mas **não** conta como termo forte. Antes, "status do celular" dava dois
+    # fortes para `celular.rede` (celular + aparelho) e nota 1.00, empatando com
+    # a skill certa; o id decidia, e a rede ganhava.
+    escritos = set(_termos_do_pedido(assunto))
     for termo in termos:
+        # Sinônimo vale metade de uma palavra escrita: ajuda a desempatar, mas
+        # sozinho não enche a nota. "pareia o celular" chegava a 1.00 em
+        # `celular.rede` com só "celular" escrito, porque "aparelho" (sinônimo)
+        # valia 3.0 igual.
+        valor = 3.0 if termo in escritos else 1.5
         if _casa(termo, entrada.fortes):
-            peso += 3.0
+            peso += valor
             achados.append(termo)
-            fortes += 1
+            if termo in escritos:
+                fortes += 1
         elif _casa(termo, entrada.fracos):
-            peso += 1.0
+            peso += valor / 3.0
             achados.append(termo)
     nota = peso / (3.0 * base)
+    # 0.95.12 — o bônus de nome exige o nome **inteiro** e com pelo menos duas
+    # palavras. Antes bastava "rede" estar no pedido para "Dispositivos na rede
+    # local (quem está no Wi-Fi)" levar +0.25: com duas palavras na frase a nota
+    # batia em 1.00 e a skill de retrato vencia "pareia o celular" e
+    # "status do celular" (o desempate era o id).
     nome = normalizar(entrada.nome)
-    if nome and nome in normalizar(assunto):
+    if nome and len(nome.split()) >= 2 and nome in normalizar(assunto):
         nota = min(1.0, nota + 0.25)
     return round(min(1.0, nota), 3), achados, fortes
 
@@ -254,6 +310,13 @@ def pesquisar(consulta: str, entradas: Iterable[Entrada], limite: int = LIMITE_C
         if nota <= 0:
             continue
         ranking.append({"entrada": entrada, "score": nota, "termos": achados, "fortes": fortes})
+    # O verbo do formulário vale como evidência, não só como desempate: uma frase
+    # curta ("pareia o celular") tem uma palavra só, e essa palavra vale 1.00
+    # para toda skill de celular. Quem declara a ação que foi pedida fez o
+    # pedido; quem só descreve a rede não declara ação nenhuma.
+    for item in ranking:
+        if _verbo_do_formulario(consulta, item["entrada"]):
+            item["score"] = round(min(1.0, item["score"] + 0.3), 3)
     ranking.sort(key=lambda item: (-item["score"], item["entrada"].skill_id))
     return ranking[:limite]
 
@@ -262,16 +325,20 @@ def pesquisar(consulta: str, entradas: Iterable[Entrada], limite: int = LIMITE_C
 
 _CAMPOS_TEXTO = {
     "text", "texto", "content", "conteudo", "diff", "transcript", "transcricao",
-    "notes", "notas", "code", "codigo", "body", "corpo", "mensagem", "message",
+    "notes", "notas", "code", "body", "corpo", "mensagem", "message",
     "material", "prompt", "descricao", "resumo", "transcription", "entrada",
 }
+# 0.95.12 — `codigo` saiu de _CAMPOS_TEXTO e virou caso próprio: em
+# `celular.sem-fio` é o código de 6 dígitos do pareamento, em `escritorio.erros`
+# é o código de saída. Só `code` (inglês, trecho de programação) é texto livre.
+_CAMPOS_CODIGO = {"codigo", "código"}
 _CAMPOS_URL = {"url", "link", "href", "endereco", "address", "site"}
 _CAMPOS_CAMINHO = {"path", "caminho", "arquivo", "file", "filename", "pasta", "dir", "diretorio", "caminhoarquivo"}
 _CAMPOS_ID = {"planId", "planid", "id", "chamada", "chamadaid", "artifactid", "runid"}
 # Campos cujo valor é o nome de um app no Android.
 _CAMPOS_PACOTE = {"pacote", "package", "nomedopacote", "app", "aplicativo"}
 
-# 0.95.11 — nome de pacote Android (`com.dti.telefonica`, `app.revanced.android.youtube`).
+# 0.95.12 — nome de pacote Android (`com.dti.telefonica`, `app.revanced.android.youtube`).
 # Sem isto, o campo "pacote" caía no ramo de "campo de texto comum" e recebia a
 # **frase inteira**: o chat mandava `pacote=fecha o com.dti.telefonica no celular`
 # e a skill recusava — com razão, mas o defeito era de quem preencheu.
@@ -646,11 +713,49 @@ def _escolher_enum(consulta: str, opcoes: list[Any], rotulos: list[Any] | None =
         alvo = normalizar(str(opcao).replace("-", " ").replace("_", " "))
         if f" {alvo} " in normalizado or f" {alvo}s " in normalizado:
             return str(opcao)
+    # 0.95.12 — a conjugação também escolhe a ação: “descobre o celular na rede”
+    # pedia `descobrir` e caía no padrão (`estado`) porque só a palavra exata
+    # casava. Só na mesma raiz de verbo (-ar/-er/-ir) e só quando UMA opção casa;
+    # empate continua sem escolha, em vez de sortear a ação.
+    termos = normalizar(consulta).split()
+    candidatas: list[str] = []
+    for opcao in opcoes:
+        alvo = normalizar(str(opcao).replace("-", " ").replace("_", " "))
+        palavras_opcao = [parte for parte in alvo.split() if len(parte) >= 4]
+        if not palavras_opcao or not _eh_verbo(palavras_opcao[-1]):
+            continue
+        if any(_verbo_conjugado(termo, palavras_opcao[-1]) for termo in termos):
+            candidatas.append(str(opcao))
+    if len(candidatas) == 1:
+        return candidatas[0]
+    # Rótulo em português declarado pela skill ("Sem cabo" para `parear`).
     for indice, rotulo in enumerate(rotulos or []):
-        alvo = normalizar(str(rotulo))
-        if alvo and f" {alvo} " in normalizado:
+        alvo_rotulo = normalizar(str(rotulo))
+        if alvo_rotulo and f" {alvo_rotulo} " in normalizado:
             return str(opcoes[indice]) if indice < len(opcoes) else None
     return None
+
+
+def _verbo_conjugado(termo: str, infinitivo: str) -> bool:
+    """`descobre`/`descobrir` sim; `conectados`/`conectar` não.
+
+    O que separa os dois é o sufixo do particípio: "conectado(s)" descreve como
+    o aparelho **está**, não manda conectar. `_casa` aceitava os dois ("conecta"
+    é raiz de "conectar"), e o dono pedindo "quais aparelhos estão conectados"
+    recebia o pedido de confirmação para **conectar** um aparelho.
+    """
+    if len(termo) < 4:
+        return False
+    if termo == infinitivo:
+        return True
+    if termo.endswith(("ado", "ada", "ados", "adas", "ido", "ida", "idos", "idas")):
+        return False
+    if not termo.endswith(("a", "e", "o", "as", "es", "am", "em")):
+        return False
+    raiz_infinitivo = infinitivo[:-2] if infinitivo.endswith(("ar", "er", "ir")) else infinitivo
+    if len(raiz_infinitivo) < 4:
+        return False
+    return termo.startswith(raiz_infinitivo) or raiz_infinitivo.startswith(termo[: max(4, len(raiz_infinitivo) - 1)])
 
 
 def _valor_do_campo(
@@ -721,6 +826,21 @@ def _valor_do_campo(
     if chave in {"entries", "participantes", "itens", "nomes", "lista"}:
         return _lista_do_pedido(consulta)
 
+    if chave in {c.lower() for c in _CAMPOS_CODIGO}:
+        # Código curto (6 dígitos do pareamento, código de saída) escrito na
+        # frase. Frase inteira jamais: `maxLength` curto no schema já é sinal de
+        # que ali cabe um código, não uma oração.
+        # O código precisa ter dígito: `\d{4,8}` puro ou letras+dígitos (RXCW4).
+        # Palavra comum não é código — foi assim que "descobre" virou `codigo`.
+        achado = re.search(r"\b(\d{4,8}|[A-Za-z]{2,8}[-_]?\d{2,8})\b", consulta or "")
+        if not achado:
+            return None
+        maximo = spec.get("maxLength")
+        valor = achado.group(1)
+        if maximo and len(valor) > maximo:
+            return None
+        return valor
+
     if chave in {c.lower() for c in _CAMPOS_PACOTE}:
         # Só o nome do pacote. Se a frase só trouxer nome de exibição
         # ("fecha o whatsapp"), devolve None: quem pede o pacote diz qual é, em
@@ -753,7 +873,19 @@ def extrair_parametros(consulta: str, schema: dict[str, Any]) -> tuple[dict[str,
         for nome, spec in (schema.get("properties") or {}).items()
         if nome not in CAMPOS_NUNCA_DO_TEXTO
     }
-    textos = [nome for nome, spec in propriedades.items() if isinstance(spec, dict) and spec.get("type") == "string" and not spec.get("enum")]
+    # 0.95.12 — "campo de texto" para efeito de corpo livre é só o que NÃO tem
+    # default. Antes de contar, `codigo`/`ip`/`endereco` (todos com default)
+    # entravam na lista: quando sobrava um só, a frase inteira caía nele. O dono
+    # pediu “descobre o celular na rede?” e o chat respondeu
+    # “Vou usar: codigo=descobre o celular na rede?” — que a skill recusou.
+    textos = [
+        nome
+        for nome, spec in propriedades.items()
+        if isinstance(spec, dict)
+        and spec.get("type") == "string"
+        and not spec.get("enum")
+        and "default" not in spec
+    ]
     unico_texto = len(textos) == 1
     valores: dict[str, Any] = {}
     for nome, spec in propriedades.items():

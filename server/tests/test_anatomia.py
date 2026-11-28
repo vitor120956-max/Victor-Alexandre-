@@ -249,8 +249,10 @@ def test_android_desligado_explica_o_que_ligar(monkeypatch):
     monkeypatch.setattr(anatomia.celular, "ligado", lambda: False)
     with pytest.raises(anatomia.AnatomiaError) as erro:
         anatomia.ler_android()
-    assert "JARVIS_HOST_CELULAR=1" in str(erro.value)
+    # 0.95.12 — a mensagem não manda mais digitar `set` no prompt (pedido do dono:
+    # "quero fazer nada manual"). Ela aponta o arquivo de duplo clique.
     assert "iniciar-jarvis.bat" in str(erro.value)
+    assert "set JARVIS_HOST_CELULAR" not in str(erro.value)
 
 
 def test_android_le_identidade_bateria_memoria_e_apps(monkeypatch):
@@ -271,7 +273,7 @@ def test_android_le_identidade_bateria_memoria_e_apps(monkeypatch):
     assert valores[("termico", "gpu")] == "-127,0 °C"  # o valor vem do aparelho, sem maquiagem
     assert valores[("discos", "/data")].startswith("67,0 GB livres")
     assert valores[("apps", "Fora da loja (terceiros)")] == "3"
-    # 0.95.11 — a seção de apps deixou de listar nome de pacote: esse texto ia
+    # 0.95.12 — a seção de apps deixou de listar nome de pacote: esse texto ia
     # para a tela **e** para o arquivo que o dono manda a outra pessoa.
     assert "com.google.android.youtube" not in str(valores)
     assert "Ajustes → Apps" in valores[("apps", "Onde ver quais")]
@@ -334,7 +336,7 @@ def test_android_sem_termica_explica_que_e_o_sistema(monkeypatch):
     )
     dados = anatomia.ler_android(rodar=rodar)
     assert not any(s["id"] == "termico" for s in dados["secoes"])
-    # 0.95.11 — o texto da limitação térmica passou a ser o mesmo do
+    # 0.95.12 — o texto da limitação térmica passou a ser o mesmo do
     # `diagnostico_celular`, para a dedup conseguir juntar as duas.
     assert any("/sys/class/thermal" in lim for lim in dados["limitacoes"])
 
@@ -448,7 +450,7 @@ def test_fontes_diz_por_que_cada_alvo_esta_desligado(monkeypatch, tmp_path):
     alvos = {alvo["id"]: alvo for alvo in anatomia.fontes(rodar=_rodar_falso({}))["alvos"]}
     assert alvos["local"]["disponivel"] is True
     assert alvos["android"]["disponivel"] is False
-    assert "JARVIS_HOST_CELULAR=1" in alvos["android"]["motivo"]
+    assert "iniciar-jarvis.bat" in alvos["android"]["motivo"]
     assert "JARVIS_HOST_REDE=1" in alvos["roku"]["motivo"]
 
 

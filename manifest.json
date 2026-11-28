@@ -1,6 +1,6 @@
 {
- "versao": "0.95.11",
- "gerado": "2026-11-28T22:35:44+00:00",
+ "versao": "0.95.12",
+ "gerado": "2026-11-28T23:10:44+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -618,6 +618,10 @@
    "sha256": "0007227dfe649837adf099bef4072083c56d64d66cb676ec39b51cd4f8b75689",
    "bytes": 3929
   },
+  "NOVO-0.95.12.md": {
+   "sha256": "dc5969c0259e47e9d06534da214ea2683680a2e4b7b7cb9c3dcaa396d706a2f7",
+   "bytes": 4989
+  },
   "NOVO-0.95.2.md": {
    "sha256": "96924791d250e503e9f7b9c4678bdea517cd9d8f0e96c70888d3e6c6942195cc",
    "bytes": 2961
@@ -651,15 +655,15 @@
    "bytes": 135440
   },
   "acesso-celular.bat": {
-   "sha256": "db5cf202e5682e83fa3060a1e6821c74ebbb2c446719e0563d7ce934b42f3eb2",
+   "sha256": "654f1a7130783445198ee5196c2695b8d2fe9f1bd785ba2db29143a636df15d1",
    "bytes": 693
   },
   "acesso-celular.ps1": {
-   "sha256": "ab9eb152145438b1cfa18eb6082690a9cc1bb284d931f3c46e3bbbe33b0a9d64",
+   "sha256": "394f0f1ec53250897b5cd5acd1d3fd26550de64f11a197ef1a858ffaf8d46bfe",
    "bytes": 6148
   },
   "analisar-jogo.bat": {
-   "sha256": "36baa29de5759f5103306a9819a08d46e621235b4d9c6e6dec9960074b53145e",
+   "sha256": "c5f629308ec5c2031527a3c807ac3ec23d9f2c602fcc60c305cf7b8cd468c931",
    "bytes": 1327
   },
   "analisar-jogo.py": {
@@ -687,15 +691,15 @@
    "bytes": 123549
   },
   "chave-pela-api.bat": {
-   "sha256": "357dd02fa93539d36c31f69455ce3abc633706e393483e6f1d9cf41a5c9749ba",
+   "sha256": "fe377a565060c37a53ab819363236dadc04f3f426e604a748b709ca9ec686dd0",
    "bytes": 3006
   },
   "chrome-acessibilidade.bat": {
-   "sha256": "0d30be49d93e46ca245e86d7ebf8a717f1a44a59be40eee13988913e7c254d6f",
+   "sha256": "acbd570f51310be4bee7bb6cea003854a091c0e86c7054639699a8b3aeeb718b",
    "bytes": 2597
   },
   "chrome-cdp.bat": {
-   "sha256": "577b81dd8f53b32bd1f7c6ddff89782f7f76ac225ac85ee44fa141b1ba601502",
+   "sha256": "902a10e4834000803222a5e799190c95f599e7bb72faf414be23f864b9875e00",
    "bytes": 4539
   },
   "conferir-ia.py": {
@@ -703,11 +707,11 @@
    "bytes": 17504
   },
   "conferir-versao.bat": {
-   "sha256": "1f0bc250293d4f4df43bc4a9195cad58d2143741827ed52e1f2f073159fcdffc",
+   "sha256": "67ccfe25329f2d54d74b48b8d2ea2d085f32647de5ee7ae275a3a50046573c9f",
    "bytes": 762
   },
   "configurar-celular.py": {
-   "sha256": "50a3d26c68b44b94722716e1b34f05bc2c3dbe5c19b7e521a15c36d87bffa0c9",
+   "sha256": "33ab40226ce7a07b2239e32c5b359d56a842bb55290cc3636ae1d0b99b6706e5",
    "bytes": 7437
   },
   "configurar-chave.py": {
@@ -723,7 +727,7 @@
    "bytes": 2184
   },
   "diagnostico-chave.bat": {
-   "sha256": "dbab67ca9c14380b8631850131a305d93f8f9dd1dedef0ce537af7345265e765",
+   "sha256": "4a61e6e67542838354e30877dc3ef548d211a5a69d7e5c560810fb83f67ae46e",
    "bytes": 1303
   },
   "diagnostico-lento.bat": {
@@ -763,8 +767,8 @@
    "bytes": 45900
   },
   "docs/ARVORE.md": {
-   "sha256": "8495e5e858797baf5f38c8bee86104fec5731c4fa8c51c47e5263d935bb4ee33",
-   "bytes": 172256
+   "sha256": "0280ac7eced2dad6e683750df3bd37c65e2fabae24e2682532e999b1686b0b99",
+   "bytes": 175271
   },
   "docs/ATUALIZACAO.md": {
    "sha256": "89ea6bca324814835e2242dab1ca302b28812d4cb8399511c4d82aeb8b7e1b76",
@@ -971,7 +975,7 @@
    "bytes": 6303
   },
   "docs/SCANNER-DO-CELULAR.md": {
-   "sha256": "2bcad8b3b51c0b91fd7400ec31cf4ee730e82640e8ce07f5bd662f8e9ab2bc9e",
+   "sha256": "8cfbe0350bb98e72880337e324a78bae878b6f882890dd65707f81de60a561a7",
    "bytes": 20609
   },
   "docs/SELECAO.md": {
@@ -987,8 +991,8 @@
    "bytes": 13847
   },
   "docs/TESTES.md": {
-   "sha256": "2ee516d4e51a8408fba60999385b6c67f08cc288ae61de74000a33c467a845b5",
-   "bytes": 56854
+   "sha256": "cacc2e3c9346e957c5104b9fdbfdd9994d258fa858b752068730966b189f75ee",
+   "bytes": 57820
   },
   "docs/licenses/addyosmani-agent-skills.txt": {
    "sha256": "6f202f8bd568cd730dbb2b0d1f8e243bc74c2fa1f64dbce9b2c7ea08bd5c9fd7",
@@ -1083,19 +1087,19 @@
    "bytes": 2552
   },
   "escanear-celular.bat": {
-   "sha256": "e5b6bf30e6d93d70e658948f8a752c43387f736206f043bd3c3a983f01ec664f",
+   "sha256": "01a293caa0a7c1a050618dd5b00602933165181132357218c22c049480c6890f",
    "bytes": 1488
   },
   "escanear-celular.py": {
-   "sha256": "6eb4e2aec2616e9e3580d0dcbe0dff9458235167bcb5e08c8167bc53ec2fa0a5",
+   "sha256": "43e0adaf761f6745689521ccf90a411fe3c2618653e146fc05382ef95f9d6a3b",
    "bytes": 15655
   },
   "formatar-celular.bat": {
-   "sha256": "bf4d9c3e04421a2fbe257ea294dac6175001c91c19106c56d1e81a919bd60328",
+   "sha256": "28e04f74bc2e6fd01f7a06655f465de33392c0948b1c8bff8a56fd984d1aa249",
    "bytes": 1325
   },
   "formatar-celular.ps1": {
-   "sha256": "bc132c19c634e07ed665d1c0fb0c56deb333836607d4be9ea4527e8714a7e1c4",
+   "sha256": "e053e627df7673d1deaae3dd44907e1b3a2ee6d22231169592f040c6018642d1",
    "bytes": 13113
   },
   "icone-do-jogo-exemplo.png": {
@@ -1107,15 +1111,15 @@
    "bytes": 547
   },
   "iniciar-jarvis.bat": {
-   "sha256": "8fbb5a671a8a7c16bfd824c2dbe3219a848565382ff17c8367f2d001232896b1",
-   "bytes": 5420
+   "sha256": "186617ffe920fe48f9c7395dfdf3aa95e1b61da8c41c4063de9475029891ac72",
+   "bytes": 5716
   },
   "iniciar.py": {
    "sha256": "f39d50c9c89f2c20327d3ec9169938f412aad1a666cd9d4f5261d10dc66ee202",
    "bytes": 7695
   },
   "instalar-driver-celular.bat": {
-   "sha256": "874fe8e840b8f1bc867b1ec825c4ecad1aaa02c4eafc18f101a2e860bcc3a2ea",
+   "sha256": "d9dc2a120f100d1c14c8bdd4558464830fcd1137f6455b398fddb3edc27b5c1c",
    "bytes": 1768
   },
   "ligar-celular.bat": {
@@ -1131,11 +1135,11 @@
    "bytes": 13450
   },
   "package-lock.json": {
-   "sha256": "fd1a19bf4b018772edb9a627e17e67bf0d87fd0b7d300be4edbea39e12d6b131",
+   "sha256": "5f38fbdd28e811476315e47ffd6639c35a9b7521f174e4841d4ca577075c8491",
    "bytes": 81800
   },
   "package.json": {
-   "sha256": "b33183ccae6602f62a54a674fd91218f284758a665a4c014e01d7229d258e8f2",
+   "sha256": "ff230d105564489914f8bb2406331d8853f303186b4300f294f526f9fa0d8856",
    "bytes": 1351
   },
   "parar-jarvis.bat": {
@@ -1143,7 +1147,7 @@
    "bytes": 1702
   },
   "pegar-chave.bat": {
-   "sha256": "a4da8195cf020ec43e591c40c139a1caef43adb5515771dcfa85fde86fc2734f",
+   "sha256": "1d7ca717a88305060246f48b5bdd3038deabddb925a937491f48edc7d77928fb",
    "bytes": 2731
   },
   "public/favicon.svg": {
@@ -1167,11 +1171,11 @@
    "bytes": 750
   },
   "resgatar-cartao.bat": {
-   "sha256": "45247cb4ea879e6f8c4863ec6d842422228e3efe1c057fb4d9143a8c087ef660",
+   "sha256": "2da25ecc0a139b305575020facce04b511b3bd6d002f0793b96bac6f5009953b",
    "bytes": 1401
   },
   "resgatar-cartao.ps1": {
-   "sha256": "c890242c60c5cbfaa1aab4a5c8016741b09912790b2697d8dec571ccb98de194",
+   "sha256": "3faeef24c4c6f402f3910ccc7c6f781ede810466be37387ff897c293148af278",
    "bytes": 13023
   },
   "scripts/checar-pendrive.mjs": {
@@ -1203,8 +1207,8 @@
    "bytes": 53
   },
   "server/acoes.py": {
-   "sha256": "1cc2d7fc97684d0be8bb524c951110295f8ba4852982e1b7952f3c1d885a4745",
-   "bytes": 58458
+   "sha256": "a7fbb092a16403164c14d4af0ac87c55f6658e754212ba39c8383493fbeda051",
+   "bytes": 58564
   },
   "server/agency.py": {
    "sha256": "b935c3654d5baf49000360d70c6fc44af2e0b98bac3e477f5f349fe6b597a909",
@@ -1219,16 +1223,16 @@
    "bytes": 6930
   },
   "server/agente_local.py": {
-   "sha256": "569c24b88c51de429f8a70856d3c4d04079131c338e8207a8c390b1240c5dc08",
-   "bytes": 196375
+   "sha256": "15e0d1f8984baa1f5297d5cc76e34003d308628c5324d94f81e92d579e3aec8f",
+   "bytes": 203137
   },
   "server/ai.py": {
    "sha256": "f7ec91db0ec4fdfebfcc50295d297d0796607bdacaf0ae138dbbaf9aa8b032b7",
    "bytes": 35259
   },
   "server/anatomia.py": {
-   "sha256": "36148ff3799b2f62b63da597b3110d72a591a03bb9731868c609895ac1e30053",
-   "bytes": 39846
+   "sha256": "abf2e67d53ab2d46d761deecb9e6e2e49bbf0d2de45e909e58533d3c58f7973d",
+   "bytes": 39885
   },
   "server/app.py": {
    "sha256": "c02c012462e301767a1c66b1a2c1af88c8d53baabffc0698c985a0146d1a975f",
@@ -1251,7 +1255,7 @@
    "bytes": 78891
   },
   "server/atualizacao.py": {
-   "sha256": "1e36e2405c239a42137ebeafc6e8534f0d8780c0697dde956aeaa18bd48d1337",
+   "sha256": "8ec2370dabe469d0b2e6c956b84af8047cb5d061383af3c4ab3f4332a181aa96",
    "bytes": 35819
   },
   "server/backup.py": {
@@ -1275,7 +1279,7 @@
    "bytes": 145753
   },
   "server/casa.py": {
-   "sha256": "d9e0f85a6a39d4712695f1acd2db13a7414ea434b0dac6a61ee78963eab4392a",
+   "sha256": "6fcc847229656535918155cd4435fa7c40a289ab0f05ba36e9dd605886a68cad",
    "bytes": 12804
   },
   "server/catalogo.py": {
@@ -1303,7 +1307,7 @@
    "bytes": 81141
   },
   "server/compatibilidade.py": {
-   "sha256": "08ffa6e7dc4a8c0c72aaefe56c527ef9810fe4cf5e31ded797631cdb51e2b62e",
+   "sha256": "28ecd14005d5fcb79759001e848e9cc7ecebe357e327afd5858c1d77eb22fb58",
    "bytes": 18233
   },
   "server/conectores.py": {
@@ -1351,8 +1355,8 @@
    "bytes": 8399
   },
   "server/diagnostico_celular.py": {
-   "sha256": "ae19d9765eded089b2af006fc2bcddc1551755267cebbf76a35f4b16f33280e2",
-   "bytes": 71659
+   "sha256": "e3ba796d85efbd48091001bf3eb561dc63456513be47d24764a46b3946db485e",
+   "bytes": 71765
   },
   "server/diagram.py": {
    "sha256": "01e4e10cdb636196a58dec2cc6727db80e28637afc47cddc1af1d2ec0e19d6db",
@@ -1411,7 +1415,7 @@
    "bytes": 69607
   },
   "server/ferramentas_fora.py": {
-   "sha256": "cf75106ebd801970ff7f6fb061d200f0fc9bdbb814bfc6aed62e01f32cd99b33",
+   "sha256": "90977b2e64cc994b661012c7fe693f29a3d4a354c1cfc763d4f624b9ed5b3664",
    "bytes": 13305
   },
   "server/git.py": {
@@ -1559,7 +1563,7 @@
    "bytes": 24036
   },
   "server/plano_acao.py": {
-   "sha256": "a57b08aa05667b179af79074b9c4bfa8e4f52c633b3b6a9e7de55978ad39a43c",
+   "sha256": "006415ff8424478a7d6d4b1cc72b7476b2e9cd5ce6fe96cdc89b6d951945eca1",
    "bytes": 16472
   },
   "server/portabilidade.py": {
@@ -1603,16 +1607,16 @@
    "bytes": 77822
   },
   "server/sem_fio.py": {
-   "sha256": "c452e1f6803602a8afbc89152db2cf33ea58a9615b53889a90f0d38dcfd78f6f",
+   "sha256": "554f4c998db29ec297d8d05dbbbb8ca327611b18dbd273c46f0c70b5d16e3fc6",
    "bytes": 21831
   },
   "server/sistema.py": {
-   "sha256": "2271657582e083560ea3a9879a83dfff5d1ba1c997440e93be1c881c1ddec139",
+   "sha256": "528620744c34d058718cdf9c4c28dd47e90502e33c45e4c8958c45f03e615c62",
    "bytes": 132523
   },
   "server/skill_registry.py": {
-   "sha256": "8c1c3f6a2bd81c38b93b9785133f300094fd270bf29e38719607a08edf777c6e",
-   "bytes": 479871
+   "sha256": "38faee97519377df32af790a6e081a9888d5c2c2b415098c1c1c9769cbcf20ba",
+   "bytes": 481637
   },
   "server/studio.py": {
    "sha256": "1c47d5f64e331a0ffc48ac6c4e23056436cad141508ff3454e035355f435bd7e",
@@ -1659,16 +1663,16 @@
    "bytes": 10273
   },
   "server/tests/test_agente_local.py": {
-   "sha256": "c384cff7b4dcf1ca2a135aac25d930b25d4a5f8ef7784125a3d25b25623140c4",
-   "bytes": 111931
+   "sha256": "24b209dfc52db34f06c5fae85996de1f0b9dc8f979c42b8c6bde894a03d2bd4a",
+   "bytes": 122257
   },
   "server/tests/test_ai_provider.py": {
    "sha256": "c1a17e52536415d78753b40eb43835a8bad19f485d3a4dab1a36213a27e940d9",
    "bytes": 26543
   },
   "server/tests/test_anatomia.py": {
-   "sha256": "32e524301376bd8913d2fdb8b526efc59607c5855fc4ca3e06d30e7cf354fe7b",
-   "bytes": 20982
+   "sha256": "a7af7f2c7abd34cc025d14e937fa1bae048ae4bf5fce33b8096fc05e3bde0795",
+   "bytes": 21143
   },
   "server/tests/test_api.py": {
    "sha256": "75cb91f5a49c5e46fa7bc320911aa67a9c2fe62cf8d106bcf82a40bc424ac56f",
@@ -1683,7 +1687,7 @@
    "bytes": 70497
   },
   "server/tests/test_atualizacao.py": {
-   "sha256": "d27304c535937637e95876fcfae183163820fe9afedcfce9533ee5c4fc48321f",
+   "sha256": "a9fa3999bc8e57b498dd831a98272dcc2dc4beb26a5ec239a3b8da3689a9508a",
    "bytes": 29713
   },
   "server/tests/test_atualizador.py": {
@@ -1715,8 +1719,8 @@
    "bytes": 9611
   },
   "server/tests/test_celular.py": {
-   "sha256": "d0404acbd511a1c9e875d5e5f574c330a0bc087c061d565e25815204ee93ff23",
-   "bytes": 79460
+   "sha256": "f92e81fa256bd103cb617fef5adf424b0c14a905564764a5908db600765541f3",
+   "bytes": 79918
   },
   "server/tests/test_celular_acoes.py": {
    "sha256": "6d81020528e3a26c901e3a9b693c37533e9076832a667f2490068627c70af382",
@@ -1751,7 +1755,7 @@
    "bytes": 19966
   },
   "server/tests/test_compatibilidade.py": {
-   "sha256": "e461c0ea614fbd4803a804f988558788a0cd2b31cdce3828d4023939f604d470",
+   "sha256": "463c343e6432e18854e76c239e7362795210da96732189930644c170ab2009a1",
    "bytes": 5647
   },
   "server/tests/test_conectores.py": {
@@ -1811,8 +1815,8 @@
    "bytes": 5703
   },
   "server/tests/test_diagnostico_celular.py": {
-   "sha256": "c29349ef2b3a508add2579266552ce724a8091a2363a580a07510fac3c75b752",
-   "bytes": 54500
+   "sha256": "662729840a8d61fbd8faae85b4cd9dcf11314868dcf59c17e28554d9969f2554",
+   "bytes": 54641
   },
   "server/tests/test_diagram.py": {
    "sha256": "8ec07cbcd949ff8d92b0fb14506e9cc4e02da684377d8e9290cdfa84752bcc91",
@@ -1875,7 +1879,7 @@
    "bytes": 27107
   },
   "server/tests/test_ferramentas_fora.py": {
-   "sha256": "fc6cf590f4f8430e1f91cd39cf737593351d262efcb6399e9e91d52ecdbd5cde",
+   "sha256": "37d2ca3f2d0688a55afe0293cdc8b5f237206796dcf086d713e869e06888b3d8",
    "bytes": 5158
   },
   "server/tests/test_formatar_celular.py": {
@@ -2007,7 +2011,7 @@
    "bytes": 9482
   },
   "server/tests/test_plano_acao.py": {
-   "sha256": "cfb2bba3accc1bfe19eaa7d881e4831ee3a771c6564be6e93d5ae79b7a63c719",
+   "sha256": "381bbce53eb397e61ab29467b0080b8cdaa33647fff3a2ad44e371b1e5cbb263",
    "bytes": 9451
   },
   "server/tests/test_portabilidade.py": {
@@ -2051,7 +2055,7 @@
    "bytes": 21158
   },
   "server/tests/test_sem_fio.py": {
-   "sha256": "7282260b9b8b6c7355fe556dce08b11f0788e0c52e11ae0b09eb557d31871f02",
+   "sha256": "dc3c5b64d52d7a9765c486ff00de70a5d13e2984653bcc58285d446e1f2124f7",
    "bytes": 13300
   },
   "server/tests/test_sistema.py": {
@@ -2079,7 +2083,7 @@
    "bytes": 6848
   },
   "server/tests/test_varredura.py": {
-   "sha256": "19a743ef8e0569779afa571b6e428a20718b7cddf7aab7601092458bdd5605de",
+   "sha256": "24f6b1bf8d63f4c27776ca6a3eb67c65e35a79293479d40ea68e1d744fa77820",
    "bytes": 52035
   },
   "server/tests/test_verificar_versao.py": {
@@ -2103,7 +2107,7 @@
    "bytes": 3985
   },
   "server/varredura.py": {
-   "sha256": "139081868d191d5afaee046b33c1b8a0fe8b2b54ef4921ec5b4131f96617fccb",
+   "sha256": "95db577c9b1b3a1751895d899f878a7b6d2f5439c45f59c3aceae40ce370559c",
    "bytes": 61566
   },
   "server/video.py": {
@@ -2115,7 +2119,7 @@
    "bytes": 1743
   },
   "sonda-otg.bat": {
-   "sha256": "eee756ed4b514b626a2c897165a055df589bc9778534c602deb783c9a09ef857",
+   "sha256": "0492bb85f76777f8331a6a8fcaea6bb3ef3999255e982c653e324ec7ebe15ce6",
    "bytes": 1581
   },
   "sonda-otg.ps1": {
@@ -2611,11 +2615,11 @@
    "bytes": 38
   },
   "teclado-pelo-pc.bat": {
-   "sha256": "9c0b1c6b1f87a5551b7aec59e9565d1545b570f8650aa0d0ba772347d298adbd",
+   "sha256": "d5d4962a4bf86e1a9b264ddfe943bcf48e5353488155f1d8762d1de27249f582",
    "bytes": 5845
   },
   "testar-no-iphone.bat": {
-   "sha256": "a1c81905503e35e0a6bd9b4f1ea930501278ffceb4a4b73a6f7b05fce15e98ed",
+   "sha256": "06b21e54479500d40aa811d7cdbac2433e57503a3cb49f5e5680fde791b59f8b",
    "bytes": 1859
   },
   "testar-no-iphone.py": {
@@ -2623,7 +2627,7 @@
    "bytes": 6837
   },
   "teste-cabo.bat": {
-   "sha256": "1fbb79fab0d89d007231f12fadad6d98cdbf1c6dcd26ba8dba791c99766ada58",
+   "sha256": "79ce613e57295e6c5576c461d4d16db84a64b53153de33c8fdbc6a55cfe71614",
    "bytes": 1263
   },
   "teste-cabo.ps1": {
@@ -2663,15 +2667,15 @@
    "bytes": 677
   },
   "usar-google.bat": {
-   "sha256": "5c3aaac22ba4bd69c8e1f3d0d90387383da96a9a31c829776f2f03e9697ebec2",
+   "sha256": "a4b82543b99ec70206747eb6fc25bc9fa6f2174a415d48cac2aa3bc5669fe715",
    "bytes": 1491
   },
   "usar-openrouter.bat": {
-   "sha256": "c9c0f977a7de2887f1c477df6820b7f9fe4df6a19cd95f41ce437e7d8e15aa82",
+   "sha256": "476b295fbe0612707520a31013d8991a55b013df82b861f3a139bf2a839ac7e8",
    "bytes": 1317
   },
   "ver-tudo-no-celular.bat": {
-   "sha256": "56f614e6dde78400f67ed9557e07f1d0f9b6dde8cd0bf581742233e469fbe480",
+   "sha256": "1aaf6eb084b7d82cc9ba77caff2c5b4b1b8e18fa3222d6d5dcf9f7798da2acd9",
    "bytes": 1726
   },
   "verificar_versao.py": {
@@ -2679,7 +2683,7 @@
    "bytes": 6267
   },
   "vigiar-cabo.bat": {
-   "sha256": "a3e867b1d701ea0875c294cafca650cb7fbc08599dbc3ac15f1cf7a12d9c6318",
+   "sha256": "feb2238be540bf93205cf7da61aec2502445b1e50296f1cb3cf7c5fbf9f220d8",
    "bytes": 1562
   },
   "vigiar-usb-atento.bat": {
@@ -2779,7 +2783,7 @@
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "48d0bb9989500e40bd2678879dbcd6c813792e11e3670bc1c24ca69ad34d6e0c",
+   "sha256": "469b18a90186e91906730a34af66688f984122e68e7d1e61896cf0cc21f73110",
    "bytes": 68
   }
  }

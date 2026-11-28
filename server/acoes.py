@@ -896,8 +896,9 @@ def _exigir_celular(acao: str) -> tuple[str, str]:
 
     if not celular.ligado():
         raise AcoesError(
-            "O controle do celular está desligado. Acrescente `set JARVIS_HOST_CELULAR=1` no "
-            "iniciar-jarvis.bat, feche e abra de novo."
+            "O controle do celular está desligado. Abra **iniciar-jarvis.bat** (duplo clique) "
+            "e feche esta janela: ele liga o celular sozinho. Se você desligou de propósito, "
+            "tire o `JARVIS_HOST_CELULAR=0` do arquivo `.env`."
         )
     try:
         adb = anatomia._adb()  # noqa: SLF001
