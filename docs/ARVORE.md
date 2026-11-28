@@ -3465,3 +3465,51 @@ que não quer fazer. O `.bat` agora liga; o `.env.example` publica `=1`; e as
 mensagens apontam o arquivo de duplo clique em vez de um comando.
 
 Suíte: **4419 passed**, com as mesmas 6 falhas de ambiente.
+
+## 0.95.13 — "e agr?"
+
+O print respondeu a pergunta anterior de um jeito que opinião nenhuma responde:
+
+```
+- ok: sim
+- como: mdns
+- serial: 192.168.15.22:42077
+- nome: adb-RXCW400ZV3F-nuFm5
+- sem_cabo: sim
+```
+
+Antes de comemorar, duas coisas no mesmo print: o chat mostrou
+`autorizacao=_kf_9G...` na conversa, e a frase "como ta o celular" ia parar em
+`celular.abrir-app`.
+
+**O token.** A tela de confirmação listava todos os parâmetros, inclusive o de
+autorização. Ele não muda o que vai rodar, e a resposta inteira fica no histórico
+do chat — e no print que o dono manda. Saía da tela e do arquivo. Fora.
+
+**A pergunta que viraria ação.** "Como ta o celular" é pergunta de estado. Ia
+para `celular.abrir-app` (1.00, empatada com outras três) porque o desempate era
+o id. Com o aparelho conectado, aquela skill **abriria um app** — o erro mais
+caro deste projeto não é responder errado, é agir quando ninguém mandou.
+
+A causa raiz é a mesma da 0.95.12, com outra roupa: **"celular" está no id das 18
+skills de celular**, então vale 1.00 para todas e não distingue nada. A regra que
+entrou:
+
+- palavra que **toda a família** tem (o nome da família, no prefixo do id) vale
+  pouco e nunca decide — mas conta como assunto, senão a skill some;
+- frase-chave declarada pela skill ("como ta o celular", "o que tem no celular")
+  casa por conteúdo, não por palavra solta — antes "como" e "ta" são palavras
+  vazias e sumiam na tokenização;
+- sinônimo em frase de uma palavra vale quase nada ("pareia o celular" dava o
+  mesmo tanto a toda skill de celular por causa de "aparelho").
+
+E um erro meu no caminho: a primeira versão chamava de "genérico" tudo que
+aparecia na interseção das skills parecidas — e "planilha", que separa "Ler
+planilha" de "Exportar planilha", virou genérico. `planilha do mes passado`
+deixou de ter resposta. O teste existente pegou na hora; a regra ficou estreita:
+genérico é o nome da família, nada além.
+
+12 frases do dono medidas de ponta a ponta, e as que devolvem `nada` são skills
+recusando por falta de campo — não roteamento errado.
+
+Suíte: **4423 passed**, com as mesmas 6 falhas de ambiente.

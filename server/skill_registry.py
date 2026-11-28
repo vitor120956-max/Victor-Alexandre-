@@ -2335,7 +2335,7 @@ class CelularFecharAppInput(BaseModel):
     @field_validator("pacote")
     @classmethod
     def _so_nome_de_pacote(cls, valor: str) -> str:
-        """Recusa a frase inteira — 0.95.12.
+        """Recusa a frase inteira — 0.95.13.
 
         O dono pediu “vai chover amanhã?” e recebeu a recusa desta skill: o
         modelo escolheu a ferramenta errada e o texto foi como `pacote`. A
@@ -6511,7 +6511,8 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         SkillDefinition("pc.abrir-programa", "Abrir programa no PC", "Abre um programa da lista fechada, sem argumento e sem caminho livre. Exige `JARVIS_HOST_PC=1` e confirmação; no Linux/macOS a skill recusa e explica.", "PC", PcProgramaInput, pc_abrir_programa_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=20),
         SkillDefinition("pc.abrir-arquivo", "Abrir arquivo no PC", "Abre um documento com o programa padrão do Windows, só dentro de storage/, Downloads, Documentos, Desktop ou OneDrive, e só de formato de leitura — `.exe`, `.bat`, `.ps1` e `.lnk` são recusados.", "PC", PcArquivoInput, pc_abrir_arquivo_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=20),
         SkillDefinition("pc.comando", "Comando pronto do PC", "Roda um comando de leitura da lista fechada (ipconfig, systeminfo, tasklist, ver, query user, disco, data, boot) e devolve a saída. O comando é escolhido por nome — não existe linha livre para injetar nada.", "PC", PcComandoInput, pc_comando_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=60),
-        SkillDefinition("celular.status", "Estado do celular", "Mede o aparelho de verdade: roda `adb devices -l` (só leitura), diz se está autorizado, com depuração desligada ou sem cabo, e consulta a USB do Windows quando o adb não vê nada. Traz também onde estão `adb` e `scrcpy`. Nada é alterado no aparelho.", "Celular", EmptyInput, celular_status_handler, timeout_seconds=90),
+        SkillDefinition("celular.status", "Estado do celular", "Mede o aparelho de verdade: roda `adb devices -l` (só leitura), diz se está autorizado, com depuração desligada ou sem cabo, e consulta a USB do Windows quando o adb não vê nada. Traz também onde estão `adb` e `scrcpy`. Nada é alterado no aparelho.", "Celular", EmptyInput, celular_status_handler, timeout_seconds=90,
+                        keywords=("como ta o celular", "como esta o celular", "ta ligado o celular", "celular ta ligado", "que celular e esse", "qual o celular", "celular conectado", "status do celular")),
         SkillDefinition("celular.otg", "PC como teclado e mouse do celular (sem OTG)", "Para quando o toque da tela morreu: o PC envia teclas e cliques pelo cabo USB com `scrcpy --otg`, e voce opera o Android sem encostar no vidro. Nao precisa de adaptador OTG nem de mouse. Traz os passos (destravar digitando o PIN, 7 toques em Numero da versao, ligar a Depuracao USB), os atalhos que o Android entende (Tab, setas, Enter, Esc) e o aviso do driver libusb no Windows. So leitura: nada e executado.", "Celular", EmptyInput, celular_otg_handler, timeout_seconds=30),
         SkillDefinition(
             "celular.acesso",
@@ -6569,6 +6570,7 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
             CelularDiagnosticoInput,
             celular_varredura_handler,
             timeout_seconds=300,
+            keywords=("o que tem no celular", "o que tem dentro do celular", "tudo do celular", "varredura do celular", "passar o jarvis no celular"),
         ),
         SkillDefinition(
             "celular.diagnostico",
@@ -6585,6 +6587,7 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
             CelularDiagnosticoInput,
             celular_diagnostico_handler,
             timeout_seconds=180,
+            keywords=("bateria", "quanta bateria", "saude da bateria", "armazenamento", "memoria", "superaquecimento", "esquentando", "travando", "o que esta errado no celular"),
         ),
         SkillDefinition("celular.preparar", "Baixar adb e scrcpy", "Baixa o platform-tools do Google e o scrcpy do GitHub para `ferramentas/`, confere o SHA-256 de cada arquivo e extrai recusando caminho que escape da pasta. Não executa nada depois de extrair.", "Celular", CelularPrepararInput, celular_preparar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=900),
         SkillDefinition("catalogo.topico", "Catálogo de um tópico do GitHub", "Lê os repositórios de um tópico do GitHub (ex.: `agent-skills`), encontra os `SKILL.md` de cada um e soma tudo ao catálogo local. Uma leva de 12 repositórios gasta 13 dos 60 pedidos por hora do GitHub público.", "Catálogo", CatalogoTopicoInput, catalogo_topico_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=180),
@@ -6700,7 +6703,7 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
 def _detalhe_da_validacao(exc: Exception) -> str:
     """Diz o campo, o motivo e o que fazer — em vez de só o nome do campo.
 
-    0.95.12 — a mensagem era `Parâmetros inválidos: codigo.` e não dizia que o
+    0.95.13 — a mensagem era `Parâmetros inválidos: codigo.` e não dizia que o
     valor tinha 26 caracteres num campo de 12. O dono não tem como adivinhar;
     o erro tem de ensinar. Campo com default é opcional: omitir é caminho válido.
     """

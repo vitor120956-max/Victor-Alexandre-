@@ -846,7 +846,7 @@ def _valor_de_exemplo(nome: str, spec: dict[str, Any]) -> Any:
     if "sha" in chave or "{64}" in str(spec.get("pattern") or ""):
         return "a" * 64
     if chave in {"pacote", "package", "nomedopacote"}:
-        # 0.95.12 — o campo de pacote passou a recusar texto que não é nome
+        # 0.95.13 — o campo de pacote passou a recusar texto que não é nome
         # Android: “exemplo de texto” não é pacote, e este gerador precisa
         # produzir um valor que a skill aceite de verdade.
         return "com.exemplo.app"
@@ -2957,7 +2957,7 @@ def test_somente_skill_ainda_executa_a_skill_quando_ela_serve(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# 0.95.12 — “fecha o com.dti.telefonica no celular” não é um nome de pacote
+# 0.95.13 — “fecha o com.dti.telefonica no celular” não é um nome de pacote
 # ---------------------------------------------------------------------------
 
 
@@ -3006,7 +3006,7 @@ def test_nome_de_exibicao_nao_vira_pacote_inventado():
 
 
 # ---------------------------------------------------------------------------
-# 0.95.12 — "descobre o celular na rede?" não é um código de 6 dígitos
+# 0.95.13 — "descobre o celular na rede?" não é um código de 6 dígitos
 # ---------------------------------------------------------------------------
 # O dono pediu a frase e o chat respondeu: "Vou usar: codigo=descobre o celular
 # na rede?". Três defeitos encadeados, e nenhum deles aparece se o teste só
@@ -3209,7 +3209,7 @@ def test_sinonimo_ajuda_mas_nao_derruba_a_skill_certa():
 
 
 # ---------------------------------------------------------------------------
-# 0.95.12 — o chat não pode mandar o dono digitar `set` no prompt
+# 0.95.13 — o chat não pode mandar o dono digitar `set` no prompt
 # ---------------------------------------------------------------------------
 
 
@@ -3237,3 +3237,86 @@ def test_start_jarvis_liga_o_celular_sem_o_dono_digitar_nada():
     raiz = Path(__file__).resolve().parents[2]
     texto = (raiz / "iniciar-jarvis.bat").read_text(encoding="utf-8", errors="replace")
     assert "set JARVIS_HOST_CELULAR=1" in texto, "o .bat não liga o celular"
+
+
+# ---------------------------------------------------------------------------
+# 0.95.13 — o que o dono perguntou, e o que o print mostrou
+# ---------------------------------------------------------------------------
+
+
+def test_pergunta_sobre_o_estado_do_celular_nao_abre_app():
+    """"como ta o celular" pedia o retrato do aparelho e ia para `abrir-app`?
+
+    Defeito antigo (já existia em 0.95.11), achado ao ler o print do dono: com o
+    aparelho conectado, a skill de ABRIR APP é que responderia. Skill que age
+    quando o dono só perguntou é o erro mais caro deste projeto.
+    """
+    from server import skill_registry as sr
+
+    registro = sr.build_registry(Path(__file__).resolve().parents[2])
+    entradas = indexar(registro.list())
+    casos = [
+        ("como ta o celular", "celular.status"),
+        ("como esta o celular", "celular.status"),
+        ("o que tem no celular", "celular.varredura"),
+        ("quanta bateria tem o celular", "celular.diagnostico"),
+    ]
+    erros = []
+    for frase, esperado in casos:
+        ranking = pesquisar(frase, entradas)
+        achado = ranking[0]["entrada"].skill_id if ranking else "nenhuma"
+        if achado != esperado:
+            erros.append(f"{frase!r} -> {achado} (esperado {esperado})")
+    assert not erros, "pergunta virou ação:\n" + "\n".join(erros)
+
+
+def test_pergunta_sobre_o_estado_nao_executa_nada(tmp_path):
+    """O que o dono vê: pergunta de estado não pode parar em "sim, pode"."""
+    from server import skill_registry as sr
+
+    registro = sr.build_registry(Path(__file__).resolve().parents[2])
+    resposta = asyncio.run(
+        atender(
+            "como ta o celular",
+            registry=registro,
+            raiz=tmp_path,
+            consultar_web=False,
+            criar=False,
+        )
+    )
+    skill = (resposta.get("skill") or {}).get("id") or ""
+    assert skill != "celular.abrir-app", resposta.get("resposta")
+
+
+def test_a_confirmacao_nao_mostra_o_token_de_host():
+    """O print mostrou `autorizacao=_kf_9G...` na tela do chat.
+
+    Token em histórico de conversa é vazamento: ele fica gravado no arquivo de
+    histórico e no print que o dono manda. A confirmação mostra o que vai rodar;
+    o token não muda o que roda, então não entra.
+    """
+    from server import agente_local as al
+
+    entrada = al.entrada_de_skill(
+        {
+            "id": "texto.resumir",
+            "name": "Resumir",
+            "category": "Texto",
+            "description": "Resume um texto.",
+            "inputSchema": {
+                "properties": {
+                    "texto": {"type": "string", "title": "Texto"},
+                    "autorizacao": {"type": "string", "title": "Token de host"},
+                    "confirmado": {"type": "boolean"},
+                }
+            },
+        }
+    )
+    base = {"parametros": {}, "faltando": [], "resposta": None}
+    pedido = al._pedir_confirmacao(
+        base,
+        entrada,
+        {"parametros": {"texto": "oi", "autorizacao": "_kf_9GxYz123", "confirmado": True}},
+    )
+    assert "_kf_9GxYz123" not in pedido["resposta"], f"token na tela: {pedido['resposta']}"
+    assert "texto=oi" in pedido["resposta"], "o resto continua visível"

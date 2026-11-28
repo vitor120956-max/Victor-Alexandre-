@@ -225,7 +225,7 @@ def test_desconectar_sem_endereco_derruba_todos_da_rede(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# 0.95.12 — "mas eu nao preciso conectar o cabo"
+# 0.95.13 — "mas eu nao preciso conectar o cabo"
 # ---------------------------------------------------------------------------
 # A tela do dono: Depuração por Wi-Fi **Ativado**, endereço 192.168.15.22:38625 e
 # `pc@DESKTOP-CKOQTOI` em "Dispositivos pareados". O pareamento já existia. Eu
@@ -312,7 +312,7 @@ def test_descobrir_acha_o_aparelho_mas_o_connect_falha(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# 0.95.12 — "o roteador bloqueia todos?"
+# 0.95.13 — "o roteador bloqueia todos?"
 # ---------------------------------------------------------------------------
 
 

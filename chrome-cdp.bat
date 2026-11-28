@@ -4,7 +4,7 @@ cd /d "%~dp0"
 title JARVIS - criar a chave sem ler a tela
 echo.
 echo   JARVIS - criar a chave sem ler a tela
-echo   Versao: 0.95.12
+echo   Versao: 0.95.13
 echo   ----------------------------------------------------------------
 echo.
 echo   Este atalho usa um Chrome proprio do JARVIS e trabalha por dentro

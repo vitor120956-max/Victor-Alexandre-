@@ -1,6 +1,6 @@
 """Depuração sem fio: o celular no `adb` sem cabo nenhum.
 
-Pedido do dono (0.95.12): *“pq q a gente nao faz depuraçao por wifi ne?”*.
+Pedido do dono (0.95.13): *“pq q a gente nao faz depuraçao por wifi ne?”*.
 
 A resposta curta é que dava — e o projeto já sabia que dava, mas só sabia
 *explicar* (o módulo `celular.rede` descrevia as duas formas e dizia “não
@@ -116,7 +116,7 @@ def plano_ligar(*, porta: int = PORTA_TCPIP) -> dict[str, Any]:
     atual = anatomia.aparelhos()
     cabo = [a for a in atual if not _serial_de_rede(a.get("serial", "")) and a.get("estado") == "device"]
     if not cabo:
-        # 0.95.12 — eu tratava "sem cabo" como impossível. É falso: no Android 11+
+        # 0.95.13 — eu tratava "sem cabo" como impossível. É falso: no Android 11+
         # o aparelho **já pareado** conecta por rede sem cabo em momento nenhum.
         # A prova estava na tela do dono (pc@DESKTOP-CKOQTOI nos pareados).
         servicos = _servicos_mdns()
@@ -232,7 +232,7 @@ def ligar(
 def _servicos_mdns(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> list[dict[str, str]]:
     """O que o `adb` anuncia na rede (mDNS) — o endereço sem ninguém digitar.
 
-    0.95.12 — nasceu de um erro meu que o dono viu na tela do celular: o
+    0.95.13 — nasceu de um erro meu que o dono viu na tela do celular: o
     aparelho estava **pareado** com o PC (`pc@DESKTOP-CKOQTOI`) e mostrava
     `192.168.15.22:38625`. Eu tinha escrito "o pareamento exige cabo" e mandado
     o caminho do `tcpip` — os dois errados. O `adb mdns services` lista o que
@@ -272,7 +272,7 @@ _RE_ENDERECO_QUALQUER = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}:\d{2,5}$")
 def mdns_funciona(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> dict[str, Any]:
     """O mDNS deste PC está de pé? Testa em vez de supor.
 
-    0.95.12 — o dono perguntou *“o roteador bloqueia todos?”*. Depende, e a
+    0.95.13 — o dono perguntou *“o roteador bloqueia todos?”*. Depende, e a
     resposta honesta é **medida**: o `adb` tem um teste próprio (`mdns check`)
     que diz se a descoberta funciona nesta máquina.
 
