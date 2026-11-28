@@ -49,7 +49,7 @@ def _salvar(relatorio: dict) -> Path:
     pasta = _pasta()
     pasta.mkdir(parents=True, exist_ok=True)
     carimbo = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-    # 0.95.6 — o nome do arquivo levava o **serial do aparelho** (RXCW400ZV3F),
+    # 0.95.7 — o nome do arquivo levava o **serial do aparelho** (RXCW400ZV3F),
     # que é identificador do dono. O modelo basta para reconhecer o relatório.
     modelo = (relatorio.get("titulo") or "").split("·")[0].strip() or "aparelho"
     seguro = "".join(c if c.isalnum() or c in "-_" else "-" for c in modelo)[:40]
@@ -100,7 +100,7 @@ def _perguntar_sintomas() -> list[str]:
 def _instalar_driver(como_json: bool) -> int:
     """Baixa e instala o driver do celular — o passo que o dono não faz à mão.
 
-    0.95.6 — nasceu de um pedido literal: *"pq vc nao faz javris instalar para
+    0.95.7 — nasceu de um pedido literal: *"pq vc nao faz javris instalar para
     mim"*. O dono não digita comando de terminal e não caça arquivo em site.
 
     O `.env` é lido no começo (`_ambiente()`), então basta a linha lá dentro; o
@@ -109,7 +109,7 @@ def _instalar_driver(como_json: bool) -> int:
     """
     from server import sistema
 
-    # 0.95.6 — antes de baixar 33 MB, pergunte ao Windows se já está lá.
+    # 0.95.7 — antes de baixar 33 MB, pergunte ao Windows se já está lá.
     # O dono roda `.bat` em sequência; não pode pagar o download toda vez.
     estado = sistema.driver_instalado("samsung")
     if estado.get("instalado"):

@@ -3289,3 +3289,24 @@ E ficou registrada uma reincidência minha: a vírgula faltando no fim de um
 `SkillDefinition` derrubou o arquivo **três vezes** (0.95.2, 0.95.5, 0.95.6).
 `test_todo_o_registro_de_skills_compila` faz `ast.parse` antes de importar.
 
+### 0.95.7 — “falta o driver” era palpite disfarçado de diagnóstico
+
+> A varredura 1 leu o A34 inteiro. A varredura 4 disse *“o Windows vê um
+> aparelho Samsung com nome genérico — é o driver que falta”*.
+
+Driver não se desinstala sozinho, então uma das duas estava errada. `sem_driver_samsung()`
+perguntava o **nome**: "USB Composite Device" com VID da Samsung já bastava para
+acusar. Só que o mesmo celular aparece três vezes no Windows quando funciona —
+`SAMSUNG Android ADB Interface`, `Dispositivo MTP USB` e o `USB Composite Device`
+que agrupa os dois. Qualquer nome genérico disparava o alarme.
+
+Entrou `sistema.diagnostico_do_driver()`: pergunta ao Windows e separa três casos
+— **tem ADB** (não instale nada; é autorização), **só MTP** (aí sim o driver), e
+**sem resposta** ("não consegui confirmar", sem acusar ninguém). A mensagem de
+`_por_que_nao_apareceu` passou a usar o veredito em vez do palpite.
+
+Junto, uma correção de privacidade que a própria tela do dono revelou: ele mandou
+`RXCW400ZV3F` sem saber que é o serial do aparelho. O relatório em disco guarda
+`aparelho-a76ffcbb1f` — SHA-256 truncado, estável para comparar, inútil para
+identificar.
+

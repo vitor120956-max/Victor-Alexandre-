@@ -633,7 +633,7 @@ def test_o_texto_do_console_mostra_a_fila_de_suspeitas():
 
 
 # ---------------------------------------------------------------------------
-# 0.95.6 — “está conectado” e o adb não vê: a mensagem tem de dizer o porquê
+# 0.95.7 — “está conectado” e o adb não vê: a mensagem tem de dizer o porquê
 # ---------------------------------------------------------------------------
 
 
@@ -655,11 +655,79 @@ def test_adb_vazio_mas_windows_ve_mtp_diz_que_falta_o_driver(monkeypatch):
             "visivel": True, "dispositivos": [],
         },
     )
+    # 0.95.7 — a frase só pode acusar o driver com PROVA. Aqui o Windows
+    # confirma que não há interface ADB: aí sim manda instalar.
+    from server import sistema
+
+    monkeypatch.setattr(
+        sistema, "diagnostico_do_driver",
+        lambda: {"consulta": True, "dispositivos": [{"status": "OK", "nome": "Dispositivo MTP USB"}],
+                 "tem_adb": False, "tem_mtp": True, "acao": "instalar",
+                 "veredito": "sem ADB"},
+    )
     frase = dc._por_que_nao_apareceu()
     assert "driver" in frase.lower()
-    assert "Samsung USB Driver" in frase
+    # 0.95.7 — não manda mais baixar do site: manda o `.bat` que instala sozinho
+    assert "instalar-driver-celular.bat" in frase
+    assert "sem a interface ADB" in frase
     # e não pode culpar o cabo — foi o que a versão antiga fazia
     assert "cabo (tem de ser de dados" not in frase
+
+
+def test_com_adb_presente_o_diagnostico_nao_manda_instalar_driver(monkeypatch):
+    """0.95.7 — o caso que gerou esta versão.
+
+    O dono leu o A34 inteiro numa varredura e, na seguinte, recebeu "falta o
+    driver". Driver não se desinstala sozinho: se o Windows lista a interface
+    ADB, instalar 33 MB por cima não resolve — o que falta é autorização.
+    """
+    from server import celular, sistema
+
+    monkeypatch.setattr(
+        celular, "windows_ve",
+        lambda **_: {
+            "consulta": True,
+            "telefones": [{"vid": celular.VID_SAMSUNG, "nome": "USB Composite Device", "status": "OK"}],
+            "com_problema": False, "desconhecidos": [], "genericos": [],
+            "visivel": True, "dispositivos": [],
+        },
+    )
+    monkeypatch.setattr(
+        sistema, "diagnostico_do_driver",
+        lambda: {
+            "consulta": True,
+            "dispositivos": [{"status": "OK", "nome": "SAMSUNG Android ADB Interface"}],
+            "tem_adb": True, "tem_mtp": False, "acao": "nao_instalar",
+            "veredito": "driver presente",
+        },
+    )
+    frase = dc._por_que_nao_apareceu()
+    assert "está" in frase.lower() and "adb" in frase.lower()
+    assert "Samsung USB Driver for Mobile Phones**" not in frase
+    # e a instrução tem de ser sobre autorização, com a tela desbloqueada
+    assert "desbloque" in frase.lower() or "permitir" in frase.lower()
+
+
+def test_sem_resposta_do_windows_nao_acusa_o_driver(monkeypatch):
+    """Sem prova, a frase não pode mandar instalar nada."""
+    from server import celular, sistema
+
+    monkeypatch.setattr(
+        celular, "windows_ve",
+        lambda **_: {
+            "consulta": True,
+            "telefones": [{"vid": celular.VID_SAMSUNG, "nome": "USB Composite Device", "status": "OK"}],
+            "com_problema": False, "desconhecidos": [], "genericos": [],
+            "visivel": True, "dispositivos": [],
+        },
+    )
+    monkeypatch.setattr(
+        sistema, "diagnostico_do_driver",
+        lambda: {"consulta": False, "motivo": "PowerShell não respondeu"},
+    )
+    frase = dc._por_que_nao_apareceu()
+    assert "não consegui confirmar" in frase.lower()
+    assert "PowerShell não respondeu" in frase
 
 
 def test_adb_vazio_com_windows_vendo_o_aparelho_aponta_a_depuracao(monkeypatch):
@@ -699,7 +767,7 @@ def test_adb_vazio_e_windows_sem_celular_culpa_cabo_porta(monkeypatch):
 def test_sonda_de_usb_fora_do_windows_nao_quebra_a_mensagem(monkeypatch):
     """Sem a sonda, a frase diz que NÃO perguntou ao Windows — não chuta driver.
 
-    0.95.6 — antes ela devolvia o mesmo palpite de sempre ("confira o cabo"), e
+    0.95.7 — antes ela devolvia o mesmo palpite de sempre ("confira o cabo"), e
     o dono recebeu exatamente essa frase duas varreduras seguidas: a primeira
     leu o aparelho inteiro, a segunda não viu nada. A frase agora nomeia a
     diferença em vez de repetir a lista de sempre.
@@ -730,7 +798,7 @@ def test_sonda_que_explode_nao_derruba_o_diagnostico(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# 0.95.6 — “vai chover amanhã?” não é pedido para fechar app
+# 0.95.7 — “vai chover amanhã?” não é pedido para fechar app
 # ---------------------------------------------------------------------------
 
 
@@ -775,7 +843,7 @@ def test_nome_de_exibicao_sem_pontos_continua_recusado_com_a_dica_antiga():
 
 
 # ---------------------------------------------------------------------------
-# 0.95.6 — o JARVIS instala o driver em vez de mandar o dono baixar
+# 0.95.7 — o JARVIS instala o driver em vez de mandar o dono baixar
 # ---------------------------------------------------------------------------
 
 
@@ -865,7 +933,7 @@ def test_a_skill_do_driver_esta_no_registro_e_diz_o_que_faz():
 
 
 def test_driver_nao_diz_instalado_quando_o_plano_nao_devolve_token(monkeypatch):
-    """0.95.6 baixava e parava no plano — o dono achava que estava instalado.
+    """0.95.7 baixava e parava no plano — o dono achava que estava instalado.
 
     `instalar()` só monta o plano e devolve o token; quem executa é `executar()`.
     Se o token não vier, o certo é falhar alto, não devolver "baixado" e seguir.
@@ -889,9 +957,9 @@ def test_driver_nao_diz_instalado_quando_o_plano_nao_devolve_token(monkeypatch):
 
 
 def test_escanear_driver_instala_de_ponta_a_ponta_com_janela_falsa(monkeypatch, capsys):
-    """0.95.6 — o caminho que o dono roda: `escanear-celular.bat --driver`.
+    """0.95.7 — o caminho que o dono roda: `escanear-celular.bat --driver`.
 
-    A 0.95.6 devolvia o plano de instalação e parava. Aqui a prova é a ponta:
+    A 0.95.7 devolvia o plano de instalação e parava. Aqui a prova é a ponta:
     `instalar` monta, `executar` executa, e a tela final diz o que fazer depois.
     """
     import importlib.util
@@ -953,7 +1021,7 @@ def test_configurar_celular_liga_as_permissoes_do_driver(tmp_path, monkeypatch):
 
 
 def test_script_local_nao_pede_token_de_host(monkeypatch):
-    """0.95.6 — o `.bat` roda no PC do dono e pedia token de host.
+    """0.95.7 — o `.bat` roda no PC do dono e pedia token de host.
 
     A tela dele: *“Sem token e este pedido não veio da própria máquina.”* —
     vindo de um `.bat` na própria máquina. O token existe para barrar site de
@@ -1008,7 +1076,7 @@ def test_rede_desligada_explica_que_e_linha_de_env_e_nao_comando(monkeypatch):
 
 
 def test_o_plano_do_driver_avisa_que_o_cabo_tem_de_estar_conectado(monkeypatch):
-    """0.95.6 — eu tinha escrito “com o celular desconectado”, e é o contrário.
+    """0.95.7 — eu tinha escrito “com o celular desconectado”, e é o contrário.
 
     O instalador da Samsung é da época do Kies: ele reconhece o aparelho plugado.
     Sem o cabo, termina “com sucesso” e não instala a interface de depuração.
@@ -1022,7 +1090,7 @@ def test_o_plano_do_driver_avisa_que_o_cabo_tem_de_estar_conectado(monkeypatch):
 
 
 def test_driver_instalado_nao_baixa_de_novo(monkeypatch):
-    """0.95.6 — o dono rodou o `.bat` três vezes; 33 MB em cada uma seria absurdo."""
+    """0.95.7 — o dono rodou o `.bat` três vezes; 33 MB em cada uma seria absurdo."""
     import importlib.util
     from pathlib import Path
 
@@ -1070,7 +1138,7 @@ def test_driver_instalado_nao_confunde_linux(monkeypatch):
 def test_a_api_continua_exigindo_token(monkeypatch):
     """A isenção é do script local — a API nunca pode passar `script_local`.
 
-    0.95.6 — na primeira tentativa eu tirei o token de `_exigir()` para todo
+    0.95.7 — na primeira tentativa eu tirei o token de `_exigir()` para todo
     mundo e derrubei 8 testes: `disco()`, `baixar()`, `instalar()` e `executar()`
     são chamados pela API. Aqui fica preso que, sem `script_local`, o token
     continua sendo cobrado mesmo na própria máquina.
@@ -1082,3 +1150,30 @@ def test_a_api_continua_exigindo_token(monkeypatch):
         sistema._exigir("")  # noqa: SLF001
     with pytest.raises(sistema.SistemaError, match="token"):
         sistema._exigir("", script_local=False)  # noqa: SLF001 - explícito, igual à API
+
+
+def test_o_serial_nao_vai_inteiro_para_o_relatorio():
+    """0.95.7 — o dono mandou `RXCW400ZV3F` na tela sem saber que é o ID do aparelho.
+
+    O relatório fica no disco e pode ser enviado. Ele precisa *distinguir* dois
+    aparelhos e *reconhecer* o mesmo amanhã — não precisa do número real.
+    """
+    from server.diagnostico_celular import _serial_para_relatorio
+
+    codigo = _serial_para_relatorio("RXCW400ZV3F")
+    assert "RXCW400ZV3F" not in codigo
+    assert codigo.startswith("aparelho-")
+    assert len(codigo) <= 20
+    # estável: o mesmo aparelho dá o mesmo código, para comparar depois
+    assert codigo == _serial_para_relatorio("RXCW400ZV3F")
+    # e não colide com outro aparelho
+    assert codigo != _serial_para_relatorio("ABC123")
+    assert _serial_para_relatorio("") == ""
+
+
+def test_dois_relatorios_do_mesmo_aparelho_tem_o_mesmo_codigo():
+    from server.diagnostico_celular import _serial_para_relatorio
+
+    a = {"serial": _serial_para_relatorio("RXCW400ZV3F")}
+    b = {"serial": _serial_para_relatorio("RXCW400ZV3F")}
+    assert a == b

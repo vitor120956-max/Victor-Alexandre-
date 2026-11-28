@@ -382,7 +382,7 @@ def capacidades() -> dict[str, Any]:
 def da_propria_maquina() -> bool:
     """Este processo roda na máquina do dono? (script local, não requisição)
 
-    0.95.6 — nasceu de um erro meu que o dono viveu: o `.bat` chamava o código
+    0.95.7 — nasceu de um erro meu que o dono viveu: o `.bat` chamava o código
     direto no PC dele e a minha trava pedia *token de host*, que só faz sentido
     para requisição vinda de outra máquina. O token existe para impedir que um
     site aberto no navegador dispare instalação — e um processo rodando com o
@@ -2944,7 +2944,7 @@ def catalogo() -> dict[str, Any]:
     }
 
 # ---------------------------------------------------------------------------
-# 0.95.6 — instalar o driver do celular sem o dono baixar nada à mão
+# 0.95.7 — instalar o driver do celular sem o dono baixar nada à mão
 # ---------------------------------------------------------------------------
 
 # Fontes oficiais, com o que cada uma resolve. `verificar_em` existe porque
@@ -2961,7 +2961,7 @@ DRIVERS_CONHECIDOS: dict[str, dict[str, Any]] = {
             "Faz o `adb` enxergar o aparelho quando o Windows só monta o MTP "
             "(a pasta do celular aparece no Explorer e o `adb devices` fica vazio)."
         ),
-        # 0.95.6 — eu tinha escrito "com o celular desconectado" e isso está
+        # 0.95.7 — eu tinha escrito "com o celular desconectado" e isso está
         # errado: o instalador da Samsung é da época do Kies e foi feito para
         # rodar COM o aparelho plugado (ele reconhece o telefone e instala a
         # interface de depuração). Sem o cabo, ele termina "com sucesso" e não
@@ -2979,7 +2979,7 @@ DRIVERS_CONHECIDOS: dict[str, dict[str, Any]] = {
 def driver_instalado(fabricante: str = "samsung") -> dict[str, Any]:
     """O driver já está no PC? Pergunta ao Windows, sem baixar nada.
 
-    0.95.6 — o dono rodou o `.bat` três vezes e baixaria 33 MB em cada uma. Antes
+    0.95.7 — o dono rodou o `.bat` três vezes e baixaria 33 MB em cada uma. Antes
     de baixar, vale perguntar: se o Windows já tem o ``Samsung Android ADB
     Interface`` funcionando, o problema nunca foi o driver.
     """
@@ -3008,6 +3008,88 @@ def driver_instalado(fabricante: str = "samsung") -> dict[str, Any]:
         "como_sei": "O Windows lista a interface ADB da Samsung." if achou
         else "O Windows não lista interface ADB da Samsung.",
         "dispositivos": linhas[1:],
+    }
+
+
+def diagnostico_do_driver() -> dict[str, Any]:
+    """O que o Windows diz sobre o driver ADB da Samsung — com prova, sem palpite.
+
+    0.95.7 — nasceu de uma contradição na tela do dono: a **primeira** varredura
+    leu o A34 inteiro, e a segunda disse "falta o driver". Driver não se
+    desinstala sozinho, então uma das duas frases estava errada.
+
+    A frase antiga olhava só o *nome* do dispositivo: se o Windows mostrava
+    "USB Composite Device" com VID da Samsung, concluía "falta o driver" — mesmo
+    que a interface **ADB** estivesse ali funcionando. Este diagnóstico pergunta
+    o que importa, em ordem:
+
+    1. existe dispositivo com VID Samsung e "ADB" no nome? → o driver está lá;
+    2. o serviço do `adb` está de pé?
+    3. o mesmo aparelho aparece como MTP **e** como ADB? → é a Depuração USB;
+    4. só MTP, sem ADB → aí sim é driver.
+    """
+    if platform.system() != "Windows":
+        return {"consulta": False, "motivo": "A conferência do driver só existe no Windows."}
+    script = (
+        "$d = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | "
+        "Where-Object { $_.InstanceId -match 'VID_04E8' }; "
+        "if ($d) { $d | ForEach-Object { \"$($_.Status)`t$($_.FriendlyName)\" } } else { 'NENHUM' }"
+    )
+    try:
+        resultado = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"consulta": False, "motivo": f"Não consegui perguntar ao Windows: {exc}"}
+    linhas = [l.strip() for l in (resultado.stdout or "").splitlines() if l.strip()]
+    if not linhas or linhas == ["NENHUM"]:
+        return {
+            "consulta": True,
+            "dispositivos": [],
+            "tem_adb": False,
+            "tem_mtp": False,
+            "veredito": "O Windows não vê nenhum aparelho Samsung na USB agora.",
+        }
+    dispositivos = []
+    for linha in linhas:
+        partes = linha.split("	", 1)
+        dispositivos.append({
+            "status": partes[0] if partes else "",
+            "nome": partes[1] if len(partes) > 1 else "",
+        })
+    nomes = " ".join(item["nome"].lower() for item in dispositivos)
+    tem_adb = "adb" in nomes
+    tem_mtp = "mtp" in nomes or "portátil" in nomes or "portatil" in nomes or "composite" in nomes
+    if tem_adb:
+        veredito = (
+            "O driver **está** instalado: o Windows lista a interface ADB da Samsung. "
+            "Se o `adb` não vê o aparelho, o problema é a autorização na tela "
+            "(desbloquear e tocar em “Permitir”), o modo de conexão, ou outro programa "
+            "segurando a porta — não a instalação do driver."
+        )
+        acao = "nao_instalar"
+    elif tem_mtp:
+        veredito = (
+            "O Windows vê o aparelho só como **MTP** (pasta de arquivos) e **não** lista "
+            "a interface ADB. É o caso em que o driver da Samsung resolve — mas antes "
+            "confira no celular: Opções do desenvolvedor → **Depuração USB** ligada, "
+            "e o aviso “Permitir depuração USB?” aceito com a tela desbloqueada."
+        )
+        acao = "instalar"
+    else:
+        veredito = (
+            "O Windows vê um dispositivo Samsung, mas nenhum nome indica ADB nem MTP. "
+            "Reconecte o cabo e rode de novo antes de instalar qualquer coisa."
+        )
+        acao = "reconectar"
+    return {
+        "consulta": True,
+        "dispositivos": dispositivos,
+        "tem_adb": tem_adb,
+        "tem_mtp": tem_mtp,
+        "veredito": veredito,
+        "acao": acao,
     }
 
 
@@ -3081,7 +3163,7 @@ def driver_do_celular(
     )
     arquivo = str(baixado["arquivo"])
     # Duas etapas, de propósito: `instalar` só MONTA o plano e devolve o token;
-    # quem executa é `executar`. A 0.95.6 chamava só `instalar` e o dono ficava
+    # quem executa é `executar`. A 0.95.7 chamava só `instalar` e o dono ficava
     # com um plano na mão achando que o driver tinha sido instalado.
     plano_instalacao = instalar(
         arquivo=arquivo,

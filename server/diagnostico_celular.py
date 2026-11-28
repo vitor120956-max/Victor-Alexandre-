@@ -40,6 +40,7 @@ resposta é a frase que ensina a chegar lá.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 from datetime import datetime, timezone
@@ -156,10 +157,27 @@ def _agora(agora: datetime | None = None) -> datetime:
     return agora or datetime.now(timezone.utc)
 
 
+def _serial_para_relatorio(serial: str) -> str:
+    """O serial vira um código curto — o suficiente para comparar, inútil para identificar.
+
+    0.95.7 — o dono mandou a tela com `RXCW400ZV3F` sem perceber que aquilo é o
+    identificador único do aparelho dele. Relatório que fica no disco não
+    precisa do número: precisa de *distinguir este aparelho dos outros* e de
+    *reconhecer o mesmo aparelho amanhã*. Um SHA-256 truncado faz as duas coisas.
+
+    Curto de propósito (10 caracteres): colisão é irrelevante para uma lista de
+    aparelhos do dono, e o valor não serve para procurar em nenhum lugar.
+    """
+    texto = (serial or "").strip()
+    if not texto:
+        return ""
+    return "aparelho-" + hashlib.sha256(texto.encode("utf-8")).hexdigest()[:10]
+
+
 def _por_que_nao_apareceu() -> str:
     """O `adb` não viu nada — mas o Windows pode estar vendo. Diz qual é o caso.
 
-    0.95.6 — esta mensagem era uma frase só (“confira o cabo, ligue a Depuração
+    0.95.7 — esta mensagem era uma frase só (“confira o cabo, ligue a Depuração
     USB”), e ela mandou o dono conferir um cabo que estava bom: a pasta “A34”
     aparecia no Explorer com o aparelho conectado. `celular.windows_ve()` já
     sabia separar driver faltando de cabo solto desde a 0.92.x — só não era
@@ -173,7 +191,7 @@ def _por_que_nao_apareceu() -> str:
     except Exception:  # noqa: BLE001 - sonda de USB não pode derrubar o diagnóstico
         sonda = {"consulta": False}
 
-    # 0.95.6 — quando a sonda NÃO roda, a frase antiga mandava conferir cabo e
+    # 0.95.7 — quando a sonda NÃO roda, a frase antiga mandava conferir cabo e
     # Depuração USB: o mesmo palpite de sempre. O dono rodou duas vezes seguidas,
     # a primeira leu o aparelho inteiro e a segunda disse "nenhum Android" — e a
     # resposta dele veio igual, sem citar a única coisa que tinha mudado.
@@ -201,11 +219,37 @@ def _por_que_nao_apareceu() -> str:
                 "Depois disso o aparelho aparece em `adb devices`."
             )
         if celular.sem_driver_samsung(telefones):
+            # 0.95.7 — esta frase acusava o driver só pelo NOME do dispositivo. O
+            # dono leu o A34 inteiro numa varredura e recebeu "falta o driver" na
+            # seguinte — e driver não se desinstala sozinho. Pergunte ao Windows
+            # se a interface ADB existe antes de mandar instalar 33 MB por cima.
+            from . import sistema as _sistema
+
+            prova = _sistema.diagnostico_do_driver()
+            if prova.get("tem_adb"):
+                return (
+                    "O driver **está** instalado — o Windows lista a interface ADB da "
+                    "Samsung. Então o problema não é a instalação: é a autorização no "
+                    "aparelho. Com o cabo conectado e a tela **desbloqueada**, abra "
+                    "Opções do desenvolvedor → Depuração USB, desligue e religue, e "
+                    "aceite “Permitir depuração USB?” (marque “Sempre permitir deste "
+                    "computador”). Se o aviso não aparecer, troque a porta USB: hub e "
+                    "porta frontal costumam não entregar o modo depuração."
+                )
+            if prova.get("consulta"):
+                return (
+                    "O Windows vê um aparelho Samsung na USB, mas com nome genérico "
+                    "(“USB Composite Device” / “MTP”) e **sem a interface ADB** — é o "
+                    "driver da Samsung que falta, e é por isso que o `adb` não o vê. "
+                    "Rode o `instalar-driver-celular.bat` (ou peça no chat), reconecte o "
+                    "cabo e rode de novo. A Depuração USB pode já estar certa."
+                )
             return (
-                "O Windows vê um aparelho Samsung na USB, mas com nome genérico "
-                "(“USB Composite Device” / “MTP”) — é o driver da Samsung que falta, e é "
-                "por isso que o `adb` não o vê. Instale o **Samsung USB Driver for Mobile "
-                "Phones**, reconecte o cabo e rode de novo. A Depuração USB pode já estar certa."
+                "O Windows vê um aparelho Samsung na USB, mas o `adb` não o enxerga — e "
+                "eu **não consegui confirmar** se a interface ADB existe "
+                f"({prova.get('motivo', 'sem resposta do Windows')}). Antes de instalar "
+                "qualquer coisa: com o cabo conectado e a tela desbloqueada, desligue e "
+                "religue a Depuração USB e aceite o aviso “Permitir depuração USB?”."
             )
         if telefones:
             return (
@@ -623,7 +667,7 @@ def analisar(
     janela = ler_janela_em_foco(saidas.get("dumpsys window displays", ""))
     entrada = ler_input_dumpsys(saidas.get("dumpsys input", ""))
     root = (saidas.get("which su", "") or "").strip()
-    # 0.95.6 — “sem resposta” é o que um `which` **bem-sucedido** devolve quando o
+    # 0.95.7 — “sem resposta” é o que um `which` **bem-sucedido** devolve quando o
     # binário não existe (código 1, saída vazia). O `coletar` só guarda a chave
     # quando `codigo != 0 and not saida` for falso; como o `which` não achou nada,
     # a chave ficava de fora e a varredura anunciava “«which su»: sem resposta” —
@@ -890,7 +934,7 @@ def analisar(
             "titulo": "Aplicativos fora da loja do fabricante",
             "itens": [
                 {"rotulo": "Total instalado", "valor": str(len(apps))},
-                # 0.95.6 — aqui saía a lista dos 12 primeiros pacotes, e ela
+                # 0.95.7 — aqui saía a lista dos 12 primeiros pacotes, e ela
                 # aparecia na tela **e no arquivo** que o dono manda para outra
                 # pessoa. O nome do que ele instalou é vida privada; o número
                 # não é. Quem precisa do detalhe vê em Ajustes → Apps.
@@ -1088,20 +1132,20 @@ def analisar(
     if not processos:
         limitacoes.append("A lista de processos não veio no formato esperado nesta versão do Android.")
     if not sensores:
-        # 0.95.6 — a anatomia dizia a mesma coisa com outras palavras e as duas
+        # 0.95.7 — a anatomia dizia a mesma coisa com outras palavras e as duas
         # apareciam juntas no relatório. Uma linha só, e `_limites_sem_repetir`
         # descarta a equivalente no fim.
         limitacoes.append(
             "Sem temperatura de CPU: este Android esconde `/sys/class/thermal` de quem não é root — "
             "o aquecimento fica sem número (a da bateria continua aparecendo)."
         )
-    # 0.95.6 — “memória por app não vem” já é dito pela anatomia; repetir aqui
+    # 0.95.7 — “memória por app não vem” já é dito pela anatomia; repetir aqui
     # só enchia a lista de leituras que não responderam com a mesma ideia.
 
     return {
         "ok": True,
         "alvo": "android",
-        "serial": medido.get("serial", ""),
+        "serial": _serial_para_relatorio(medido.get("serial", "")),
         "titulo": titulo,
         "lido_em": quando.replace(microsecond=0).isoformat(),
         "veredito": veredito,
@@ -1123,7 +1167,7 @@ def diagnosticar(
     """Lê o aparelho e devolve o diagnóstico — sem alterar nada nele."""
     medido = coletar(alvo, rodar=rodar)
     relatorio = analisar(medido, agora=agora)
-    # 0.95.6 — o `--pacote` também vale para o scanner sozinho, e não só para a
+    # 0.95.7 — o `--pacote` também vale para o scanner sozinho, e não só para a
     # varredura completa: é no scanner que aparecem o percentual de memória e o
     # nome do app que mais pesa, que é justamente o que o dono quer mostrar.
     relatorio["_saidas"] = dict(medido.get("saidas", {}))
@@ -1243,7 +1287,7 @@ CAUSAS: tuple[dict[str, Any], ...] = (
 
 # O que sustenta cada causa **no aparelho** (não no relato). Sem isso, a causa é
 # só hipótese — e a resposta diz isso.
-# 0.95.6 — esta tabela estava **morta em três das cinco linhas**, e o efeito era
+# 0.95.7 — esta tabela estava **morta em três das cinco linhas**, e o efeito era
 # o oposto do desenhado: toda suspeita saía “sem medida no aparelho”, mesmo num
 # relatório com 25 leituras boas. Os ids de problema que o `analisar()` cria são
 # `app-nao-responde`, `frame-lento`, `aquecendo`, `memoria-baixa` e
