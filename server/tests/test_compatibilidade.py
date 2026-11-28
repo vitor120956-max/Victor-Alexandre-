@@ -123,7 +123,7 @@ def test_scanner_tem_a_opcao_sistemas(capsys):
 
 
 def test_o_handler_do_driver_executa_de_verdade(monkeypatch):
-    """0.95.9 — o handler da 0.95.2 usava `sistema_mod` sem importar.
+    """0.95.10 — o handler da 0.95.2 usava `sistema_mod` sem importar.
 
     Nenhum teste executava o handler: o teste só lia o schema, e o
     `undefined name` passou por três versões. Aqui ele roda de verdade.

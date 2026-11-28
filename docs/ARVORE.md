@@ -3359,3 +3359,23 @@ o `adbd` do aparelho, então exige `confirmado: true`.
 > .6, agora). O `test_todo_o_registro_de_skills_compila` da 0.95.6 pegou na
 > hora — o teste que nasceu da reincidência fez o trabalho dele.
 
+### 0.95.10 — “mas eu não preciso conectar o cabo” — e não precisava
+
+> O print: **Depuração por Wi-Fi: Ativado**, `192.168.15.22:38625`, e
+> `pc@DESKTOP-CKOQTOI` em **Dispositivos pareados**.
+
+O pareamento **já existia**. Eu tinha escrito, na 0.95.9, que “o pareamento do
+Android 11+ não precisa de cabo” e, no parágrafo seguinte, mandado o caminho do
+`tcpip` — que exige. Pior: `plano_ligar()` tratava “sem cabo” como impossível e
+devolvia `alternativa: depuracao-sem-fio`, como se a outra forma fosse um
+consolo.
+
+Entrou `sem_fio.descobrir()`: `adb mdns services` lista o que o aparelho anuncia
+na rede, e o `adb connect` acontece **sem cabo e sem IP digitado**. O
+`plano_ligar()` passou a reconhecer o caso pareado (`pode: true, sem_cabo: true`),
+e a ação nova é `acao: "descobrir"`.
+
+Detalhe que o teste cobra: serviço anunciado **sem endereço resolvido** é
+descartado — mDNS em rede de visitante às vezes anuncia o nome e não resolve, e
+transformar isso em `adb connect` daria erro confuso em vez da instrução certa.
+

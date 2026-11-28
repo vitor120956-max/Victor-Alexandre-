@@ -1,6 +1,6 @@
 """Depuração sem fio: o celular no `adb` sem cabo nenhum.
 
-Pedido do dono (0.95.9): *“pq q a gente nao faz depuraçao por wifi ne?”*.
+Pedido do dono (0.95.10): *“pq q a gente nao faz depuraçao por wifi ne?”*.
 
 A resposta curta é que dava — e o projeto já sabia que dava, mas só sabia
 *explicar* (o módulo `celular.rede` descrevia as duas formas e dizia “não
@@ -116,12 +116,31 @@ def plano_ligar(*, porta: int = PORTA_TCPIP) -> dict[str, Any]:
     atual = anatomia.aparelhos()
     cabo = [a for a in atual if not _serial_de_rede(a.get("serial", "")) and a.get("estado") == "device"]
     if not cabo:
+        # 0.95.10 — eu tratava "sem cabo" como impossível. É falso: no Android 11+
+        # o aparelho **já pareado** conecta por rede sem cabo em momento nenhum.
+        # A prova estava na tela do dono (pc@DESKTOP-CKOQTOI nos pareados).
+        servicos = _servicos_mdns()
+        if servicos:
+            return {
+                "pode": True,
+                "modo": "pareamento",
+                "sem_cabo": True,
+                "servicos_vistos": servicos,
+                "comando": "adb connect (endereço descoberto por mDNS)",
+                "efeito": (
+                    "O aparelho está na rede e este PC já pareou com ele. Não precisa de "
+                    "cabo: a ação `descobrir` conecta direto."
+                ),
+                "confirmação": "chame com `acao: \"descobrir\"` (não precisa de confirmado)",
+            }
         return {
             "pode": False,
             "motivo": (
                 "O `tcpip` precisa do cabo conectado e autorizado **nesta primeira vez** — "
-                "é ele que muda o `adbd` do aparelho para escutar em rede. Sem o cabo, use "
-                "a Depuração sem fio do Android 11+ (pareamento por código)."
+                "é ele que muda o `adbd` do aparelho para escutar em rede. Sem cabo, o "
+                "caminho é a **Depuração sem fio de Android 11+**: se o celular mostra "
+                "“Dispositivos pareados”, use `acao: \"descobrir\"`; se não, `acao: "
+                "\"parear\"` com o código de seis dígitos."
             ),
             "alternativa": "depuracao-sem-fio",
         }
@@ -153,6 +172,9 @@ def ligar(
         return plano
     if not confirmado:
         return plano
+
+    if plano.get("modo") == "pareamento":
+        return {**plano, "conectado": descobrir(rodar=rodar)}
 
     executor = rodar or (lambda argumentos: anatomia._rodar(argumentos))  # noqa: SLF001
     adb = anatomia._adb()  # noqa: SLF001
@@ -204,6 +226,91 @@ def ligar(
         "serial": f"{alvo}:{porta}",
         "dura": "até o aparelho reiniciar (o `tcpip` volta ao padrão no boot)",
         "reverter": "`adb usb` com o cabo, ou reiniciar o aparelho",
+    }
+
+
+def _servicos_mdns(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> list[dict[str, str]]:
+    """O que o `adb` anuncia na rede (mDNS) — o endereço sem ninguém digitar.
+
+    0.95.10 — nasceu de um erro meu que o dono viu na tela do celular: o
+    aparelho estava **pareado** com o PC (`pc@DESKTOP-CKOQTOI`) e mostrava
+    `192.168.15.22:38625`. Eu tinha escrito "o pareamento exige cabo" e mandado
+    o caminho do `tcpip` — os dois errados. O `adb mdns services` lista o que
+    aparece na rede, e é isso que dispensa o cabo **e** o IP digitado.
+
+    Devolve `[{"nome", "endereco"}]`; endereço vazio quando o serviço anuncia
+    mas não resolve (acontece em rede com mDNS bloqueado).
+    """
+    try:
+        adb = anatomia._adb()  # noqa: SLF001
+    except Exception:  # noqa: BLE001 - sem adb não há o que listar
+        return []
+    executor = rodar or (lambda argumentos: anatomia._rodar(argumentos))  # noqa: SLF001
+    _codigo, saida, _erro = executor([adb, "mdns", "services"])
+    achados: list[dict[str, str]] = []
+    for linha in (saida or "").splitlines():
+        limpo = linha.strip()
+        if not limpo or "List of discovered" in limpo:
+            continue
+        # Formato: "<id> <tipo> <nome>	<endereco>" ou "<nome>	<endereco>"
+        partes = limpo.split("\t")
+        endereco = partes[-1].strip() if len(partes) > 1 else ""
+        nome = partes[0].strip()
+        for marca in ("_adb-tls-connect.", "_adb-tls-pairing.", "_adb._tcp."):
+            if marca in nome:
+                nome = nome.split(marca)[0].strip() or nome
+                break
+        if endereco and not _RE_ENDERECO_QUALQUER.match(endereco):
+            endereco = ""  # não é IP:porta: não dá para conectar com isso
+        achados.append({"nome": nome, "endereco": endereco})
+    return achados
+
+
+_RE_ENDERECO_QUALQUER = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}:\d{2,5}$")
+
+
+def descobrir(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> dict[str, Any]:
+    """Tenta ligar **sem cabo nenhum**: descobre pelo mDNS e conecta.
+
+    É o caminho do Android 11+ que já pareou uma vez (o PC aparece em
+    "Dispositivos pareados" na tela do celular). Não exige cabo nem `tcpip`.
+    """
+    servicos = _servicos_mdns(rodar=rodar)
+    candidatos = [s for s in servicos if s["endereco"]]
+    if not candidatos:
+        return {
+            "ok": False,
+            "motivo": (
+                "Nenhum aparelho apareceu na rede pelo mDNS. Isso pode significar: a "
+                "Depuração por Wi-Fi está desligada no celular, o aparelho está em outra "
+                "rede, ou o roteador bloqueia mDNS (comum em rede de visitante). "
+                "Nesse caso o endereço da tela do celular resolve: Ajustes → Opções do "
+                "desenvolvedor → Depuração por Wi-Fi → **Endereço IP e porta**."
+            ),
+            "servicos_vistos": servicos,
+        }
+    conectados: list[dict[str, Any]] = []
+    for candidato in candidatos:
+        resposta = conectar(endereco=candidato["endereco"], rodar=rodar)
+        conectados.append({"endereco": candidato["endereco"], "nome": candidato["nome"], **resposta})
+        if resposta.get("ok"):
+            return {
+                "ok": True,
+                "como": "mdns",
+                "serial": candidato["endereco"],
+                "nome": candidato["nome"],
+                "sem_cabo": True,
+                "conectados": resposta.get("conectados", []),
+            }
+    return {
+        "ok": False,
+        "motivo": (
+            "Achei o aparelho na rede, mas o `adb connect` não completou. Se ele nunca foi "
+            "pareado com este PC, use `parear` com o código de seis dígitos que o celular "
+            "mostra; se já está pareado (aparece em “Dispositivos pareados”), desligue e "
+            "religue a Depuração por Wi-Fi no aparelho e tente de novo."
+        ),
+        "tentativas": conectados,
     }
 
 
@@ -328,7 +435,8 @@ def explicar() -> str:
         "   • **cai quando o aparelho reinicia** (o modo volta ao padrão no boot).\n"
         "\n"
         "**2. Depuração sem fio** (Android 11+)\n"
-        "   • **não precisa de cabo em momento nenhum**;\n"
+        "   • **não precisa de cabo em momento nenhum** (nem para parear);\n"
+        "   • depois de pareado, o `adb` **acha o endereço sozinho** pela rede (mDNS);\n"
         "   • exige **parear**: o celular mostra um código de seis dígitos e uma porta;\n"
         "   • o código e a porta mudam a cada sessão.\n"
         "\n"

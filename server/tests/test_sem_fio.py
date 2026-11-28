@@ -224,3 +224,90 @@ def test_desconectar_sem_endereco_derruba_todos_da_rede(monkeypatch):
     resposta = sem_fio.desconectar(rodar=rodar)
     assert resposta["ok"] is True
     assert resposta["desconectados"] == ["192.168.0.15:5555"]
+
+
+# ---------------------------------------------------------------------------
+# 0.95.10 — "mas eu nao preciso conectar o cabo"
+# ---------------------------------------------------------------------------
+# A tela do dono: Depuração por Wi-Fi **Ativado**, endereço 192.168.15.22:38625 e
+# `pc@DESKTOP-CKOQTOI` em "Dispositivos pareados". O pareamento já existia. Eu
+# tinha escrito que precisava de cabo — errado.
+
+
+def test_descobrir_usa_o_endereco_que_o_mdns_anunciou(monkeypatch):
+    """Sem cabo, sem IP digitado: o `adb mdns services` dá o endereço."""
+    from server import anatomia
+
+    monkeypatch.setattr(anatomia, "_adb", lambda: "adb")
+    monkeypatch.setattr(
+        sem_fio, "_servicos_mdns",
+        lambda rodar=None: [{"nome": "adb-XXXX", "endereco": "192.168.15.22:38625"}],
+    )
+    monkeypatch.setattr(
+        sem_fio, "conectar",
+        lambda endereco="", rodar=None: {"ok": True, "serial": endereco, "conectados": []},
+    )
+    resposta = sem_fio.descobrir()
+    assert resposta["ok"] is True
+    assert resposta["serial"] == "192.168.15.22:38625"
+    assert resposta["sem_cabo"] is True
+    assert resposta["como"] == "mdns"
+
+
+def test_descobrir_sem_mdns_ensina_onde_ler_o_endereco():
+    """Rede que bloqueia mDNS é comum: a resposta tem de dizer o caminho."""
+    resposta = sem_fio.descobrir()  # sem rede/adb no teste: lista vazia
+    assert resposta["ok"] is False
+    texto = resposta["motivo"].lower()
+    assert "mdns" in texto
+    assert "endereço ip e porta" in texto or "depuração por wi-fi" in texto
+
+
+def test_ligar_com_aparelho_pareado_nao_exige_cabo(monkeypatch):
+    """O caso exato do print: pareado, sem cabo, e o `ligar` dizia “impossível”."""
+    from server import anatomia, celular
+
+    monkeypatch.setattr(celular, "ligado", lambda: True)
+    monkeypatch.setattr(anatomia, "aparelhos", lambda rodar=None: [])
+    monkeypatch.setattr(
+        sem_fio, "_servicos_mdns",
+        lambda rodar=None: [{"nome": "adb-XXXX", "endereco": "192.168.15.22:38625"}],
+    )
+    plano = sem_fio.plano_ligar()
+    assert plano["pode"] is True
+    assert plano["sem_cabo"] is True
+    assert plano["modo"] == "pareamento"
+
+
+def test_mdns_ignora_endereco_que_nao_e_ip_porta(monkeypatch):
+    """Serviço anunciado sem endereço resolvido não pode virar `adb connect`."""
+    from server import anatomia
+
+    monkeypatch.setattr(anatomia, "_adb", lambda: "adb")
+    rodar = _rodar_falso({
+        "mdns": (0, "List of discovered mdns services\nadb-123\t_adb-tls-connect._tcp\t\nadb-456\t_adb-tls-connect._tcp\t192.168.15.22:38625\n", ""),
+    })
+    servicos = sem_fio._servicos_mdns(rodar=rodar)
+    com_endereco = [s for s in servicos if s["endereco"]]
+    assert [s["endereco"] for s in com_endereco] == ["192.168.15.22:38625"]
+
+
+def test_descobrir_acha_o_aparelho_mas_o_connect_falha(monkeypatch):
+    """Achou na rede e não conectou: a frase tem de citar o pareamento como saída."""
+    from server import anatomia
+
+    monkeypatch.setattr(anatomia, "_adb", lambda: "adb")
+    monkeypatch.setattr(
+        sem_fio, "_servicos_mdns",
+        lambda rodar=None: [{"nome": "adb-XXXX", "endereco": "192.168.15.22:38625"}],
+    )
+    monkeypatch.setattr(
+        sem_fio, "conectar",
+        lambda endereco="", rodar=None: {"ok": False, "motivo": "Connection refused"},
+    )
+    resposta = sem_fio.descobrir()
+    assert resposta["ok"] is False
+    texto = resposta["motivo"].lower()
+    assert "parear" in texto
+    assert "dispositivos pareados" in texto
+    assert resposta["tentativas"], "tem de registrar o que tentou, não só dizer que falhou"

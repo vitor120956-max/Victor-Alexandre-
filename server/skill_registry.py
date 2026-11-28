@@ -1319,9 +1319,11 @@ class SistemaInstalarInput(BaseModel):
 
 class CelularSemFioInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    acao: Literal["estado", "ligar", "parear", "conectar", "desconectar", "explicar"] = Field(
+    acao: Literal[
+        "estado", "descobrir", "ligar", "parear", "conectar", "desconectar", "explicar"
+    ] = Field(
         default="estado", title="Ação",
-        json_schema_extra={"description": "estado (retrato), ligar (tcpip, cabo uma vez), parear (Android 11+), conectar, desconectar, explicar."},
+        json_schema_extra={"description": "estado (retrato), descobrir (acha na rede e conecta, sem cabo), ligar (tcpip, cabo uma vez), parear (Android 11+), conectar, desconectar, explicar."},
     )
     ip: str = Field(default="", max_length=60, title="IP do aparelho",
                     json_schema_extra={"description": "IP que o celular mostra. Sem ele, ligar e conectar param e pedem."})
@@ -2321,7 +2323,7 @@ class CelularFecharAppInput(BaseModel):
     @field_validator("pacote")
     @classmethod
     def _so_nome_de_pacote(cls, valor: str) -> str:
-        """Recusa a frase inteira — 0.95.9.
+        """Recusa a frase inteira — 0.95.10.
 
         O dono pediu “vai chover amanhã?” e recebeu a recusa desta skill: o
         modelo escolheu a ferramenta errada e o texto foi como `pacote`. A
@@ -5237,6 +5239,8 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
                 return {"texto": sem_fio_mod.explicar()}
             if acao == "estado":
                 return sem_fio_mod.estado()
+            if acao == "descobrir":
+                return sem_fio_mod.descobrir()
             if acao == "ligar":
                 return sem_fio_mod.ligar(porta=data.porta, confirmado=data.confirmado, ip=data.ip)
             if acao == "parear":
