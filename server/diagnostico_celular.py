@@ -157,10 +157,45 @@ def _agora(agora: datetime | None = None) -> datetime:
     return agora or datetime.now(timezone.utc)
 
 
+def explicar_sumico_do_aparelho() -> str:
+    """Por que o mesmo celular aparece e some da varredura, sem ninguém mexer em nada.
+
+    0.95.8 — a tela do dono tem uma sequência que parecia impossível: a varredura
+    1 leu o A34 inteiro; a 4 não viu nada no cabo. Driver não se desinstala
+    sozinho, e o mesmo PC continuou lá.
+
+    Há uma explicação que fecha tudo e que o `adb devices` **não** deixa óbvia:
+    o aparelho pode estar conectado **por rede** (depuração sem fio do Android
+    11+). Nesse caso ele só aparece no `adb` enquanto a conexão sem fio durar —
+    muitas vezes até o aparelho trocar de tela, dormir ou sair do Wi-Fi.
+
+    Esta função não chuta: pergunta ao `adb` e, se houver aparelho em rede,
+    devolve o texto que explica. Se não houver, devolve vazio e o chamador segue
+    com o diagnóstico do cabo.
+    """
+    try:
+        em_rede = anatomia.por_rede()
+    except Exception:  # noqa: BLE001 - sonda de rede não pode derrubar o scanner
+        return ""
+    if not em_rede:
+        return ""
+    modelos = sorted({a.get("model", "") for a in em_rede if a.get("model")})
+    quem = f" ({', '.join(modelos)})" if modelos else ""
+    return (
+        f"Existe **{len(em_rede)} aparelho(s) ligado(s) por rede** no `adb` agora{quem}. "
+        "Isso explica a diferença entre uma varredura que leu tudo e outra que não viu "
+        "nada no cabo: quando o aparelho está pela **Depuração sem fio**, ele aparece no "
+        "`adb` enquanto aquela conexão durar — e desaparece quando ela cai (tela "
+        "bloqueada, Wi-Fi trocado, aparelho dormindo), sem que o driver mude. "
+        "Para o cabo voltar: no celular, Opções do desenvolvedor → **Depuração sem fio** "
+        "desligue; ela e a Depuração USB brigam pela mesma interface."
+    )
+
+
 def _serial_para_relatorio(serial: str) -> str:
     """O serial vira um código curto — o suficiente para comparar, inútil para identificar.
 
-    0.95.7 — o dono mandou a tela com `RXCW400ZV3F` sem perceber que aquilo é o
+    0.95.8 — o dono mandou a tela com `RXCW400ZV3F` sem perceber que aquilo é o
     identificador único do aparelho dele. Relatório que fica no disco não
     precisa do número: precisa de *distinguir este aparelho dos outros* e de
     *reconhecer o mesmo aparelho amanhã*. Um SHA-256 truncado faz as duas coisas.
@@ -177,7 +212,7 @@ def _serial_para_relatorio(serial: str) -> str:
 def _por_que_nao_apareceu() -> str:
     """O `adb` não viu nada — mas o Windows pode estar vendo. Diz qual é o caso.
 
-    0.95.7 — esta mensagem era uma frase só (“confira o cabo, ligue a Depuração
+    0.95.8 — esta mensagem era uma frase só (“confira o cabo, ligue a Depuração
     USB”), e ela mandou o dono conferir um cabo que estava bom: a pasta “A34”
     aparecia no Explorer com o aparelho conectado. `celular.windows_ve()` já
     sabia separar driver faltando de cabo solto desde a 0.92.x — só não era
@@ -186,12 +221,20 @@ def _por_que_nao_apareceu() -> str:
     A ordem importa: primeiro o que o Windows vê (é o dado mais barato e o mais
     decisivo), e só depois as hipóteses genéricas.
     """
+    # 0.95.8 — a PRIMEIRA pergunta é a mais barata e a mais decisiva: ele está
+    # na rede? O `adb devices` soma cabo e rede na mesma lista, e um aparelho em
+    # Depuração sem fio aparece e some sem que driver nenhum mude. Perguntar
+    # isso depois da sonda do Windows foi o que escondeu a resposta do dono.
+    por_rede = explicar_sumico_do_aparelho()
+    if por_rede:
+        return por_rede
+
     try:
         sonda = celular.windows_ve()
     except Exception:  # noqa: BLE001 - sonda de USB não pode derrubar o diagnóstico
         sonda = {"consulta": False}
 
-    # 0.95.7 — quando a sonda NÃO roda, a frase antiga mandava conferir cabo e
+    # 0.95.8 — quando a sonda NÃO roda, a frase antiga mandava conferir cabo e
     # Depuração USB: o mesmo palpite de sempre. O dono rodou duas vezes seguidas,
     # a primeira leu o aparelho inteiro e a segunda disse "nenhum Android" — e a
     # resposta dele veio igual, sem citar a única coisa que tinha mudado.
@@ -219,7 +262,7 @@ def _por_que_nao_apareceu() -> str:
                 "Depois disso o aparelho aparece em `adb devices`."
             )
         if celular.sem_driver_samsung(telefones):
-            # 0.95.7 — esta frase acusava o driver só pelo NOME do dispositivo. O
+            # 0.95.8 — esta frase acusava o driver só pelo NOME do dispositivo. O
             # dono leu o A34 inteiro numa varredura e recebeu "falta o driver" na
             # seguinte — e driver não se desinstala sozinho. Pergunte ao Windows
             # se a interface ADB existe antes de mandar instalar 33 MB por cima.
@@ -237,12 +280,39 @@ def _por_que_nao_apareceu() -> str:
                     "porta frontal costumam não entregar o modo depuração."
                 )
             if prova.get("consulta"):
+                # 0.95.8 — antes de mandar instalar, pergunte se o driver já está no
+                # PC. Ele já leu este aparelho inteiro uma vez, então provavelmente
+                # está: aí o problema é o APARELHO não oferecer ADB, e instalar de
+                # novo não muda nada.
+                no_pc = _sistema.driver_no_pc()
+                if no_pc.get("instalado"):
+                    return (
+                        "O driver da Samsung **já está instalado neste PC** — o Windows "
+                        "tem o pacote dele no repositório. O que falta é o **aparelho** "
+                        "oferecer a depuração. Faça nesta ordem, com o cabo conectado: "
+                        "(1) desbloqueie a tela; (2) Ajustes → Opções do desenvolvedor → "
+                        "**Depuração USB**, desligue e religue; (3) aceite “Permitir "
+                        "depuração USB?” e marque “Sempre permitir deste computador”; "
+                        "(4) confira o modo USB na notificação do Android: tem de estar em "
+                        "**Transferência de arquivos (MTP)** ou “Depuração”, nunca em "
+                        "“Só carregar”; (5) se nada mudar, troque a porta USB — hub e "
+                        "porta frontal não entregam o modo depuração. Instalar o driver de "
+                        "novo **não** resolve este caso."
+                    )
+                if no_pc.get("consulta"):
+                    return (
+                        "O Windows vê um aparelho Samsung na USB, mas com nome genérico "
+                        "(“USB Composite Device” / “MTP”), **sem a interface ADB** e **sem "
+                        "o driver da Samsung** no repositório dele — é exatamente o caso "
+                        "em que instalar resolve. Rode o `instalar-driver-celular.bat` (ou "
+                        "peça no chat), reconecte o cabo e rode de novo."
+                    )
                 return (
-                    "O Windows vê um aparelho Samsung na USB, mas com nome genérico "
-                    "(“USB Composite Device” / “MTP”) e **sem a interface ADB** — é o "
-                    "driver da Samsung que falta, e é por isso que o `adb` não o vê. "
-                    "Rode o `instalar-driver-celular.bat` (ou peça no chat), reconecte o "
-                    "cabo e rode de novo. A Depuração USB pode já estar certa."
+                    "O Windows vê um aparelho Samsung na USB, mas com nome genérico e "
+                    "**sem a interface ADB**. Antes de instalar 33 MB, confira no aparelho "
+                    "(tela desbloqueada, com o cabo conectado): Depuração USB ligada — "
+                    "desligue e religue — e aceite “Permitir depuração USB?”. Se o aviso "
+                    "não aparecer, aí sim rode o `instalar-driver-celular.bat`."
                 )
             return (
                 "O Windows vê um aparelho Samsung na USB, mas o `adb` não o enxerga — e "
@@ -667,7 +737,7 @@ def analisar(
     janela = ler_janela_em_foco(saidas.get("dumpsys window displays", ""))
     entrada = ler_input_dumpsys(saidas.get("dumpsys input", ""))
     root = (saidas.get("which su", "") or "").strip()
-    # 0.95.7 — “sem resposta” é o que um `which` **bem-sucedido** devolve quando o
+    # 0.95.8 — “sem resposta” é o que um `which` **bem-sucedido** devolve quando o
     # binário não existe (código 1, saída vazia). O `coletar` só guarda a chave
     # quando `codigo != 0 and not saida` for falso; como o `which` não achou nada,
     # a chave ficava de fora e a varredura anunciava “«which su»: sem resposta” —
@@ -934,7 +1004,7 @@ def analisar(
             "titulo": "Aplicativos fora da loja do fabricante",
             "itens": [
                 {"rotulo": "Total instalado", "valor": str(len(apps))},
-                # 0.95.7 — aqui saía a lista dos 12 primeiros pacotes, e ela
+                # 0.95.8 — aqui saía a lista dos 12 primeiros pacotes, e ela
                 # aparecia na tela **e no arquivo** que o dono manda para outra
                 # pessoa. O nome do que ele instalou é vida privada; o número
                 # não é. Quem precisa do detalhe vê em Ajustes → Apps.
@@ -1132,14 +1202,14 @@ def analisar(
     if not processos:
         limitacoes.append("A lista de processos não veio no formato esperado nesta versão do Android.")
     if not sensores:
-        # 0.95.7 — a anatomia dizia a mesma coisa com outras palavras e as duas
+        # 0.95.8 — a anatomia dizia a mesma coisa com outras palavras e as duas
         # apareciam juntas no relatório. Uma linha só, e `_limites_sem_repetir`
         # descarta a equivalente no fim.
         limitacoes.append(
             "Sem temperatura de CPU: este Android esconde `/sys/class/thermal` de quem não é root — "
             "o aquecimento fica sem número (a da bateria continua aparecendo)."
         )
-    # 0.95.7 — “memória por app não vem” já é dito pela anatomia; repetir aqui
+    # 0.95.8 — “memória por app não vem” já é dito pela anatomia; repetir aqui
     # só enchia a lista de leituras que não responderam com a mesma ideia.
 
     return {
@@ -1167,7 +1237,7 @@ def diagnosticar(
     """Lê o aparelho e devolve o diagnóstico — sem alterar nada nele."""
     medido = coletar(alvo, rodar=rodar)
     relatorio = analisar(medido, agora=agora)
-    # 0.95.7 — o `--pacote` também vale para o scanner sozinho, e não só para a
+    # 0.95.8 — o `--pacote` também vale para o scanner sozinho, e não só para a
     # varredura completa: é no scanner que aparecem o percentual de memória e o
     # nome do app que mais pesa, que é justamente o que o dono quer mostrar.
     relatorio["_saidas"] = dict(medido.get("saidas", {}))
@@ -1287,7 +1357,7 @@ CAUSAS: tuple[dict[str, Any], ...] = (
 
 # O que sustenta cada causa **no aparelho** (não no relato). Sem isso, a causa é
 # só hipótese — e a resposta diz isso.
-# 0.95.7 — esta tabela estava **morta em três das cinco linhas**, e o efeito era
+# 0.95.8 — esta tabela estava **morta em três das cinco linhas**, e o efeito era
 # o oposto do desenhado: toda suspeita saía “sem medida no aparelho”, mesmo num
 # relatório com 25 leituras boas. Os ids de problema que o `analisar()` cria são
 # `app-nao-responde`, `frame-lento`, `aquecendo`, `memoria-baixa` e

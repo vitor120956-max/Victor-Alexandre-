@@ -3310,3 +3310,28 @@ Junto, uma correção de privacidade que a própria tela do dono revelou: ele ma
 `aparelho-a76ffcbb1f` — SHA-256 truncado, estável para comparar, inútil para
 identificar.
 
+### 0.95.8 — não é o driver: `adb devices` soma cabo e rede
+
+> A varredura 4 diz *“o Windows vê MTP e **não vê** a interface ADB — é o driver”*.
+> A varredura 5 do mesmo aparelho, no mesmo PC, **leu tudo**.
+
+A contradição se resolveu com uma pergunta que faltava, e ela tem duas partes.
+
+**Parte 1 — “não vejo ADB” tem duas causas, e a ação é oposta.** O driver não estar
+no PC (instalar resolve) é diferente de o **aparelho** não oferecer ADB — Depuração
+USB desligada ou modo USB em “só carregar” (instalar 33 MB por cima não muda
+nada). `sistema.driver_no_pc()` pergunta ao Windows pelo `pnputil /enum-drivers`
+**sem precisar do celular conectado**: se o pacote da Samsung está no repositório,
+a frase manda desbloquear a tela, religar a Depuração USB, conferir o modo USB e
+trocar de porta — e diz, com todas as letras, que instalar de novo não resolve.
+
+**Parte 2 — e a mais provável no caso dele: pode estar na rede.** O `adb devices`
+não distingue cabo de rede; o serial de um aparelho em Depuração sem fio é
+`IP:porta`. `anatomia.por_rede()` separa os dois pelo formato. Isso explica a
+sequência inteira: uma varredura leu tudo (pela rede), a seguinte não viu nada no
+cabo, e o driver nunca mudou.
+
+A ordem virou parte do contrato: a pergunta de rede é a **primeira**, porque é a
+mais barata e a mais decisiva — no primeiro código ela vinha depois da sonda do
+Windows, e o retorno antecipado de “não consegui perguntar” pulava a checagem.
+

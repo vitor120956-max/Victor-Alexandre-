@@ -487,6 +487,38 @@ def _adb() -> str:
     return caminho
 
 
+def por_rede(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> list[dict[str, str]]:
+    """Aparelhos ligados **sem cabo** — `adb connect` da depuração sem fio.
+
+    0.95.8 — esta é a pergunta que explica uma contradição inteira. A varredura
+    do dono leu o A34 completo uma vez e depois passou a ver só MTP no cabo. Um
+    aparelho que aparece e some do `adb devices` sem ninguém mexer no driver, e
+    que continua lendo por completo, tem **outro caminho** de conexão.
+
+    O `adb devices` não distingue cabo de rede: o serial de um aparelho em rede é
+    `IP:porta` (ex.: `192.168.0.15:37041`). É isso que esta função separa.
+    """
+    if not celular.ligado():
+        return []
+    try:
+        caminho = _adb()
+    except AnatomiaError:
+        return []
+    executor = rodar or (lambda argumentos: _rodar(argumentos))
+    codigo, saida, erro = executor([caminho, "devices", "-l"])
+    if codigo != 0 and not saida:
+        raise AnatomiaError(f"O adb não respondeu: {_cortar(erro, 400)}")
+    # O serial em rede tem a forma host:porta, e o `-l` acrescenta `transport_id`.
+    # Separar pelo formato evita depender do nome do adaptador de rede.
+    em_rede = []
+    for aparelho in celular.parsear_dispositivos(saida):
+        serial = aparelho.get("serial", "")
+        host = serial.rsplit(":", 1)[0]
+        if ":" in serial and host and not serial.startswith("emulator"):
+            em_rede.append(aparelho)
+    return em_rede
+
+
 def aparelhos(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> list[dict[str, str]]:
     """Quem está na USB agora. Sem a variável ligada, devolve lista vazia."""
     if not celular.ligado():
@@ -509,7 +541,7 @@ def _propriedades(saida: str) -> dict[str, str]:
         if not linha.startswith("["):
             continue
         if not linha.endswith("]"):
-            # 0.95.7 — linha cortada no meio (o `_cortar` de 60 KB pode cair
+            # 0.95.8 — linha cortada no meio (o `_cortar` de 60 KB pode cair
             # dentro do valor). `rsplit` não acha o `]` final e devolve o resto
             # **truncado como se fosse o valor inteiro**: o relatório do dono
             # saiu com “SM-A346M” quando o modelo é “SM-A346M…” — e teria saído
@@ -710,7 +742,7 @@ def ler_android(
             [
                 _item("Total instalado", total_apps or "não respondeu"),
                 _item("Fora da loja (terceiros)", len(apps) or "0"),
-                # 0.95.7 — nome de app instalado é vida privada; a contagem
+                # 0.95.8 — nome de app instalado é vida privada; a contagem
                 # basta para o diagnóstico e é o que o dono manda no arquivo.
                 _item("Onde ver quais", "Ajustes → Apps (ordene por tamanho)"),
             ],
