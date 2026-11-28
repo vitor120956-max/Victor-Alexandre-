@@ -1,6 +1,6 @@
 """Programas de fora que o dono mandou adicionar — com o veredito desta máquina.
 
-Pedido (0.95.10): *“adicione mickey.hypedeveloper.com, BaaRai/ARTEX,
+Pedido (0.95.11): *“adicione mickey.hypedeveloper.com, BaaRai/ARTEX,
 DevComputaria/ARTEX e jiwoochris/artex-global”*.
 
 Nenhum dos quatro é uma skill do JARVIS, então não entram no catálogo de

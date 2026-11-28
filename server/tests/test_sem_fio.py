@@ -6,8 +6,6 @@ conectar no aparelho errado da casa.
 """
 from __future__ import annotations
 
-import pytest
-
 from server import sem_fio
 
 
@@ -227,7 +225,7 @@ def test_desconectar_sem_endereco_derruba_todos_da_rede(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# 0.95.10 — "mas eu nao preciso conectar o cabo"
+# 0.95.11 — "mas eu nao preciso conectar o cabo"
 # ---------------------------------------------------------------------------
 # A tela do dono: Depuração por Wi-Fi **Ativado**, endereço 192.168.15.22:38625 e
 # `pc@DESKTOP-CKOQTOI` em "Dispositivos pareados". O pareamento já existia. Eu
@@ -311,3 +309,42 @@ def test_descobrir_acha_o_aparelho_mas_o_connect_falha(monkeypatch):
     assert "parear" in texto
     assert "dispositivos pareados" in texto
     assert resposta["tentativas"], "tem de registrar o que tentou, não só dizer que falhou"
+
+
+# ---------------------------------------------------------------------------
+# 0.95.11 — "o roteador bloqueia todos?"
+# ---------------------------------------------------------------------------
+
+
+def test_mdns_funciona_quando_o_adb_confirma(monkeypatch):
+    from server import anatomia
+
+    monkeypatch.setattr(anatomia, "_adb", lambda: "adb")
+    rodar = _rodar_falso({"mdns": (0, "mdns daemon version [Openscreen discovery 0.0.0]", "")})
+    resultado = sem_fio.mdns_funciona(rodar=rodar)
+    assert resultado["funciona"] is True
+
+
+def test_mdns_bloqueado_da_as_tres_causas_em_ordem(monkeypatch):
+    """Firewall, isolamento de clientes ou rede de visitante — nesta ordem."""
+    from server import anatomia
+
+    monkeypatch.setattr(anatomia, "_adb", lambda: "adb")
+    rodar = _rodar_falso({"mdns": (1, "", "mdns check failed")})
+    resultado = sem_fio.mdns_funciona(rodar=rodar)
+    assert resultado["funciona"] is False
+    texto = resultado["o_que_fazer"].lower()
+    assert "firewall" in texto
+    assert "isolamento de clientes" in texto
+    assert "visitante" in texto
+
+
+def test_adb_antigo_sem_mdns_check_nao_acusa_o_roteador(monkeypatch):
+    """`mdns check` só existe em platform-tools novo: não é culpa da rede."""
+    from server import anatomia
+
+    monkeypatch.setattr(anatomia, "_adb", lambda: "adb")
+    rodar = _rodar_falso({"mdns": (1, "", "Unknown command: mdns")})
+    resultado = sem_fio.mdns_funciona(rodar=rodar)
+    assert resultado["funciona"] is None
+    assert "antigo" in resultado["motivo"].lower()

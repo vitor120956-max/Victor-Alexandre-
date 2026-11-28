@@ -100,8 +100,8 @@ def test_em_texto_e_legivel():
 
 
 def test_todo_o_registro_de_skills_compila():
-    """0.95.10 — eu esqueci a vírgula no fim de um `SkillDefinition` **três vezes**
-    (0.95.2, 0.95.10 e agora). O arquivo não compila e nada mais roda.
+    """0.95.11 — eu esqueci a vírgula no fim de um `SkillDefinition` **três vezes**
+    (0.95.2, 0.95.11 e agora). O arquivo não compila e nada mais roda.
 
     Este teste compila o arquivo como texto antes de importar: se a vírgula
     faltar de novo, a falha aparece aqui com o número da linha, e não num

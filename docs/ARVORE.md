@@ -3379,3 +3379,30 @@ Detalhe que o teste cobra: serviço anunciado **sem endereço resolvido** é
 descartado — mDNS em rede de visitante às vezes anuncia o nome e não resolve, e
 transformar isso em `adb connect` daria erro confuso em vez da instrução certa.
 
+## 0.95.11 — o roteador não bloqueia todo mundo, e a senha dele não é o caminho
+
+A pergunta foi direta: *“o roteador bloquea todos? e se eu pegar o usuario e senha
+no roteador e passar ate para o caso de eu pedir para q ele melhore minha internet
+ou verificar dispositivos indesejaveis”*. Duas respostas, e as duas são de máquina,
+não de opinião.
+
+`sem_fio.mdns_funciona()` roda `adb mdns check` antes de dizer qualquer coisa. Se o
+mDNS não funciona, ele nomeia as três causas na ordem em que acontecem em casa —
+firewall do Windows na porta 5353/UDP (e o detalhe que pega todo mundo: rede
+**pública** no Windows bloqueia, rede privada libera), isolamento de clientes do
+roteador, rede de visitante — e devolve o caminho que sempre funciona: ler o
+endereço na tela do celular e conectar por ele. Se o `adb` é antigo e nem tem o
+subcomando, devolve `None`: ferramenta velha não é prova de rede bloqueada.
+
+`casa.py` responde a segunda metade: **dispositivos indesejáveis se veem sem
+senha**. `avaliar()` lê a tabela ARP, traduz o OUI em fabricante, chuta o tipo pelo
+nome de host e cruza com os aparelhos que o dono declara seus. O contrato do teste
+é o que importa: MAC com bit de local-admin (celular com privacidade de Wi-Fi) **não**
+é intruso; sem lista de conhecidos o módulo diz que não dá para afirmar, em vez de
+acusar. E `sobre_a_senha()` escreve a arquitetura em vez de guardar a senha: `.env`
+é texto puro, todas as skills leem e o arquivo vai para o pendrive de backup — por
+isso credencial de roteador não entra ali. O que a senha compraria (ver aparelho
+desligado, trocar canal, bloquear) está listado junto do que não compraria.
+
+Entraram `casa.rede` (skill 363) e três testes de mDNS. Suíte: **4409 passed**, com
+as mesmas 6 falhas de ambiente.

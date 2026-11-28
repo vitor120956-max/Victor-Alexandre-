@@ -1,6 +1,6 @@
 """Instalação do JARVIS em outras distribuições Linux — e onde ele não roda.
 
-Pedido do dono (0.95.10): o JARVIS precisa saber se instalar no Lindows, Parrot,
+Pedido do dono (0.95.11): o JARVIS precisa saber se instalar no Lindows, Parrot,
 TempleOS, Astra, Red Star, Whonix, NeoKylin e "Windows Gaming Edition".
 
 A regra que este módulo obedece é a mesma do resto do projeto: **não inventar**.
@@ -322,7 +322,7 @@ def _versao_python() -> tuple[int, int, int] | None:
 def medir() -> dict[str, Any]:
     """O que esta máquina tem — medido, não suposto.
 
-    0.95.10 — é o que separa “o JARVIS diz que roda” de “o JARVIS diz que roda
+    0.95.11 — é o que separa “o JARVIS diz que roda” de “o JARVIS diz que roda
     **aqui**”. As três perguntas que decidem: tem Python 3.9+, tem `pip`, tem
     `adb` (ou pode baixar).
     """

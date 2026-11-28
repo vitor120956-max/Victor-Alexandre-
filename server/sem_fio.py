@@ -1,6 +1,6 @@
 """Depuração sem fio: o celular no `adb` sem cabo nenhum.
 
-Pedido do dono (0.95.10): *“pq q a gente nao faz depuraçao por wifi ne?”*.
+Pedido do dono (0.95.11): *“pq q a gente nao faz depuraçao por wifi ne?”*.
 
 A resposta curta é que dava — e o projeto já sabia que dava, mas só sabia
 *explicar* (o módulo `celular.rede` descrevia as duas formas e dizia “não
@@ -116,7 +116,7 @@ def plano_ligar(*, porta: int = PORTA_TCPIP) -> dict[str, Any]:
     atual = anatomia.aparelhos()
     cabo = [a for a in atual if not _serial_de_rede(a.get("serial", "")) and a.get("estado") == "device"]
     if not cabo:
-        # 0.95.10 — eu tratava "sem cabo" como impossível. É falso: no Android 11+
+        # 0.95.11 — eu tratava "sem cabo" como impossível. É falso: no Android 11+
         # o aparelho **já pareado** conecta por rede sem cabo em momento nenhum.
         # A prova estava na tela do dono (pc@DESKTOP-CKOQTOI nos pareados).
         servicos = _servicos_mdns()
@@ -232,7 +232,7 @@ def ligar(
 def _servicos_mdns(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> list[dict[str, str]]:
     """O que o `adb` anuncia na rede (mDNS) — o endereço sem ninguém digitar.
 
-    0.95.10 — nasceu de um erro meu que o dono viu na tela do celular: o
+    0.95.11 — nasceu de um erro meu que o dono viu na tela do celular: o
     aparelho estava **pareado** com o PC (`pc@DESKTOP-CKOQTOI`) e mostrava
     `192.168.15.22:38625`. Eu tinha escrito "o pareamento exige cabo" e mandado
     o caminho do `tcpip` — os dois errados. O `adb mdns services` lista o que
@@ -269,6 +269,51 @@ def _servicos_mdns(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None 
 _RE_ENDERECO_QUALQUER = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}:\d{2,5}$")
 
 
+def mdns_funciona(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> dict[str, Any]:
+    """O mDNS deste PC está de pé? Testa em vez de supor.
+
+    0.95.11 — o dono perguntou *“o roteador bloqueia todos?”*. Depende, e a
+    resposta honesta é **medida**: o `adb` tem um teste próprio (`mdns check`)
+    que diz se a descoberta funciona nesta máquina.
+
+    Três coisas diferentes atrapalham o mDNS, e elas não se resolvem do mesmo
+    jeito:
+
+    1. **Firewall do Windows** bloqueando a porta 5353 (UDP) — o mais comum;
+    2. **isolamento de clientes** no roteador (Wi-Fi de visitante) — o celular
+       e o PC estão na mesma rede e não se enxergam;
+    3. **app do roteador** (as operadoras escondem isso atrás de nomes como
+       “Modo de privacidade”) — não é IP que resolve.
+    """
+    try:
+        adb = anatomia._adb()  # noqa: SLF001
+    except Exception as exc:  # noqa: BLE001
+        return {"funciona": None, "motivo": f"Sem o `adb` para testar: {exc}"}
+    executor = rodar or (lambda argumentos: anatomia._rodar(argumentos))  # noqa: SLF001
+    codigo, saida, erro = executor([adb, "mdns", "check"])
+    texto = ((saida or "") + (erro or "")).strip()
+    if "mdns daemon version" in texto.lower() or "openscreen" in texto.lower():
+        return {"funciona": True, "saida": texto[:300], "o_que_fazer": ""}
+    # O adb antigo não tem o subcomando `mdns check`: aviso em vez de acusar.
+    if "unknown command" in texto.lower() or "unrecognized" in texto.lower():
+        return {
+            "funciona": None,
+            "motivo": "O `adb` instalado é antigo e não sabe testar mDNS (falta o `mdns check`).",
+            "o_que_fazer": "Atualize o platform-tools pela skill `celular.preparar`.",
+        }
+    return {
+        "funciona": False,
+        "saida": texto[:300],
+        "o_que_fazer": (
+            "O mDNS não respondeu. Na ordem: (1) no Windows, permita o `adb` na rede "
+            "privada (Firewall → Permitir um aplicativo) e confirme que a rede está "
+            "marcada como **privada**, não pública; (2) no roteador, procure "
+            "“isolamento de clientes”/“AP isolation” e desligue; (3) se o celular "
+            "estiver em Wi-Fi de visitante, mova para a rede principal."
+        ),
+    }
+
+
 def descobrir(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> dict[str, Any]:
     """Tenta ligar **sem cabo nenhum**: descobre pelo mDNS e conecta.
 
@@ -278,8 +323,10 @@ def descobrir(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = Non
     servicos = _servicos_mdns(rodar=rodar)
     candidatos = [s for s in servicos if s["endereco"]]
     if not candidatos:
+        teste = mdns_funciona(rodar=rodar)
         return {
             "ok": False,
+            "mdns": teste,
             "motivo": (
                 "Nenhum aparelho apareceu na rede pelo mDNS. Isso pode significar: a "
                 "Depuração por Wi-Fi está desligada no celular, o aparelho está em outra "

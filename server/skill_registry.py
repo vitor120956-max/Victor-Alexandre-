@@ -29,6 +29,7 @@ from .agency import (
 from . import compatibilidade as compatibilidade_mod
 from . import ferramentas_fora as fora_mod
 from . import sem_fio as sem_fio_mod
+from . import casa as casa_mod
 from . import sistema as sistema_mod
 from . import acoes as acoes_mod
 from . import agenda as agenda_local
@@ -1317,6 +1318,17 @@ class SistemaInstalarInput(BaseModel):
     autorizacao: str = Field(default="", max_length=200, title="Token de host")
 
 
+class CasaRedeInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    conhecidos: str = Field(
+        default="", max_length=1_000, title="Aparelhos seus",
+        json_schema_extra={"description": "MACs ou IPs separados por vírgula. Quem não estiver aqui é sinalizado."},
+    )
+    varrer: bool = Field(default=True, title="Varrer agora")
+    modo: Literal["lite", "full", "ultra"] = Field(default="full", title="Nível")
+    autorizacao: str = Field(default="", max_length=200, title="Token de host")
+
+
 class CelularSemFioInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     acao: Literal[
@@ -2323,7 +2335,7 @@ class CelularFecharAppInput(BaseModel):
     @field_validator("pacote")
     @classmethod
     def _so_nome_de_pacote(cls, valor: str) -> str:
-        """Recusa a frase inteira — 0.95.10.
+        """Recusa a frase inteira — 0.95.11.
 
         O dono pediu “vai chover amanhã?” e recebeu a recusa desta skill: o
         modelo escolheu a ferramenta errada e o texto foi como `pacote`. A
@@ -5231,6 +5243,11 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         except SistemaError as exc:
             raise SkillError(str(exc)) from exc
 
+    def casa_rede_handler(data: BaseModel, _dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, CasaRedeInput)
+        conhecidos = [p.strip() for p in data.conhecidos.replace(";", ",").split(",") if p.strip()]
+        return casa_mod.avaliar(conhecidos=conhecidos, varrer=data.varrer)
+
     def celular_sem_fio_handler(data: BaseModel, _dry_run: bool) -> dict[str, Any]:
         assert isinstance(data, CelularSemFioInput)
         acao = data.acao
@@ -6520,6 +6537,7 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         SkillDefinition("celular.eventos", "O que passou na USB (histórico do Windows)", "Lê o log de eventos do Windows (canal System, sem precisar de administrador) e mostra o que o sistema registrou de USB/PnP nos últimos minutos — inclusive um aparelho que apareceu por menos de um segundo, que a vigia de 2 s pode não pegar. Diz se algum evento cita Samsung, VID_04E8 ou Android, e o que isso significa: com mau contato no conector, o aparelho pisca e some.", "Celular", CelularEventosInput, celular_eventos_handler, timeout_seconds=60),
         SkillDefinition("celular.rede", "Dispositivos na rede local e no Wi-Fi (celular sem cabo)", "Se o aparelho está conectado no Wi-Fi de casa, responde se dá para entrar nele e acessar pela rede sem cabo: varre a rede local (só leitura) e mostra o IP, o MAC, o nome e as portas abertas de cada dispositivo, marcando o que tem prefixo Samsung e o que tem a 5555 do adb sem fio. Diz sem rodeio que o Wi-Fi não substitui o cabo — o Android não abre porta nenhuma sem Depuração USB já ligada (ou sem `adb tcpip 5555` feito antes pelo cabo) — e que derrubar o Wi-Fi para o aparelho reconectar, ou cair a rede e voltar, não dá acesso a ele.", "Celular", EmptyInput, celular_rede_handler, timeout_seconds=60),
         SkillDefinition("celular.sem-fio", "Depuração por Wi-Fi (sem cabo)", "Faz o `adb` falar com o celular por Wi-Fi, das duas formas que existem: **`adb tcpip 5555`** (precisa do cabo uma vez; cai quando o aparelho reinicia) e **Depuração sem fio do Android 11+** (pareamento com código de seis dígitos, sem cabo em momento nenhum). Ações: `estado` (retrato de quem está por cabo e por rede), `ligar`, `parear`, `conectar`, `desconectar`, `explicar`. Não adivinha IP nem porta: os três valores vêm da tela do celular, e chutar significa conectar no aparelho errado da casa. Ligar o modo rede exige `confirmado: true` — muda o `adbd` do aparelho.", "Celular", CelularSemFioInput, celular_sem_fio_handler, side_effects=True, requires_confirmation=True, timeout_seconds=90, keywords=("wifi", "wi-fi", "sem fio", "sem cabo", "depuracao sem fio", "tcpip", "parear", "conectar por rede")),
+        SkillDefinition("casa.rede", "Quem está na minha rede", "Lista os aparelhos na rede local com IP, MAC, **fabricante** e tipo (Samsung, Apple, PC, TV, câmera, lâmpada smart) — tudo por leitura, **sem senha do roteador**. Compara com a lista de aparelhos seus e aponta os que sobram, sem acusar MAC aleatório (privacidade do iOS/Android) como intruso. Também devolve, sem rodeio, o que a senha do roteador compraria e o que não: ver aparelho desligado, trocar canal, bloquear. Não guarda senha de roteador.", "Casa", CasaRedeInput, casa_rede_handler, timeout_seconds=120, keywords=("quem esta na minha rede", "dispositivos na rede", "intruso", "wifi", "roteador", "mac", "invasor")),
         SkillDefinition("celular.plano", "Plano para destravar o celular sem tela", "Mede o aparelho com `adb devices` e monta o caminho exato para o estado encontrado — inclusive quando a Depuração USB nunca foi ligada. Traz os comandos, a sequência de teclas do `scrcpy --otg`, o TalkBack, a tela de teste e o limite do flash sem Desbloqueio OEM.", "Celular", CelularPlanoInput, celular_plano_handler, timeout_seconds=40),
         SkillDefinition("celular.espelhar", "Ver o celular na tela do PC", "Abre o `scrcpy`: a tela do celular vira uma janela do Windows, com mouse e teclado do PC — funciona mesmo com o painel quebrado, desde que a depuração já esteja autorizada. Exige `JARVIS_HOST_CELULAR=1` e confirmação.", "Celular", CelularEspelharInput, celular_espelhar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=30),
         SkillDefinition("celular.puxar", "Resgatar fotos e documentos do celular", "Copia por `adb pull` as pastas de mídia permitidas (DCIM, Pictures, Download, Documents, Movies, Music, WhatsApp, Telegram) para dentro da raiz de dados. Não lê `/data`, não copia chave de aplicativo e não apaga nada no aparelho.", "Celular", CelularPuxarInput, celular_puxar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=900),
