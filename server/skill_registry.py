@@ -28,6 +28,7 @@ from .agency import (
 )
 from . import compatibilidade as compatibilidade_mod
 from . import ferramentas_fora as fora_mod
+from . import sem_fio as sem_fio_mod
 from . import sistema as sistema_mod
 from . import acoes as acoes_mod
 from . import agenda as agenda_local
@@ -1316,6 +1317,24 @@ class SistemaInstalarInput(BaseModel):
     autorizacao: str = Field(default="", max_length=200, title="Token de host")
 
 
+class CelularSemFioInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    acao: Literal["estado", "ligar", "parear", "conectar", "desconectar", "explicar"] = Field(
+        default="estado", title="Ação",
+        json_schema_extra={"description": "estado (retrato), ligar (tcpip, cabo uma vez), parear (Android 11+), conectar, desconectar, explicar."},
+    )
+    ip: str = Field(default="", max_length=60, title="IP do aparelho",
+                    json_schema_extra={"description": "IP que o celular mostra. Sem ele, ligar e conectar param e pedem."})
+    porta: int = Field(default=5555, ge=1, le=65535, title="Porta")
+    endereco: str = Field(default="", max_length=60, title="Endereço IP:porta",
+                          json_schema_extra={"description": "Para parear/conectar/desconectar."})
+    codigo: str = Field(default="", max_length=12, title="Código de 6 dígitos",
+                        json_schema_extra={"description": "O que aparece na tela do celular ao parear."})
+    confirmado: bool = Field(default=False, title="Confirmar")
+    modo: Literal["lite", "full", "ultra"] = Field(default="full", title="Nível")
+    autorizacao: str = Field(default="", max_length=200, title="Token de host")
+
+
 class SistemaFerramentaExternaInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     nome: str = Field(
@@ -2302,7 +2321,7 @@ class CelularFecharAppInput(BaseModel):
     @field_validator("pacote")
     @classmethod
     def _so_nome_de_pacote(cls, valor: str) -> str:
-        """Recusa a frase inteira — 0.95.8.
+        """Recusa a frase inteira — 0.95.9.
 
         O dono pediu “vai chover amanhã?” e recebeu a recusa desta skill: o
         modelo escolheu a ferramenta errada e o texto foi como `pacote`. A
@@ -5210,6 +5229,24 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         except SistemaError as exc:
             raise SkillError(str(exc)) from exc
 
+    def celular_sem_fio_handler(data: BaseModel, _dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, CelularSemFioInput)
+        acao = data.acao
+        try:
+            if acao == "explicar":
+                return {"texto": sem_fio_mod.explicar()}
+            if acao == "estado":
+                return sem_fio_mod.estado()
+            if acao == "ligar":
+                return sem_fio_mod.ligar(porta=data.porta, confirmado=data.confirmado, ip=data.ip)
+            if acao == "parear":
+                return sem_fio_mod.parear(endereco=data.endereco or data.ip, codigo=data.codigo)
+            if acao == "conectar":
+                return sem_fio_mod.conectar(endereco=data.endereco or data.ip)
+            return sem_fio_mod.desconectar(endereco=data.endereco or data.ip)
+        except sem_fio_mod.AnatomiaError as exc:
+            raise SkillError(str(exc)) from exc
+
     def sistema_ferramenta_externa_handler(data: BaseModel, _dry_run: bool) -> dict[str, Any]:
         assert isinstance(data, SistemaFerramentaExternaInput)
         try:
@@ -6478,6 +6515,7 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         SkillDefinition("celular.cartao", "Tirar as fotos do celular pelo cartao microSD (sem conector)", "Para quando o conector do celular perdeu os pinos de dados — testado em todos os angulos e com cabos que passam dados em outro aparelho, e o Windows nao ve nada. Nao ha driver que conserte pino, e sem dados na USB nao existe `scrcpy`, `adb` nem MTP. A saida de graca: o cartao microSD sai do aparelho, entra no leitor e as fotos vem para o PC com `resgatar-cartao.bat` (mostra o que vai copiar antes, progresso com velocidade e tempo restante, e pula o que ja existe). O cartao e tratado como somente leitura. Diz o limite sem rodeio: o que estava na memoria interna so sai com o conector funcionando.", "Celular", EmptyInput, celular_cartao_handler, timeout_seconds=30),
         SkillDefinition("celular.eventos", "O que passou na USB (histórico do Windows)", "Lê o log de eventos do Windows (canal System, sem precisar de administrador) e mostra o que o sistema registrou de USB/PnP nos últimos minutos — inclusive um aparelho que apareceu por menos de um segundo, que a vigia de 2 s pode não pegar. Diz se algum evento cita Samsung, VID_04E8 ou Android, e o que isso significa: com mau contato no conector, o aparelho pisca e some.", "Celular", CelularEventosInput, celular_eventos_handler, timeout_seconds=60),
         SkillDefinition("celular.rede", "Dispositivos na rede local e no Wi-Fi (celular sem cabo)", "Se o aparelho está conectado no Wi-Fi de casa, responde se dá para entrar nele e acessar pela rede sem cabo: varre a rede local (só leitura) e mostra o IP, o MAC, o nome e as portas abertas de cada dispositivo, marcando o que tem prefixo Samsung e o que tem a 5555 do adb sem fio. Diz sem rodeio que o Wi-Fi não substitui o cabo — o Android não abre porta nenhuma sem Depuração USB já ligada (ou sem `adb tcpip 5555` feito antes pelo cabo) — e que derrubar o Wi-Fi para o aparelho reconectar, ou cair a rede e voltar, não dá acesso a ele.", "Celular", EmptyInput, celular_rede_handler, timeout_seconds=60),
+        SkillDefinition("celular.sem-fio", "Depuração por Wi-Fi (sem cabo)", "Faz o `adb` falar com o celular por Wi-Fi, das duas formas que existem: **`adb tcpip 5555`** (precisa do cabo uma vez; cai quando o aparelho reinicia) e **Depuração sem fio do Android 11+** (pareamento com código de seis dígitos, sem cabo em momento nenhum). Ações: `estado` (retrato de quem está por cabo e por rede), `ligar`, `parear`, `conectar`, `desconectar`, `explicar`. Não adivinha IP nem porta: os três valores vêm da tela do celular, e chutar significa conectar no aparelho errado da casa. Ligar o modo rede exige `confirmado: true` — muda o `adbd` do aparelho.", "Celular", CelularSemFioInput, celular_sem_fio_handler, side_effects=True, requires_confirmation=True, timeout_seconds=90, keywords=("wifi", "wi-fi", "sem fio", "sem cabo", "depuracao sem fio", "tcpip", "parear", "conectar por rede")),
         SkillDefinition("celular.plano", "Plano para destravar o celular sem tela", "Mede o aparelho com `adb devices` e monta o caminho exato para o estado encontrado — inclusive quando a Depuração USB nunca foi ligada. Traz os comandos, a sequência de teclas do `scrcpy --otg`, o TalkBack, a tela de teste e o limite do flash sem Desbloqueio OEM.", "Celular", CelularPlanoInput, celular_plano_handler, timeout_seconds=40),
         SkillDefinition("celular.espelhar", "Ver o celular na tela do PC", "Abre o `scrcpy`: a tela do celular vira uma janela do Windows, com mouse e teclado do PC — funciona mesmo com o painel quebrado, desde que a depuração já esteja autorizada. Exige `JARVIS_HOST_CELULAR=1` e confirmação.", "Celular", CelularEspelharInput, celular_espelhar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=30),
         SkillDefinition("celular.puxar", "Resgatar fotos e documentos do celular", "Copia por `adb pull` as pastas de mídia permitidas (DCIM, Pictures, Download, Documents, Movies, Music, WhatsApp, Telegram) para dentro da raiz de dados. Não lê `/data`, não copia chave de aplicativo e não apaga nada no aparelho.", "Celular", CelularPuxarInput, celular_puxar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=900),

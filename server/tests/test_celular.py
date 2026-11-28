@@ -1400,13 +1400,22 @@ def test_a_frase_dos_aparelhos_na_rede_chega_na_skill(tmp_path):
 
     registro = build_registry(tmp_path)
     entradas = [entrada_de_skill(item) for item in registro.list()]
+    # 0.95.9 — "dá para acessar pelo wifi" deixou de ser pergunta sobre a rede:
+    # agora existe skill que FAZ a depuração por Wi-Fi (`celular.sem-fio`).
+    # `celular.rede` continua sendo o retrato da rede local.
+    # 0.95.9 — a rede deixou de ser só diagnóstico: existe skill que FAZ a
+    # depuração por Wi-Fi. Perguntas de "quem está na rede" continuam em
+    # `celular.rede`; perguntas de "conectar sem cabo" vão para `celular.sem-fio`.
+    ranking = pesquisar("quais dispositivos estao na rede local", entradas)
+    assert ranking[0]["entrada"].skill_id == "celular.rede"
+    assert ranking[0]["score"] >= 0.5
+
     for frase in (
-        "quais dispositivos estao na rede local",
         "quais aparelhos estao conectados no wifi",
         "da para acessar o celular pelo wifi sem cabo",
     ):
         ranking = pesquisar(frase, entradas)
-        assert ranking[0]["entrada"].skill_id == "celular.rede", frase
+        assert ranking[0]["entrada"].skill_id == "celular.sem-fio", frase
         assert ranking[0]["score"] >= 0.5, (frase, ranking[0]["score"])
     # e o pedido de status continua indo para a skill de status
     assert pesquisar("status do celular", entradas)[0]["entrada"].skill_id == "celular.status"

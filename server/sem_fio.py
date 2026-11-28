@@ -1,0 +1,342 @@
+"""Depuração sem fio: o celular no `adb` sem cabo nenhum.
+
+Pedido do dono (0.95.9): *“pq q a gente nao faz depuraçao por wifi ne?”*.
+
+A resposta curta é que dava — e o projeto já sabia que dava, mas só sabia
+*explicar* (o módulo `celular.rede` descrevia as duas formas e dizia “não
+substitui o cabo”). Saber explicar sem executar foi o que fez o dono passar
+cinco turnos com o aparelho aparecendo e sumindo.
+
+O `adb` tem **duas** formas de chegar por rede, e elas não são a mesma coisa:
+
+1. **`adb tcpip 5555`** — para Android de qualquer versão. Exige o cabo **uma
+   vez**: o comando muda o `adbd` do aparelho para escutar em rede. Depois disso,
+   `adb connect IP:5555` funciona sem cabo até o aparelho reiniciar (o modo
+   volta ao padrão no boot).
+2. **Depuração sem fio** (Android 11+) — `adb pair IP:PORTA` com um **código de
+   seis dígitos** mostrado na tela do aparelho. Não precisa de cabo em momento
+   nenhum, mas exige parear: o código muda a cada sessão de pareamento.
+
+Este módulo faz as duas, e é honesto no que não faz:
+
+- **não descobre a porta de pareamento sozinho** — ela é aleatória e só aparece
+  na tela do aparelho; quem lê é o dono;
+- **não adivinha o IP** — se houver mais de um candidato, ele pergunta em vez de
+  tentar o primeiro e criar uma conexão com o aparelho errado;
+- **não promete que dura** — o modo `tcpip` cai no reinício do aparelho, e a
+  depuração sem fio cai quando o aparelho sai da mesma rede.
+
+Chamadas que mudam algo (`tcpip`, `pair`, `connect`) devolvem **plano** até
+receberem `confirmado=True`, como o resto do projeto.
+"""
+from __future__ import annotations
+
+import re
+import time
+from typing import Any, Callable
+
+from . import anatomia, celular
+
+PORTA_TCPIP = 5555
+# O pareamento do Android 11+ usa uma porta aleatória entre 30000 e 49999.
+_RE_PAREAMENTO = re.compile(r"^(\d{1,3}(?:\.\d{1,3}){3}):(\d{4,5})$")
+_RE_IP = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")
+
+
+def aparelhos_conectados(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> list[dict[str, str]]:
+    """Quem o `adb` vê agora — cabo e rede juntos, como o próprio `adb` faz."""
+    return anatomia.aparelhos(rodar=rodar)
+
+
+def em_rede(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> list[dict[str, str]]:
+    """Só os que estão por rede (`IP:porta`)."""
+    return anatomia.por_rede(rodar=rodar)
+
+
+def _serial_de_rede(serial: str) -> bool:
+    partes = serial.rsplit(":", 1)
+    return len(partes) == 2 and _RE_IP.match(partes[0] or "") is not None
+
+
+def estado(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> dict[str, Any]:
+    """Retrato honesto: o que está ligado, por onde, e o que impede o Wi-Fi.
+
+    Não tenta conectar nada. É o que a tela mostra antes de qualquer ação.
+    """
+    try:
+        todos = aparelhos_conectados(rodar=rodar)
+    except Exception as exc:  # noqa: BLE001 - sonda não derruba a tela
+        return {"ok": False, "motivo": str(exc), "conectados": [], "em_rede": [], "por_cabo": []}
+    rede = [a for a in todos if _serial_de_rede(a.get("serial", ""))]
+    cabo = [a for a in todos if not _serial_de_rede(a.get("serial", ""))]
+    if rede:
+        caminho = "rede"
+        resumo = (
+            f"{len(rede)} aparelho(s) por rede e {len(cabo)} por cabo. "
+            "Enquanto a conexão segurar, o cabo não é necessário."
+        )
+    elif cabo:
+        caminho = "cabo"
+        resumo = (
+            f"{len(cabo)} aparelho(s) por cabo. Dá para mudar para Wi-Fi: rode "
+            "`celular.sem-fio` com `ligar: True` — o cabo é usado uma vez para isso."
+        )
+    else:
+        caminho = "nenhum"
+        resumo = (
+            "Nenhum aparelho agora. Para começar sem cabo, use a Depuração sem fio "
+            "do Android 11+ (pareamento com código na tela). Para o caminho do "
+            "`tcpip`, o cabo é obrigatório na primeira vez."
+        )
+    return {
+        "ok": True,
+        "conectados": todos,
+        "em_rede": rede,
+        "por_cabo": cabo,
+        "caminho": caminho,
+        "resumo": resumo,
+    }
+
+
+def plano_ligar(*, porta: int = PORTA_TCPIP) -> dict[str, Any]:
+    """O que acontece ao ligar o modo rede — antes de acontecer.
+
+    `adb tcpip <porta>` **reinicia o `adbd`** do aparelho e passa a escutar em
+    rede. É reversível (`adb usb`), mas derruba a conexão do cabo por alguns
+    segundos e, no Android 11+, pode exigir aceitar o aviso de novo.
+    """
+    if not celular.ligado():
+        return {
+            "pode": False,
+            "motivo": (
+                "A camada do celular está desligada. Acrescente `JARVIS_HOST_CELULAR=1` "
+                "no `.env` e suba a API de novo."
+            ),
+        }
+    atual = anatomia.aparelhos()
+    cabo = [a for a in atual if not _serial_de_rede(a.get("serial", "")) and a.get("estado") == "device"]
+    if not cabo:
+        return {
+            "pode": False,
+            "motivo": (
+                "O `tcpip` precisa do cabo conectado e autorizado **nesta primeira vez** — "
+                "é ele que muda o `adbd` do aparelho para escutar em rede. Sem o cabo, use "
+                "a Depuração sem fio do Android 11+ (pareamento por código)."
+            ),
+            "alternativa": "depuracao-sem-fio",
+        }
+    return {
+        "pode": True,
+        "serial": cabo[0]["serial"],
+        "comando": ["adb", "-s", cabo[0]["serial"], "tcpip", str(porta)],
+        "porta": porta,
+        "efeito": (
+            f"O `adbd` do aparelho passa a escutar na porta {porta} e a conexão do cabo cai "
+            "por alguns segundos. Depois disso, `adb connect IP:" + str(porta) + "` funciona "
+            "sem cabo — até o aparelho reiniciar."
+        ),
+        "reverter": "adb usb (com o cabo) ou reiniciar o aparelho",
+        "confirmação": "chame de novo com `confirmado: true`",
+    }
+
+
+def ligar(
+    *,
+    porta: int = PORTA_TCPIP,
+    confirmado: bool = False,
+    ip: str = "",
+    rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
+) -> dict[str, Any]:
+    """Liga o modo rede e conecta. `confirmado` é obrigatório — isso muda o aparelho."""
+    plano = plano_ligar(porta=porta)
+    if not plano.get("pode"):
+        return plano
+    if not confirmado:
+        return plano
+
+    executor = rodar or (lambda argumentos: anatomia._rodar(argumentos))  # noqa: SLF001
+    adb = anatomia._adb()  # noqa: SLF001
+    serial = plano["serial"]
+    codigo, saida, erro = executor([adb, "-s", serial, "tcpip", str(porta)])
+    if codigo != 0:
+        return {
+            "ok": False,
+            "etapa": "tcpip",
+            "motivo": (erro or saida or "O adb recusou o comando.").strip()[:400],
+        }
+    # O `adbd` reinicia: dar um instante evita o "connection refused" seguinte.
+    if rodar is None:
+        time.sleep(1.5)
+    alvo = (ip or "").strip()
+    if not alvo:
+        # Sem o IP do aparelho não há o que conectar. Ele está na tela do Android
+        # (Ajustes → Opções do desenvolvedor → Depuração sem fio), e adivinhar
+        # entre os vizinhos da rede seria conectar no aparelho errado.
+        return {
+            "ok": True,
+            "etapa": "tcpip",
+            "modo_rede_ligado": True,
+            "porta": porta,
+            "falta": "o IP do aparelho",
+            "como_achar": (
+                "No celular: Ajustes → Opções do desenvolvedor → **Depuração sem fio** "
+                "(o aparelho mostra o IP ali). Ou peça `celular.rede`, que lista os "
+                "aparelhos Samsung no Wi-Fi."
+            ),
+        }
+    if not _RE_IP.match(alvo):
+        return {"ok": False, "etapa": "connect", "motivo": f"“{alvo}” não é um IP válido."}
+    codigo, saida, erro = executor([adb, "connect", f"{alvo}:{porta}"])
+    texto = (saida or "") + (erro or "")
+    if "connected to" not in texto.lower():
+        return {
+            "ok": False,
+            "etapa": "connect",
+            "motivo": texto.strip()[:400] or "O adb não confirmou a conexão.",
+            "dica": (
+                "Confira se o aparelho e o PC estão na **mesma rede**, e se o aviso "
+                "“Permitir depuração USB?” apareceu na tela do celular."
+            ),
+        }
+    return {
+        "ok": True,
+        "etapa": "conectado",
+        "serial": f"{alvo}:{porta}",
+        "dura": "até o aparelho reiniciar (o `tcpip` volta ao padrão no boot)",
+        "reverter": "`adb usb` com o cabo, ou reiniciar o aparelho",
+    }
+
+
+def parear(
+    *,
+    endereco: str,
+    codigo: str,
+    rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
+) -> dict[str, Any]:
+    """Depuração sem fio do Android 11+: `adb pair IP:PORTA` + código de 6 dígitos.
+
+    A porta de pareamento **não é a 5555** e muda a cada sessão: é a que aparece
+    no diálogo “Parear com código” na tela do aparelho. Este módulo não tenta
+    descobri-la — adivinhar aqui significa conectar no aparelho errado da casa.
+    """
+    alvo = (endereco or "").strip()
+    achado = _RE_PAREAMENTO.match(alvo)
+    if not achado:
+        return {
+            "ok": False,
+            "motivo": (
+                "Informe `IP:PORTA` exatamente como aparece no diálogo de pareamento do "
+                "celular (ex.: 192.168.0.15:37123). A porta do pareamento **não** é a 5555 "
+                "e muda a cada vez."
+            ),
+        }
+    senha = re.sub(r"\D", "", codigo or "")
+    if len(senha) != 6:
+        return {
+            "ok": False,
+            "motivo": (
+                "O código de pareamento tem **seis dígitos**, e é o que está na tela do "
+                "aparelho na hora — ele expira. Confira na tela e repita."
+            ),
+        }
+    try:
+        adb = anatomia._adb()  # noqa: SLF001
+    except Exception as exc:  # noqa: BLE001 - a frase do módulo já é a boa
+        return {"ok": False, "motivo": str(exc)}
+    executor = rodar or (lambda argumentos: anatomia._rodar(argumentos))  # noqa: SLF001
+    codigo_saida, saida, erro = executor([adb, "pair", alvo, senha])
+    texto = ((saida or "") + (erro or "")).strip()
+    deu_certo = "successfully paired" in texto.lower()
+    return {
+        "ok": deu_certo or (codigo_saida == 0 and "paired" in texto.lower()),
+        "etapa": "pareado" if deu_certo else "pareamento",
+        "saida": texto[:400],
+        "proximo": (
+            "Agora rode `celular.sem-fio` com `acao: \"conectar\"` e o IP que o celular "
+            "mostra em Depuração sem fio — no Android 11+ a porta de conexão também muda."
+        ) if deu_certo else (
+            "Confira: o código tem de ser o que está na tela **agora** (ele expira em "
+            "poucos minutos), e o celular e o PC têm de estar na mesma rede."
+        ),
+    }
+
+
+def conectar(
+    *,
+    endereco: str,
+    rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
+) -> dict[str, Any]:
+    """`adb connect IP:PORTA` — depois do pareamento (Android 11+) ou do `tcpip`."""
+    alvo = (endereco or "").strip()
+    if ":" not in alvo:
+        alvo = f"{alvo}:{PORTA_TCPIP}"
+    host, _, porta = alvo.rpartition(":")
+    if not _RE_IP.match(host) or not porta.isdigit():
+        return {"ok": False, "motivo": f"“{endereco}” não é `IP:PORTA`."}
+    try:
+        adb = anatomia._adb()  # noqa: SLF001
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "motivo": str(exc)}
+    executor = rodar or (lambda argumentos: anatomia._rodar(argumentos))  # noqa: SLF001
+    _codigo, saida, erro = executor([adb, "connect", alvo])
+    texto = ((saida or "") + (erro or "")).strip()
+    if "connected to" not in texto.lower():
+        return {
+            "ok": False,
+            "motivo": texto[:400] or "O adb não confirmou a conexão.",
+            "dica": (
+                "Sem pareamento (Android 11+) ou sem `adb tcpip` feito pelo cabo antes, "
+                "o aparelho não aceita conexão por rede — o Android não abre essa porta "
+                "sozinho."
+            ),
+        }
+    ligados = aparelhos_conectados(rodar=rodar)
+    return {"ok": True, "serial": alvo, "conectados": ligados}
+
+
+def desconectar(
+    *,
+    endereco: str = "",
+    rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
+) -> dict[str, Any]:
+    """Desliga o modo rede. Sem endereço, desconecta todos os que estão por rede."""
+    try:
+        adb = anatomia._adb()  # noqa: SLF001
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "motivo": str(exc)}
+    executor = rodar or (lambda argumentos: anatomia._rodar(argumentos))  # noqa: SLF001
+    feitos: list[str] = []
+    alvos = [endereco.strip()] if endereco.strip() else [
+        a["serial"] for a in em_rede(rodar=rodar)
+    ]
+    if not alvos:
+        return {"ok": True, "desconectados": [], "aviso": "Nenhum aparelho estava por rede."}
+    for alvo in alvos:
+        executor([adb, "disconnect", alvo])
+        feitos.append(alvo)
+    return {"ok": True, "desconectados": feitos}
+
+
+def explicar() -> str:
+    """As duas formas, em português, com o que cada uma exige."""
+    return (
+        "Existem **duas** formas de o `adb` falar com o celular por Wi-Fi:\n"
+        "\n"
+        "**1. `adb tcpip 5555`** (qualquer Android)\n"
+        "   • precisa do cabo **uma vez** — é ele que manda o aparelho escutar em rede;\n"
+        "   • depois, `adb connect IP:5555` funciona sem cabo;\n"
+        "   • **cai quando o aparelho reinicia** (o modo volta ao padrão no boot).\n"
+        "\n"
+        "**2. Depuração sem fio** (Android 11+)\n"
+        "   • **não precisa de cabo em momento nenhum**;\n"
+        "   • exige **parear**: o celular mostra um código de seis dígitos e uma porta;\n"
+        "   • o código e a porta mudam a cada sessão.\n"
+        "\n"
+        "O que o Android **não** faz: abrir porta de depuração sozinho. Sem uma das duas, "
+        "o aparelho não aceita conexão por rede — e é por isso que Wi-Fi nunca substituiu "
+        "o cabo sem esse passo."
+    )
+
+
+# `anatomia.AnatomiaError` é o erro deste módulo também: quem chama já trata um só.
+AnatomiaError = anatomia.AnatomiaError

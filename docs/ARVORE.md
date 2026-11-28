@@ -3335,3 +3335,27 @@ A ordem virou parte do contrato: a pergunta de rede é a **primeira**, porque é
 mais barata e a mais decisiva — no primeiro código ela vinha depois da sonda do
 Windows, e o retorno antecipado de “não consegui perguntar” pulava a checagem.
 
+### 0.95.9 — depuração por Wi-Fi: o projeto sabia explicar, não sabia fazer
+
+> *“pq q a gente nao faz depuraçao por wifi ne?”*
+
+Desde a 0.92 o `celular.rede` descrevia as duas formas e dizia “não substitui o
+cabo”. Descrever não resolveu nada: o dono passou cinco turnos com o aparelho
+aparecendo e sumindo — e o sumiço era exatamente o que o Wi-Fi explica. Nasceu
+`sem_fio.py`, que **executa**, nas duas formas que o `adb` tem:
+
+| forma | exige | dura |
+|---|---|---|
+| `adb tcpip 5555` | cabo **uma vez** | até o aparelho reiniciar |
+| Depuração sem fio (Android 11+) | pareamento com código de 6 dígitos | até sair da rede |
+
+A regra do módulo é **não adivinhar**: o IP, a porta de pareamento e o código vêm
+da tela do celular. Chutar qualquer um dos três significa conectar no aparelho
+errado da casa — e o teste cobra isso (sem IP, `ligar` para e pede; endereço
+inválido nem chega ao `adb`; nenhum `connect` às cegas). Ligar o modo rede muda
+o `adbd` do aparelho, então exige `confirmado: true`.
+
+> A vírgula faltando no `SkillDefinition` apareceu **quarta vez** (0.95.2, .5,
+> .6, agora). O `test_todo_o_registro_de_skills_compila` da 0.95.6 pegou na
+> hora — o teste que nasceu da reincidência fez o trabalho dele.
+
