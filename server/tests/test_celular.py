@@ -1400,17 +1400,17 @@ def test_a_frase_dos_aparelhos_na_rede_chega_na_skill(tmp_path):
 
     registro = build_registry(tmp_path)
     entradas = [entrada_de_skill(item) for item in registro.list()]
-    # 0.95.13 — "dá para acessar pelo wifi" deixou de ser pergunta sobre a rede:
+    # 0.95.14 — "dá para acessar pelo wifi" deixou de ser pergunta sobre a rede:
     # agora existe skill que FAZ a depuração por Wi-Fi (`celular.sem-fio`).
     # `celular.rede` continua sendo o retrato da rede local.
-    # 0.95.13 — a rede deixou de ser só diagnóstico: existe skill que FAZ a
+    # 0.95.14 — a rede deixou de ser só diagnóstico: existe skill que FAZ a
     # depuração por Wi-Fi. Perguntas de "quem está na rede" continuam em
     # `celular.rede`; perguntas de "conectar sem cabo" vão para `celular.sem-fio`.
     ranking = pesquisar("quais dispositivos estao na rede local", entradas)
     assert ranking[0]["entrada"].skill_id == "celular.rede"
     assert ranking[0]["score"] >= 0.5
 
-    # 0.95.13 — "quais aparelhos estao conectados no wifi" é pedido de RETRATO:
+    # 0.95.14 — "quais aparelhos estao conectados no wifi" é pedido de RETRATO:
     # quer a lista de quem está na rede. `celular.sem-fio` sem ação devolve só a
     # lista do `adb` — não responde a pergunta. A asserção anterior (0.95.9)
     # mandava essa frase para a skill que CONECTA, e estava errada.
@@ -2085,3 +2085,98 @@ def test_cartao_diz_o_que_vem_do_cartao():
     junto = " ".join(medido["o_que_vem"])
     assert "DCIM" in junto
     assert "WhatsApp" in junto
+
+
+# ---------------------------------------------------------------------------
+# 0.95.14 — o print do dono: duas conexões, e o plano mandava trocar o cabo
+# ---------------------------------------------------------------------------
+# Sequência dele: "descobre o celular na rede" -> ok (mdns, 42077). Depois de
+# novo -> ok (mdns, 37887). Então "celular.plano" respondeu "Aparelho em estado
+# offline" com cabo quebrado, porta USB, modo Download e assistência técnica —
+# num aparelho que estava conectado POR WI-FI, com a permissão já dada.
+
+REDE_DUPLICADA = """List of devices attached
+192.168.15.22:42077\toffline
+192.168.15.22:37887\tdevice
+"""
+
+REDE_SO_OFFLINE = """List of devices attached
+192.168.15.22:42077\toffline
+"""
+
+
+def test_offline_no_wifi_nao_manda_trocar_o_cabo(monkeypatch):
+    """Rede não tem cabo. O plano de "trocar o cabo" não pode aparecer aqui."""
+    monkeypatch.setenv("JARVIS_HOST_CELULAR", "1")
+    monkeypatch.setattr(C, "ferramentas", lambda: {"ligado": True, "adb": "/fake/adb", "scrcpy": "/fake/scrcpy", "completo": True})
+    medido = C.estado(rodar=lambda _a: (0, REDE_SO_OFFLINE, ""))
+    assert medido["situacao"] == "offline"
+    plano = C.plano(rodar=lambda _a: (0, REDE_SO_OFFLINE, ""))
+    assert plano["situacao"] == "offline"
+    texto = plano["resposta"].lower()
+    assert "trocar o cabo" not in texto, "mandou trocar cabo num aparelho por wifi"
+    assert "assistência" not in texto and "assistencia" not in texto
+    assert "modo download" not in texto
+    # o que resolve de verdade conexão de rede caída
+    assert "desconectar" in texto or "reconectar" in texto or "descobrir" in texto
+
+
+def test_plano_com_uma_conexao_boa_nao_chama_de_offline(monkeypatch):
+    """Um aparelho, duas entradas no adb: a que está `device` manda."""
+    monkeypatch.setenv("JARVIS_HOST_CELULAR", "1")
+    monkeypatch.setattr(C, "ferramentas", lambda: {"ligado": True, "adb": "/fake/adb", "scrcpy": "/fake/scrcpy", "completo": True})
+    plano = C.plano(rodar=lambda _a: (0, REDE_DUPLICADA, ""))
+    assert plano["situacao"] == "autorizado", f"leu {plano['situacao']} com uma conexão boa"
+    assert "offline" not in plano["titulo"].lower()
+
+
+def test_espelhar_com_uma_conexao_boa_escolhe_o_serial_certo(monkeypatch):
+    """Uma boa + uma caída não é conflito: o `-s` fixa a conexão que funciona."""
+    monkeypatch.setenv("JARVIS_HOST_CELULAR", "1")
+    monkeypatch.setattr(C, "ferramentas", lambda: {"ligado": True, "adb": "/fake/adb", "scrcpy": "/fake/scrcpy", "completo": True})
+    abertos = []
+    resultado = C.espelhar(rodar=lambda _a: (0, REDE_DUPLICADA, ""), abrir=abertos.append)
+    assert abertos and "-s" in abertos[0]
+    assert "192.168.15.22:37887" in abertos[0], f"não escolheu a conexão boa: {abertos[0]}"
+    assert resultado["serial"] == "192.168.15.22:37887"
+
+
+def test_estado_mostra_as_duas_entradas_e_qual_esta_boa(monkeypatch):
+    monkeypatch.setenv("JARVIS_HOST_CELULAR", "1")
+    monkeypatch.setattr(C, "ferramentas", lambda: {"ligado": True, "adb": "/fake/adb", "scrcpy": "/fake/scrcpy", "completo": True})
+    medido = C.estado(rodar=lambda _a: (0, REDE_DUPLICADA, ""))
+    seriais = {a["serial"]: a["estado"] for a in medido["aparelhos"]}
+    assert seriais == {"192.168.15.22:42077": "offline", "192.168.15.22:37887": "device"}
+    assert medido["situacao"] == "autorizado"
+
+
+def test_espelhar_nao_diz_abri_quando_o_scrcpy_nao_abriu(monkeypatch):
+    """`scrcpy` que morre na hora não é "janela aberta" — é erro com o motivo."""
+    monkeypatch.setenv("JARVIS_HOST_CELULAR", "1")
+    monkeypatch.setattr(C, "ferramentas", lambda: {"ligado": True, "adb": "/fake/adb", "scrcpy": "/fake/scrcpy", "completo": True})
+
+    def abrir_que_falha(_argumentos):
+        raise OSError("scrcpy: ERROR: Could not find any ADB device")
+
+    with pytest.raises(C.CelularError) as erro:
+        C.espelhar(rodar=lambda _a: (0, "List of devices attached\n" + REDE_DUPLICADA, ""), abrir=abrir_que_falha)
+    assert "adb" in str(erro.value).lower() or "aparelho" in str(erro.value).lower()
+
+
+def test_espelhar_com_duas_conexoes_avisa_do_conflito_antes_de_abrir(monkeypatch):
+    """Duas entradas e o scrcpy recusa com "more than one device": diz qual usar."""
+    monkeypatch.setenv("JARVIS_HOST_CELULAR", "1")
+    monkeypatch.setattr(C, "ferramentas", lambda: {"ligado": True, "adb": "/fake/adb", "scrcpy": "/fake/scrcpy", "completo": True})
+    chamadas = []
+
+    def abrir(_argumentos):
+        chamadas.append(_argumentos)
+
+    # Duas conexões VIVAS do mesmo aparelho (descobrir duas vezes); com uma boa e
+    # uma caída o scrcpy não reclama, então esse caso não é conflito.
+    duas_vivas = "List of devices attached\n192.168.15.22:42077\tdevice\n192.168.15.22:37887\tdevice\n"
+    with pytest.raises(C.CelularError) as erro:
+        C.espelhar(rodar=lambda _a: (0, duas_vivas, ""), abrir=abrir)
+    texto = str(erro.value).lower()
+    assert "duas" in texto or "mais de um" in texto or "conex" in texto
+    assert not chamadas, "abriu o scrcpy sem resolver a ambiguidade"

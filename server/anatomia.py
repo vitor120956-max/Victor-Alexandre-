@@ -470,9 +470,8 @@ def ler_local(
 def _exigir_android() -> None:
     if not celular.ligado():
         raise AnatomiaError(
-            "A leitura do Android está desligada. Acrescente `set "
-            "Abra **iniciar-jarvis.bat** (duplo clique) e feche esta janela: "
-            "ele liga o celular sozinho. "
+            "A leitura do Android está desligada. Abra **iniciar-jarvis.bat** "
+            "(duplo clique) e feche esta janela: ele liga o celular sozinho. "
             "Sem isso, o JARVIS não fala com nenhum aparelho."
         )
 
@@ -491,7 +490,7 @@ def _adb() -> str:
 def por_rede(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> list[dict[str, str]]:
     """Aparelhos ligados **sem cabo** — `adb connect` da depuração sem fio.
 
-    0.95.13 — esta é a pergunta que explica uma contradição inteira. A varredura
+    0.95.14 — esta é a pergunta que explica uma contradição inteira. A varredura
     do dono leu o A34 completo uma vez e depois passou a ver só MTP no cabo. Um
     aparelho que aparece e some do `adb devices` sem ninguém mexer no driver, e
     que continua lendo por completo, tem **outro caminho** de conexão.
@@ -542,7 +541,7 @@ def _propriedades(saida: str) -> dict[str, str]:
         if not linha.startswith("["):
             continue
         if not linha.endswith("]"):
-            # 0.95.13 — linha cortada no meio (o `_cortar` de 60 KB pode cair
+            # 0.95.14 — linha cortada no meio (o `_cortar` de 60 KB pode cair
             # dentro do valor). `rsplit` não acha o `]` final e devolve o resto
             # **truncado como se fosse o valor inteiro**: o relatório do dono
             # saiu com “SM-A346M” quando o modelo é “SM-A346M…” — e teria saído
@@ -743,7 +742,7 @@ def ler_android(
             [
                 _item("Total instalado", total_apps or "não respondeu"),
                 _item("Fora da loja (terceiros)", len(apps) or "0"),
-                # 0.95.13 — nome de app instalado é vida privada; a contagem
+                # 0.95.14 — nome de app instalado é vida privada; a contagem
                 # basta para o diagnóstico e é o que o dono manda no arquivo.
                 _item("Onde ver quais", "Ajustes → Apps (ordene por tamanho)"),
             ],
@@ -837,8 +836,8 @@ def ler_roku(ip: str, *, buscar: Callable[[str], str] | None = None, portas: Cal
     """Anatomia de uma TV Roku pela rede (ECP, porta 8060). Somente GET."""
     if os.getenv(AMBIENTE_REDE, "0").strip() != "1":
         raise AnatomiaError(
-            "A leitura pela rede está desligada. Acrescente `set "
-            f"{AMBIENTE_REDE}=1` no iniciar-jarvis.bat, feche e abra de novo."
+            "A leitura pela rede está desligada. Abra **iniciar-jarvis.bat** "
+            "(duplo clique) e feche esta janela: ele liga a rede sozinho."
         )
     endereco = _ip_valido(ip)
     buscar = buscar or _buscar

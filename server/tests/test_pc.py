@@ -54,7 +54,8 @@ def test_abrir_programa_desligado(monkeypatch):
     monkeypatch.delenv(pc.AMBIENTE, raising=False)
     with pytest.raises(pc.PcError) as erro:
         pc.abrir_programa("notepad", abrir=lambda exe: None)
-    assert "JARVIS_HOST_PC" in str(erro.value)
+    # 0.95.14 — a mensagem aponta o .bat, não manda digitar variável.
+    assert ".bat" in str(erro.value)
 
 
 def _casa(monkeypatch, tmp_path: Path) -> Path:

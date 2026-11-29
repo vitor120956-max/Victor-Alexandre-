@@ -110,7 +110,8 @@ def test_sem_a_trava_nao_executa_nada(monkeypatch):
     rodar = _executor_falso()
     with pytest.raises(arrumar.ArrumarError) as erro:
         arrumar.executar(autorizacao="x", confirmado=True, rodar=rodar)
-    assert "JARVIS_HOST_ARRUMAR" in str(erro.value)
+    # 0.95.14 — a mensagem aponta o .bat, não manda digitar variável.
+    assert ".bat" in str(erro.value)
     assert rodar.chamadas == []  # type: ignore[attr-defined]
 
 

@@ -104,7 +104,7 @@ def _termos_de_busca(consulta: str) -> list[str]:
     """Palavras do pedido + sinônimos que ajudam a achar a skill.
 
     A ordem importa: os primeiros são os que o dono escreveu. `pontuar` conta
-    quantos são fortes, e sinônimo não pode inflar essa conta (0.95.13).
+    quantos são fortes, e sinônimo não pode inflar essa conta (0.95.14).
     """
     return _termos_do_pedido(consulta) + _sinonimos_do_pedido(consulta)
 
@@ -180,7 +180,7 @@ def entrada_de_skill(skill: dict[str, Any]) -> Entrada:
     frases: list[str] = []
     for keyword in skill.get("keywords") or []:
         fortes.update(palavras(str(keyword)))
-        # 0.95.13 — a frase inteira também é sinal. "como ta o celular" é a
+        # 0.95.14 — a frase inteira também é sinal. "como ta o celular" é a
         # pergunta do dono, não as palavras "como" e "ta" soltas (que são vazias
         # e sumiam na tokenização). Sem isto, palavra-chave de duas palavras
         # nunca casava.
@@ -235,7 +235,7 @@ def _casa(termo: str, vocabulario: frozenset[str]) -> bool:
     return False
 
 
-# 0.95.13 — a ordem de FAZER contra o pedido de RETRATO. “Descobre o celular na
+# 0.95.14 — a ordem de FAZER contra o pedido de RETRATO. “Descobre o celular na
 # rede” manda fazer alguma coisa; “quais aparelhos estão na rede” pede um
 # retrato. As duas frases têm as mesmas palavras-nome (celular, rede) e as duas
 # notas batem no teto de 1.00 — quem decidia era o id, e `celular.rede` <
@@ -274,7 +274,7 @@ def pontuar(
     # Endereço e caminho não são assunto: `virgiliojr94/book-to-skill` não pode
     # diluir a nota de uma skill que é justamente sobre baixar repositório.
     assunto = _RE_ENDERECO.sub(" ", consulta or "")
-    # 0.95.13 — palavra que TODA skill da família tem não separa nada. As 15
+    # 0.95.14 — palavra que TODA skill da família tem não separa nada. As 15
     # skills de celular têm "celular" no id: "como ta o celular" dava 1.00 para
     # todas e o desempate era o id — `celular.abrir-app` ganhava e a pergunta
     # "como está o celular" parava em "sim, pode" para ABRIR UM APP.
@@ -288,7 +288,7 @@ def pontuar(
     peso = 0.0
     achados: list[str] = []
     fortes = 0
-    # 0.95.13 — sinônimo (ex.: "celular" → "aparelho") continua somando peso,
+    # 0.95.14 — sinônimo (ex.: "celular" → "aparelho") continua somando peso,
     # mas **não** conta como termo forte. Antes, "status do celular" dava dois
     # fortes para `celular.rede` (celular + aparelho) e nota 1.00, empatando com
     # a skill certa; o id decidia, e a rede ganhava.
@@ -311,7 +311,7 @@ def pontuar(
         # sozinho não enche a nota. "pareia o celular" chegava a 1.00 em
         # `celular.rede` com só "celular" escrito, porque "aparelho" (sinônimo)
         # valia 3.0 igual.
-        # 0.95.13 — frase curta: o sinônimo vale pouco. Com uma palavra só, o
+        # 0.95.14 — frase curta: o sinônimo vale pouco. Com uma palavra só, o
         # sinônimo preenchia toda a nota ("pareia o celular" dava o mesmo 0.67 a
         # qualquer skill de celular por causa de "aparelho").
         if termo in escritos:
@@ -323,7 +323,7 @@ def pontuar(
         if _casa(termo, entrada.fortes):
             peso += valor
             achados.append(termo)
-            # 0.95.13 — qualquer termo do vocabulário forte conta, inclusive
+            # 0.95.14 — qualquer termo do vocabulário forte conta, inclusive
             # sinônimo. O que impede a skill errada de ganhar é a NOTA (sinônimo
             # vale metade, termo genérico quase nada), não a contagem. Antes,
             # "como ta o celular" achava `celular.status` com nota 1.00 e
@@ -341,7 +341,7 @@ def pontuar(
         peso += 6.0
         achados.extend(frase for frase in entrada.frases if frase in assunto_normal)
     nota = peso / (3.0 * base)
-    # 0.95.13 — o bônus de nome exige o nome **inteiro** e com pelo menos duas
+    # 0.95.14 — o bônus de nome exige o nome **inteiro** e com pelo menos duas
     # palavras. Antes bastava "rede" estar no pedido para "Dispositivos na rede
     # local (quem está no Wi-Fi)" levar +0.25: com duas palavras na frase a nota
     # batia em 1.00 e a skill de retrato vencia "pareia o celular" e
@@ -383,7 +383,7 @@ def _termos_da_familia(consulta: str, entradas: list[Entrada]) -> frozenset[str]
         achados = {termo for termo in termos if termo in comuns}
         if not achados:
             continue
-        # 0.95.13 — genérico é o NOME DA FAMÍLIA: a palavra tem de estar no
+        # 0.95.14 — genérico é o NOME DA FAMÍLIA: a palavra tem de estar no
         # prefixo do id de todas as skills dela (`celular.status`,
         # `celular.rede`...). A interseção sozinha não serve: em `dados.exportar`
         # e `dados.planilha`, "planilha" está nas duas e é justamente o que
@@ -428,7 +428,7 @@ _CAMPOS_TEXTO = {
     "notes", "notas", "code", "body", "corpo", "mensagem", "message",
     "material", "prompt", "descricao", "resumo", "transcription", "entrada",
 }
-# 0.95.13 — `codigo` saiu de _CAMPOS_TEXTO e virou caso próprio: em
+# 0.95.14 — `codigo` saiu de _CAMPOS_TEXTO e virou caso próprio: em
 # `celular.sem-fio` é o código de 6 dígitos do pareamento, em `escritorio.erros`
 # é o código de saída. Só `code` (inglês, trecho de programação) é texto livre.
 _CAMPOS_CODIGO = {"codigo", "código"}
@@ -438,7 +438,7 @@ _CAMPOS_ID = {"planId", "planid", "id", "chamada", "chamadaid", "artifactid", "r
 # Campos cujo valor é o nome de um app no Android.
 _CAMPOS_PACOTE = {"pacote", "package", "nomedopacote", "app", "aplicativo"}
 
-# 0.95.13 — nome de pacote Android (`com.dti.telefonica`, `app.revanced.android.youtube`).
+# 0.95.14 — nome de pacote Android (`com.dti.telefonica`, `app.revanced.android.youtube`).
 # Sem isto, o campo "pacote" caía no ramo de "campo de texto comum" e recebia a
 # **frase inteira**: o chat mandava `pacote=fecha o com.dti.telefonica no celular`
 # e a skill recusava — com razão, mas o defeito era de quem preencheu.
@@ -813,7 +813,7 @@ def _escolher_enum(consulta: str, opcoes: list[Any], rotulos: list[Any] | None =
         alvo = normalizar(str(opcao).replace("-", " ").replace("_", " "))
         if f" {alvo} " in normalizado or f" {alvo}s " in normalizado:
             return str(opcao)
-    # 0.95.13 — a conjugação também escolhe a ação: “descobre o celular na rede”
+    # 0.95.14 — a conjugação também escolhe a ação: “descobre o celular na rede”
     # pedia `descobrir` e caía no padrão (`estado`) porque só a palavra exata
     # casava. Só na mesma raiz de verbo (-ar/-er/-ir) e só quando UMA opção casa;
     # empate continua sem escolha, em vez de sortear a ação.
@@ -973,7 +973,7 @@ def extrair_parametros(consulta: str, schema: dict[str, Any]) -> tuple[dict[str,
         for nome, spec in (schema.get("properties") or {}).items()
         if nome not in CAMPOS_NUNCA_DO_TEXTO
     }
-    # 0.95.13 — "campo de texto" para efeito de corpo livre é só o que NÃO tem
+    # 0.95.14 — "campo de texto" para efeito de corpo livre é só o que NÃO tem
     # default. Antes de contar, `codigo`/`ip`/`endereco` (todos com default)
     # entravam na lista: quando sobrava um só, a frase inteira caía nele. O dono
     # pediu “descobre o celular na rede?” e o chat respondeu
@@ -4254,7 +4254,7 @@ def _pedir_confirmacao(
     aviso: str = "",
 ) -> dict[str, Any]:
     """Para antes do efeito colateral e mostra exatamente o que vai rodar."""
-    # 0.95.13 — o token de host não entra na tela. Ele não muda o que roda, e o
+    # 0.95.14 — o token de host não entra na tela. Ele não muda o que roda, e o
     # histórico do chat (e o print que o dono manda) guardam a resposta inteira:
     # o print de 2026-11-28 trouxe `autorizacao=_kf_9G...` à mostra.
     parametros = {

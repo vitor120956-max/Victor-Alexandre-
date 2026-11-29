@@ -3513,3 +3513,38 @@ genérico é o nome da família, nada além.
 recusando por falta de campo — não roteamento errado.
 
 Suíte: **4423 passed**, com as mesmas 6 falhas de ambiente.
+
+## 0.95.14 — o print que se contradiz: "abri" e, dois minutos depois, "troque o cabo"
+
+A sequência do dono, na mesma janela:
+
+1. "descobre o celular na rede" → `ok: sim, com: mdns, serial: 192.168.15.22:42077`;
+2. "espelha a tela do celular" → *"Abri o espelhamento — scrcpy.exe --turn-screen-off"*;
+3. "celular.plano" → *"Aparelho em estado offline"* com trocar cabo, testar a porta
+   USB, tentar o modo Download às cegas e procurar assistência técnica.
+
+Três afirmações incompatíveis sobre o mesmo aparelho, e a mais cara é a terceira:
+mandava o dono gastar dinheiro num aparelho que estava **no Wi-Fi, com a permissão
+dada e a conexão feita minutos antes**.
+
+**Por que o plano errou.** `offline` não tinha ramo próprio em `plano()`: caía no
+`else`, que é o plano de *"nenhum aparelho aparece no adb"*. Só que `offline` é o
+oposto — o adb **vê** o aparelho e a sessão caiu. E a causa mais comum, no Wi-Fi,
+é a conexão ter caído, não o cabo ter quebrado. O plano agora pergunta **por onde**
+antes de sugerir qualquer coisa: serial com `:` é rede, e a instrução é derrubar
+as conexões antigas e descobrir de novo.
+
+**Por que o espelhamento mentiu.** `espelhar()` abria o processo e devolvia
+`"aberto": True` sem olhar. Um `scrcpy` que morre no primeiro segundo — porque não
+achou aparelho, porque havia **duas** conexões com o mesmo serial (`descobrir`
+rodou duas vezes, portas 42077 e 37887) — recebia a mesma resposta de um que
+abriu. Agora ele mede antes, fixa o serial com `-s`, e quando há duas conexões
+vivas diz o que fazer em vez de deixar o scrcpy falhar em silêncio.
+
+**O que o teste novo varre.** Eram **seis** mensagens no projeto mandando o dono
+digitar `set JARVIS_HOST_...=1` no prompt (e duas delas, quebradas por uma edição
+minha na 0.95.12, diziam só "Acrescente `set `"). `set` no prompt **não sobrevive**
+ao fechar a janela, então a instrução nem funcionava. Todas apontam o `.bat` de
+duplo clique, e um teste percorre `server/*.py` para a frase não voltar.
+
+Suíte: **4430 passed**, com as mesmas 6 falhas de ambiente.

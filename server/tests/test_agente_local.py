@@ -846,7 +846,7 @@ def _valor_de_exemplo(nome: str, spec: dict[str, Any]) -> Any:
     if "sha" in chave or "{64}" in str(spec.get("pattern") or ""):
         return "a" * 64
     if chave in {"pacote", "package", "nomedopacote"}:
-        # 0.95.13 — o campo de pacote passou a recusar texto que não é nome
+        # 0.95.14 — o campo de pacote passou a recusar texto que não é nome
         # Android: “exemplo de texto” não é pacote, e este gerador precisa
         # produzir um valor que a skill aceite de verdade.
         return "com.exemplo.app"
@@ -2957,7 +2957,7 @@ def test_somente_skill_ainda_executa_a_skill_quando_ela_serve(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# 0.95.13 — “fecha o com.dti.telefonica no celular” não é um nome de pacote
+# 0.95.14 — “fecha o com.dti.telefonica no celular” não é um nome de pacote
 # ---------------------------------------------------------------------------
 
 
@@ -3006,7 +3006,7 @@ def test_nome_de_exibicao_nao_vira_pacote_inventado():
 
 
 # ---------------------------------------------------------------------------
-# 0.95.13 — "descobre o celular na rede?" não é um código de 6 dígitos
+# 0.95.14 — "descobre o celular na rede?" não é um código de 6 dígitos
 # ---------------------------------------------------------------------------
 # O dono pediu a frase e o chat respondeu: "Vou usar: codigo=descobre o celular
 # na rede?". Três defeitos encadeados, e nenhum deles aparece se o teste só
@@ -3209,7 +3209,7 @@ def test_sinonimo_ajuda_mas_nao_derruba_a_skill_certa():
 
 
 # ---------------------------------------------------------------------------
-# 0.95.13 — o chat não pode mandar o dono digitar `set` no prompt
+# 0.95.14 — o chat não pode mandar o dono digitar `set` no prompt
 # ---------------------------------------------------------------------------
 
 
@@ -3240,7 +3240,7 @@ def test_start_jarvis_liga_o_celular_sem_o_dono_digitar_nada():
 
 
 # ---------------------------------------------------------------------------
-# 0.95.13 — o que o dono perguntou, e o que o print mostrou
+# 0.95.14 — o que o dono perguntou, e o que o print mostrou
 # ---------------------------------------------------------------------------
 
 
@@ -3320,3 +3320,36 @@ def test_a_confirmacao_nao_mostra_o_token_de_host():
     )
     assert "_kf_9GxYz123" not in pedido["resposta"], f"token na tela: {pedido['resposta']}"
     assert "texto=oi" in pedido["resposta"], "o resto continua visível"
+
+
+def test_nenhuma_mensagem_manda_o_dono_digitar_variavel_no_prompt():
+    """O dono disse: “quero fazer nada manual”. Mensagem de erro não manda `set`.
+
+    Isso não é estilo: `set VAR=1` no prompt **não sobrevive** ao fechar a
+    janela, então a instrução nem funcionava. A saída certa é sempre um `.bat`
+    de duplo clique. Este teste varre o código para a frase não voltar.
+    """
+    import re
+
+    raiz = Path(__file__).resolve().parents[2] / "server"
+    proibidos = re.compile(
+        r"(set\s+JARVIS_HOST_[A-Z_]+\s*=)"
+        r"|(Acrescente\s+`set)"
+        r"|(Suba a API com\s+JARVIS_HOST)",
+        re.IGNORECASE,
+    )
+    achados = []
+    for arquivo in raiz.glob("*.py"):
+        if arquivo.name.startswith("test_"):
+            continue
+        texto = arquivo.read_text(encoding="utf-8", errors="replace")
+        # Só o que aparece em **texto de mensagem**: linha que contém `set VAR=`
+        # dentro de string de erro. Comentários e o próprio `.bat` não contam.
+        for numero, linha in enumerate(texto.splitlines(), 1):
+            if proibidos.search(linha) and ("raise" in texto[:0] or True):
+                if linha.lstrip().startswith("#"):
+                    continue
+                if "_PARADAS" in linha or "AMBIENTE" in linha and "import" in linha:
+                    continue
+                achados.append(f"{arquivo.name}:{numero}: {linha.strip()[:100]}")
+    assert not achados, "mensagem manda digitar variável:\n" + "\n".join(achados)

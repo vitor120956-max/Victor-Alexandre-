@@ -135,8 +135,8 @@ def ligado() -> bool:
 def _exigir_ligado() -> None:
     if not ligado():
         raise PcError(
-            "A camada do PC está desligada. Suba a API com JARVIS_HOST_PC=1 "
-            "(é o mesmo cuidado de JARVIS_HOST_REDE e JARVIS_HOST_INSTALAR)."
+            "A camada do PC está desligada. Abra **arrumar-pc.bat** (duplo clique) "
+            "e feche esta janela: ele liga sozinho."
         )
 
 

@@ -8,7 +8,7 @@ REM (maquina.arrumar / arrumar-pc.bat). Ele continua sem tocar em driver,
 REM essencial nem no que depende do seu uso. Desligue com JARVIS_HOST_ARRUMAR=0
 REM no .env se preferir so diagnostico.
 if not defined JARVIS_HOST_ARRUMAR set JARVIS_HOST_ARRUMAR=1
-REM Celular ligado (0.95.13): sem isto, "descobre o celular na rede" respondia
+REM Celular ligado (0.95.14): sem isto, "descobre o celular na rede" respondia
 REM "esta desligado" e mandava o dono digitar `set` no prompt. O padrao e
 REM ligado; para desligar, JARVIS_HOST_CELULAR=0 no .env.
 if not exist ".env" if not defined JARVIS_HOST_CELULAR set JARVIS_HOST_CELULAR=1

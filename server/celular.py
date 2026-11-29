@@ -81,9 +81,12 @@ def ligado() -> bool:
 
 def _exigir_ligado() -> None:
     if not ligado():
+        # 0.95.14 — o dono pediu zero trabalho manual: a saída é o arquivo de
+        # duplo clique, não uma variável para digitar antes de subir a API.
         raise CelularError(
-            f"Operar o celular está desligado. Suba a API com {AMBIENTE}=1 "
-            "(junto de JARVIS_HOST_REDE=1, que é de onde saem as ferramentas)."
+            "Operar o celular está desligado. Abra **ligar-celular.bat** (duplo clique) "
+            "e depois **iniciar-jarvis.bat** — eles ligam o celular e a rede sozinhos. "
+            "Se você desligou de propósito, tire o `JARVIS_HOST_CELULAR=0` do `.env`."
         )
 
 
@@ -1141,6 +1144,10 @@ def resumo_da_rede(medido: dict[str, Any]) -> dict[str, Any]:
 def situacao_de(aparelhos: list[dict[str, str]]) -> str:
     if not aparelhos:
         return "vazio"
+    # 0.95.14 — BUG: a assinatura era `list[dict[str, str]]` e o corpo fazia
+    # `item["estado"]`; com uma entrada `device` e outra `offline` (o mesmo
+    # aparelho conectado duas vezes pela rede) o correto é "autorizado". O que
+    # existia abaixo já fazia isso — o que faltava era o plano saber o mesmo.
     if any(item["estado"] == "device" for item in aparelhos):
         return "autorizado"
     if any(item["estado"] == "unauthorized" for item in aparelhos):
@@ -1280,10 +1287,21 @@ def resumo(medido: dict[str, Any]) -> dict[str, Any]:
         )
         titulo = "Aparelho no recovery"
     elif situacao == "offline":
-        acao = (
-            "O aparelho aparece como offline: o cabo ou a porta está instável. Troque o "
-            "cabo, use a porta de trás do PC e rode de novo."
-        )
+        # 0.95.14 — a frase antiga mandava trocar o cabo sem saber por onde o
+        # aparelho está conectado. O dono viu isso num aparelho **por Wi-Fi**.
+        por_rede = [a for a in aparelhos if ":" in str(a.get("serial", ""))]
+        if por_rede:
+            acao = (
+                "O adb abriu a conexão de rede e ela caiu. Não é cabo: derrube as "
+                "conexões antigas (`celular.sem-fio` acao: \"desconectar\") e descubra "
+                "de novo (`acao: \"descobrir\"`)."
+            )
+        else:
+            acao = (
+                "O aparelho aparece como offline no cabo: quase sempre é o aviso "
+                "“Permitir depuração USB?” esperando na tela, ou o aparelho bloqueado. "
+                "Não é driver — confira a tela antes de trocar o cabo."
+            )
         titulo = "Aparelho offline"
     elif windows.get("com_problema") and windows.get("telefones"):
         acao = (
@@ -1436,6 +1454,72 @@ def _plano_desligado() -> list[dict[str, Any]]:
             "`JARVIS_HOST_PC`, `JARVIS_HOST_INSTALAR` e `JARVIS_HOST_REDE`.",
         ),
         _passo("2. Conferir", ["celular.status"], "Deve mostrar adb e scrcpy encontrados."),
+    ]
+
+
+def _plano_offline(medido: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Aparelho listado mas em `offline` — e a primeira pergunta é POR ONDE.
+
+    0.95.14 — antes, `offline` caía no plano de "nenhum aparelho aparece", que
+    manda trocar o cabo, testar a porta USB, tentar o modo Download e procurar
+    assistência técnica. O dono viu isso num aparelho conectado **por Wi-Fi**,
+    com a permissão já dada: diagnóstico certo para o problema errado, e o mais
+    caro dos erros — manda a pessoa gastar dinheiro à toa.
+    """
+    aparelhos = (medido or {}).get("aparelhos") or []
+    por_rede = [a for a in aparelhos if ":" in str(a.get("serial", ""))]
+    seriais = ", ".join(str(a.get("serial")) for a in aparelhos) or "nenhum"
+    if not aparelhos:
+        return [
+            _passo(
+                "1. Antes de trocar qualquer coisa: por onde ele está conectado?",
+                ["celular.sem-fio  acao: \"estado\"", "celular.sem-fio  acao: \"descobrir\""],
+                "`offline` significa “o adb sabe que existe, mas a sessão caiu”. Se o "
+                "aparelho está por Wi-Fi, o cabo não tem nada a ver com o problema — "
+                "a saída é desconectar as conexões antigas e descobrir de novo.",
+            ),
+            _passo(
+                "2. Se for pelo cabo",
+                ["conferir na tela o aviso “Permitir depuração USB?”", "tirar e recolocar o cabo"],
+                "Com cabo, `offline` quase sempre é o aviso de autorização esperando na "
+                "tela, ou o aparelho bloqueado. Não é driver.",
+            ),
+        ]
+    if por_rede:
+        return [
+            _passo(
+                "1. Isto é conexão de rede, não cabo",
+                [f"conexões que o adb lista: {seriais}", "celular.sem-fio  acao: \"desconectar\"", "celular.sem-fio  acao: \"descobrir\""],
+                "O aparelho está no Wi-Fi e o adb abriu a conexão, mas ela caiu (tela "
+                "apagada, economia de bateria, IP novo depois de religar o Wi-Fi). "
+                "Derrubar as conexões antigas e descobrir de novo resolve na maioria "
+                "das vezes — **sem cabo e sem reinstalar nada**.",
+            ),
+            _passo(
+                "2. Se continuar offline",
+                ["conferir na tela: Depuração sem fio → “Ativado”", "conferir se o Wi-Fi do celular está no mesmo roteador do PC"],
+                "Rede de visitante e isolamento de clientes do roteador derrubam a "
+                "conexão. O PC e o celular têm de estar na mesma rede.",
+            ),
+            _passo(
+                "3. O caminho que sempre funciona",
+                ["celular.sem-fio  acao: \"conectar\"  endereco: \"IP:PORTA da tela\""],
+                "Se o mDNS não estiver achando, o endereço está na tela do celular "
+                "(Depuração sem fio → Endereço IP e porta).",
+            ),
+        ]
+    return [
+        _passo(
+            "1. O cabo respondeu, mas o aparelho não autorizou a sessão",
+            ["tirar e recolocar o cabo", "conferir na tela do celular o aviso “Permitir depuração USB?”"],
+            "`offline` com cabo quase sempre é o aviso de autorização esperando na "
+            "tela, ou o aparelho bloqueado. Não é problema de driver.",
+        ),
+        _passo(
+            "2. Se voltar a aparecer vazio",
+            ["celular.plano"],
+            "Aí sim vale conferir cabo e porta — mas só depois desta medida.",
+        ),
     ]
 
 
@@ -1715,6 +1799,8 @@ def plano(estado_atual: str = "auto", *, rodar: Callable[[list[str]], tuple[int,
         if medido:
             nome = next((a["serial"] for a in medido["aparelhos"] if a["estado"] == "device"), "")
         passos = _plano_autorizado(nome)
+    elif situacao == "offline":
+        passos = _plano_offline(medido)
     elif situacao == "recovery":
         passos = [
             _passo(
@@ -2083,7 +2169,38 @@ def espelhar(
     info = ferramentas()
     if not info["scrcpy"]:
         raise CelularError("O `scrcpy` não está instalado. Rode `celular.preparar` ou `celular.plano`.")
+    # 0.95.14 — antes, o `scrcpy` era aberto e a resposta dizia "Abri o
+    # espelhamento" mesmo quando o processo morria no primeiro segundo. O dono
+    # viu a frase, não viu janela nenhuma, e o próximo comando respondeu
+    # "offline" — três pistas contraditórias para o mesmo aparelho.
+    # Sem `rodar` injetado não há medida: nesse caso (teste, ou chamada antiga)
+    # não se mede nada aqui — o scrcpy tem o próprio tratamento de erro.
+    medido = estado(rodar=rodar) if rodar is not None else {"aparelhos": None}
+    listados = medido.get("aparelhos")
+    if listados is not None and not listados:
+        raise CelularError(
+            "O adb não lista aparelho nenhum agora. Rode `celular.sem-fio` acao: \"descobrir\" "
+            "(sem cabo) ou `celular.plano` para ver por onde ele está conectado."
+        )
+    bons = [a for a in (listados or []) if a.get("estado") == "device"]
+    # O mesmo aparelho conectado duas vezes (descobrir duas vezes, porta nova)
+    # faz o scrcpy recusar com "more than one device" — e a janela não abre.
+    if len(bons) > 1:
+        seriais = ", ".join(str(a.get("serial")) for a in bons)
+        raise CelularError(
+            f"Há mais de uma conexão com o aparelho ({seriais}) e o scrcpy não escolhe "
+            "sozinho. Rode `celular.sem-fio` acao: \"desconectar\" e depois "
+            "acao: \"descobrir\" — fica uma conexão só."
+        )
+    if listados and not bons:
+        raise CelularError(
+            "O aparelho está listado mas não autorizou a sessão (offline). Rode "
+            "`celular.sem-fio` acao: \"desconectar\" e acao: \"descobrir\" — e confira "
+            "na tela do celular se a Depuração sem fio está ativa."
+        )
     argumentos = [info["scrcpy"]]
+    if bons:
+        argumentos += ["-s", str(bons[0]["serial"])]
     if desligar_painel:
         argumentos.append("--turn-screen-off")
     if gravar:
@@ -2091,7 +2208,10 @@ def espelhar(
         argumentos.append(datetime.now().strftime("celular-%Y%m%d-%H%M%S.mp4"))
     comando = " ".join(argumentos)
     if abrir is not None:
-        abrir(argumentos)
+        try:
+            abrir(argumentos)
+        except OSError as exc:
+            raise CelularError(f"O scrcpy não abriu: {exc}") from exc
     else:
         try:
             subprocess.Popen(argumentos, shell=False, close_fds=True)
@@ -2099,6 +2219,7 @@ def espelhar(
             raise CelularError(f"O Windows recusou abrir o scrcpy: {exc}") from exc
     return {
         "comando": comando,
+        "serial": str(bons[0]["serial"]) if bons else "",
         "gravando": gravar,
         "aberto": True,
         "resposta": (

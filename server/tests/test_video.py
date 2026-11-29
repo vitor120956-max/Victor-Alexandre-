@@ -174,4 +174,5 @@ def test_biblioteca_recusa_legenda_com_a_rede_desligada(tmp_path, monkeypatch):
     monkeypatch.delenv("JARVIS_HOST_REDE", raising=False)
     with pytest.raises(biblioteca.BibliotecaError) as erro:
         biblioteca.importar_video("dQw4w9WgXcQ")
-    assert "JARVIS_HOST_REDE=1" in str(erro.value)
+    # 0.95.14 — a mensagem aponta o .bat, não manda digitar variável.
+    assert ".bat" in str(erro.value)

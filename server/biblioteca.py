@@ -557,7 +557,8 @@ def importar_video(
     """
     if os.environ.get("JARVIS_HOST_REDE", "0") != "1":
         raise BibliotecaError(
-            "Rede desligada. Suba a API com JARVIS_HOST_REDE=1 para baixar a legenda do YouTube."
+            "Rede desligada. Abra **iniciar-jarvis.bat** (duplo clique) e feche esta "
+            "janela: ele liga a rede sozinho."
         )
     try:
         baixada = video.legenda(url, buscar=buscar)

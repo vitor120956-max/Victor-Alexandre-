@@ -1,6 +1,6 @@
 """Quem está na sua rede — e quem não devia estar. Sem senha de roteador.
 
-Pedido do dono (0.95.13): *“e se eu pegar o usuário e senha no roteador e passar,
+Pedido do dono (0.95.14): *“e se eu pegar o usuário e senha no roteador e passar,
 até para o caso de eu pedir para que ele melhore minha internet ou verificar
 dispositivos indesejáveis?”*
 

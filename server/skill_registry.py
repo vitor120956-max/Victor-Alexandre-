@@ -2335,7 +2335,7 @@ class CelularFecharAppInput(BaseModel):
     @field_validator("pacote")
     @classmethod
     def _so_nome_de_pacote(cls, valor: str) -> str:
-        """Recusa a frase inteira — 0.95.13.
+        """Recusa a frase inteira — 0.95.14.
 
         O dono pediu “vai chover amanhã?” e recebeu a recusa desta skill: o
         modelo escolheu a ferramenta errada e o texto foi como `pacote`. A
@@ -6703,7 +6703,7 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
 def _detalhe_da_validacao(exc: Exception) -> str:
     """Diz o campo, o motivo e o que fazer — em vez de só o nome do campo.
 
-    0.95.13 — a mensagem era `Parâmetros inválidos: codigo.` e não dizia que o
+    0.95.14 — a mensagem era `Parâmetros inválidos: codigo.` e não dizia que o
     valor tinha 26 caracteres num campo de 12. O dono não tem como adivinhar;
     o erro tem de ensinar. Campo com default é opcional: omitir é caminho válido.
     """

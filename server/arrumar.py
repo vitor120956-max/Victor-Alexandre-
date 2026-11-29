@@ -595,8 +595,8 @@ def executar(
 
     if not ligado():
         raise ArrumarError(
-            "Os braços estão desligados. Suba a API com JARVIS_HOST_ARRUMAR=1 "
-            "(o iniciar-jarvis.bat já liga) para o JARVIS poder arrumar a máquina."
+            "Os braços estão desligados. Abra **arrumar-pc.bat** ou "
+            "**iniciar-jarvis.bat** (duplo clique): os dois ligam a manutenção sozinhos."
         )
     ok, motivo = sistema_mod.autorizado(autorizacao)
     if not ok:
