@@ -3462,3 +3462,28 @@ def test_queda_e_reconexao_nao_se_confundem(frase, esperado, tmp_path):
     pedido = asyncio.run(atender(frase, registry=registro, raiz=tmp_path, consultar_web=False, criar=False))
     parametros = pedido.get("parametros") or {}
     assert parametros.get("acao") == esperado, f"{frase!r} -> {parametros}"
+
+
+# ---------------------------------------------------------------- 0.95.19
+# Do print do dono, às 19:20: "fecha o com.dti.telefonica no celular" foi para
+# `armazenamento.drive-app` ("Abrir ou fechar o Drive" — o Drive do Google!) e
+# pediu só `acao=fechar`, sem o pacote. A extração do pacote está certa quando a
+# skill certa é escolhida; o que erra é o roteamento: "fechar" puxa o Drive.
+
+def test_fechar_app_no_celular_nao_vai_para_o_drive(tmp_path):
+    """`com.dti.telefonica` é pacote de Android — nome com ponto, não app do PC."""
+    registro = skill_registry.build_registry(Path(__file__).resolve().parents[2])
+    pedido = asyncio.run(
+        atender("fecha o com.dti.telefonica no celular", registry=registro, raiz=tmp_path, consultar_web=False, criar=False)
+    )
+    skill = (pedido.get("skill") or {}).get("id")
+    assert skill == "celular.fechar-app", f"foi para {skill}"
+    assert (pedido.get("parametros") or {}).get("pacote") == "com.dti.telefonica"
+
+
+@pytest.mark.parametrize("frase", ["fecha o whatsapp", "fecha o app com.dti.telefonica", "fecha o instagram no celular"])
+def test_fechar_app_do_celular_chega_na_skill_do_celular(frase, tmp_path):
+    registro = skill_registry.build_registry(Path(__file__).resolve().parents[2])
+    pedido = asyncio.run(atender(frase, registry=registro, raiz=tmp_path, consultar_web=False, criar=False))
+    skill = (pedido.get("skill") or {}).get("id")
+    assert skill == "celular.fechar-app", f"{frase!r} -> {skill}"

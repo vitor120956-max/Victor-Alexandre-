@@ -4520,6 +4520,21 @@ async def _resolver(
     if direto is None:
         direto = _pedido_direto_de_atualizacao(termo)
 
+    # 0.95.19 — nome de pacote de Android (`com.dti.telefonica`) é inequívoco:
+    # dois pontos, minúsculas, e nenhum app do PC se chama assim. Do print, às
+    # 19:20, "fecha o com.dti.telefonica no celular" foi para
+    # `armazenamento.drive-app` ("Abrir ou fechar o **Drive**") e pediu só a ação,
+    # sem o pacote — o dono confirmou e recebeu "Nome de pacote inválido".
+    if direto is None:
+        pacote = _RE_PACOTE_ANDROID.search(termo or "")
+        if pacote and re.search(r"\b(fecha|fechar|feche|para|parar|encerra|encerrar|mata|matar)\b", normalizar(termo)):
+            direto = {
+                "skill_id": "celular.fechar-app",
+                "nome": "Fechar um app no celular",
+                "parametros": {"pacote": pacote.group(1)},
+                "confirma": True,
+            }
+
     # 0b8e. Modelo local: o cérebro sem chave, dentro do pendrive.
     if direto is None:
         direto = _pedido_direto_de_ia_local(termo)

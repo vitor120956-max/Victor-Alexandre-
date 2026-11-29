@@ -3734,3 +3734,43 @@ Duas correções:
   procurar, senão ocupa entrada e pode ser a escolhida pelo scrcpy.
 
 Suíte: **4472 passed** (6 falhas de ambiente).
+
+## 0.95.19 — "aplicada no disco" e o código velho na memória
+
+O dono aplicou a 0.95.18 às 00:13 — e às 00:20 o espelhamento ainda saiu **sem**
+`--stay-awake`, a mesma tela apagando de antes. O comando certo estava no disco e
+errado na memória, e a linha do tempo do print prova:
+
+```
+00:13  "Atualização 0.95.18 aplicada no disco. 8 arquivo(s) substituído(s)."
+       "...para valer: atualizar.bat ou o botão Reiniciar"
+00:20  scrcpy ... --turn-screen-off          <-- sem --stay-awake
+```
+
+O defeito não é a cópia: é **eu ter tratado reiniciar como um passo do dono**. Ele
+já disse que não quer nada manual; a resposta que eu dei ("para valer, rode...")
+transfere para ele a decisão de quando o programa passa a valer — e ele, com
+razão, aplicou e continuou usando. Pior: o nome da skill é **"Aplicar e
+reiniciar"**, e o padrão era não reiniciar.
+
+Agora `reiniciar` é `True` por padrão. Aplicar aplica, reinicia e responde com o
+que passou a valer. Quando o reinício não completar, a mensagem diz
+**"Isto ainda não está valendo"** e o porquê — em vez de "aplicada", que parece
+concluído e não é.
+
+### A raiz que o print repetiu três vezes
+
+O mesmo print tem três frases que foram para a skill errada:
+"fecha o com.dti.telefonica no celular" → `armazenamento.drive-app` (o **Drive do
+Google**); a skill pediu só `acao=fechar`, o dono confirmou e recebeu "Nome de
+pacote inválido". A causa é estrutural: **316 das 363 skills não têm palavra-chave
+nenhuma** e competem só por descrição.
+
+Não dá para inventar 316 listas sem inventar erro. O que entrou foi o caso
+inequívoco e o teste que o prende: **nome com dois pontos e minúsculas é pacote de
+Android** (`com.dti.telefonica`), não app do PC — o extrator reconhece antes do
+ranking, e as duas skills ganharam keywords. No caminho, duas keywords que eu
+tinha escrito por analogia ("no celular", "do celular") roubaram "o que tem no
+celular" e "como ta o celular" — o teste de estado pegou e elas saíram.
+
+Suíte: **4479 passed** (6 falhas de ambiente).

@@ -60,7 +60,7 @@ from typing import Any, Callable
 
 from . import dados as dados_locais
 
-VERSAO = "0.95.18"
+VERSAO = "0.95.19"
 NOME_MANIFESTO = "manifest.json"
 
 # Onde o manifesto e os arquivos moram. Trocável por `JARVIS_ATUALIZACAO_URL`
@@ -719,9 +719,11 @@ def aplicar(
             "pelo processo). Rode **atualizar.bat** (duplo clique): ele para a API, "
             "aplica o que faltou e sobe de novo — você não fecha janela nenhuma."
             if falharam else
-            "O código novo está no disco. Para valer sem fechar nada: **atualizar.bat** "
-            "(duplo clique) ou o botão “Reiniciar” da tela — os dois reiniciam a API "
-            "sozinhos. Se preferir na mão, iniciar-jarvis.bat ainda funciona."
+            "**Isto ainda não está valendo.** O código novo está no disco, mas o "
+            "processo que responde agora continua o antigo — é por isso que uma "
+            "correção aplicada parece não ter efeito. Peça \"aplica a atualização\" "
+            "de novo (o reinício vem junto) ou rode **atualizar.bat** (duplo clique), "
+            "que reinicia sozinho."
         ),
         "como_voltar": (
             f"Copie de volta o conteúdo de `{backup}` por cima do projeto."

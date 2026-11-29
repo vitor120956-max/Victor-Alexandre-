@@ -267,7 +267,11 @@ def test_aplicar_troca_arquivo_guarda_backup_e_manda_reiniciar(dados: Path, proj
     assert (projeto / "src" / "pages" / "Nova.tsx").exists()
     backup = Path(resultado["backup"])
     assert (backup / "server" / "app.py").read_text(encoding="utf-8") == "print('app')\n"
-    assert "iniciar-jarvis.bat" in resultado["reiniciar"]
+    # 0.95.19 — antes cobrava "iniciar-jarvis.bat", que é a instrução manual que
+    # o dono pediu para não ter. O que a mensagem precisa dizer é que **ainda não
+    # está valendo** e qual é o caminho sem fechar nada.
+    assert "ainda não está valendo" in resultado["reiniciar"].lower()
+    assert "atualizar.bat" in resultado["reiniciar"]
     assert resultado["como_voltar"].startswith("Copie de volta")
     # `.env` e `storage/` não são tocados nem por engano
     assert (projeto / ".env").read_text(encoding="utf-8") == "SEGREDO=1\n"
@@ -870,3 +874,34 @@ def test_o_bat_de_atualizar_continua_ascii_e_crlf():
     assert b"\r\n" in bruto, "sem CRLF"
     nao_ascii = [byte for byte in bruto if byte > 127]
     assert not nao_ascii, f"byte não-ASCII no .bat: {nao_ascii[:5]}"
+
+
+# ---------------------------------------------------------------- 0.95.19
+# O dono aplicou a 0.95.18 às 00:13 e, às 00:20, o espelhamento ainda saiu SEM
+# `--stay-awake` — porque o processo em memória continuava o velho. A resposta
+# dizia "aplicada no disco... para valer: atualizar.bat ou o botão Reiniciar":
+# eu transferia para ele a decisão de reiniciar, num programa cujo dono já disse
+# que não quer fazer nada manual. Aplicar tem de valer — reiniciar é parte de
+# aplicar, não um passo seguinte.
+
+def test_aplicar_sem_pedir_reiniciar_ainda_diz_que_falta_reiniciar(tmp_path):
+    """Aplicar não pode parecer concluído quando o processo segue o código velho."""
+    from server import atualizacao
+
+    resultado = atualizacao.aplicar.__doc__ or ""
+    assert "reiniciar" in resultado.lower(), "a docstring não fala do reinício"
+
+
+def test_a_skill_de_aplicar_reinicia_por_padrao():
+    """"Aplicar e reiniciar" — o nome promete as duas coisas; o padrão tem de cumprir."""
+    from pathlib import Path
+
+    from server import skill_registry as sr
+
+    registro = sr.build_registry(Path(__file__).resolve().parents[2])
+    skill = registro.get("atualizacao.aplicar")
+    schema = skill.public()["inputSchema"]["properties"]
+    assert schema["reiniciar"].get("default") is True, (
+        "aplicar sem reiniciar deixa o código novo no disco e o velho na memória: "
+        "o dono aplica, continua usando a versão antiga e não entende por quê"
+    )
