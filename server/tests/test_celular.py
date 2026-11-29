@@ -2224,3 +2224,113 @@ def test_o_handler_de_espelhar_mede_o_aparelho_e_escolhe_o_serial(monkeypatch, t
         "scrcpy recusa com duas conexões"
     )
     assert celular.espelhar is espelhar_espiao
+
+
+# ---------------------------------------------------------------- 0.95.17
+# "e como eu tenho que pedir para o jarvis conectar no meu celular e ficar
+# conectado para eu poder fazer os testes, como o espelhamento?"
+#
+# Não existe "ficar conectado" no Android: o modo rede cai quando o aparelho
+# reinicia, quando ele troca de IP, e a tela apagada derruba a sessão. O que dá
+# para fazer — e o que faltava — é o JARVIS se reconectar sozinho na hora de
+# usar. Antes, com a conexão caída, o espelhamento só dizia "não há aparelho".
+
+def test_espelhar_reconecta_sozinho_quando_a_conexao_caiu(monkeypatch):
+    """Conexão caída não é beco sem saída: tenta descobrir e segue se voltar."""
+    from server import celular
+
+    estado_chamadas = {"n": 0}
+    descobertas = []
+
+    def estado_falso(*, rodar=None):
+        estado_chamadas["n"] += 1
+        # 1ª medida: nada. 2ª (depois de reconectar): o aparelho de volta.
+        if estado_chamadas["n"] == 1:
+            return {"aparelhos": []}
+        return {"aparelhos": [{"serial": "192.168.15.22:37887", "estado": "device"}]}
+
+    def descobrir_falso(*, rodar=None):
+        descobertas.append(True)
+        return {"ok": True, "serial": "192.168.15.22:37887", "sem_cabo": True}
+
+    monkeypatch.setattr(celular, "estado", estado_falso)
+    monkeypatch.setattr(celular, "ferramentas", lambda: {"scrcpy": r"C:\scrcpy.exe"})
+    monkeypatch.setattr(celular, "_exigir_ligado", lambda: None)
+    monkeypatch.setattr("server.sem_fio.descobrir", descobrir_falso, raising=False)
+
+    aberto = {}
+
+    def abrir_falso(argumentos):
+        aberto["args"] = argumentos
+
+    resultado = celular.espelhar(rodar=lambda *a: (0, "", ""), abrir=abrir_falso)
+    assert descobertas, "não tentou reconectar: o dono fica sem o espelhamento"
+    assert "-s" in aberto["args"], "abriu sem escolher o aparelho depois de reconectar"
+    assert resultado["reconectou"] is True
+
+
+def test_espelhar_diz_o_que_fazer_quando_a_reconexao_tambem_falha(monkeypatch):
+    """Se nem reconectando achou, a mensagem tem de dizer o passo, não "sem aparelho"."""
+    from server import celular
+
+    monkeypatch.setattr(celular, "estado", lambda *, rodar=None: {"aparelhos": []})
+    monkeypatch.setattr(celular, "ferramentas", lambda: {"scrcpy": r"C:\scrcpy.exe"})
+    monkeypatch.setattr(celular, "_exigir_ligado", lambda: None)
+    monkeypatch.setattr(
+        "server.sem_fio.descobrir",
+        lambda *, rodar=None: {"ok": False, "motivo": "mDNS não viu nada"},
+        raising=False,
+    )
+    with pytest.raises(celular.CelularError) as erro:
+        celular.espelhar(rodar=lambda *a: (0, "", ""), abrir=lambda a: None)
+    texto = str(erro.value)
+    assert "Depuração por Wi-Fi" in texto or "sem fio" in texto.lower(), texto
+    assert "mDNS não viu nada" in texto, "engoliu o motivo real da falha"
+
+
+# ---------------------------------------------------------------- 0.95.17
+def test_pedir_conectar_sem_ip_descobre_sozinho_em_vez_de_recusar():
+    """"conecta no meu celular" sem IP respondia “não é `IP:PORTA`”.
+
+    O IP muda (DHCP), o dono não sabe qual é, e o endereço nem precisa ser
+    digitado: o `adb` acha o aparelho pareado pelo mDNS. Mandar digitar um IP
+    que muda é mandar fazer o que o programa sabe fazer.
+    """
+    from server import sem_fio
+
+    chamou = {}
+
+    def descobrir_falso(*, rodar=None):
+        chamou["descobriu"] = True
+        return {"ok": True, "serial": "192.168.15.22:37887", "sem_cabo": True}
+
+    original = sem_fio.descobrir
+    sem_fio.descobrir = descobrir_falso
+    try:
+        resultado = sem_fio.conectar(endereco="", rodar=lambda a: (0, "", ""))
+    finally:
+        sem_fio.descobrir = original
+
+    assert chamou.get("descobriu"), "recusou em vez de procurar o aparelho na rede"
+    assert resultado.get("ok") is True
+    assert resultado.get("como") == "mdns"
+
+
+def test_conectar_com_endereco_escrito_nao_desvia_para_o_mdns(monkeypatch):
+    """Endereço digitado é para ser usado — não descartado em favor de outro."""
+    from server import sem_fio
+
+    def descobrir_que_nao_deveria(*, rodar=None):
+        raise AssertionError("não devia procurar na rede quando o endereço foi dado")
+
+    monkeypatch.setattr(sem_fio, "descobrir", descobrir_que_nao_deveria)
+    monkeypatch.setattr(sem_fio.anatomia, "_adb", lambda: "adb", raising=False)
+    rodados = []
+
+    def rodar_falso(argumentos):
+        rodados.append(argumentos)
+        return (0, "connected to 10.0.0.5:5555", "")
+
+    resultado = sem_fio.conectar(endereco="10.0.0.5", rodar=rodar_falso)
+    assert resultado.get("ok") is True
+    assert any("connect" in " ".join(a) for a in rodados)

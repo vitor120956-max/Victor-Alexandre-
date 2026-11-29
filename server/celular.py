@@ -2178,11 +2178,32 @@ def espelhar(
     # não se mede nada aqui — o scrcpy tem o próprio tratamento de erro.
     medido = estado(rodar=rodar) if rodar is not None else {"aparelhos": None}
     listados = medido.get("aparelhos")
-    if listados is not None and not listados:
-        raise CelularError(
-            "O adb não lista aparelho nenhum agora. Rode `celular.sem-fio` acao: \"descobrir\" "
-            "(sem cabo) ou `celular.plano` para ver por onde ele está conectado."
-        )
+    # 0.95.17 — "como peço para conectar e ficar conectado?" Não existe "ficar":
+    # o modo rede cai quando o aparelho reinicia, troca de IP ou apaga a tela.
+    # O que dá para fazer é o JARVIS se reconectar **na hora de usar**, em vez de
+    # parar aqui e mandar o dono digitar comando. Uma tentativa, sem laço: se a
+    # rede não responde agora, insistir só faz ele esperar.
+    reconectou = False
+    if rodar is not None and listados is not None and not listados:
+        try:
+            from . import sem_fio as _sem_fio  # noqa: PLC0415
+
+            tentativa = _sem_fio.descobrir(rodar=rodar)
+        except Exception as exc:  # noqa: BLE001 - sonda não pode derrubar o pedido
+            tentativa = {"ok": False, "motivo": f"{type(exc).__name__}: {exc}"}
+        if tentativa.get("ok"):
+            reconectou = True
+            medido = estado(rodar=rodar)
+            listados = medido.get("aparelhos")
+        else:
+            motivo = str(tentativa.get("motivo") or "").strip()
+            raise CelularError(
+                "O celular não está conectado agora e eu tentei reconectar sozinho, sem "
+                "sucesso. Confira na tela do celular: Ajustes → Opções do desenvolvedor → "
+                "**Depuração por Wi-Fi** ligada, e o celular no mesmo Wi-Fi do PC."
+                + (f"\n\nO que o adb respondeu: {motivo}" if motivo else "")
+                + "\n\nSe preferir, peça \"como está o sem fio\" para eu mostrar o estado."
+            )
     bons = [a for a in (listados or []) if a.get("estado") == "device"]
     # O mesmo aparelho conectado duas vezes (descobrir duas vezes, porta nova)
     # faz o scrcpy recusar com "more than one device" — e a janela não abre.
@@ -2223,9 +2244,11 @@ def espelhar(
         "serial": str(bons[0]["serial"]) if bons else "",
         "gravando": gravar,
         "aberto": True,
+        "reconectou": reconectou,
         "resposta": (
-            f"Abri o espelhamento — `{comando}`. A janela do celular deve aparecer; "
-            "se não aparecer, rode `celular.plano` para ver o estado do aparelho."
+            ("A conexão tinha caído e eu reconectei sozinho. " if reconectou else "")
+            + f"Abri o espelhamento — `{comando}`. A janela do celular deve aparecer; "
+            "se não aparecer, peça \"como está o sem fio\" para eu mostrar o estado."
         ),
     }
 

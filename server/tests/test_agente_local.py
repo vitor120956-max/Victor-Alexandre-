@@ -3413,3 +3413,52 @@ def test_nenhuma_mensagem_manda_colar_comando_que_o_jarvis_nao_le():
         "(o verbo ia para o campo `ip`). Troque por uma frase de gente:\n  "
         + "\n  ".join(ofensas)
     )
+
+
+# ---------------------------------------------------------------- 0.95.17
+@pytest.mark.parametrize(
+    "frase",
+    [
+        "quero deixar o celular sempre conectado",
+        "deixa o celular sempre conectado",
+        "o celular caiu de novo",
+        "o celular desconectou",
+        "celular desconectou depois que reiniciou",
+        "como faço para o celular ficar conectado",
+    ],
+)
+def test_pedido_de_manter_conectado_chega_no_sem_fio(frase, tmp_path):
+    """"como eu tenho que pedir para conectar e ficar conectado?"
+
+    Ele perguntou como pedir. A resposta certa é a frase funcionar — e ela caía
+    em `sugerir`, que é o JARVIS desconversando: não há skill, não há passo.
+    """
+    registro = skill_registry.build_registry(Path(__file__).resolve().parents[2])
+    pedido = asyncio.run(atender(frase, registry=registro, raiz=tmp_path, consultar_web=False, criar=False))
+    skill = (pedido.get("skill") or {}).get("id")
+    assert skill == "celular.sem-fio", f"{frase!r} -> {skill or pedido.get('acao')}"
+
+
+@pytest.mark.parametrize(
+    ("frase", "esperado"),
+    [
+        ("o celular caiu de novo", "reconectar"),
+        ("o celular desconectou", "reconectar"),
+        ("reconecta o celular", "reconectar"),
+        ("quero deixar o celular sempre conectado", "reconectar"),
+        # e o oposto continua sendo o oposto: derrubar é ordem, não queda
+        ("desconecta o celular do wifi", "desconectar"),
+        ("derruba as conexões antigas", "desconectar"),
+    ],
+)
+def test_queda_e_reconexao_nao_se_confundem(frase, esperado, tmp_path):
+    """`reconectar` vem antes de `desconectar` no vocabulário de propósito.
+
+    "o celular caiu" e "o celular desconectou" descrevem uma **queda** — quem diz
+    isso quer voltar. Já "derruba" e "desliga" são ordem de derrubar. Se as duas
+    listas se misturarem, o JARVIS desliga o aparelho de quem pediu para religar.
+    """
+    registro = skill_registry.build_registry(Path(__file__).resolve().parents[2])
+    pedido = asyncio.run(atender(frase, registry=registro, raiz=tmp_path, consultar_web=False, criar=False))
+    parametros = pedido.get("parametros") or {}
+    assert parametros.get("acao") == esperado, f"{frase!r} -> {parametros}"

@@ -813,6 +813,12 @@ def _booleano(consulta: str) -> bool | None:
 # nenhum" quando ele pediu para desconectar. Sinônimo só vale quando UMA opção
 # casa; empate continua sem escolha, para não sortear uma ação com efeito.
 _SINONIMOS_DE_ACAO: dict[str, tuple[str, ...]] = {
+    # "caiu"/"desconectou" é o que o dono diz quando quer voltar, não quando
+    # quer derrubar: por isso `reconectar` vem primeiro e `desconectar` fica só
+    # com verbo de ordem ("derruba", "desliga").
+    "reconectar": ("caiu", "cairam", "desconectou", "desconectaram", "cai de novo",
+                   "perdi a conexao", "nao conecta mais", "sem conexao agora",
+                   "sempre conectado", "ficar conectado", "manter conectado"),
     "desconectar": ("derruba", "derrubar", "desliga a conexao", "desliga o wifi", "tira do wifi"),
     "descobrir": ("acha", "achar", "encontra", "procurar de novo", "busca de novo"),
     "ligar": ("ativa", "ativar", "liga o modo", "coloca em rede", "poe em rede"),

@@ -422,6 +422,28 @@ def conectar(
 ) -> dict[str, Any]:
     """`adb connect IP:PORTA` — depois do pareamento (Android 11+) ou do `tcpip`."""
     alvo = (endereco or "").strip()
+    # 0.95.17 — "como peço para conectar no meu celular?" respondia
+    # “não é `IP:PORTA`”. O IP muda (DHCP), o dono não sabe qual é, e ele não
+    # precisa saber: o `adb` acha o aparelho pareado pelo mDNS. Mandar digitar
+    # um endereço que muda é mandar fazer o que o programa sabe fazer.
+    if not alvo:
+        descoberto = descobrir(rodar=rodar)
+        if descoberto.get("ok"):
+            return {**descoberto, "como": descoberto.get("como") or "mdns"}
+        return {
+            **descoberto,
+            "motivo": (
+                "Não achei o celular na rede sozinho e você não me passou endereço. "
+                "Se ele já foi pareado com este PC, confira no celular se a **Depuração "
+                "sem fio** está ligada e no mesmo Wi-Fi. Se nunca foi, o pareamento "
+                "precisa do código de seis dígitos que aparece na tela."
+            ),
+            "como_digitar": (
+                "Se preferir apontar direto, o endereço está em Ajustes → Opções do "
+                "desenvolvedor → Depuração por Wi-Fi → “Endereço IP e porta”, por "
+                "exemplo: \"conecta no celular em 192.168.15.22:37887\"."
+            ),
+        }
     if ":" not in alvo:
         alvo = f"{alvo}:{PORTA_TCPIP}"
     host, _, porta = alvo.rpartition(":")
@@ -495,3 +517,57 @@ def explicar() -> str:
 
 # `anatomia.AnatomiaError` é o erro deste módulo também: quem chama já trata um só.
 AnatomiaError = anatomia.AnatomiaError
+
+
+# A verdade sobre "ficar conectado" — em um lugar só, para não prometer demais
+# em uma mensagem e admitir em outra.
+DURACAO = (
+    "A conexão por Wi-Fi não dura para sempre: cai quando o celular reinicia, "
+    "quando ele troca de IP e quando a tela apaga por economia de bateria. Não há "
+    "como torná-la permanente — mas o JARVIS reconecta sozinho quando você pede "
+    "o espelhamento, e você pode pedir \"reconecta o celular\" a qualquer momento."
+)
+
+
+def reconectar(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> dict[str, Any]:
+    """Religa o que caiu, sem cabo — e diz a verdade sobre "ficar conectado".
+
+    O dono perguntou como pedir para conectar e **ficar** conectado. Não existe
+    "ficar": o modo rede cai quando o aparelho reinicia (o `tcpip` volta ao
+    padrão no boot), quando ele troca de IP e quando a tela apaga por economia.
+    Prometer permanência seria mentir.
+
+    O que dá para fazer é não ficar no escuro: se ele já está conectado, não
+    mexe em nada e diz isso; se caiu, descobre pelo mDNS e conecta de novo.
+    """
+    atual = estado(rodar=rodar)
+    em_rede = [a for a in (atual.get("aparelhos") or []) if ":" in str(a.get("serial", ""))]
+    bons = [a for a in em_rede if a.get("estado") == "device"]
+    if bons:
+        return {
+            "ok": True,
+            "ja_estava": True,
+            "serial": str(bons[0]["serial"]),
+            "resumo": (
+                f"Já está conectado por Wi-Fi ({bons[0]['serial']}). Não precisei fazer nada — "
+                "e é por isso que o espelhamento funciona agora."
+            ),
+            "dura": DURACAO,
+        }
+    descoberto = descobrir(rodar=rodar)
+    if descoberto.get("ok"):
+        return {
+            **descoberto,
+            "reconectou": True,
+            "resumo": f"Reconectei sozinho em {descoberto.get('serial')}. Já pode espelhar.",
+            "dura": DURACAO,
+        }
+    return {
+        **descoberto,
+        "reconectou": False,
+        "resumo": (
+            "Não achei o celular na rede. Confira na tela: Ajustes → Opções do "
+            "desenvolvedor → Depuração por Wi-Fi ligada, e o celular no mesmo Wi-Fi do PC."
+        ),
+        "dura": DURACAO,
+    }

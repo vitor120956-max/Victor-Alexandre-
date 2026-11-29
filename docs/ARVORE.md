@@ -3643,3 +3643,57 @@ atualização de ontem nunca chegou ao navegador do dono.
 
 Suíte: **4452 passed** (6 falhas de ambiente; a 7ª era o carimbo do `web-dist`,
 resolvida recompilando).
+
+## 0.95.17 — "ficar conectado" não existe, mas "sumir e não voltar" também não devia
+
+Duas perguntas do dono, na mesma linha de raciocínio: *"como eu tenho que pedir
+para o jarvis conectar no meu celular e ficar conectado para eu poder fazer os
+testes, como o espelhamento?"* e, logo depois, *"ao trocar de IP, com a tela
+apagada não tem como evitar isso?"*
+
+Ele tinha entendido o problema melhor do que eu: **a conexão cai por três
+motivos** — reinício do aparelho (o `tcpip` volta ao padrão no boot), troca de IP
+(DHCP) e tela apagada (economia de bateria derruba a sessão). A pergunta certa
+não era "como ficar conectado", era "dá para evitar?".
+
+### O que não dá
+
+Nada disso se resolve por software do lado do PC. O `adbd` do Android é quem
+fecha a sessão; o PC não tem como mantê-la aberta à força. Prometer "vai ficar
+conectado" seria mentira — e mentira que só aparece quando ele tenta espelhar e
+não funciona. Por isso a resposta agora começa pela verdade (`DURACAO`, em
+`sem_fio.py`), em vez de deixar o dono descobrir sozinho.
+
+### O que dá — e estava faltando
+
+**1. O IP não precisa ser digitado.** `conectar()` sem endereço respondia
+`"“” não é IP:PORTA"`. O IP muda por DHCP, ele não sabe qual é, e **o endereço
+nem precisa existir na conversa**: o `adb` acha o aparelho pareado pelo mDNS
+(`adb mdns services`). O programa mandava o dono fazer, à mão, exatamente o que
+ele já sabia fazer sozinho. Agora `conectar()` sem endereço chama `descobrir()`;
+com endereço digitado continua usando o que foi digitado (há teste para os dois).
+
+**2. Queda não é ordem de derrubar.** "O celular caiu de novo", "o celular
+desconectou", "quero deixar o celular sempre conectado" caíam em `sugerir` —
+o JARVIS desconversando, sem skill e sem passo. A ação nova `reconectar` atende
+as três: se já está conectado, não mexe em nada e diz isso; se caiu, descobre e
+volta. E o vocabulário foi separado de propósito — `reconectar` fica com as
+palavras de **queda** ("caiu", "desconectou", "ficar conectado"), `desconectar`
+com as de **ordem** ("derruba", "desliga"). Se as duas listas se cruzarem, o
+JARVIS desliga o aparelho de quem pediu para religar; há teste prendendo as duas
+direções.
+
+**3. O espelhamento tenta reconectar antes de desistir.** Antes, com a conexão
+caída, ele parava em "não há aparelho". Agora tenta `descobrir()` uma vez (sem
+laço — se a rede não responde, insistir só faz esperar), e quando funciona diz
+"A conexão tinha caído e eu reconectei sozinho". Quando não funciona, a mensagem
+traz o motivo real que o adb devolveu, em vez de engolir.
+
+### O que o dono faz, na prática
+
+`celular.sem-fio acao: "reconectar"` — ou, em português, "reconecta o celular",
+"o celular caiu de novo", "quero deixar o celular sempre conectado". Depois disso
+o espelhamento já funciona, e o próprio espelhamento se defende se a conexão
+tiver caído de novo.
+
+Suíte: **4459 passed** (6 falhas de ambiente).
