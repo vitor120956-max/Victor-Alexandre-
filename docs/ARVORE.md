@@ -3595,3 +3595,51 @@ O que passou a existir:
 
 Suíte: **4439 passed** (as mesmas 6 falhas de ambiente). `test_atualizacao.py`
 fechou em **65**.
+
+## 0.95.16 — o comando que o JARVIS mandava colar e não sabia ler
+
+O print tem três pedidos e três respostas vazias. `celular.sem-fio acao:
+"desconectar"` → **"ok: sim, caminho: nenhum"**. Mesma coisa para `"descobrir"`.
+E o espelhamento abriu **sem `-s`**, o que a 0.95.14 já tinha "corrigido".
+
+A primeira pergunta era por que o dono digitou naquele formato. Porque **a
+mensagem do JARVIS mandava**: `_passo()` listava
+`celular.sem-fio  acao: "desconectar"` como o que fazer. E o chat não sabia ler
+o próprio comando:
+
+- `_escolher_enum` procurava `" desconectar "` com espaço dos dois lados, mas a
+  aspa colada na palavra impedia o casamento — a ação caía no padrão `estado`;
+- sem `acao` escolhida, o verbo sobrava e caía em `ip=desconectar`, porque
+  `ip` é campo de texto livre sem default. A skill então "desconectava" um
+  endereço que não existe e respondia `{"ok": true, "desconectados": []}`.
+
+Ou seja: a instrução era ilegível para quem a emitia, e o resultado parecia
+sucesso. Pior que errar é errar dizendo "ok".
+
+O que mudou:
+
+- **Aspas não atrapalham mais o enum.** `re.sub(r'["“”\'‘’]', " ")` antes de comparar.
+- **`ip`/`endereco`/`host` só aceitam endereço de verdade** — IPv4 (com porta
+  opcional) ou `localhost`. Palavra solta não é endereço.
+- **Sinônimo de verbo para o enum** (`_SINONIMOS_DE_ACAO`): "derruba as conexões
+  antigas" é `desconectar`, "acha o celular" é `descobrir`. Só vale quando uma
+  opção casa — empate continua sem escolha, para não sortear ação com efeito.
+- **`porta` e `codigo` não roubam mais pedaços do IP**: `192.168.15.22:37887`
+  dava `porta=192.168` e `codigo=37887`.
+- **Nenhuma mensagem manda colar comando.** As 4 instruções viraram frases de
+  gente ("desconecta o celular do wifi", "descobre o celular de novo"), e um
+  teste percorre `server/*.py` para a forma não voltar.
+
+E o `-s` que sumiu: `espelhar()` estava certo desde a 0.95.14, mas o handler da
+skill chamava `espelhar(gravar=..., desligar_painel=...)` **sem `rodar`**. Sem
+`rodar` a função não mede (`medido = {"aparelhos": None}`), `bons` fica vazio, e
+o scrcpy abre sem `-s`. A correção existia e não estava ligada em nada — o teste
+novo passa pelo caminho real (registro → handler → função).
+
+De passagem: `conferir-versao.bat` e `teclado-pelo-pc.bat` estavam carimbados
+0.95.14 (a 0.95.15 bumpou os canônicos e esqueceu os `.bat`), e o `web-dist` foi
+recompilado — o carimbo embutido ainda era 0.95.14, então a correção do rótulo de
+atualização de ontem nunca chegou ao navegador do dono.
+
+Suíte: **4452 passed** (6 falhas de ambiente; a 7ª era o carimbo do `web-dist`,
+resolvida recompilando).

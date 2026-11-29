@@ -807,8 +807,28 @@ def _booleano(consulta: str) -> bool | None:
     return None
 
 
+# 0.95.16 — o dono fala "derruba as conexões antigas", "liga o sem fio". O enum
+# só conhece o infinitivo (`desconectar`, `ligar`) e a conjugação da mesma raiz,
+# então essas frases caíam no padrão `estado` — a skill respondeu "caminho:
+# nenhum" quando ele pediu para desconectar. Sinônimo só vale quando UMA opção
+# casa; empate continua sem escolha, para não sortear uma ação com efeito.
+_SINONIMOS_DE_ACAO: dict[str, tuple[str, ...]] = {
+    "desconectar": ("derruba", "derrubar", "desliga a conexao", "desliga o wifi", "tira do wifi"),
+    "descobrir": ("acha", "achar", "encontra", "procurar de novo", "busca de novo"),
+    "ligar": ("ativa", "ativar", "liga o modo", "coloca em rede", "poe em rede"),
+    "parear": ("pareamento", "codigo de pareamento", "emparelha", "emparelhar"),
+    "conectar": ("conecta de novo", "reconecta", "reconectar"),
+    "estado": ("como esta", "ta como", "situacao", "retrato"),
+}
+
+
 def _escolher_enum(consulta: str, opcoes: list[Any], rotulos: list[Any] | None = None) -> str | None:
-    normalizado = f" {normalizar(consulta)} "
+    # 0.95.16 — aspas atrapalhavam: `acao: "desconectar"` normalizava para
+    # `acao: "desconectar"` e o teste procurava " desconectar " (com espaço),
+    # que a aspa colada impedia. O dono colou exatamente isso — a mensagem do
+    # próprio JARVIS mandava — e a ação caiu no padrão.
+    limpo = re.sub(r"[\"“”'‘’]", " ", consulta or "")
+    normalizado = f" {normalizar(limpo)} "
     for opcao in opcoes:
         alvo = normalizar(str(opcao).replace("-", " ").replace("_", " "))
         if f" {alvo} " in normalizado or f" {alvo}s " in normalizado:
@@ -833,6 +853,15 @@ def _escolher_enum(consulta: str, opcoes: list[Any], rotulos: list[Any] | None =
         alvo_rotulo = normalizar(str(rotulo))
         if alvo_rotulo and f" {alvo_rotulo} " in normalizado:
             return str(opcoes[indice]) if indice < len(opcoes) else None
+    # Sinônimo do verbo que a skill usa ("derruba as conexões antigas" é
+    # `desconectar`). Só quando uma opção casa — empate não escolhe.
+    por_sinonimo = [
+        str(opcao)
+        for opcao in opcoes
+        if any(f" {normalizar(s)} " in normalizado for s in _SINONIMOS_DE_ACAO.get(str(opcao), ()))
+    ]
+    if len(por_sinonimo) == 1:
+        return por_sinonimo[0]
     return None
 
 
@@ -879,6 +908,13 @@ def _valor_do_campo(
         if "minuto" in chave:
             achado = _RE_MINUTOS.search(consulta)
             return int(achado.group(1)) if achado else None
+        if "porta" in chave:
+            # 0.95.16 — `192.168.15.22:37887` virava `porta=192.168` (o primeiro
+            # número do IP). Porta só depois de `:` ou de "porta", e no fim do IP.
+            achada = re.search(r"(?::|\bporta\s*(?:=|:)?\s*)(\d{2,5})\b", consulta or "", re.IGNORECASE)
+            if achada and 0 < int(achada.group(1)) <= 65535:
+                return int(achada.group(1))
+            return None
         valores = _numeros(consulta)
         if not valores:
             return None
@@ -917,6 +953,17 @@ def _valor_do_campo(
             return None
         valor = re.split(r"\s+no\s+reposit[oó]rio\b", achado.group(1), maxsplit=1, flags=re.IGNORECASE)[0]
         return valor.strip(" .") or None
+    if chave in {"ip", "endereco", "endereço", "host"}:
+        # 0.95.16 — o verbo da ação caía aqui: `acao: "desconectar"` virava
+        # `ip=desconectar`, e a skill desconectava um endereço que não existe
+        # (resposta "ok: sim, caminho: nenhum"). Endereço tem ponto e vírgula/
+        # dois-pontos, ou é "localhost"; palavra solta não é endereço.
+        achado = re.search(r"\b(\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?)\b", consulta or "")
+        if achado:
+            return achado.group(1)
+        if re.search(r"\blocalhost\b", consulta or "", re.IGNORECASE):
+            return "localhost"
+        return None
     if chave in {c.lower() for c in _CAMPOS_ID}:
         achado = re.search(r"\b([a-z]{2,}[_-][a-z0-9_-]{3,})\b", normalizar(consulta))
         return achado.group(1) if achado else None
@@ -932,7 +979,10 @@ def _valor_do_campo(
         # que ali cabe um código, não uma oração.
         # O código precisa ter dígito: `\d{4,8}` puro ou letras+dígitos (RXCW4).
         # Palavra comum não é código — foi assim que "descobre" virou `codigo`.
-        achado = re.search(r"\b(\d{4,8}|[A-Za-z]{2,8}[-_]?\d{2,8})\b", consulta or "")
+        # 0.95.16 — `192.168.15.22:37887` fazia `codigo=37887`: a porta do
+        # endereço não é o código de pareamento. Trecho de IP:porta fica fora.
+        limpa = re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b", " ", consulta or "")
+        achado = re.search(r"\b(\d{4,8}|[A-Za-z]{2,8}[-_]?\d{2,8})\b", limpa)
         if not achado:
             return None
         maximo = spec.get("maxLength")

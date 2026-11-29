@@ -2180,3 +2180,47 @@ def test_espelhar_com_duas_conexoes_avisa_do_conflito_antes_de_abrir(monkeypatch
     texto = str(erro.value).lower()
     assert "duas" in texto or "mais de um" in texto or "conex" in texto
     assert not chamadas, "abriu o scrcpy sem resolver a ambiguidade"
+
+
+# ---------------------------------------------------------------- 0.95.16
+# O print: "Abri o espelhamento — scrcpy.exe --turn-screen-off", **sem `-s`**.
+# A 0.95.14 pôs a escolha do serial dentro de `espelhar()`, mas o handler da
+# skill chama `espelhar()` sem injetar `rodar` — então `medido` era sempre
+# `{"aparelhos": None}`, a função nunca media nada, e o `-s` nunca entrava.
+# A correção existia e não estava ligada em nada.
+
+def test_o_handler_de_espelhar_mede_o_aparelho_e_escolhe_o_serial(monkeypatch, tmp_path):
+    """O caminho real: skill → handler → `espelhar()`.
+
+    A 0.95.14 pôs a escolha do serial dentro de `espelhar()`, mas o handler
+    chamava a função **sem** `rodar`: `medido` era sempre `{"aparelhos": None}`,
+    a medição nunca acontecia e o `-s` nunca entrava. A correção existia e não
+    estava ligada em nada — foi o que o print mostrou.
+    """
+    from server import celular, skill_registry
+
+    vistos = {}
+
+    original = celular.espelhar
+
+    def espelhar_espiao(*, gravar=False, desligar_painel=True, rodar=None, abrir=None):
+        vistos["rodar"] = rodar
+        vistos["medindo"] = rodar is not None
+        return {"comando": "scrcpy", "serial": "192.168.15.22:37887"}
+
+    monkeypatch.setattr(celular, "espelhar", espelhar_espiao)
+    monkeypatch.setattr(celular, "_exigir_ligado", lambda: None)
+    monkeypatch.setattr(celular, "ferramentas", lambda: {"scrcpy": r"C:\scrcpy.exe"})
+    registro = skill_registry.build_registry(Path(__file__).resolve().parents[2])
+    import asyncio as _asyncio
+
+    _asyncio.run(
+        registro.execute(
+            "celular.espelhar", {"gravar": False, "desligar_painel": True}, dry_run=False
+        )
+    )
+    assert vistos["medindo"], (
+        "o handler chamou espelhar() sem como medir: sem medição não há `-s`, e o "
+        "scrcpy recusa com duas conexões"
+    )
+    assert celular.espelhar is espelhar_espiao

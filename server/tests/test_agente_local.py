@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from server import skill_registry
 from server.agente_local import (
     RECEITAS,
     AgenteError,
@@ -3353,3 +3354,62 @@ def test_nenhuma_mensagem_manda_o_dono_digitar_variavel_no_prompt():
                     continue
                 achados.append(f"{arquivo.name}:{numero}: {linha.strip()[:100]}")
     assert not achados, "mensagem manda digitar variável:\n" + "\n".join(achados)
+
+
+# ---------------------------------------------------------------- 0.95.16
+# O dono colou "celular.sem-fio acao: \"desconectar\"" — copiado de uma mensagem
+# do próprio JARVIS — e recebeu "ok: sim, caminho: nenhum": a palavra
+# "desconectar" foi para o campo `ip` e a ação ficou no padrão `estado`. Nada
+# foi desconectado. O JARVIS mandava colar um comando que ele não sabia ler.
+
+@pytest.mark.parametrize(
+    ("frase", "esperado"),
+    [
+        # a forma escrita na mensagem (com e sem aspas, com e sem espaço duplo)
+        ('celular.sem-fio acao: "desconectar"', "desconectar"),
+        ("celular.sem-fio acao: desconectar", "desconectar"),
+        ('celular.sem-fio  acao: "descobrir"', "descobrir"),
+        ('celular.sem-fio acao: "estado"', "estado"),
+        ('celular.sem-fio acao: "conectar"', "conectar"),
+        ('celular.sem-fio acao: "ligar"', "ligar"),
+        # e o que o dono digita de verdade depois de ler a mensagem
+        ("desconecta o celular do wifi", "desconectar"),
+        ("derruba as conexões antigas", "desconectar"),
+        ("descobre o celular de novo", "descobrir"),
+        ("descobre de novo", "descobrir"),
+        ("como está o sem fio", "estado"),
+        # "liga o sem fio" é ambíguo entre `ligar` (tcpip) e `conectar`. O que
+        # não pode acontecer é escolher um dos dois por sorte: fica sem `acao`,
+        # que a skill interpreta como `estado` (só lê e orienta).
+        ("liga o sem fio", None),
+    ],
+)
+def test_o_pedido_de_sem_fio_preenche_a_acao_e_nao_o_ip(frase, esperado, tmp_path):
+    tmp = tmp_path
+    registro = skill_registry.build_registry(Path(__file__).resolve().parents[2])
+    pedido = asyncio.run(atender(frase, registry=registro, raiz=tmp, consultar_web=False, criar=False))
+    parametros = pedido.get("parametros") or {}
+    assert (pedido.get("skill") or {}).get("id") == "celular.sem-fio", f"{frase!r} não chegou na skill"
+    if esperado is None:
+        assert "acao" not in parametros, f"{frase!r} não devia escolher ação: {parametros}"
+    else:
+        assert parametros.get("acao") == esperado, f"{frase!r} -> {parametros}"
+    assert "ip" not in parametros, f"{frase!r} pôs o verbo no campo ip: {parametros}"
+
+
+def test_nenhuma_mensagem_manda_colar_comando_que_o_jarvis_nao_le():
+    """A instrução `celular.sem-fio acao: "..."` era ilegível para o próprio chat."""
+    raiz = Path(__file__).resolve().parents[2]
+    import re as _re
+
+    ofensas = []
+    for arquivo in sorted((raiz / "server").glob("*.py")):
+        texto = arquivo.read_text(encoding="utf-8")
+        for achado in _re.finditer(r'celular\.sem-fio\s+acao:', texto):
+            linha = texto[: achado.start()].count("\n") + 1
+            ofensas.append(f"{arquivo.name}:{linha}")
+    assert not ofensas, (
+        "mensagem manda colar `celular.sem-fio acao: ...`, que o chat não entendia "
+        "(o verbo ia para o campo `ip`). Troque por uma frase de gente:\n  "
+        + "\n  ".join(ofensas)
+    )

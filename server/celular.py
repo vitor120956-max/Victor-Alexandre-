@@ -1473,7 +1473,7 @@ def _plano_offline(medido: dict[str, Any] | None) -> list[dict[str, Any]]:
         return [
             _passo(
                 "1. Antes de trocar qualquer coisa: por onde ele está conectado?",
-                ["celular.sem-fio  acao: \"estado\"", "celular.sem-fio  acao: \"descobrir\""],
+                ["como está o sem fio", "descobre o celular de novo"],
                 "`offline` significa “o adb sabe que existe, mas a sessão caiu”. Se o "
                 "aparelho está por Wi-Fi, o cabo não tem nada a ver com o problema — "
                 "a saída é desconectar as conexões antigas e descobrir de novo.",
@@ -1489,7 +1489,7 @@ def _plano_offline(medido: dict[str, Any] | None) -> list[dict[str, Any]]:
         return [
             _passo(
                 "1. Isto é conexão de rede, não cabo",
-                [f"conexões que o adb lista: {seriais}", "celular.sem-fio  acao: \"desconectar\"", "celular.sem-fio  acao: \"descobrir\""],
+                [f"conexões que o adb lista: {seriais}", "desconecta o celular do wifi", "descobre o celular de novo"],
                 "O aparelho está no Wi-Fi e o adb abriu a conexão, mas ela caiu (tela "
                 "apagada, economia de bateria, IP novo depois de religar o Wi-Fi). "
                 "Derrubar as conexões antigas e descobrir de novo resolve na maioria "
@@ -1503,7 +1503,8 @@ def _plano_offline(medido: dict[str, Any] | None) -> list[dict[str, Any]]:
             ),
             _passo(
                 "3. O caminho que sempre funciona",
-                ["celular.sem-fio  acao: \"conectar\"  endereco: \"IP:PORTA da tela\""],
+                ["diga o IP e a porta que aparecem na tela, por exemplo: "
+                 "\"conecta no celular em 192.168.15.22:37887\""],
                 "Se o mDNS não estiver achando, o endereço está na tela do celular "
                 "(Depuração sem fio → Endereço IP e porta).",
             ),
