@@ -500,6 +500,12 @@ class AtualizacaoAplicarInput(BaseModel):
     versao: str = Field(default="", title="Versão (opcional)", max_length=40, json_schema_extra={
         "description": "Em branco, aplica o palco mais recente."
     })
+    reiniciar: bool = Field(default=False, title="Reiniciar sozinho", json_schema_extra={
+        "description": (
+            "Encerra a API antiga e sobe a nova sem você fechar janela. "
+            "Sem isto, a troca só vale no próximo início."
+        )
+    })
 
 
 class ConsertoErroInput(BaseModel):
@@ -5762,7 +5768,22 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
 
     def atualizacao_aplicar_handler(data: BaseModel, _dry_run: bool) -> dict[str, Any]:
         entrada = data  # AtualizacaoAplicarInput
-        return atualizacao_local.aplicar(versao=entrada.versao, confirmado=True)
+        resultado = atualizacao_local.aplicar(versao=entrada.versao, confirmado=True)
+        # 0.95.15 — "atualizar sem precisar fechar o servidor": a troca de
+        # arquivos termina em 0,01 s; o que faltava era o processo novo assumir.
+        if getattr(entrada, "reiniciar", False):
+            resultado["reinicio"] = atualizacao_local.reiniciar()
+            if resultado["reinicio"].get("reiniciado"):
+                resultado["resposta"] = (
+                    f"Versão {resultado.get('versao') or ''} aplicada. {resultado['reinicio']['resposta']}"
+                ).strip()
+            else:
+                resultado["resposta"] = (
+                    f"Versão {resultado.get('versao') or ''} aplicada no disco, mas o reinício "
+                    f"não completou: {resultado['reinicio'].get('motivo')}. "
+                    "O código novo vale no próximo início."
+                )
+        return resultado
 
     def conserto_diagnosticar_handler(data: BaseModel, _dry_run: bool) -> dict[str, Any]:
         entrada = data  # ConsertoErroInput
@@ -6623,10 +6644,10 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         SkillDefinition("repos.remover", "Remover repositório", "Apaga a pasta baixada em `storage/repos` e tira do índice; nada fora dessa pasta é tocado.", "Repositórios", ReposRemoverInput, repos_remover_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=30),
         SkillDefinition("maquina.arrumar", "Arrumar a máquina agora", "Os braços. Em vez de entregar um .bat para você ler e rodar, executa a limpeza das sobras: fecha processo inútil (devolve RAM), remove app de loja sem uso, desativa tarefa de telemetria e serviço que ninguém usa, limpa cache e lixeira. Só o veredito 'sobra' é tocado — driver (NVIDIA Container), essencial (Store, VCLibs, Segurança) e o que depende do seu uso (Xbox, WinSxS, hibernação) nunca entram. Antes de encerrar um processo confere se o PID ainda é o mesmo; grava cada ação com comando e desfazer em storage/limpezas/. Exige JARVIS_HOST_ARRUMAR=1 e confirmação.", "Máquina", ArrumarInput, maquina_arrumar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=300),
         SkillDefinition("maquina.desfazer", "Desfazer a última limpeza", "Relê o último diário de `maquina.arrumar` e reverte o que tem volta: religa serviço e tarefa no modo original e reinstala app de loja pela Store. Processo fechado e cache apagado não voltam — o relatório diz exatamente o que ficou sem retorno. Exige confirmação.", "Máquina", DesfazerInput, maquina_desfazer_handler, side_effects=True, requires_confirmation=True, timeout_seconds=180),
-        SkillDefinition("atualizacao.estado", "Há versão nova?", "Lê o registro da última checagem e do último palco: sua versão, a versão remota vista, quantos arquivos faltavam e quais pacotes já estão baixados e conferidos em `storage/atualizacao/`. Não acessa a rede — para checar agora, `atualizacao.verificar`.", "Atualização", EmptyInput, atualizacao_estado_handler, timeout_seconds=10),
-        SkillDefinition("atualizacao.verificar", "Checar atualização (só o manifesto)", "Baixa **apenas o `manifest.json`** (~57 KB) do GitHub, calcula o sha256 dos arquivos locais e diz o que mudou — arquivo por arquivo, com tamanho. Em vez de comparar versão por número, compara conteúdo: dois arquivos iguais não voltam. Não baixa o código e não altera nada; grava só a data da checagem em `storage/atualizacao/estado.json`.", "Atualização", AtualizacaoVerificarInput, atualizacao_verificar_handler, timeout_seconds=120),
-        SkillDefinition("atualizacao.preparar", "Baixar só o que mudou", "Baixa cada arquivo alterado (não o zip inteiro) para `storage/atualizacao/<versão>/`, conferindo o sha256 de cada um contra o manifesto. Arquivo que não confere é recusado — nada é aplicado. Numa versão típica são poucos arquivos e centenas de KB em vez de 3,5 MB.", "Atualização", EmptyInput, atualizacao_preparar_handler, side_effects=True, dry_run_supported=False, requires_confirmation=True, timeout_seconds=600),
-        SkillDefinition("atualizacao.aplicar", "Aplicar e reiniciar", "Copia o palco conferido por cima do projeto, guardando cada arquivo substituído em `storage/atualizacao/backup-<data>/`. Exige confirmação e um palco sem falhas. Depois de aplicar, a API precisa reiniciar — o código novo está no disco, mas o processo em memória continua o antigo.", "Atualização", AtualizacaoAplicarInput, atualizacao_aplicar_handler, side_effects=True, dry_run_supported=False, requires_confirmation=True, timeout_seconds=300),
+        SkillDefinition("atualizacao.estado", "Há versão nova?", "Lê o registro da última checagem e do último palco: sua versão, a versão remota vista, quantos arquivos faltavam e quais pacotes já estão baixados e conferidos em `storage/atualizacao/`. Não acessa a rede — para checar agora, `atualizacao.verificar`.", "Atualização", EmptyInput, atualizacao_estado_handler, timeout_seconds=10, keywords=("versao nova", "tem atualizacao", "atualizacao disponivel", "ta atualizado", "versao do jarvis")),
+        SkillDefinition("atualizacao.verificar", "Checar atualização (só o manifesto)", "Baixa **apenas o `manifest.json`** (~57 KB) do GitHub, calcula o sha256 dos arquivos locais e diz o que mudou — arquivo por arquivo, com tamanho. Em vez de comparar versão por número, compara conteúdo: dois arquivos iguais não voltam. Não baixa o código e não altera nada; grava só a data da checagem em `storage/atualizacao/estado.json`.", "Atualização", AtualizacaoVerificarInput, atualizacao_verificar_handler, timeout_seconds=120, keywords=("verificar atualizacao", "checar atualizacao", "o que mudou", "quais arquivos mudaram")),
+        SkillDefinition("atualizacao.preparar", "Baixar só o que mudou", "Baixa cada arquivo alterado (não o zip inteiro) para `storage/atualizacao/<versão>/`, conferindo o sha256 de cada um contra o manifesto. Arquivo que não confere é recusado — nada é aplicado. Numa versão típica são poucos arquivos e centenas de KB em vez de 3,5 MB.", "Atualização", EmptyInput, atualizacao_preparar_handler, side_effects=True, dry_run_supported=False, requires_confirmation=True, timeout_seconds=600, keywords=("baixar a atualizacao", "baixar atualizacao", "baixa a atualizacao", "download da atualizacao", "atualiza o jarvis")),
+        SkillDefinition("atualizacao.aplicar", "Aplicar e reiniciar", "Copia o palco conferido por cima do projeto, guardando cada arquivo substituído em `storage/atualizacao/backup-<data>/`. Exige confirmação e um palco sem falhas. Depois de aplicar, a API precisa reiniciar — o código novo está no disco, mas o processo em memória continua o antigo.", "Atualização", AtualizacaoAplicarInput, atualizacao_aplicar_handler, side_effects=True, dry_run_supported=False, requires_confirmation=True, timeout_seconds=300, keywords=("aplica a atualizacao", "aplicar atualizacao", "aplica e reinicia", "atualiza o jarvis sem fechar", "atualiza sem fechar", "sem fechar o servidor", "reinicia o jarvis")),
         SkillDefinition("ia.local",
                        "Rodar a IA sem chave (modelo local)",
                        "O cérebro que não depende de conta nem de internet: confere se há um modelo `.gguf` na pasta, baixa um endereço que você passe (conferindo espaço livre e um limite de tamanho antes de gastar dados) e escreve no `.env` as três linhas que apontam o JARVIS para o `llama-server` em 127.0.0.1. Desde a 0.75.0 modelo local **não pede chave** — antes pedia, e era o que travava o uso no pendrive. Avisos honestos: mais lento que a nuvem, e o `.gguf` é lido do disco e carregado na RAM a cada resposta (pendrive serve de armazenamento, não de memória).",

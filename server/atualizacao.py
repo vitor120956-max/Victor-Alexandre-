@@ -60,7 +60,7 @@ from typing import Any, Callable
 
 from . import dados as dados_locais
 
-VERSAO = "0.95.14"
+VERSAO = "0.95.15"
 NOME_MANIFESTO = "manifest.json"
 
 # Onde o manifesto e os arquivos moram. Trocável por `JARVIS_ATUALIZACAO_URL`
@@ -663,6 +663,7 @@ def aplicar(
     aplicados: list[str] = []
     novos: list[str] = []
     recusados: list[str] = []
+    falharam: list[dict[str, str]] = []
     for item in registro.get("baixados") or []:
         relativo = str(item.get("caminho") or "")
         alvo_relativo = Path(relativo)
@@ -681,15 +682,26 @@ def aplicar(
             recusados.append(relativo)
             continue
         destino = raiz_projeto / relativo
-        if destino.exists():
-            alvo = backup / relativo
-            alvo.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(destino, alvo)
-            aplicados.append(relativo)
-        else:
-            novos.append(relativo)
-        destino.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(origem, destino)
+        try:
+            if destino.exists():
+                alvo = backup / relativo
+                alvo.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(destino, alvo)
+                aplicados.append(relativo)
+            else:
+                novos.append(relativo)
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(origem, destino)
+        except OSError as exc:
+            # 0.95.15 — no Windows o arquivo pode estar aberto pelo processo em
+            # execução (o `.py` que está rodando, o `.pyc` que ele acabou de
+            # gravar). Antes, isto estourava no meio da cópia: metade aplicada,
+            # nenhum relatório. Agora entra como pendência e os outros seguem.
+            if relativo in aplicados:
+                aplicados.remove(relativo)
+            if relativo in novos:
+                novos.remove(relativo)
+            falharam.append({"caminho": relativo, "motivo": f"{type(exc).__name__}: {exc}"})
 
     resultado = {
         "aplicado": True,
@@ -698,10 +710,18 @@ def aplicar(
         "adicionados": novos,
         "backup": str(backup) if aplicados else "",
         "recusados": recusados,
+        "falharam": falharam,
         "abaixo_de_storage": str(pasta),
+        # 0.95.15 — o dono pediu "atualizar sem precisar fechar o servidor".
+        # Pedir para fechar a janela no X era trabalho manual e o único caminho.
         "reiniciar": (
-            "Feche a janela da API no X e rode iniciar-jarvis.bat. O código novo está "
-            "no disco; o processo em memória continua o antigo até reiniciar."
+            f"{len(falharam)} arquivo(s) não puderam ser gravados (provavelmente abertos "
+            "pelo processo). Rode **atualizar.bat** (duplo clique): ele para a API, "
+            "aplica o que faltou e sobe de novo — você não fecha janela nenhuma."
+            if falharam else
+            "O código novo está no disco. Para valer sem fechar nada: **atualizar.bat** "
+            "(duplo clique) ou o botão “Reiniciar” da tela — os dois reiniciam a API "
+            "sozinhos. Se preferir na mão, iniciar-jarvis.bat ainda funciona."
         ),
         "como_voltar": (
             f"Copie de volta o conteúdo de `{backup}` por cima do projeto."
@@ -829,6 +849,11 @@ def _cli(argv: list[str] | None = None) -> int:
     parser.add_argument("--aplicar", action="store_true")
     parser.add_argument("--sim", action="store_true", help="Não perguntar (usar só em script).")
     parser.add_argument(
+        "--reiniciar",
+        action="store_true",
+        help="Depois de aplicar, encerra a API antiga e sobe a nova (sem fechar janela).",
+    )
+    parser.add_argument(
         "--auto",
         action="store_true",
         help="Atualizar sozinho, sem perguntar (usado pelo iniciar-jarvis.bat antes de subir).",
@@ -864,6 +889,8 @@ def _cli(argv: list[str] | None = None) -> int:
                     print("  Cancelado. Nada foi alterado.")
                     return 0
             dados = aplicar(confirmado=True)
+            if args.reiniciar:
+                dados["reinicio"] = reiniciar()
         else:
             dados = estado()
     except Exception as exc:
@@ -876,8 +903,13 @@ def _cli(argv: list[str] | None = None) -> int:
     resumo = dados.get("resumo") or dados.get("motivo") or dados.get("reiniciar") or ""
     if resumo:
         print(f"  {resumo}")
-    if dados.get("aplicado"):
-        print("  Reinicie: feche a API no X e rode iniciar-jarvis.bat.")
+    if dados.get("aplicado") and dados.get("reinicio"):
+        reinicio = dados["reinicio"]
+        if reinicio.get("reiniciado"):
+            print("  API reiniciada: a versao nova ja esta no ar.")
+        else:
+            print(f"  Aplicado, mas o reinicio nao completou: {reinicio.get('motivo')}")
+            print("  Rode atualizar.bat de novo ou abra iniciar-jarvis.bat.")
     # Códigos que o `atualizar.bat` lê: 0 seguiu, 1 falhou (cai no zip),
     # 2 palco com falha (cai no zip), 3 já está na última (não faz nada).
     if dados.get("falhas"):
@@ -893,3 +925,119 @@ def _cli(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(_cli())
+
+
+# ---------------------------------------------------------------------------
+# Reiniciar sem fechar janela (0.95.15)
+# ---------------------------------------------------------------------------
+
+COMANDO_REINICIO = (
+    'import time, sys; '
+    'time.sleep({espera}); '
+    'import subprocess; '
+    'subprocess.Popen([sys.executable, "iniciar.py"], cwd={cwd!r}, '
+    'creationflags=(0x00000008 if sys.platform == "win32" else 0))'
+)
+
+
+def plano_de_reinicio(*, porta: int = 8000, projeto: Path | None = None) -> dict[str, Any]:
+    """Como reiniciar **sem o dono fechar janela nenhuma**.
+
+    O pedido foi literal: *"fui tentar atualizar o jarvis sem precisar fechar o
+    servidor"*. Até aqui, a resposta era sempre "feche a janela da API no X e
+    rode iniciar-jarvis.bat" — o que é trabalho manual e, no caso dele, deixava
+    a atualização pela metade (o processo velho continua com os arquivos na mão
+    no Windows).
+
+    A ordem importa: quem manda o processo velho sair é um **filho separado**,
+    que espera a resposta sair pela rede e só então mata o pai e sobe o novo.
+    Matar de dentro do próprio processo derrubaria a resposta do HTTP.
+    """
+    raiz = Path(projeto) if projeto is not None else Path(__file__).resolve().parents[1]
+    espera = 1.5
+    comando = COMANDO_REINICIO.format(espera=espera, cwd=str(raiz))
+    return {
+        "porta": porta,
+        "espera": espera,
+        "comando": comando,
+        "como": (
+            "Reinício automático: o JARVIS encerra o processo antigo (conferindo pelo "
+            "`/api/health` que é ele mesmo) e sobe `iniciar.py` de novo. A tela "
+            "reconecta sozinha. Você não fecha janela."
+        ),
+        "se_falhar": (
+            "Se a porta continuar respondendo, rode **atualizar.bat** (duplo clique) — "
+            "ele faz o mesmo caminho, com a janela visível para você ver o erro."
+        ),
+    }
+
+
+def reiniciar(
+    *,
+    porta: int = 8000,
+    projeto: Path | None = None,
+    encerrar: Callable[..., dict[str, Any]] | None = None,
+    abrir: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    """Reinicia a API por conta própria. Devolve o que fez, sem prometer demais.
+
+    `encerrar` e `abrir` são injetáveis porque o teste não pode matar o processo
+    que roda a suíte — e porque no Linux (aqui) `taskkill` não existe.
+    """
+    import sys  # noqa: PLC0415
+
+    raiz = Path(projeto) if projeto is not None else Path(__file__).resolve().parents[1]
+    plano = plano_de_reinicio(porta=porta, projeto=raiz)
+    if encerrar is None or abrir is None:
+        try:
+            from . import instancia  # noqa: PLC0415
+        except Exception:  # noqa: BLE001 - sem o módulo, só o plano
+            instancia = None  # type: ignore[assignment]
+        encerrar = encerrar or (getattr(instancia, "encerrar", None) if instancia else None)
+        abrir = abrir or _abrir_processo
+
+    if encerrar is None:
+        return {
+            "reiniciado": False,
+            "plano": plano,
+            "motivo": "Não tenho como encerrar o processo nesta máquina (falta o módulo de instância).",
+        }
+
+    encerrado = encerrar(porta=porta)
+    if not encerrado.get("encerrado"):
+        return {
+            "reiniciado": False,
+            "plano": plano,
+            "encerrado": encerrado,
+            "motivo": encerrado.get("motivo") or "Não consegui encerrar o processo antigo.",
+        }
+
+    try:
+        abrir([sys.executable, "iniciar.py", "--sem-atualizar"], raiz)
+    except OSError as exc:
+        return {
+            "reiniciado": False,
+            "plano": plano,
+            "encerrado": encerrado,
+            "motivo": f"Encerrei o processo antigo, mas não consegui subir o novo: {exc}",
+        }
+    return {
+        "reiniciado": True,
+        "plano": plano,
+        "encerrado": encerrado,
+        "resposta": (
+            "Encerrei a API antiga e subi a nova. A tela reconecta em alguns segundos — "
+            "se ela pedir para recarregar, o F5 resolve."
+        ),
+    }
+
+
+def _abrir_processo(argumentos: list[str], cwd: Path) -> None:
+    """Sobe o novo processo **desacoplado**, para ele sobreviver ao pedido HTTP."""
+    import subprocess  # noqa: PLC0415
+    import sys  # noqa: PLC0415
+
+    flags = 0
+    if sys.platform == "win32":
+        flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | NEW_PROCESS_GROUP
+    subprocess.Popen(argumentos, cwd=str(cwd), creationflags=flags, close_fds=True)

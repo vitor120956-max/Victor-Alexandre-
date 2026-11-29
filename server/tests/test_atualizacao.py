@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -346,6 +347,8 @@ def test_a_api_checa_e_para_no_aviso(tmp_path: Path, monkeypatch: pytest.MonkeyP
     [
         ("tem versão nova?", "atualizacao.verificar"),
         ("saiu atualização?", "atualizacao.verificar"),
+        # O atalho determinístico manda "atualiza o jarvis" para BAIXAR: é o
+        # primeiro passo (baixar não aplica nada e o palco é conferido).
         ("atualiza o jarvis", "atualizacao.preparar"),
         ("baixa só o que mudou", "atualizacao.preparar"),
         ("puxa as melhorias", "atualizacao.preparar"),
@@ -665,3 +668,205 @@ def test_verificar_com_raw_bloqueado_explica_o_plano_b(tmp_path):
     assert "rota" in texto
     # e a saída tem de mandar o dono para o `.bat`, que é quem funciona
     assert ".bat" in texto or "atualizar" in texto
+
+
+# ---------------------------------------------------------------------------
+# 0.95.15 — "fui tentar atualizar o jarvis sem precisar fechar o servidor"
+# ---------------------------------------------------------------------------
+# O print do dono: "aplica a atualização" -> "sim, pode" -> "Procurando a skill
+# certa 02:15 / de 120s / Passou do limite de 120 s: o servidor pode estar
+# travado". Três defeitos na mesma tela, e nenhum é o que a mensagem dizia.
+# ---------------------------------------------------------------------------
+
+
+def test_aplicar_nao_trava_por_causa_de_pycache(tmp_path, monkeypatch):
+    """`__pycache__` dentro de `server/` era tratado como arquivo do projeto.
+
+    `gerenciado()` libera qualquer coisa sob `server/`; então `server/__pycache__/
+    app.cpython-311.pyc` passava. O hash nunca confere com o manifesto (que não
+    lista .pyc), e o caminho morria no código. E o `.pyc` é justamente o que o
+    processo em execução ressuscita — copiar por cima dele é gravar arquivo que
+    o Windows pode ter aberto.
+    """
+    from server import atualizacao
+
+    assert not atualizacao.gerenciado(Path("server/__pycache__/app.cpython-311.pyc"))
+    assert not atualizacao.gerenciado(Path("server/tests/__pycache__/x.pyc"))
+    assert not atualizacao.gerenciado(Path("node_modules/react/index.js"))
+    # o que é do projeto continua passando
+    assert atualizacao.gerenciado(Path("server/app.py"))
+    assert atualizacao.gerenciado(Path("docs/ARVORE.md"))
+
+
+def test_aplicar_registra_em_vez_de_morrer_em_arquivo_ocupado(tmp_path, monkeypatch):
+    """No Windows, o `.py` pode estar aberto enquanto a API roda.
+
+    Se um arquivo recusar a cópia, os outros 61 têm de entrar e o relatório tem
+    de dizer qual falhou — em vez de estourar no meio e deixar metade aplicada
+    sem ninguém saber onde parou.
+    """
+    from server import atualizacao
+
+    projeto = tmp_path / "projeto"
+    dados = tmp_path / "dados"
+    (projeto / "server").mkdir(parents=True)
+    (projeto / "server" / "app.py").write_text("velho", encoding="utf-8")
+    (projeto / "server" / "outro.py").write_text("velho", encoding="utf-8")
+
+    palco = dados / "atualizacao" / "9.9.9"
+    (palco / "files" / "server").mkdir(parents=True)
+    (palco / "files" / "server" / "app.py").write_text("novo", encoding="utf-8")
+    (palco / "files" / "server" / "outro.py").write_text("novo", encoding="utf-8")
+    (palco / "pronto.json").write_text(
+        json.dumps(
+            {
+                "pronto": True,
+                "versao": "9.9.9",
+                "baixados": [{"caminho": "server/app.py"}, {"caminho": "server/outro.py"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    original = shutil.copy2
+
+    def copy2_que_recusa_app(origem, destino, *a, **k):
+        if Path(destino).name == "app.py" and "files" not in str(origem):
+            raise PermissionError(13, "arquivo em uso", str(destino))
+        return original(origem, destino, *a, **k)
+
+    monkeypatch.setattr(atualizacao.shutil, "copy2", copy2_que_recusa_app)
+    resultado = atualizacao.aplicar(raiz=dados, projeto=projeto, confirmado=True)
+
+    assert (projeto / "server" / "outro.py").read_text(encoding="utf-8") == "novo"
+    assert resultado["falharam"], "não registrou o arquivo que recusou a cópia"
+    assert "server/app.py" in resultado["falharam"][0]["caminho"]
+    assert resultado["aplicado"] is True
+
+
+def test_aplicar_diz_o_que_fazer_sem_mandar_fechar_a_janela(tmp_path, monkeypatch):
+    """O dono pediu: atualizar sem fechar o servidor.
+
+    A resposta antiga era "Feche a janela da API no X e rode iniciar-jarvis.bat".
+    Agora existe um caminho que reinicia sozinho, e é esse que a resposta cita.
+    """
+    from server import atualizacao
+
+    projeto = tmp_path / "projeto"
+    dados = tmp_path / "dados"
+    (projeto / "server").mkdir(parents=True)
+    (projeto / "server" / "app.py").write_text("velho", encoding="utf-8")
+    palco = dados / "atualizacao" / "9.9.9"
+    (palco / "files" / "server").mkdir(parents=True)
+    (palco / "files" / "server" / "app.py").write_text("novo", encoding="utf-8")
+    (palco / "pronto.json").write_text(
+        json.dumps({"pronto": True, "versao": "9.9.9", "baixados": [{"caminho": "server/app.py"}]}),
+        encoding="utf-8",
+    )
+    resultado = atualizacao.aplicar(raiz=dados, projeto=projeto, confirmado=True)
+    texto = resultado["reiniciar"].lower()
+    assert "feche a janela" not in texto, f"ainda manda fechar a janela: {resultado['reiniciar']}"
+    assert "reiniciar" in texto or "sozinho" in texto
+
+
+def test_reiniciar_encerra_o_antigo_e_sobe_o_novo(tmp_path):
+    """"Atualizar sem fechar o servidor": encerrar + subir, sem tocar na janela."""
+    from server import atualizacao
+
+    chamadas = {}
+
+    def encerrar_falso(*, porta):
+        chamadas["porta"] = porta
+        return {"encerrado": True, "fechados": [1234], "porta_livre": True}
+
+    def abrir_falso(argumentos, cwd):
+        chamadas["argumentos"] = argumentos
+        chamadas["cwd"] = cwd
+
+    resultado = atualizacao.reiniciar(porta=8000, projeto=tmp_path, encerrar=encerrar_falso, abrir=abrir_falso)
+    assert resultado["reiniciado"] is True
+    assert chamadas["porta"] == 8000
+    assert "iniciar.py" in chamadas["argumentos"]
+    assert "--sem-atualizar" in chamadas["argumentos"], (
+        "subir de novo com auto-atualização abriria outra rodada de download"
+    )
+
+
+def test_reiniciar_nao_mente_quando_nao_consegue_encerrar(tmp_path):
+    """Se o processo não morrer, dizer "reiniciei" seria pior que não reiniciar."""
+    from server import atualizacao
+
+    def encerrar_que_falha(*, porta):
+        return {"encerrado": False, "motivo": "Quem responde na porta não é o JARVIS (outro)."}
+
+    resultado = atualizacao.reiniciar(porta=8000, projeto=tmp_path, encerrar=encerrar_que_falha, abrir=lambda *a: None)
+    assert resultado["reiniciado"] is False
+    assert "não é o JARVIS" in resultado["motivo"]
+    assert resultado["plano"]["se_falhar"], "sem plano B quando o reinício falha"
+
+
+def test_reiniciar_avisa_se_encerrou_mas_nao_subiu(tmp_path):
+    """Meio reinício é o pior estado: porta livre e nada respondendo. Tem de dizer."""
+    from server import atualizacao
+
+    def abrir_que_falha(*_a):
+        raise OSError("python.exe não encontrado")
+
+    resultado = atualizacao.reiniciar(
+        porta=8000,
+        projeto=tmp_path,
+        encerrar=lambda *, porta: {"encerrado": True, "porta_livre": True},
+        abrir=abrir_que_falha,
+    )
+    assert resultado["reiniciado"] is False
+    assert "não consegui subir" in resultado["motivo"].lower()
+    assert resultado["plano"]["se_falhar"]
+
+
+def test_pedido_de_atualizar_chega_na_skill_de_atualizacao():
+    """A tela mostrou "Procurando a skill certa" por 2 min: o pedido não achava.
+
+    "atualiza o jarvis" (a frase do botão da própria tela, e a que o dono usa)
+    ia para `acoes.estado`; "atualiza o jarvis sem fechar" ia para
+    `armazenamento.drive-app`. Nenhuma das duas aplica atualização — então a
+    espera longa não era a cópia (0,01 s), era procurar a skill errada.
+    """
+    from server import agente_local as al
+    from server import skill_registry as sr
+
+    registro = sr.build_registry(Path(__file__).resolve().parents[2])
+    entradas = al.indexar(registro.list())
+    # O atalho determinístico (`_pedido_direto_de_atualizacao`) responde primeiro
+    # e manda "atualiza o jarvis" para BAIXAR — o ranking aqui é o caminho de
+    # reserva, então este teste cobre o que acontece quando o atalho não pega.
+    casos = [
+        ("baixar a atualização do jarvis", "atualizacao.preparar"),
+        ("aplica a atualização", "atualizacao.aplicar"),
+        ("atualiza o jarvis sem fechar o servidor", "atualizacao.aplicar"),
+        ("reinicia o jarvis", "atualizacao.aplicar"),
+        ("aplica e reinicia", "atualizacao.aplicar"),
+    ]
+    erros = []
+    for frase, esperado in casos:
+        ranking = al.pesquisar(frase, entradas)
+        achado = ranking[0]["entrada"].skill_id if ranking else "nenhuma"
+        if achado != esperado:
+            erros.append(f"{frase!r} -> {achado} (esperado {esperado})")
+    assert not erros, "pedido de atualizar não chega na skill:\n" + "\n".join(erros)
+
+
+def test_o_bat_de_atualizar_reinicia_sozinho():
+    """O `.bat` não pode mandar o dono fechar a janela: ele reinicia a API."""
+    raiz = Path(__file__).resolve().parents[2]
+    texto = (raiz / "atualizar.bat").read_text(encoding="utf-8", errors="replace")
+    assert "--reiniciar" in texto, "o .bat aplica mas não reinicia sozinho"
+    assert "feche a janela da API no X" not in texto, "ainda manda fechar a janela"
+
+
+def test_o_bat_de_atualizar_continua_ascii_e_crlf():
+    """`.bat` com acento ou sem CRLF quebra no cmd do Windows antigo do dono."""
+    raiz = Path(__file__).resolve().parents[2]
+    bruto = (raiz / "atualizar.bat").read_bytes()
+    assert b"\r\n" in bruto, "sem CRLF"
+    nao_ascii = [byte for byte in bruto if byte > 127]
+    assert not nao_ascii, f"byte não-ASCII no .bat: {nao_ascii[:5]}"

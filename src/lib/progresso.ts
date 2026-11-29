@@ -44,6 +44,12 @@ export function rotuloDoPedido(texto: string): { rotulo: string; limiteSegundos:
   if (/analisa|analisar|resum|texto/.test(t)) {
     return { rotulo: 'Lendo o texto', limiteSegundos: 30 };
   }
+  // 0.95.15 — atualizar tem limite próprio no servidor (aplicar = 300 s,
+  // preparar = 600 s, verificar = 120 s). Sem este ramo, a tela dizia
+  // "Procurando a skill certa / 120 s" enquanto baixava 2 MB.
+  if (/atualiza|aplicar?\s+a\s+atualiza|reinicia\s+o\s+jarvis|vers[aã]o\s+nova/.test(t)) {
+    return { rotulo: 'Atualizando o JARVIS', limiteSegundos: 600 };
+  }
   return { rotulo: 'Procurando a skill certa', limiteSegundos: LIMITE_PADRAO_S };
 }
 

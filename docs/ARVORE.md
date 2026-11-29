@@ -3548,3 +3548,50 @@ ao fechar a janela, então a instrução nem funcionava. Todas apontam o `.bat` 
 duplo clique, e um teste percorre `server/*.py` para a frase não voltar.
 
 Suíte: **4430 passed**, com as mesmas 6 falhas de ambiente.
+
+## 0.95.15 — o "travou 2 minutos" que não era a atualização
+
+O print: local 0.95.13, remota 0.95.14, **62 arquivos / 2,1 MB**, palco pronto em
+`storage\atualizacao\0.95.14`; aí "aplica a atualização" → "sim, pode" → a tela
+ficou em **"Procurando a skill certa 02:15 de 120s"** até "Passou do limite de
+120 s". O dono cancelou e disse o que queria de verdade: *"fui tentar atualizar o
+jarvis sem precisar fechar o servidor"*.
+
+Medido antes de mexer: aplicar os 62 arquivos leva **0,01 s** (backup `True`,
+zero recusados); o handler de `atualizacao.aplicar` só copia e responde, sem rede
+e sem espera. Então o número na tela não era o servidor trabalhando — eram três
+defeitos diferentes se somando:
+
+1. **O rótulo mentia o limite.** `rotuloDoPedido()` só conhecia desfazer/arrumar/
+   analisar; qualquer outra frase recebia `LIMITE_PADRAO_S = 120` e o rótulo
+   genérico. A skill de baixar declara `timeout_seconds=600` e a de aplicar, 300.
+   A tela avisava "passou do limite" enquanto o próprio servidor ainda considerava
+   o pedido válido.
+2. **As quatro skills de atualização estavam sem palavra-chave.** A frase do dono
+   — "atualiza o jarvis sem fechar" — ia para `armazenamento.drive-app`; "atualiza
+   o jarvis" ia para `acoes.estado`. Nenhuma das duas atualiza nada. O atalho
+   determinístico (`_pedido_direto_de_atualizacao`) já resolvia a maior parte
+   disso; o que estava no ranking era o resto.
+3. **Não existia reinício sem fechar janela.** `aplicar()` terminava mandando
+   "Feche a janela da API no X e rode iniciar-jarvis.bat", e o `atualizar.bat`
+   repetia a mesma ordem no fim. `iniciar.py` roda com `reload=False`, então o
+   processo em memória continua o antigo até alguém matá-lo — e no Windows é ele
+   quem segura os arquivos `.py` abertos durante a cópia.
+
+O que passou a existir:
+
+- **Cópia tolerante.** Cada arquivo tem `try/except OSError` próprio. Um `.py`
+  aberto pelo processo não derruba mais a cópia no meio (antes: metade aplicada,
+  exceção para fora, nenhum relatório). O caminho entra em `falharam` com o
+  motivo, e o resto é aplicado.
+- **`reiniciar()`.** Confere pelo `/api/health` que quem responde é o JARVIS, só
+  então procura o PID (`netstat -ano`), encerra, espera a porta liberar e sobe
+  `iniciar.py --sem-atualizar` desacoplado. Três desfechos são distinguidos: não
+  consegui encerrar (diz o motivo e dá o plano B), encerrei e não subi (o pior
+  caso — porta livre, nada respondendo — dito com todas as letras), e reiniciado.
+- **A skill ganhou `reiniciar: bool`**, e o `atualizar.bat` passou a chamar
+  `--aplicar --sim --reiniciar`. O "Pronto. Agora: feche a janela no X" virou
+  "a API já foi reiniciada sozinha — não feche janela nenhuma".
+
+Suíte: **4439 passed** (as mesmas 6 falhas de ambiente). `test_atualizacao.py`
+fechou em **65**.

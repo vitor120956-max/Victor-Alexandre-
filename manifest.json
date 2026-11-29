@@ -1,6 +1,6 @@
 {
- "versao": "0.95.14",
- "gerado": "2026-11-29T00:20:17+00:00",
+ "versao": "0.95.15",
+ "gerado": "2026-11-29T00:48:11+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -626,6 +626,10 @@
    "sha256": "7de1a49927a21554d14640618613dfecfee53a83c0c0d5d016375b22b8fe2e1b",
    "bytes": 4064
   },
+  "NOVO-0.95.14.md": {
+   "sha256": "73ffae245a77ff6b4c5e041a8472a4775abaa83405a5fded6e373b9a893064d3",
+   "bytes": 3673
+  },
   "NOVO-0.95.2.md": {
    "sha256": "96924791d250e503e9f7b9c4678bdea517cd9d8f0e96c70888d3e6c6942195cc",
    "bytes": 2961
@@ -687,8 +691,8 @@
    "bytes": 12588
   },
   "atualizar.bat": {
-   "sha256": "6bc512509eae6c39c4779fdfe0288a29b7aa66c41e676b9e3d8b5086a3c15bbb",
-   "bytes": 8423
+   "sha256": "5bd54438e4ed4c879ee443cfd56bb8d0ac56fe709fec87b2c8f71b2af37680d5",
+   "bytes": 8571
   },
   "chave-no-navegador.py": {
    "sha256": "beb81758318a6da94662f9fffeea1d3cc515fe9ac045285f9681c2014896a874",
@@ -771,8 +775,8 @@
    "bytes": 45900
   },
   "docs/ARVORE.md": {
-   "sha256": "73a9a4e360a6a00ee931e6621f569c53479ce4b3ff5ff5d64a49402acb6c4cc5",
-   "bytes": 179551
+   "sha256": "9ecf083ad09b592d569d826891bd3f32e9753c8c4ed192b25716412f2e15b63e",
+   "bytes": 182420
   },
   "docs/ATUALIZACAO.md": {
    "sha256": "89ea6bca324814835e2242dab1ca302b28812d4cb8399511c4d82aeb8b7e1b76",
@@ -995,8 +999,8 @@
    "bytes": 13847
   },
   "docs/TESTES.md": {
-   "sha256": "9970974b3e7037c283a1a5fd5d3812df65724ca0ade5d87396d82ce7bd40aa66",
-   "bytes": 59652
+   "sha256": "500b172840945b8ea9dc825160436f492e39a3a7cab8432d7766927e711bf565",
+   "bytes": 60809
   },
   "docs/licenses/addyosmani-agent-skills.txt": {
    "sha256": "6f202f8bd568cd730dbb2b0d1f8e243bc74c2fa1f64dbce9b2c7ea08bd5c9fd7",
@@ -1139,11 +1143,11 @@
    "bytes": 13450
   },
   "package-lock.json": {
-   "sha256": "3281baa4338c7c8f91875e3d25649b8e3b4493a7de3348ac2068281aa55ea68a",
+   "sha256": "88af51a28a8457760a902ed95c7e7db1886c693d49e18018732ef6f46ae8e3b8",
    "bytes": 81800
   },
   "package.json": {
-   "sha256": "246541775663e685154f8cd8f8c22a54ce9d0032e11eac563dfa321448c65710",
+   "sha256": "930a51aab3c34a781e78e475cbb787e44f329b5db5cfa6d18f025fbc3425f162",
    "bytes": 1351
   },
   "parar-jarvis.bat": {
@@ -1259,8 +1263,8 @@
    "bytes": 78891
   },
   "server/atualizacao.py": {
-   "sha256": "06e88bd023392c721dc5ff05625029361fcb243e0d9a9d1b6544fe2bfaa7b8a4",
-   "bytes": 35819
+   "sha256": "74ab135a52036191b74e2225a90aae6ecc3d91f14e2bb86c01c8d07d6eb8025e",
+   "bytes": 42101
   },
   "server/backup.py": {
    "sha256": "9c429a7a103a2f285596ae4986bf1323518f9826180847b857e85dbd336d8bc0",
@@ -1619,8 +1623,8 @@
    "bytes": 132523
   },
   "server/skill_registry.py": {
-   "sha256": "41905942c8d5839361f4d816d8ecfd2c2a176c5cbbeab5e04aa6db7a020f4dee",
-   "bytes": 482172
+   "sha256": "bbf1483b72f351ac9582ec5c13664ad18fc2f0a5a9441efa988654eaaa7e43ee",
+   "bytes": 483811
   },
   "server/studio.py": {
    "sha256": "1c47d5f64e331a0ffc48ac6c4e23056436cad141508ff3454e035355f435bd7e",
@@ -1691,8 +1695,8 @@
    "bytes": 70497
   },
   "server/tests/test_atualizacao.py": {
-   "sha256": "0daa296b2188fea3e0b68d2defdb9612ed1650e0ce5283a1f8357d033317af3f",
-   "bytes": 29713
+   "sha256": "18434049ff0f40f198f36d2962e7dd4affb2996aff9ed8fe29238b7038fa927f",
+   "bytes": 38984
   },
   "server/tests/test_atualizador.py": {
    "sha256": "1db49674fbfa5566bb2ec25728b5a2a69d15db2ef2ceb2d8003e94b498719b7d",
@@ -2367,12 +2371,12 @@
    "bytes": 2211
   },
   "src/lib/progresso.test.ts": {
-   "sha256": "8d472436ae51d6e8d4c89b975a603789a7a467b3b3579432eaab8f450278c8ad",
-   "bytes": 1830
+   "sha256": "7fb0c3ac8279240c8c882cbba42367da99342e740dd1f1fdfbeb5d70bf906f54",
+   "bytes": 2840
   },
   "src/lib/progresso.ts": {
-   "sha256": "de7ddb72b84c5618e14faf57573b6cd58701854dd8e1edbc983713fecf34ddd8",
-   "bytes": 3341
+   "sha256": "69878825de81eab9f4bbfa2f93b838e19d6f72c39b78c1c955a22572b3adc614",
+   "bytes": 3716
   },
   "src/lib/skillResults.test.ts": {
    "sha256": "941b002059f6af0eb9c30704e3f239fce8e5730b1bf468024ca0b471dfd88c3b",

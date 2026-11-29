@@ -79,7 +79,7 @@ if errorlevel 3 goto ja_atualizado
 if errorlevel 1 goto delta_falhou
 echo.
 echo   [delta] Aplicando (com backup do que for substituido)...
-".venv\Scripts\python.exe" -m server.atualizacao --aplicar --sim
+".venv\Scripts\python.exe" -m server.atualizacao --aplicar --sim --reiniciar
 if errorlevel 1 goto delta_falhou
 echo.
 echo   [delta] Pronto, sem zip e sem copiar a pasta inteira.
@@ -162,8 +162,11 @@ echo   Se depois de subir a tela continuar velha ou faltar algum cartao,
 echo   rode o conferir-versao.bat: ele diz qual versao esta no disco, qual a
 echo   API responde e o que fazer. E nao e preciso reinstalar nada.
 echo.
-echo   Pronto. Agora:
-echo     1^) feche a janela da API no X (nao digite nada no terminal dela)
+echo   Pronto. A API ja foi reiniciada sozinha - nao feche janela nenhuma.
+echo   Se a tela do navegador ficar velha, um F5 resolve.
+echo.
+echo   Se a API nao tiver voltado:
+echo     1^) rode iniciar-jarvis.bat (ele sobe de novo)
 echo     2^) se a interface ainda pedir token, rode ligar-celular.bat uma vez:
 echo        ele liga o modo dono e o token deixa de ser pedido nesta maquina
 echo     3^) rode:  iniciar-jarvis.bat   (cria o .venv e instala o que faltar)

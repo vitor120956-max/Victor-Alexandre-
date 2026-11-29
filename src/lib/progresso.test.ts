@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { avisoDaSituacao, formatarDecorrido, rotuloDoPedido, situacao } from './progresso';
+import { avisoDaSituacao, formatarDecorrido, rotuloDoPedido, situacao, LIMITE_PADRAO_S } from './progresso';
 
 describe('progresso do chat', () => {
   it('mostra tempo decorrido em mm:ss, nunca negativo', () => {
@@ -33,5 +33,24 @@ describe('progresso do chat', () => {
     expect(avisoDaSituacao(200_000, 300)).toContain('Ainda rodando');
     expect(avisoDaSituacao(400_000, 300)).toContain('Passou do limite de 300 s');
     expect(avisoDaSituacao(400_000, 300)).toContain('API');
+  });
+});
+
+// 0.95.15 — "jarvis tem atualização?" e "aplica a atualização" não podem cair no
+// rótulo genérico: o limite real do servidor é 120 s (verificar), 600 s
+// (preparar) e 300 s (aplicar) — nunca os 120 s do padrão para tudo.
+describe('atualização tem rótulo e limite próprios', () => {
+  it('reconhece os pedidos de atualização do dono', () => {
+    for (const pedido of ['jarvis tem atualização?', 'atualiza o jarvis', 'aplica a atualização', 'reinicia o jarvis']) {
+      const { rotulo, limiteSegundos } = rotuloDoPedido(pedido);
+      expect(rotulo).toBe('Atualizando o JARVIS');
+      expect(limiteSegundos).toBeGreaterThanOrEqual(600);
+    }
+  });
+
+  it('o limite é o do servidor, não o padrão de 120 s', () => {
+    // `atualizacao.preparar` tem timeout_seconds=600 no registro; antes a tela
+    // avisava "Passou do limite de 120 s" enquanto ainda baixava.
+    expect(rotuloDoPedido('atualiza o jarvis').limiteSegundos).not.toBe(LIMITE_PADRAO_S);
   });
 });
