@@ -3697,3 +3697,40 @@ o espelhamento já funciona, e o próprio espelhamento se defende se a conexão
 tiver caído de novo.
 
 Suíte: **4459 passed** (6 falhas de ambiente).
+
+## 0.95.18 — a tela apagada que apagou o próprio espelhamento
+
+O dono fechou o diagnóstico antes de mim: *"quando pedi para espelhar meu celular
+parou e apagou a tela; por consequência da tela apagada o jarvis foi
+desconectado"*. Estava certo, e o comando estava no print:
+
+```
+scrcpy.exe -s 192.168.15.22:35461 --turn-screen-off
+```
+
+`--turn-screen-off` faz duas coisas: apaga o painel do aparelho e mantém a
+imagem na janela do PC. **Não** faz a terceira, que era a que faltava: impedir o
+aparelho de dormir. Apagar a tela e ficar acordado são flags diferentes, e no
+Android dormindo é o Wi-Fi que solta a sessão do `adb` — a janela morre porque
+quem morreu foi a conexão. A documentação do scrcpy diz o mesmo em uma linha
+("keep the phone awake with `--stay-awake`") e resume o caso Wi-Fi em quatro
+palavras: *drops when phones sleep*.
+
+Agora `--stay-awake` entra **sempre**, com ou sem `--turn-screen-off`: dormir
+derruba a conexão nos dois casos. E a resposta diz o que o espelhamento passou a
+garantir, em vez de pedir ao dono que adivinhe.
+
+### A porta que mudava sozinha
+
+O print tem outra pista que passaria batida: `:35461` às 23:52 e `:45727` às
+23:54 — mesmo aparelho, porta diferente, dois minutos de intervalo. Cada
+`descobrir` conectava de novo, e o `adb` **acumula** conexões: o aparelho passa a
+aparecer em várias entradas, e o scrcpy escolhe uma sem saber qual está viva.
+Duas correções:
+
+- se já existe uma sessão `device` por rede, **ela serve** — `descobrir` devolve
+  a existente em vez de abrir outra (`como: "ja_conectado"`);
+- conexão `offline` do mesmo aparelho é **lixo**: é desconectada antes de
+  procurar, senão ocupa entrada e pode ser a escolhida pelo scrcpy.
+
+Suíte: **4472 passed** (6 falhas de ambiente).

@@ -2223,8 +2223,15 @@ def espelhar(
     argumentos = [info["scrcpy"]]
     if bons:
         argumentos += ["-s", str(bons[0]["serial"])]
+    # 0.95.18 — `--turn-screen-off` apaga o painel e **não** impede o aparelho de
+    # dormir. No print do dono: pediu para espelhar, a tela apagou e o celular
+    # dormiu — dormindo, o Wi-Fi solta a sessão do `adb` e a janela morre junto.
+    # Apagar a tela e manter acordado são coisas diferentes, e precisam das duas
+    # flags; a documentação do scrcpy é explícita ("keep the phone awake with
+    # --stay-awake", e a conexão Wi-Fi "drops when phones sleep").
     if desligar_painel:
         argumentos.append("--turn-screen-off")
+    argumentos.append("--stay-awake")
     if gravar:
         argumentos.append("--record")
         argumentos.append(datetime.now().strftime("celular-%Y%m%d-%H%M%S.mp4"))
@@ -2247,8 +2254,10 @@ def espelhar(
         "reconectou": reconectou,
         "resposta": (
             ("A conexão tinha caído e eu reconectei sozinho. " if reconectou else "")
-            + f"Abri o espelhamento — `{comando}`. A janela do celular deve aparecer; "
-            "se não aparecer, peça \"como está o sem fio\" para eu mostrar o estado."
+            + f"Abri o espelhamento — `{comando}`. A janela do celular deve aparecer. "
+            "O aparelho fica acordado enquanto a janela estiver aberta (é o que segura "
+            "a conexão por Wi-Fi); se mesmo assim ela fechar, peça \"reconecta o celular\" "
+            "e abra de novo."
         ),
     }
 

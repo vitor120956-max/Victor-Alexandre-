@@ -320,6 +320,41 @@ def descobrir(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = Non
     É o caminho do Android 11+ que já pareou uma vez (o PC aparece em
     "Dispositivos pareados" na tela do celular). Não exige cabo nem `tcpip`.
     """
+    # 0.95.18 — antes de conectar, olhar o que já está conectado. O `adb`
+    # ACUMULA conexões: cada `connect` novo no mesmo aparelho vira outra entrada
+    # (`:35461`, depois `:45727`, ...), e o scrcpy escolhe uma sem saber qual
+    # está viva. Foi o que o print mostrou: porta diferente a cada pedido.
+    # Se já existe uma sessão `device` por rede, ela serve — não se abre outra.
+    try:
+        atuais = aparelhos_conectados(rodar=rodar)
+    except Exception:  # noqa: BLE001 - sonda não pode impedir a descoberta
+        atuais = []
+    vivas = [a for a in atuais if ":" in str(a.get("serial", "")) and a.get("estado") == "device"]
+    if vivas:
+        return {
+            "ok": True,
+            "como": "ja_conectado",
+            "serial": str(vivas[0]["serial"]),
+            "sem_cabo": True,
+            "ja_estava": True,
+            "conectados": [str(a["serial"]) for a in vivas],
+        }
+    # 0.95.18 — conexão `offline` do MESMO aparelho é lixo que atrapalha: ocupa
+    # uma entrada, o scrcpy pode escolhê-la e falhar. Descartar antes de procurar
+    # de novo é o que evita o "more than one device" sem culpar o dono.
+    mortas = [
+        str(a["serial"])
+        for a in atuais
+        if ":" in str(a.get("serial", "")) and a.get("estado") != "device"
+    ]
+    if mortas:
+        try:
+            executor_limpeza = rodar or (lambda argumentos: anatomia._rodar(argumentos))  # noqa: SLF001
+            adb_limpeza = anatomia._adb()  # noqa: SLF001
+            for morta in mortas:
+                executor_limpeza([adb_limpeza, "disconnect", morta])
+        except Exception:  # noqa: BLE001 - limpeza é conveniência, não requisito
+            pass
     servicos = _servicos_mdns(rodar=rodar)
     candidatos = [s for s in servicos if s["endereco"]]
     if not candidatos:

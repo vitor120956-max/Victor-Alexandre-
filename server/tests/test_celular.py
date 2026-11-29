@@ -2334,3 +2334,106 @@ def test_conectar_com_endereco_escrito_nao_desvia_para_o_mdns(monkeypatch):
     resultado = sem_fio.conectar(endereco="10.0.0.5", rodar=rodar_falso)
     assert resultado.get("ok") is True
     assert any("connect" in " ".join(a) for a in rodados)
+
+
+# ---------------------------------------------------------------- 0.95.18
+# O print: "quando pedi para espelhar meu celular parou e apagou a tela; por
+# consequência da tela apagada o jarvis foi desconectado". O comando montado era
+#   scrcpy.exe -s 192.168.15.22:35461 --turn-screen-off
+# `--turn-screen-off` apaga o painel mas NÃO impede o aparelho de dormir. Sem
+# `--stay-awake` o celular dorme, a sessão do adb cai e a janela morre — a causa
+# que o próprio dono apontou. A documentação do scrcpy diz o mesmo: "keep the
+# phone awake with --stay-awake"; Wi-Fi "drops when phones sleep".
+
+def test_espelhar_mantem_o_aparelho_acordado(monkeypatch):
+    """Apagar a tela sem manter acordado derruba a sessão que abre a própria janela."""
+    from server import celular
+
+    monkeypatch.setattr(
+        celular, "estado",
+        lambda *, rodar=None: {"aparelhos": [{"serial": "192.168.15.22:1", "estado": "device"}]},
+    )
+    monkeypatch.setattr(celular, "ferramentas", lambda: {"scrcpy": r"C:\scrcpy.exe"})
+    monkeypatch.setattr(celular, "_exigir_ligado", lambda: None)
+
+    aberto = {}
+    celular.espelhar(rodar=lambda *a: (0, "", ""), abrir=lambda args: aberto.update(args=args))
+    assert "--turn-screen-off" in aberto["args"]
+    assert "--stay-awake" in aberto["args"], (
+        "apagou a tela sem manter o aparelho acordado: ele dorme, o adb cai e o "
+        "espelhamento fecha sozinho"
+    )
+
+
+def test_espelhar_sem_apagar_a_tela_tambem_fica_acordado(monkeypatch):
+    """Dormir derruba a conexão com ou sem `--turn-screen-off`."""
+    from server import celular
+
+    monkeypatch.setattr(
+        celular, "estado",
+        lambda *, rodar=None: {"aparelhos": [{"serial": "192.168.15.22:1", "estado": "device"}]},
+    )
+    monkeypatch.setattr(celular, "ferramentas", lambda: {"scrcpy": r"C:\scrcpy.exe"})
+    monkeypatch.setattr(celular, "_exigir_ligado", lambda: None)
+
+    aberto = {}
+    celular.espelhar(desligar_painel=False, rodar=lambda *a: (0, "", ""), abrir=lambda args: aberto.update(args=args))
+    assert "--turn-screen-off" not in aberto["args"]
+    assert "--stay-awake" in aberto["args"]
+
+
+def test_descobrir_prefere_a_conexao_que_ja_esta_viva(monkeypatch):
+    """O print mostrou `:35461` e, um minuto depois, `:45727` — porta nova.
+
+    Cada `descobrir` conectava de novo, e o `adb` **acumula** conexões: o mesmo
+    aparelho passa a aparecer em duas portas, e o scrcpy escolhe uma delas sem
+    saber qual está viva. Conectar de novo o que já está conectado é o que
+    multiplica as sessões.
+    """
+    from server import sem_fio
+
+    monkeypatch.setattr(
+        sem_fio, "_servicos_mdns",
+        lambda **k: [{"nome": "adb-X", "endereco": "192.168.15.22:45727"}],
+    )
+    monkeypatch.setattr(
+        sem_fio, "aparelhos_conectados",
+        lambda **k: [
+            {"serial": "192.168.15.22:35461", "estado": "device"},
+            {"serial": "192.168.15.22:45727", "estado": "offline"},
+        ],
+    )
+    rodados = []
+
+    def rodar_falso(argumentos):
+        rodados.append(argumentos)
+        return (0, "connected", "")
+
+    resultado = sem_fio.descobrir(rodar=rodar_falso)
+    assert resultado.get("ok") is True
+    assert resultado.get("serial") == "192.168.15.22:35461", (
+        "conectou na porta nova em vez de usar a que já estava viva"
+    )
+    assert resultado.get("ja_estava") is True
+
+
+def test_descobrir_limpa_conexao_morta_antes_de_procurar(monkeypatch):
+    """Conexão `offline` do mesmo aparelho ocupa lugar e confunde o scrcpy."""
+    from server import sem_fio
+
+    monkeypatch.setattr(sem_fio, "aparelhos_conectados", lambda **k: [{"serial": "192.168.15.22:11111", "estado": "offline"}])
+    monkeypatch.setattr(sem_fio, "_servicos_mdns", lambda **k: [{"nome": "adb-X", "endereco": "192.168.15.22:22222"}])
+    monkeypatch.setattr(sem_fio.anatomia, "_adb", lambda: "adb", raising=False)
+
+    comandos = []
+
+    def rodar_falso(argumentos):
+        comandos.append(argumentos)
+        return (0, "connected to 192.168.15.22:22222", "")
+
+    resultado = sem_fio.descobrir(rodar=rodar_falso)
+    assert resultado.get("ok") is True
+    assert any("disconnect" in c and "11111" in " ".join(c) for c in comandos), (
+        "deixou a conexão morta ocupando entrada; é o que faz o scrcpy recusar"
+    )
+    assert resultado.get("serial") == "192.168.15.22:22222"
