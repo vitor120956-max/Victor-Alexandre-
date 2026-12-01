@@ -3774,3 +3774,61 @@ tinha escrito por analogia ("no celular", "do celular") roubaram "o que tem no
 celular" e "como ta o celular" — o teste de estado pegou e elas saíram.
 
 Suíte: **4479 passed** (6 falhas de ambiente).
+
+## 0.96.0 — a lista de melhorias, separada em três naturezas
+
+O dono mandou uma lista grande: X-OSINT, skill de professor para aprender a
+programar, freeCodeCamp, Frontend Mentor, TryHackMe, VS Code, git+GitHub,
+DevTools, Kafka, hack ético com laboratório (VirtualBox + Kali + Metasploitable),
+tecnólogo em Segurança da Informação, concursos PC/CBM/Guarda Municipal,
+public-apis, Cisco, IBM e AWS.
+
+Antes de escrever skill, a lista foi separada — e é isso que este registro
+guarda, porque a separação é a decisão:
+
+- **o que dá para executar** (tem estado, tem medida, tem passo): professor,
+  laboratório, VS Code, git, DevTools;
+- **o que é só um link**: freeCodeCamp, Frontend Mentor, TryHackMe, public-apis,
+  Cisco, IBM, AWS. Sete skills novas para abrir sete sites piorariam exatamente o
+  problema que a 0.95.19 mediu (**316 de 363 skills sem palavra-chave**). Entraram
+  como `recursos` **dentro** da trilha certa;
+- **o que não se faz no escuro**: X-OSINT e "ensinar hack ético".
+
+### X-OSINT virou o oposto de OSINT
+
+Ele respondeu à pergunta escolhendo *"ver a MINHA exposição"* — alvo sou eu. Isso
+muda o módulo inteiro, e a diferença é a única que importa aqui:
+`privacidade.exposicao` **não consulta serviço externo**. Todo site de "veja se
+seu e-mail vazou" recebe o e-mail digitado; consultar por ele seria entregar o
+dado a um terceiro para protegê-lo de terceiros. O módulo monta o roteiro, diz o
+que olhar, e `consultar()` **recusa CPF e senha** por código — CPF é dado
+sensível por lei, e senha não se testa em site nenhum.
+
+### O laboratório mede antes de prometer
+
+Palavras dele: *"antes ele verifica se o PC e os sistemas vão rodar; se não, a
+gente sobe um site fake para fazer testes"*. `estudo.laboratorio` mede RAM, disco
+livre, núcleos e se o VT-x está ligado na BIOS, e decide entre VM e laboratório
+web. Para o PC dele — **7,3 GB de RAM**, medido na varredura — o veredito é
+**web**: duas VMs mais Windows não "rodam devagar", congelam. Sem medida, `da` é
+`None`; nunca "deve funcionar". E `eh_alvo_de_treino()` recusa qualquer endereço
+fora da rede privada.
+
+### O professor é trilha, não aula
+
+Ele pediu *"como um jogo interativo"*. A unidade não é aula, é **missão**:
+pergunta, retorno imediato, e erro vira o que revisar — não nota baixa. O motor
+de repetição espaçada (SM-2) já existia no `estudo.py`; o que faltava era **o que
+estudar e em que ordem**, que é o que a trilha entrega, com o porquê de cada passo
+vir antes do seguinte.
+
+### Dois atalhos que roubavam as frases novas
+
+`_RE_PC_CONFIG` pegava *"meu pc aguenta o laboratório?"* pelo "meu pc" e mandava
+para `instalador.maquina`. E `missão` é palavra da **família** (as duas skills de
+missão a têm): empate em 1.00, desempate alfabético, e o dono pedia exercício e
+recebia correção. O segundo só se resolve com atalho determinístico pelo verbo —
+pedir (me dá, quero, próxima) × resultado (acertei, errei) —, que é o mesmo
+recurso usado em atualização desde a 0.95.15.
+
+Suíte: **4505 passed** (6 falhas de ambiente).

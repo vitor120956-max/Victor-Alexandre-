@@ -281,7 +281,13 @@ def test_as_cinco_skills_estao_no_registro():
 
     registro = build_registry(Path(__file__).resolve().parents[2])
     ids = {s["id"] for s in registro.list() if s["category"] == "Estudo"}
-    assert ids == {"estudo.baralhos", "estudo.adicionar", "estudo.revisar", "estudo.responder", "estudo.progresso"}
+    # 0.96.0 — o professor entrou na mesma categoria: trilha, missão (modo jogo),
+    # correção e a avaliação do laboratório. O antigo era "as cinco"; agora são nove.
+    assert ids == {
+        "estudo.baralhos", "estudo.adicionar", "estudo.revisar", "estudo.responder",
+        "estudo.progresso",
+        "estudo.laboratorio", "estudo.trilha", "estudo.missao", "estudo.corrigir",
+    }
 
 
 def test_responder_pede_confirmacao_porque_grava():

@@ -36,6 +36,9 @@ from . import agenda as agenda_local
 from . import conversa as conversa_mod
 from . import maestro
 from . import estudo as estudo_local
+from . import laboratorio as laboratorio_local
+from . import professor as professor_local
+from . import exposicao as exposicao_local
 from . import portatil as portatil_local
 from . import atualizacao as atualizacao_local
 from . import ia_local as ia_local_mod
@@ -2614,6 +2617,39 @@ class AgendaMarcarInput(BaseModel):
     quando: str = Field(min_length=2, max_length=120, title="Quando", json_schema_extra={"description": "`2026-11-05`, `05/11`, `amanhã`, `depois de amanhã`, `daqui a 3 dias` ou `segunda às 14h`. Sem hora, fica 09:00."})
     nota: str = Field(default="", max_length=2000, title="Nota", json_schema_extra={"description": "Opcional: o que levar, com quem falar, número do processo."})
     avisar_antes: int = Field(default=30, ge=0, le=43200, title="Avisar quantos minutos antes", json_schema_extra={"description": "30 por padrão. `0` desliga o aviso automático deste compromisso."})
+
+
+class LaboratorioAvaliarInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    alvo: str = Field(default="", max_length=60, title="Endereço do alvo",
+                      json_schema_extra={"description": "IP do Metasploitable na rede local. Vazio: só mede a máquina."})
+
+
+class ProfessorTrilhaInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    trilha: str = Field(default="", max_length=40, title="Trilha",
+                        json_schema_extra={"description": "programacao, seguranca, concurso ou certificacao. Vazio: lista todas."})
+
+
+class ProfessorMissaoInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    trilha: str = Field(min_length=2, max_length=40, title="Trilha")
+    numero: int = Field(default=1, ge=1, le=200, title="Número da missão")
+
+
+class ProfessorCorrigirInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    trilha: str = Field(min_length=2, max_length=40, title="Trilha")
+    numero: int = Field(default=1, ge=1, le=200, title="Número da missão")
+    resposta: str = Field(default="", max_length=2_000, title="Minha resposta")
+    acertou: bool = Field(default=False, title="Acertei?",
+                          json_schema_extra={"description": "O JARVIS não julga texto livre: quem diz se acertou é você."})
+
+
+class ExposicaoConsultarInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    alvo: str = Field(default="", max_length=120, title="E-mail, domínio ou usuário",
+                      json_schema_extra={"description": "CPF e senha são recusados de propósito."})
 
 
 class EstudoAdicionarInput(BaseModel):
@@ -5777,6 +5813,31 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         # Baixa só o que mudou, para um palco. Nada do que roda é tocado.
         return atualizacao_local.preparar()
 
+    def laboratorio_avaliar_handler(data: BaseModel, _dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, LaboratorioAvaliarInput)
+        # Mede na hora: avaliar com medida velha é avaliar o PC de ontem.
+        return laboratorio_local.resumo(endereco=data.alvo.strip() or None, maquina=laboratorio_local.medir())
+
+    def professor_trilha_handler(data: BaseModel, _dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, ProfessorTrilhaInput)
+        if not data.trilha.strip():
+            return {"trilhas": professor_local.trilhas()}
+        return professor_local.trilha(data.trilha)
+
+    def professor_missao_handler(data: BaseModel, _dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, ProfessorMissaoInput)
+        return professor_local.missao(data.trilha, data.numero)
+
+    def professor_corrigir_handler(data: BaseModel, _dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, ProfessorCorrigirInput)
+        return professor_local.corrigir(data.trilha, data.numero, data.resposta, acertou=data.acertou)
+
+    def exposicao_consultar_handler(data: BaseModel, _dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, ExposicaoConsultarInput)
+        if not data.alvo.strip():
+            return exposicao_local.relatorio()
+        return exposicao_local.consultar(data.alvo)
+
     def atualizacao_aplicar_handler(data: BaseModel, _dry_run: bool) -> dict[str, Any]:
         entrada = data  # AtualizacaoAplicarInput
         resultado = atualizacao_local.aplicar(versao=entrada.versao, confirmado=True)
@@ -6657,6 +6718,56 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         SkillDefinition("repos.remover", "Remover repositório", "Apaga a pasta baixada em `storage/repos` e tira do índice; nada fora dessa pasta é tocado.", "Repositórios", ReposRemoverInput, repos_remover_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=30),
         SkillDefinition("maquina.arrumar", "Arrumar a máquina agora", "Os braços. Em vez de entregar um .bat para você ler e rodar, executa a limpeza das sobras: fecha processo inútil (devolve RAM), remove app de loja sem uso, desativa tarefa de telemetria e serviço que ninguém usa, limpa cache e lixeira. Só o veredito 'sobra' é tocado — driver (NVIDIA Container), essencial (Store, VCLibs, Segurança) e o que depende do seu uso (Xbox, WinSxS, hibernação) nunca entram. Antes de encerrar um processo confere se o PID ainda é o mesmo; grava cada ação com comando e desfazer em storage/limpezas/. Exige JARVIS_HOST_ARRUMAR=1 e confirmação.", "Máquina", ArrumarInput, maquina_arrumar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=300),
         SkillDefinition("maquina.desfazer", "Desfazer a última limpeza", "Relê o último diário de `maquina.arrumar` e reverte o que tem volta: religa serviço e tarefa no modo original e reinstala app de loja pela Store. Processo fechado e cache apagado não voltam — o relatório diz exatamente o que ficou sem retorno. Exige confirmação.", "Máquina", DesfazerInput, maquina_desfazer_handler, side_effects=True, requires_confirmation=True, timeout_seconds=180),
+        SkillDefinition(
+            "estudo.laboratorio", "Meu PC aguenta o laboratório?",
+            "Mede RAM, disco livre, núcleos e se a virtualização está ligada na BIOS — **antes** de baixar "
+            "qualquer ISO. Decide entre o laboratório de verdade (Kali + Metasploitable em VirtualBox) e um "
+            "laboratório web com empresa fictícia e setores, para máquina que não aguenta duas VMs. Também "
+            "recusa alvo que não seja de rede privada: alvo de treino mora na sua rede.",
+            "Estudo", LaboratorioAvaliarInput, laboratorio_avaliar_handler, dry_run_supported=True,
+            timeout_seconds=45,
+            keywords=("aguenta o laboratorio", "meu pc aguenta", "pc aguenta rodar", "meu pc roda", "virtualbox",
+                      "kali", "metasploitable", "laboratorio de hacking", "lab de seguranca",
+                      "vai rodar a vm", "virtualizacao", "rodar duas vms"),
+        ),
+        SkillDefinition(
+            "estudo.trilha", "Minha trilha de estudo",
+            "As trilhas por objetivo — programação, segurança da informação (técnico/tecnólogo), concursos "
+            "(PC, CBM, Guarda Municipal) e certificações (Cisco, IBM, AWS) — cada uma com a ordem explícita e o "
+            "porquê de cada passo vir antes do seguinte. Lista solta de assunto é o que faz desistir na terceira semana.",
+            "Estudo", ProfessorTrilhaInput, professor_trilha_handler, dry_run_supported=True,
+            timeout_seconds=15,
+            keywords=("minha trilha", "por onde comeco", "o que estudar", "aprender a programar",
+                      "estudar para concurso", "tecnologo em seguranca", "trilha de seguranca"),
+        ),
+        SkillDefinition(
+            "estudo.missao", "Missão do professor (modo jogo)",
+            "Uma pergunta por vez, com retorno imediato: acertou, ganha XP; errou, recebe **o que revisar** — "
+            "erro não é nota baixa, é o próximo cartão. O JARVIS não julga texto livre: quem diz se acertou é você.",
+            "Estudo", ProfessorMissaoInput, professor_missao_handler, dry_run_supported=True,
+            timeout_seconds=15,
+            keywords=("me da uma missao", "quero uma missao", "proxima missao", "proximo exercicio",
+                      "modo jogo", "estudar brincando", "me testa", "me pergunta", "quero jogar"),
+        ),
+        SkillDefinition(
+            "estudo.corrigir", "Corrigir a missão",
+            "Recebe a resposta da missão e devolve o retorno: XP quando certa; quando errada, a explicação do "
+            "erro e o que estudar. Nenhum XP é retirado — jogo que pune o erro ensina a não tentar.",
+            "Estudo", ProfessorCorrigirInput, professor_corrigir_handler, dry_run_supported=True,
+            timeout_seconds=15,
+            keywords=("corrige a missao", "acertei a missao", "errei a missao", "resposta da missao", "minha resposta", "corrigir a missao"),
+        ),
+        SkillDefinition(
+            "privacidade.exposicao", "Minha exposição na internet",
+            "OSINT apontado para você mesmo: roteiro para conferir se o seu e-mail apareceu em vazamento, quais "
+            "perfis seus estão públicos e o que o seu domínio expõe. **Não consulta serviço externo** — quem "
+            "digita o dado no site é você, porque todo verificador de vazamento recebe o e-mail consultado. "
+            "CPF e senha são recusados de propósito.",
+            "Privacidade", ExposicaoConsultarInput, exposicao_consultar_handler, dry_run_supported=True,
+            timeout_seconds=20,
+            keywords=("minha exposicao", "meu email vazou", "fui vazado", "meus perfis publicos",
+                      "osint", "minha privacidade", "o que aparece sobre mim", "meu dominio expoe"),
+        ),
         SkillDefinition("atualizacao.estado", "Há versão nova?", "Lê o registro da última checagem e do último palco: sua versão, a versão remota vista, quantos arquivos faltavam e quais pacotes já estão baixados e conferidos em `storage/atualizacao/`. Não acessa a rede — para checar agora, `atualizacao.verificar`.", "Atualização", EmptyInput, atualizacao_estado_handler, timeout_seconds=10, keywords=("versao nova", "tem atualizacao", "atualizacao disponivel", "ta atualizado", "versao do jarvis")),
         SkillDefinition("atualizacao.verificar", "Checar atualização (só o manifesto)", "Baixa **apenas o `manifest.json`** (~57 KB) do GitHub, calcula o sha256 dos arquivos locais e diz o que mudou — arquivo por arquivo, com tamanho. Em vez de comparar versão por número, compara conteúdo: dois arquivos iguais não voltam. Não baixa o código e não altera nada; grava só a data da checagem em `storage/atualizacao/estado.json`.", "Atualização", AtualizacaoVerificarInput, atualizacao_verificar_handler, timeout_seconds=120, keywords=("verificar atualizacao", "checar atualizacao", "o que mudou", "quais arquivos mudaram")),
         SkillDefinition("atualizacao.preparar", "Baixar só o que mudou", "Baixa cada arquivo alterado (não o zip inteiro) para `storage/atualizacao/<versão>/`, conferindo o sha256 de cada um contra o manifesto. Arquivo que não confere é recusado — nada é aplicado. Numa versão típica são poucos arquivos e centenas de KB em vez de 3,5 MB.", "Atualização", EmptyInput, atualizacao_preparar_handler, side_effects=True, dry_run_supported=False, requires_confirmation=True, timeout_seconds=600, keywords=("baixar a atualizacao", "baixar atualizacao", "baixa a atualizacao", "download da atualizacao", "atualiza o jarvis")),

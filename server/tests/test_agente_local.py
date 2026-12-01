@@ -3487,3 +3487,38 @@ def test_fechar_app_do_celular_chega_na_skill_do_celular(frase, tmp_path):
     pedido = asyncio.run(atender(frase, registry=registro, raiz=tmp_path, consultar_web=False, criar=False))
     skill = (pedido.get("skill") or {}).get("id")
     assert skill == "celular.fechar-app", f"{frase!r} -> {skill}"
+
+
+# ---------------------------------------------------------------- 0.96.0
+@pytest.mark.parametrize(
+    ("frase", "skill"),
+    [
+        # o dono perguntou se o PC aguenta ANTES de baixar ISO — mas "meu pc"
+        # fazia o atalho genérico de configuração roubar a pergunta
+        ("meu pc aguenta o laboratorio?", "estudo.laboratorio"),
+        ("quero montar um laboratorio de hacking", "estudo.laboratorio"),
+        ("por onde comeco a programar", "estudo.trilha"),
+        ("quero aprender a programar", "estudo.trilha"),
+        ("o que estudar para concurso", "estudo.trilha"),
+        # "missão" é palavra da família: pedir x corrigir é o verbo que separa
+        ("me da uma missao", "estudo.missao"),
+        ("acertei a missao", "estudo.corrigir"),
+        # OSINT apontado para ele mesmo
+        ("meu email vazou", "privacidade.exposicao"),
+        ("osint", "privacidade.exposicao"),
+    ],
+)
+def test_as_frases_do_estudo_chegam_na_skill_certa(frase, skill, tmp_path):
+    registro = skill_registry.build_registry(Path(__file__).resolve().parents[2])
+    pedido = asyncio.run(atender(frase, registry=registro, raiz=tmp_path, consultar_web=False, criar=False))
+    achado = (pedido.get("skill") or {}).get("id")
+    assert achado == skill, f"{frase!r} -> {achado or pedido.get('acao')}"
+
+
+def test_pedir_missao_nao_recebe_a_correcao(tmp_path):
+    """Empate em 1.00 caía no desempate alfabético e o dono pedia exercício,
+    recebia correção. `missão` está nas duas listas de propósito — o que separa
+    é o verbo, e o atalho determinístico precisa vir antes do ranking."""
+    registro = skill_registry.build_registry(Path(__file__).resolve().parents[2])
+    pedido = asyncio.run(atender("me da uma missao", registry=registro, raiz=tmp_path, consultar_web=False, criar=False))
+    assert (pedido.get("skill") or {}).get("id") == "estudo.missao"

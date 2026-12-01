@@ -2566,7 +2566,13 @@ def _pedido_direto_de_instalador(termo: str) -> dict[str, Any] | None:
             "confirma": False,
         }
 
-    if _RE_PC_CONFIG.search(texto):
+    # 0.96.0 — "meu pc aguenta o laboratorio?" casa com `_RE_PC_CONFIG` por causa
+    # de "meu pc", mas quem responde é `estudo.laboratorio` (mede RAM, disco,
+    # núcleos e virtualização para o lab). O atalho genérico não pode roubar a
+    # pergunta específica: quando o assunto é laboratório/VM, deixa passar.
+    if _RE_PC_CONFIG.search(texto) and not re.search(
+        r"\b(laborat[oó]rio|virtualbox|virtualiza|metasploitable|kali|\bvms?\b)\b", texto
+    ):
         if re.search(r"\b(?:programa|instalador|aplicativo)\b", texto, re.I):
             return {
                 "skill_id": "instalador.analisar",
@@ -4519,6 +4525,17 @@ async def _resolver(
     # 0b8d. Atualização delta: ver, baixar só o que mudou, aplicar.
     if direto is None:
         direto = _pedido_direto_de_atualizacao(termo)
+
+    # 0.96.0 — "missão" é palavra da FAMÍLIA (as duas skills de missão a têm),
+    # então o ranking empata em 1.00 e o desempate é alfabético — "corrigir"
+    # ganha de "missão" e o dono recebe a correção quando pediu o exercício.
+    # O que separa é o verbo: pedir (me dá, quero, próxima) x resultado
+    # (acertei, errei, minha resposta).
+    if direto is None and re.search(r"\bmiss(?:ao|ao|ões|oes)\b", normalizar(termo or "")):
+        if re.search(r"\b(acertei|errei|corrige|corrigir|minha resposta|resposta da)\b", normalizar(termo)):
+            direto = {"skill_id": "estudo.corrigir", "nome": "Corrigir a missão", "parametros": {}, "confirma": False}
+        else:
+            direto = {"skill_id": "estudo.missao", "nome": "Missão do professor (modo jogo)", "parametros": {}, "confirma": False}
 
     # 0.95.19 — nome de pacote de Android (`com.dti.telefonica`) é inequívoco:
     # dois pontos, minúsculas, e nenhum app do PC se chama assim. Do print, às

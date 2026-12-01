@@ -681,7 +681,7 @@ def client():
 def test_api_health_na_versao_nova(client):
     dados = client.get("/api/health").json()
     assert dados["version"] == VERSAO
-    assert dados["skills"] == 363
+    assert dados["skills"] == 368
 
 
 def test_api_lista_as_oito_skills_de_evolucao(client):
