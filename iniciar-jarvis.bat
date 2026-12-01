@@ -130,10 +130,13 @@ echo.
 echo   [4/4] Subindo o JARVIS. O navegador abre sozinho quando a API responder.
 echo         Na proxima vez ele se atualiza sozinho antes de subir.
 echo         Para parar: feche esta janela no X.
+echo         O endereco para abrir no CELULAR aparece aqui embaixo (o IP do PC).
 echo.
 start "" /min powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "for($i=0;$i -lt 120;$i++){ try { $r=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8000/api/health' -TimeoutSec 2; if($r.StatusCode -eq 200){ Start-Process 'http://127.0.0.1:8000'; break } } catch {}; Start-Sleep -Milliseconds 500 }"
 
-".venv\Scripts\python.exe" iniciar.py
+REM 0.97.0 - escuta na rede: o dono usa o JARVIS pelo celular (o PC nao tem
+REM microfone). Em 127.0.0.1 o telefone nao consegue abrir a pagina.
+".venv\Scripts\python.exe" iniciar.py --host 0.0.0.0
 set CODIGO=%errorlevel%
 echo.
 if not "%CODIGO%"=="0" goto saiu_com_erro

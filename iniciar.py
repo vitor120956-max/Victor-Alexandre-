@@ -168,6 +168,21 @@ def principal() -> int:
     print(f"  interface: {onde}")
     print(f"  endereço:  http://{args.host if args.host != '0.0.0.0' else '127.0.0.1'}:{args.porta}")
     print(f"  API:       http://127.0.0.1:{args.porta}/api/health")
+    # 0.97.0 — o dono não tem microfone no PC e vai usar o celular. Em 0.0.0.0 o
+    # endereço que ele precisa digitar é o IP da máquina na rede, e o banner dizia
+    # 127.0.0.1 — que, digitado no celular, aponta para o próprio celular.
+    if args.host in {"0.0.0.0", "::"}:
+        try:
+            from server.acesso_celular import diagnosticar, ip_da_maquina  # noqa: PLC0415
+
+            situacao = diagnosticar(local=args.host, porta=args.porta, ip_da_maquina=ip_da_maquina())
+            if situacao.get("url"):
+                print(f"  no celular: {situacao['url']}")
+                print("             (microfone exige HTTPS — em http:// a caixa de voz não abre)")
+        except Exception:  # noqa: BLE001 - banner não derruba o servidor
+            pass
+    else:
+        print("  só neste PC. Para o celular: iniciar.py --host 0.0.0.0")
     if interface is None:
         print("  AVISO: nenhuma interface compilada encontrada — a API responde, a tela não.")
     print("  Para parar: feche esta janela no X")

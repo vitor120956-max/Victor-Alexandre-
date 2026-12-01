@@ -3832,3 +3832,44 @@ pedir (me dá, quero, próxima) × resultado (acertei, errei) —, que é o mesm
 recurso usado em atualização desde a 0.95.15.
 
 Suíte: **4505 passed** (6 falhas de ambiente).
+
+## 0.97.0 — o celular como microfone, e o que nenhum APK resolve
+
+As três metas do dono: conectar o JARVIS no celular, fazer ele funcionar por
+áudio, e chamá-lo como ao Google (*"ok Google, e aí ele me responde"*). E a
+informação que mudou tudo: **o PC dele não tem microfone nem áudio**.
+
+Isso transforma o celular no microfone. Antes de escrever o modo de escuta, três
+medidas — duas delas dizendo **não**:
+
+1. **O `.bat` subia só no loopback.** `iniciar-jarvis.bat` chamava `iniciar.py`
+   sem `--host`; o uvicorn escutava em `127.0.0.1` e o celular nunca alcançava.
+   Isso não é limitação de app: o servidor não aceita conexão de fora. Agora o
+   `.bat` chama `--host 0.0.0.0`, e o banner imprime o **IP do PC** — em 0.0.0.0
+   ele dizia `127.0.0.1`, que digitado no celular aponta para o próprio celular.
+2. **Microfone de navegador exige contexto seguro.** Em `http://192.168.x.x` o
+   Chrome deixa `navigator.mediaDevices` como `undefined`. Não aparece "permissão
+   negada": o botão não faz nada e o dono conclui que o programa está quebrado.
+   `localhost` é a exceção da especificação. O aviso agora é dito na tela, com os
+   três caminhos (túnel HTTPS, certificado local, ou testar no próprio PC).
+3. **Um APK não contorna o item 2.** Um APK que abra a mesma página herda a mesma
+   regra do navegador; um APK com captura nativa é outro programa, com outro
+   código de áudio. Dizer isso agora economiza uma semana de tentativa.
+
+### O erro que o próprio módulo pegou
+
+O diagnóstico de rede aprovou `169.254.0.21` — o IP do sandbox — porque o
+`ipaddress` marca link-local como `is_private`. Link-local é o que aparece quando
+a rede **não** entregou endereço; aprovada, vira uma URL que o celular nunca abre.
+`_eh_privado()` passou a exigir `is_private and not is_link_local`, e a URL vazia
+acompanha a recusa — não se entrega endereço que não funciona.
+
+### O que continua de pé, e não é código
+
+Entrada de voz (`useSpeechInput`), saída de voz (`speechSynthesis`) e a interface
+web já existiam. O que falta é a **palavra de ativação** e o reconexão do
+microfone a cada corte do motor — e o bloqueio honesto: com a aba em segundo
+plano o navegador suspende o microfone, então "sempre escutando" com o JARVIS
+fechado só existe em programa nativo.
+
+Suíte: **4499 passed** (6 falhas de ambiente).

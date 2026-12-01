@@ -39,6 +39,7 @@ from . import estudo as estudo_local
 from . import laboratorio as laboratorio_local
 from . import professor as professor_local
 from . import exposicao as exposicao_local
+from . import acesso_celular as acesso_celular_mod
 from . import portatil as portatil_local
 from . import atualizacao as atualizacao_local
 from . import ia_local as ia_local_mod
@@ -2617,6 +2618,12 @@ class AgendaMarcarInput(BaseModel):
     quando: str = Field(min_length=2, max_length=120, title="Quando", json_schema_extra={"description": "`2026-11-05`, `05/11`, `amanhã`, `depois de amanhã`, `daqui a 3 dias` ou `segunda às 14h`. Sem hora, fica 09:00."})
     nota: str = Field(default="", max_length=2000, title="Nota", json_schema_extra={"description": "Opcional: o que levar, com quem falar, número do processo."})
     avisar_antes: int = Field(default=30, ge=0, le=43200, title="Avisar quantos minutos antes", json_schema_extra={"description": "30 por padrão. `0` desliga o aviso automático deste compromisso."})
+
+
+class AcessoCelularInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    local: str = Field(default="", max_length=40, title="Onde o servidor escuta",
+                       json_schema_extra={"description": "Vazio: o JARVIS descobre pela configuração atual."})
 
 
 class LaboratorioAvaliarInput(BaseModel):
@@ -5813,6 +5820,28 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         # Baixa só o que mudou, para um palco. Nada do que roda é tocado.
         return atualizacao_local.preparar()
 
+    def acesso_celular_handler(data: BaseModel, _dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, AcessoCelularInput)
+        import os  # noqa: PLC0415
+
+        local = data.local.strip() or os.environ.get("JARVIS_HOST", "") or "127.0.0.1"
+        porta = int(os.environ.get("JARVIS_PORTA", "8000") or 8000)
+        ip = acesso_celular_mod.ip_da_maquina()
+        situacao = acesso_celular_mod.diagnosticar(local=local, porta=porta, ip_da_maquina=ip)
+        # Se o servidor está só no loopback, não há URL de celular. Testar o
+        # microfone contra 127.0.0.1 responderia "funciona" — verdade no PC,
+        # mentira na pergunta, que é sobre o celular.
+        alvo_microfone = situacao.get("url") or ""
+        if alvo_microfone and situacao.get("alcanca") is not False:
+            situacao["microfone"] = acesso_celular_mod.microfone_em_http(alvo_microfone)
+        else:
+            situacao["microfone"] = {
+                "funciona": None,
+                "por_que": "Sem endereço de rede ainda — primeiro o celular precisa alcançar o servidor.",
+                "o_que_fazer": [situacao.get("o_que_fazer", "")],
+            }
+        return situacao
+
     def laboratorio_avaliar_handler(data: BaseModel, _dry_run: bool) -> dict[str, Any]:
         assert isinstance(data, LaboratorioAvaliarInput)
         # Mede na hora: avaliar com medida velha é avaliar o PC de ontem.
@@ -6718,6 +6747,18 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         SkillDefinition("repos.remover", "Remover repositório", "Apaga a pasta baixada em `storage/repos` e tira do índice; nada fora dessa pasta é tocado.", "Repositórios", ReposRemoverInput, repos_remover_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=30),
         SkillDefinition("maquina.arrumar", "Arrumar a máquina agora", "Os braços. Em vez de entregar um .bat para você ler e rodar, executa a limpeza das sobras: fecha processo inútil (devolve RAM), remove app de loja sem uso, desativa tarefa de telemetria e serviço que ninguém usa, limpa cache e lixeira. Só o veredito 'sobra' é tocado — driver (NVIDIA Container), essencial (Store, VCLibs, Segurança) e o que depende do seu uso (Xbox, WinSxS, hibernação) nunca entram. Antes de encerrar um processo confere se o PID ainda é o mesmo; grava cada ação com comando e desfazer em storage/limpezas/. Exige JARVIS_HOST_ARRUMAR=1 e confirmação.", "Máquina", ArrumarInput, maquina_arrumar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=300),
         SkillDefinition("maquina.desfazer", "Desfazer a última limpeza", "Relê o último diário de `maquina.arrumar` e reverte o que tem volta: religa serviço e tarefa no modo original e reinstala app de loja pela Store. Processo fechado e cache apagado não voltam — o relatório diz exatamente o que ficou sem retorno. Exige confirmação.", "Máquina", DesfazerInput, maquina_desfazer_handler, side_effects=True, requires_confirmation=True, timeout_seconds=180),
+        SkillDefinition(
+            "celular.acesso", "Usar o JARVIS no celular",
+            "Diz se o celular alcança o JARVIS e qual endereço digitar — nunca `127.0.0.1`, que no "
+            "celular aponta para o próprio celular. Explica o bloqueio do microfone: em `http://` "
+            "numa rede o navegador **não entrega áudio** (exige HTTPS ou localhost), e um APK que "
+            "abra a mesma página herda a mesma regra.",
+            "Celular", AcessoCelularInput, acesso_celular_handler, dry_run_supported=True,
+            timeout_seconds=20,
+            keywords=("usar no celular", "acessar pelo celular", "abrir no celular", "jarvis no celular",
+                      "microfone do celular", "falar com o jarvis", "celular como microfone",
+                      "nao abre no celular", "qual endereco uso no celular"),
+        ),
         SkillDefinition(
             "estudo.laboratorio", "Meu PC aguenta o laboratório?",
             "Mede RAM, disco livre, núcleos e se a virtualização está ligada na BIOS — **antes** de baixar "

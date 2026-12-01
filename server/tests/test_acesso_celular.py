@@ -1,17 +1,17 @@
-"""`acesso-celular.bat` + `.ps1` + `celular.acesso`: o mapa do acesso.
+"""O celular como microfone do JARVIS.
 
-A pergunta que gerou isto: *"eu zerar ele e você não ter acesso ao celular, é o
-que a gente estava tentando; se você não tem acesso, como a gente vai mudar o
-sistema operacional dele?"* — e ela está certa, no ponto exato.
+O dono (0.97.0): *"meu PC não tem microfone nem áudio, então vou testar no meu
+celular"*. Isso vira três requisitos que o código tem de cumprir — e nenhum deles
+se resolve com app:
 
-A resposta honesta: trocar o sistema operacional **também** passa pela porta USB.
-No Samsung não existe instalação por cartão SD (o recovery de fábrica só aceita
-pacote assinado pela Samsung) e o download mode (Odin) só existe pela porta. Com
-os pinos de dados mortos, nenhuma ROM entra — nem stock, nem LineageOS.
-
-Estes testes travam esse mapa e, principalmente, travam a única coisa otimista e
-verdadeira dele: **uma solda no conector reabre tudo**, porque o `scrcpy` devolve
-teclado e mouse pelo cabo e o mesmo cabo serve ao Odin.
+1. **O servidor precisa aceitar conexão da rede.** `iniciar.py` sobe em
+   `127.0.0.1` por padrão: o celular **não alcança**, e nenhum APK muda isso.
+2. **A tela precisa do endereço certo para digitar no celular.** "127.0.0.1" no
+   celular aponta para o próprio celular — é o erro que faz a pessoa concluir que
+   o JARVIS não funciona.
+3. **O microfone do navegador exige contexto seguro** (HTTPS ou localhost). Em
+   `http://192.168.x.x:8000` o Chrome **não entrega o microfone** — e isso tem de
+   ser dito na tela, não descoberto por tentativa.
 """
 from __future__ import annotations
 
@@ -19,159 +19,70 @@ from pathlib import Path
 
 import pytest
 
-RAIZ = Path(__file__).resolve().parents[2]
-BAT = RAIZ / "acesso-celular.bat"
-PS1 = RAIZ / "acesso-celular.ps1"
+from server import acesso_celular as acesso
 
 
-def test_os_dois_arquivos_existem_na_raiz():
-    assert BAT.is_file()
-    assert PS1.is_file()
-    assert PS1.parent == (RAIZ / "iniciar.py").parent
+def test_endereco_para_o_celular_nunca_e_localhost():
+    """"127.0.0.1" digitado no celular aponta para o celular. Já vi esse erro."""
+    endereco = acesso.endereco_na_rede(local="0.0.0.0", porta=8000, ip_da_maquina="192.168.15.5")
+    assert endereco == "http://192.168.15.5:8000"
+    assert "127.0.0.1" not in endereco
+    assert "0.0.0.0" not in endereco
 
 
-def test_sao_ascii_puro_e_crlf():
-    for caminho in (BAT, PS1):
-        bruto = caminho.read_bytes()
-        assert not any(b > 127 for b in bruto), caminho.name
-        assert bruto.count(b"\r\n") == bruto.count(b"\n"), caminho.name
+def test_servidor_so_local_avisa_que_o_celular_nao_alcanca():
+    """Estar em 127.0.0.1 é a causa nº 1 de "não abre no celular"."""
+    situacao = acesso.diagnosticar(local="127.0.0.1", porta=8000, ip_da_maquina="192.168.15.5")
+    assert situacao["alcanca"] is False
+    # regra do dono: nada manual. A instrução é o duplo clique no .bat, nunca
+    # um comando para digitar no prompt.
+    assert "iniciar-jarvis.bat" in situacao["o_que_fazer"]
 
 
-def test_script_nao_tem_erro_de_sintaxe_powershell():
-    sintaxe = pytest.importorskip("tree_sitter_powershell", reason="parser opcional")
-    from tree_sitter import Language, Parser
-
-    arvore = Parser(Language(sintaxe.language())).parse(PS1.read_bytes())
-    assert arvore.root_node.has_error is False
+def test_servidor_na_rede_alcanca_e_da_o_endereco():
+    situacao = acesso.diagnosticar(local="0.0.0.0", porta=8000, ip_da_maquina="192.168.15.5")
+    assert situacao["alcanca"] is True
+    assert situacao["url"] == "http://192.168.15.5:8000"
 
 
-# ---------------------------------------------------------------- a conclusão dura
+def test_microfone_em_http_na_rede_nao_funciona_e_isso_tem_de_ser_dito():
+    """Sem HTTPS, o Chrome entrega `navigator.mediaDevices` como `undefined`."""
+    aviso = acesso.microfone_em_http("http://192.168.15.5:8000")
+    assert aviso["funciona"] is False
+    assert aviso["o_que_fazer"]
+    assert "https" in str(aviso).lower() or "túnel" in str(aviso).lower()
 
 
-def test_diz_que_trocar_o_sistema_passa_pela_porta_usb():
-    texto = PS1.read_text(encoding="utf-8")
-    assert "Trocar o sistema operacional passa pela porta USB" in texto
-    assert "nenhuma ROM entra" in texto
+def test_microfone_em_localhost_funciona():
+    """`localhost` é contexto seguro por definição — é a exceção do navegador."""
+    assert acesso.microfone_em_http("http://127.0.0.1:8000")["funciona"] is True
+    assert acesso.microfone_em_http("http://localhost:8000")["funciona"] is True
 
 
-def test_diz_que_o_cartao_sd_nao_instala_sistema_e_por_que():
-    """Era a esperança natural: 'jogo a ROM no cartão'. Não funciona, e não é opinião."""
-    texto = PS1.read_text(encoding="utf-8")
-    assert "aceita pacote assinado PELA SAMSUNG" in texto
-    assert "nao se fabrica em casa" in texto
+def test_sem_ip_da_maquina_nao_inventa_endereco():
+    """Não mediu a rede: diz que falta, em vez de chutar um IP."""
+    situacao = acesso.diagnosticar(local="0.0.0.0", porta=8000, ip_da_maquina="")
+    assert situacao["alcanca"] is None
+    assert situacao["url"] == ""
 
 
-def test_diz_que_wifi_nao_serve():
-    texto = PS1.read_text(encoding="utf-8")
-    assert "adb sem fio exige Depuracao USB JA ligada" in texto
+def test_o_bat_sobe_na_rede_sem_o_dono_digitar_nada():
+    """O `.bat` chamava `iniciar.py` sem `--host`: subia em 127.0.0.1 e o celular
+    nunca alcançava. Era a causa nº 1 escondida atrás de um duplo clique."""
+    raiz = Path(__file__).resolve().parents[2]
+    # ler em bytes: `read_text` traduz CRLF e o `\r` some da comparação
+    texto = (raiz / "iniciar-jarvis.bat").read_bytes().decode("utf-8", errors="replace")
+    assert "iniciar.py --host 0.0.0.0" in texto
+    nao_ascii = [b for b in (raiz / "iniciar-jarvis.bat").read_bytes() if b > 127]
+    assert not nao_ascii, "byte não-ASCII quebra o cmd antigo do dono"
 
 
-def test_nomeia_odin_heimdall_e_twrp():
-    texto = PS1.read_text(encoding="utf-8")
-    for ferramenta in ("Odin", "Heimdall", "TWRP", "adb sideload"):
-        assert ferramenta in texto, ferramenta
+def test_link_local_nao_e_rede_privada_usavel():
+    """`169.254.x.x` vem quando a rede não está configurada — não é alcançável.
 
-
-# ---------------------------------------------------------------- a saída verdadeira
-
-
-def test_uma_solda_reabre_tudo_e_explica_o_porque():
-    texto = PS1.read_text(encoding="utf-8")
-    assert "UMA SOLDA REABRE TUDO" in texto
-    assert "devolve TECLADO E MOUSE pelo cabo" in texto
-    assert "o digitalizador vira OPCIONAL" in texto
-
-
-def test_da_a_ordem_exata_depois_do_conserto():
-    texto = PS1.read_text(encoding="utf-8")
-    # "Odin" também aparece antes, na lista de entradas: a ordem vale na seção.
-    inicio = texto.index("A ORDEM, DEPOIS DO CONSERTO")
-    secao = texto[inicio:]
-    ordem = ["sonda-otg.bat", "teclado-pelo-pc.bat", "Desbloqueio OEM", "Odin", "adb sideload", "LineageOS 18.1"]
-    posicoes = [secao.index(item) for item in ordem]
-    assert posicoes == sorted(posicoes), posicoes
-
-
-def test_avisa_que_se_ainda_nao_enumerar_e_o_controlador_usb():
-    texto = PS1.read_text(encoding="utf-8")
-    assert "controlador USB na" in texto
-    assert "bancada, mais caro que o conector" in texto
-
-
-# ---------------------------------------------------------------- o que não existe
-
-
-def test_diz_que_dex_nao_existe_neste_modelo():
-    texto = PS1.read_text(encoding="utf-8")
-    assert "DeX nao existe neste modelo" in texto
-    assert "USB-C com" in texto
-
-
-def test_diz_que_mhl_nao_funciona_e_que_foi_confirmado_pela_samsung():
-    texto = PS1.read_text(encoding="utf-8")
-    assert "MHL nao e" in texto
-    assert "a Samsung confirma" in texto
-
-
-# ---------------------------------------------------------------- o técnico
-
-
-def test_ensina_a_nao_aceitar_teste_so_de_carga():
-    """Carga são dois pinos; dados são outros dois. Técnico ruim confunde."""
-    texto = PS1.read_text(encoding="utf-8")
-    assert "nao aceito teste so com" in texto
-    assert "carga e dois pinos; dados sao outros dois" in texto
-
-
-def test_diz_a_peca_exata_para_nao_ser_trocada_por_outra():
-    texto = PS1.read_text(encoding="utf-8")
-    assert "SM-G610 / on7xelte" in texto
-    assert "com solda em bancada" in texto
-
-
-# ---------------------------------------------------------------- a skill
-
-
-def test_a_skill_existe_e_nao_tem_efeito():
-    from server.skill_registry import build_registry
-
-    registro = build_registry(RAIZ)
-    skill = registro.get("celular.acesso")
-    assert skill is not None
-    assert skill.side_effects is False
-
-
-def test_a_funcao_devolve_o_mapa_com_as_quatro_vias():
-    from server import celular as C
-
-    dados = C.acesso()
-    vias = [e["via"] for e in dados["entradas"]]
-    assert len(vias) == 4
-    assert any("toque" in v for v in vias)
-    assert any("USB" in v for v in vias)
-    assert any("microSD" in v for v in vias)
-    assert any("Wi-Fi" in v for v in vias)
-
-
-def test_a_funcao_marca_o_que_esta_quebrado_e_o_que_esta_aberto():
-    from server import celular as C
-
-    dados = C.acesso()
-    estados = {e["via"]: e["estado"] for e in dados["entradas"]}
-    toque = [v for v in estados if "toque" in v][0]
-    usb = [v for v in estados if "USB" in v][0]
-    cartao = [v for v in estados if "microSD" in v][0]
-    assert estados[toque] == "quebrada"
-    assert estados[usb] == "quebrada"
-    assert "aberta" in estados[cartao]
-
-
-def test_a_funcao_diz_que_a_solda_reabre_tudo_e_qual_a_ordem():
-    from server import celular as C
-
-    dados = C.acesso()
-    assert "devolve dados" in dados["uma_solda_reabre_tudo"]
-    ordem = " ".join(dados["ordem_depois_do_conserto"])
-    assert "sonda-otg.bat" in ordem
-    assert "Odin" in ordem
-    assert "adb sideload" in ordem
+    O `ipaddress` marca link-local como `is_private`. Aprovada, vira uma URL que o
+    celular nunca abre, e o dono conclui que o JARVIS está quebrado.
+    """
+    situacao = acesso.diagnosticar(local="0.0.0.0", porta=8000, ip_da_maquina="169.254.0.21")
+    assert situacao["alcanca"] is None, "aprovou um endereço que não existe na rede"
+    assert situacao["url"] != "http://169.254.0.21:8000"
