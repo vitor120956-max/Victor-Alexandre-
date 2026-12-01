@@ -53,6 +53,122 @@ def em_rede(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None)
     return anatomia.por_rede(rodar=rodar)
 
 
+def listar(
+    *,
+    rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
+    scan: Callable[..., dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Quem está na rede **e** quem o `adb` alcança agora — para o dono escolher.
+
+    0.98.0 — pedido do dono: *"faz ele listar quais aparelhos estão conectados na
+    rede/roteador para eu poder escolher e mexer no celular"*.
+
+    Duas listas, de propósito: `conectados` (o `adb` já fala com eles — escolher
+    um é usar na hora) e `na_rede` (aparecem no roteador — pode ser TV, impressora,
+    o próprio PC). O caso do dono é a **Depuração por Wi-Fi**: o Android sorteia
+    uma porta e a anuncia por mDNS, então a varredura por 5555 não acha; quem acha
+    é `adb mdns services`. Por isso o `serial` de cada item já vem no formato
+    `IP:porta` que o `conectar`/`espelhar` aceitam, sem digitar nada.
+    """
+    itens: list[dict[str, Any]] = []
+    vistos: set[str] = set()
+
+    # 1) O que o adb já alcança (cabo ou rede). É o que está pronto para uso.
+    try:
+        atuais = aparelhos_conectados(rodar=rodar)
+    except Exception:  # noqa: BLE001 - lista parcial vale mais que erro
+        atuais = []
+    for aparelho in atuais:
+        serial = str(aparelho.get("serial", "")).strip()
+        if not serial:
+            continue
+        de_rede = _serial_de_rede(serial)
+        itens.append(
+            {
+                "serial": serial,
+                "nome": str(aparelho.get("nome") or "") or serial,
+                "estado": str(aparelho.get("estado") or ""),
+                "por": "rede" if de_rede else "cabo",
+                "pronto": str(aparelho.get("estado") or "") == "device",
+                "origem": "adb",
+            }
+        )
+        vistos.add(serial)
+
+    # 2) O que a Depuração por Wi-Fi anuncia na rede (porta sorteada, via mDNS).
+    #    É o caminho do caso do dono: pareado e com a depuração sem fio ligada.
+    for servico in _servicos_mdns(rodar=rodar):
+        endereco = str(servico.get("endereco") or "").strip()
+        if not endereco or endereco in vistos:
+            continue
+        itens.append(
+            {
+                "serial": endereco,
+                "nome": str(servico.get("nome") or "").strip() or endereco,
+                "estado": "pareado, ainda não conectado",
+                "por": "rede",
+                "pronto": False,
+                "origem": "mdns",
+            }
+        )
+        vistos.add(endereco)
+
+    # 3) Os vizinhos do roteador. Não são aparelhos de adb — entram para o dono
+    #    reconhecer o próprio celular pelo MAC/nome e ver que o PC o enxerga.
+    try:
+        varredura = (scan or _varredura_padrao)()
+    except Exception:  # noqa: BLE001 - a lista do adb continua valendo
+        varredura = {"executado": False, "hosts": []}
+    na_rede = varredura.get("hosts") or []
+
+    prontos = [item for item in itens if item["pronto"]]
+    if prontos:
+        resumo = (
+            f"{len(prontos)} aparelho(s) pronto(s) para usar agora: "
+            + ", ".join(item["serial"] for item in prontos[:3])
+            + ". Escolha um pelo `serial`."
+        )
+    elif itens:
+        resumo = (
+            "Achei aparelho(s) na rede, mas nenhum conectado ainda. "
+            "Escolha um pelo `serial` e a ação `conectar` fecha a ligação."
+        )
+    else:
+        resumo = (
+            "Nenhum aparelho de adb encontrado. Se a Depuração por Wi-Fi está ligada, "
+            "veja se o celular e o PC estão no mesmo Wi-Fi e se o roteador não isola os "
+            "aparelhos (rede de visitante isola)."
+        )
+
+    return {
+        "ok": True,
+        "conectados": itens,
+        "na_rede": [
+            {
+                "ip": host.get("ip"),
+                "nome": host.get("nome") or "",
+                "mac": host.get("mac") or "",
+                "fabricante": host.get("fabricante") or "",
+            }
+            for host in na_rede[:32]
+        ],
+        "pc": varredura.get("pc") or "",
+        "rede": varredura.get("rede") or "",
+        "resumo": resumo,
+        "como_escolher": (
+            "Diga o `serial` que aparece na lista (ex.: \"conecta no 192.168.15.22:38625\"). "
+            "Nada de digitar IP: o `adb` anunciou esse endereço."
+        ),
+    }
+
+
+def _varredura_padrao() -> dict[str, Any]:
+    """A varredura do roteador vem do `celular.rede` — aqui só para não duplicar."""
+    from . import celular  # noqa: PLC0415
+
+    return celular.rede()
+
+
 def _serial_de_rede(serial: str) -> bool:
     partes = serial.rsplit(":", 1)
     return len(partes) == 2 and _RE_IP.match(partes[0] or "") is not None
@@ -358,6 +474,21 @@ def descobrir(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = Non
     servicos = _servicos_mdns(rodar=rodar)
     candidatos = [s for s in servicos if s["endereco"]]
     if not candidatos:
+        # 0.98.0 — `_servicos_mdns` engole o erro do `adb` e devolve `[]`. Sem isto,
+        # o dono lia "nenhum aparelho apareceu na rede" quando o problema era o
+        # `adb` não estar instalado: listava pareamento, firewall, roteador — e
+        # nenhum dos três era a causa.
+        if rodar is None:  # com executor injetado o teste mede outra coisa
+            try:
+                anatomia._adb()  # noqa: SLF001
+            except Exception as exc:  # noqa: BLE001
+                return {
+                    "ok": False,
+                    "falta": "o `adb` (platform-tools)",
+                    "motivo": str(exc),
+                    "o_que_fazer": "Peça `celular.preparar` — baixa o platform-tools do Google e confere o hash.",
+                    "sem_cabo": False,
+                }
         teste = mdns_funciona(rodar=rodar)
         return {
             "ok": False,
@@ -576,7 +707,10 @@ def reconectar(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = No
     mexe em nada e diz isso; se caiu, descobre pelo mDNS e conecta de novo.
     """
     atual = estado(rodar=rodar)
-    em_rede = [a for a in (atual.get("aparelhos") or []) if ":" in str(a.get("serial", ""))]
+    # 0.98.0 — `estado()` devolve `conectados`, não `aparelhos`. Aqui se lia uma
+    # chave inexistente: `em_rede` era sempre vazia e o "já está conectado" nunca
+    # acontecia — o código caía no mDNS mesmo com o celular ligado na rede.
+    em_rede = [a for a in (atual.get("conectados") or []) if ":" in str(a.get("serial", ""))]
     bons = [a for a in em_rede if a.get("estado") == "device"]
     if bons:
         return {

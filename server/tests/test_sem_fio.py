@@ -252,9 +252,19 @@ def test_descobrir_usa_o_endereco_que_o_mdns_anunciou(monkeypatch):
     assert resposta["como"] == "mdns"
 
 
-def test_descobrir_sem_mdns_ensina_onde_ler_o_endereco():
-    """Rede que bloqueia mDNS é comum: a resposta tem de dizer o caminho."""
-    resposta = sem_fio.descobrir()  # sem rede/adb no teste: lista vazia
+def test_descobrir_sem_mdns_ensina_onde_ler_o_endereco(monkeypatch):
+    """Rede que bloqueia mDNS é comum: a resposta tem de dizer o caminho.
+
+    0.98.0 — este teste rodava com o `adb` **ausente** e ainda assim cobrava a
+    explicação do mDNS. Agora "sem adb" tem resposta própria (é outro problema),
+    então o `adb` é simulado presente: o que se mede aqui é a rede sem mDNS.
+    """
+    from server import anatomia
+
+    monkeypatch.setattr(anatomia, "_adb", lambda: "adb")
+    monkeypatch.setattr(sem_fio, "_servicos_mdns", lambda rodar=None: [])
+    monkeypatch.setattr(sem_fio, "mdns_funciona", lambda rodar=None: {"funciona": False, "motivo": ""})
+    resposta = sem_fio.descobrir()  # adb presente, rede sem aparelho
     assert resposta["ok"] is False
     texto = resposta["motivo"].lower()
     assert "mdns" in texto
@@ -348,3 +358,111 @@ def test_adb_antigo_sem_mdns_check_nao_acusa_o_roteador(monkeypatch):
     resultado = sem_fio.mdns_funciona(rodar=rodar)
     assert resultado["funciona"] is None
     assert "antigo" in resultado["motivo"].lower()
+
+
+def test_sem_adb_a_resposta_aponta_o_preparar_e_nao_culpa_a_rede(monkeypatch):
+    """0.98.0 — o `ok: não` do dono.
+
+    `_servicos_mdns` engolia o erro do `adb` e devolvia lista vazia, então "o adb
+    não está instalado" chegava à tela como "nenhum aparelho apareceu na rede" —
+    lista de pareamento, firewall e roteador, nenhum dos três era a causa.
+    """
+    from server import anatomia
+
+    def sem_adb():
+        raise anatomia.AnatomiaError("O `adb` não está instalado.")
+
+    monkeypatch.setattr(anatomia, "_adb", sem_adb)
+    resposta = sem_fio.descobrir()
+    assert resposta["ok"] is False
+    assert resposta["falta"] == "o `adb` (platform-tools)"
+    assert "celular.preparar" in resposta["o_que_fazer"]
+    assert "mdns" not in resposta["motivo"].lower(), "culpou a rede por um problema do adb"
+
+
+def test_reconectar_ve_o_aparelho_que_estado_ja_devolveu(monkeypatch):
+    """0.98.0 — `reconectar` lia `estado()["aparelhos"]`, chave que não existe.
+
+    `em_rede` era sempre vazia: com o celular conectado, ele caía no mDNS e
+    abria outra sessão em vez de dizer que já estava tudo certo.
+    """
+    monkeypatch.setattr(
+        sem_fio, "estado",
+        lambda rodar=None: {"ok": True, "conectados": [{"serial": "192.168.15.22:37887", "estado": "device"}]},
+    )
+    monkeypatch.setattr(
+        sem_fio, "descobrir",
+        lambda rodar=None: (_ for _ in ()).throw(AssertionError("não devia procurar na rede")),
+    )
+    resposta = sem_fio.reconectar()
+    assert resposta["ok"] is True
+    assert resposta["ja_estava"] is True
+    assert resposta["serial"] == "192.168.15.22:37887"
+
+
+def _saida(serial="", estado="device") -> list[dict[str, str]]:
+    return [{"serial": serial, "estado": estado}] if serial else []
+
+
+def test_listar_mostra_o_serial_pronto_para_escolher(monkeypatch):
+    """0.98.0 — o pedido do dono: listar para escolher, sem digitar IP."""
+    monkeypatch.setattr(sem_fio, "aparelhos_conectados", lambda rodar=None: _saida("192.168.15.22:38625"))
+    monkeypatch.setattr(sem_fio, "_servicos_mdns", lambda rodar=None: [])
+    resposta = sem_fio.listar(scan=lambda: {"executado": False, "hosts": []})
+    escolhido = resposta["conectados"][0]
+    assert escolhido["serial"] == "192.168.15.22:38625"
+    assert escolhido["pronto"] is True
+    assert escolhido["por"] == "rede"
+    assert "pronto" in resposta["resumo"].lower()
+
+
+def test_listar_acha_o_celular_da_depuracao_por_wifi_que_a_5555_nao_acha(monkeypatch):
+    """O caso exato do dono: porta **sorteada** e anunciada por mDNS.
+
+    A varredura por 5555 não vê este aparelho; o `adb mdns services` sim. Sem
+    isso, a lista saía vazia e parecia que o celular não estava na rede.
+    """
+    monkeypatch.setattr(sem_fio, "aparelhos_conectados", lambda rodar=None: [])
+    monkeypatch.setattr(
+        sem_fio, "_servicos_mdns",
+        lambda rodar=None: [{"nome": "adb-RXCW400ZV3F-nuFml5", "endereco": "192.168.15.22:45513"}],
+    )
+    resposta = sem_fio.listar(scan=lambda: {"executado": True, "pc": "192.168.15.10", "rede": "192.168.15.0/24", "hosts": []})
+    assert len(resposta["conectados"]) == 1
+    item = resposta["conectados"][0]
+    assert item["serial"] == "192.168.15.22:45513"
+    assert item["origem"] == "mdns"
+    assert item["pronto"] is False, "anunciado não é conectado — não prometer o que não existe"
+    assert "conectar" in resposta["resumo"]
+
+
+def test_listar_mostra_os_vizinhos_do_roteador_sem_duplicar(monkeypatch):
+    """O mesmo aparelho no adb e na varredura aparece uma vez só."""
+    monkeypatch.setattr(sem_fio, "aparelhos_conectados", lambda rodar=None: _saida("192.168.15.22:38625"))
+    monkeypatch.setattr(
+        sem_fio, "_servicos_mdns",
+        lambda rodar=None: [{"nome": "adb-RXCW400ZV3F", "endereco": "192.168.15.22:38625"}],
+    )
+    resposta = sem_fio.listar(
+        scan=lambda: {
+            "executado": True, "pc": "192.168.15.10", "rede": "192.168.15.0/24",
+            "hosts": [{"ip": "192.168.15.22", "nome": "A34", "mac": "aa:bb:cc:dd:ee:ff", "fabricante": "Samsung"}],
+        }
+    )
+    assert len(resposta["conectados"]) == 1, "o mesmo endereço entrou duas vezes"
+    assert resposta["na_rede"][0]["nome"] == "A34", "os vizinhos do roteador entram na lista"
+    assert resposta["na_rede"][0]["mac"] == "aa:bb:cc:dd:ee:ff"
+
+
+def test_listar_nao_quebra_quando_a_varredura_da_rede_falha(monkeypatch):
+    """A lista do adb vale sozinha — vizinho indisponível não derruba tudo."""
+    monkeypatch.setattr(sem_fio, "aparelhos_conectados", lambda rodar=None: _saida("192.168.15.22:38625"))
+    monkeypatch.setattr(sem_fio, "_servicos_mdns", lambda rodar=None: [])
+
+    def explode():
+        raise OSError("arp não respondeu")
+
+    resposta = sem_fio.listar(scan=explode)
+    assert resposta["ok"] is True
+    assert len(resposta["conectados"]) == 1
+    assert resposta["na_rede"] == []

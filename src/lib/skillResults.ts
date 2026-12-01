@@ -144,6 +144,52 @@ function formatCelularChatResult(skillId: string, result: Record<string, unknown
       .filter(Boolean)
       .join('\n\n');
   }
+  if (skillId === 'celular.sem-fio' && Array.isArray(result.conectados)) {
+    // 0.98.0 — a lista para escolher. O dono pediu: *"faz ele listar quais
+    // aparelhos estão conectados na rede/roteador para eu poder escolher e mexer
+    // no celular"*. O que ele precisa ver é o `serial` — é ele que se diz de
+    // volta para conectar. Cada linha mostra o estado, porque anunciar não é
+    // o mesmo que estar conectado.
+    const aparelhos = list(result.conectados);
+    const vizinhos = list(result.na_rede);
+    const linhas: string[] = [
+      typeof result.resumo === 'string' && result.resumo.trim()
+        ? result.resumo.trim()
+        : `${aparelhos.length} aparelho(s) de adb encontrado(s).`,
+    ];
+    if (aparelhos.length) {
+      linhas.push(
+        aparelhos
+          .map((item) => {
+            const nome = String(item.nome ?? '').trim();
+            const estado = item.pronto ? 'pronto' : String(item.estado ?? 'não conectado');
+            const por = item.por === 'cabo' ? 'cabo' : 'Wi-Fi';
+            const rotulo = nome && nome !== String(item.serial) ? ` ${nome}` : '';
+            return `• ${String(item.serial)}${rotulo} — ${por}, ${estado}`;
+          })
+          .join('\n'),
+      );
+    }
+    if (vizinhos.length) {
+      linhas.push(
+        [
+          `Também vi ${vizinhos.length} aparelho(s) no roteador (pode ser TV, impressora, este PC):`,
+          vizinhos
+            .slice(0, 10)
+            .map((host) => {
+              const nome = String(host.nome ?? '').trim() || String(host.ip ?? '');
+              const marca = String(host.fabricante ?? '').trim();
+              return `• ${String(host.ip ?? '')}${nome && nome !== host.ip ? ` — ${nome}` : ''}${marca ? ` [${marca}]` : ''}`;
+            })
+            .join('\n'),
+        ].join('\n'),
+      );
+    }
+    if (typeof result.como_escolher === 'string' && result.como_escolher.trim()) {
+      linhas.push(result.como_escolher.trim());
+    }
+    return linhas.filter(Boolean).join('\n\n');
+  }
   return resposta || 'Skill do celular concluída.';
 }
 

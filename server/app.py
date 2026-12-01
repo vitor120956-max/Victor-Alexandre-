@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import mimetypes
+import secrets
 import os
 import threading
 import tempfile
@@ -55,6 +56,7 @@ from . import varredura as varredura_mod
 from . import jogo as jogo_mod
 from . import jogo_web as jogo_web_mod
 from . import sistema as sistema_mod
+from . import tela_pc as tela_pc_mod
 from . import tokens
 from .sistema import SistemaError, token_host as sistema_token_host
 from .skill_registry import SkillError, SkillRegistry, build_registry
@@ -734,6 +736,27 @@ def create_app(
             await upload.close()
             if temporary_name:
                 Path(temporary_name).unlink(missing_ok=True)
+
+    @application.get("/api/tela/tela-do-pc.png")
+    def ver_tela_do_pc(request: Request, token: str = Query(default="", max_length=200)) -> Any:
+        """A tela do PC no celular — **só com o token do host**.
+
+        0.98.0 — a tela do PC tem senha, extrato e conversa. O celular não vem de
+        `127.0.0.1`, então o modo dono não se aplica: sem esta conferência, a
+        captura ficaria aberta para qualquer aparelho da rede.
+        """
+        try:
+            esperado = sistema_token_host()
+        except Exception:  # noqa: BLE001 - sem token configurado não se serve nada
+            raise HTTPException(status_code=403, detail="Captura de tela indisponível.") from None
+        if not token or not secrets.compare_digest(str(token), str(esperado)):
+            raise HTTPException(status_code=401, detail="Token do host necessário para ver a tela.")
+        from . import dados as dados_locais  # noqa: PLC0415
+
+        caminho = dados_locais.raiz() / "tela" / tela_pc_mod.NOME_ARQUIVO
+        if not caminho.exists():
+            raise HTTPException(status_code=404, detail="Nenhuma captura ainda. Peça “tira um print do PC”.")
+        return FileResponse(caminho, media_type="image/png", filename=tela_pc_mod.NOME_ARQUIVO)
 
     @application.get("/api/files/download")
     def download_user_file(path: str = Query(min_length=1, max_length=160)) -> FileResponse:

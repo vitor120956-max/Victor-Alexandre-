@@ -40,6 +40,7 @@ from . import laboratorio as laboratorio_local
 from . import professor as professor_local
 from . import exposicao as exposicao_local
 from . import acesso_celular as acesso_celular_mod
+from . import tela_pc as tela_pc_mod
 from . import portatil as portatil_local
 from . import atualizacao as atualizacao_local
 from . import ia_local as ia_local_mod
@@ -1343,10 +1344,10 @@ class CasaRedeInput(BaseModel):
 class CelularSemFioInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     acao: Literal[
-        "estado", "descobrir", "ligar", "parear", "conectar", "desconectar", "reconectar", "explicar"
+        "estado", "listar", "descobrir", "ligar", "parear", "conectar", "desconectar", "reconectar", "explicar"
     ] = Field(
         default="estado", title="Ação",
-        json_schema_extra={"description": "estado (retrato), descobrir (acha na rede e conecta, sem cabo), reconectar (religa o que caiu, sem cabo), ligar (tcpip, cabo uma vez), parear (Android 11+), conectar, desconectar, explicar."},
+        json_schema_extra={"description": "listar (quem está na rede e quem o adb alcança, para escolher pelo serial), estado (retrato), descobrir (acha na rede e conecta, sem cabo), reconectar (religa o que caiu, sem cabo), ligar (tcpip, cabo uma vez), parear (Android 11+), conectar, desconectar, explicar."},
     )
     ip: str = Field(default="", max_length=60, title="IP do aparelho",
                     json_schema_extra={"description": "IP que o celular mostra. Sem ele, ligar e conectar param e pedem."})
@@ -1355,6 +1356,15 @@ class CelularSemFioInput(BaseModel):
                           json_schema_extra={"description": "Para parear/conectar/desconectar."})
     codigo: str = Field(default="", max_length=12, title="Código de 6 dígitos",
                         json_schema_extra={"description": "O que aparece na tela do celular ao parear."})
+    escolha: str = Field(
+        default="", max_length=60, title="Aparelho escolhido",
+        json_schema_extra={
+            "description": (
+                "O `serial` que apareceu na ação `listar` (ex.: 192.168.15.22:38625). "
+                "Vale para conectar/desconectar e dispensa o IP digitado."
+            )
+        },
+    )
     confirmado: bool = Field(default=False, title="Confirmar")
     modo: Literal["lite", "full", "ultra"] = Field(default="full", title="Nível")
     autorizacao: str = Field(default="", max_length=200, title="Token de host")
@@ -2618,6 +2628,12 @@ class AgendaMarcarInput(BaseModel):
     quando: str = Field(min_length=2, max_length=120, title="Quando", json_schema_extra={"description": "`2026-11-05`, `05/11`, `amanhã`, `depois de amanhã`, `daqui a 3 dias` ou `segunda às 14h`. Sem hora, fica 09:00."})
     nota: str = Field(default="", max_length=2000, title="Nota", json_schema_extra={"description": "Opcional: o que levar, com quem falar, número do processo."})
     avisar_antes: int = Field(default=30, ge=0, le=43200, title="Avisar quantos minutos antes", json_schema_extra={"description": "30 por padrão. `0` desliga o aviso automático deste compromisso."})
+
+
+class TelaPcInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    largura_maxima: int = Field(default=1280, ge=320, le=3840, title="Largura máxima",
+                                json_schema_extra={"description": "Largura da imagem para o celular. Menor = mais leve."})
 
 
 class AcessoCelularInput(BaseModel):
@@ -5312,6 +5328,9 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         try:
             if acao == "explicar":
                 return {"texto": sem_fio_mod.explicar()}
+            if acao == "listar":
+                # A lista de escolha: quem está na rede e quem o adb já alcança.
+                return sem_fio_mod.listar()
             if acao == "estado":
                 return sem_fio_mod.estado()
             if acao == "descobrir":
@@ -5320,11 +5339,12 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
                 return sem_fio_mod.reconectar()
             if acao == "ligar":
                 return sem_fio_mod.ligar(porta=data.porta, confirmado=data.confirmado, ip=data.ip)
+            alvo = data.escolha or data.endereco or data.ip
             if acao == "parear":
-                return sem_fio_mod.parear(endereco=data.endereco or data.ip, codigo=data.codigo)
+                return sem_fio_mod.parear(endereco=alvo, codigo=data.codigo)
             if acao == "conectar":
-                return sem_fio_mod.conectar(endereco=data.endereco or data.ip)
-            return sem_fio_mod.desconectar(endereco=data.endereco or data.ip)
+                return sem_fio_mod.conectar(endereco=alvo)
+            return sem_fio_mod.desconectar(endereco=alvo)
         except sem_fio_mod.AnatomiaError as exc:
             raise SkillError(str(exc)) from exc
 
@@ -5819,6 +5839,33 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
     def atualizacao_preparar_handler(_data: BaseModel, _dry_run: bool) -> dict[str, Any]:
         # Baixa só o que mudou, para um palco. Nada do que roda é tocado.
         return atualizacao_local.preparar()
+
+    def tela_pc_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, TelaPcInput)
+        if dry_run:
+            return {"capturaria": "tela do PC", "largura_maxima": data.largura_maxima}
+        from . import dados as dados_locais  # noqa: PLC0415
+
+        resultado = tela_pc_mod.capturar(
+            destino=dados_locais.raiz() / "tela",
+            largura_maxima=data.largura_maxima,
+        )
+        if not resultado.get("ok"):
+            return resultado
+        # O link sai com token: o celular não é "a própria máquina", e tela do PC
+        # mostra senha e extrato. Link aberto na rede não é opção.
+        try:
+            from .sistema import token_host  # noqa: PLC0415
+
+            base = acesso_celular_mod.diagnosticar(
+                local="0.0.0.0",
+                porta=8000,
+                ip_da_maquina=acesso_celular_mod.ip_da_maquina(),
+            ).get("url", "")
+            resultado["url_no_celular"] = tela_pc_mod.url_para_o_celular(base=base, token=token_host())
+        except Exception:  # noqa: BLE001 - sem link, ainda há o arquivo local
+            resultado["url_no_celular"] = ""
+        return resultado
 
     def acesso_celular_handler(data: BaseModel, _dry_run: bool) -> dict[str, Any]:
         assert isinstance(data, AcessoCelularInput)
@@ -6660,7 +6707,9 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         SkillDefinition("celular.eventos", "O que passou na USB (histórico do Windows)", "Lê o log de eventos do Windows (canal System, sem precisar de administrador) e mostra o que o sistema registrou de USB/PnP nos últimos minutos — inclusive um aparelho que apareceu por menos de um segundo, que a vigia de 2 s pode não pegar. Diz se algum evento cita Samsung, VID_04E8 ou Android, e o que isso significa: com mau contato no conector, o aparelho pisca e some.", "Celular", CelularEventosInput, celular_eventos_handler, timeout_seconds=60),
         SkillDefinition("celular.rede", "Dispositivos na rede local (quem está no Wi-Fi)", "Se o aparelho está conectado no Wi-Fi de casa, responde se dá para entrar nele e acessar pela rede sem cabo: varre a rede local (só leitura) e mostra o IP, o MAC, o nome e as portas abertas de cada dispositivo, marcando o que tem prefixo Samsung e o que tem a 5555 do adb sem fio. Diz sem rodeio que o Wi-Fi não substitui o cabo — o Android não abre porta nenhuma sem Depuração USB já ligada (ou sem `adb tcpip 5555` feito antes pelo cabo) — e que derrubar o Wi-Fi para o aparelho reconectar, ou cair a rede e voltar, não dá acesso a ele.", "Celular", EmptyInput, celular_rede_handler, timeout_seconds=60,
                         keywords=("aparelhos conectados", "dispositivos conectados", "tao conectados")),
-        SkillDefinition("celular.sem-fio", "Depuração por Wi-Fi (sem cabo)", "Faz o `adb` falar com o celular por Wi-Fi, das duas formas que existem: **`adb tcpip 5555`** (precisa do cabo uma vez; cai quando o aparelho reinicia) e **Depuração sem fio do Android 11+** (pareamento com código de seis dígitos, sem cabo em momento nenhum). Ações: `estado` (retrato de quem está por cabo e por rede), `ligar`, `parear`, `conectar`, `desconectar`, `explicar`. Não adivinha IP nem porta: os três valores vêm da tela do celular, e chutar significa conectar no aparelho errado da casa. Ligar o modo rede exige `confirmado: true` — muda o `adbd` do aparelho.", "Celular", CelularSemFioInput, celular_sem_fio_handler, side_effects=True, requires_confirmation=True, timeout_seconds=90, keywords=("wifi", "wi-fi", "sem fio", "sem cabo", "depuracao sem fio", "tcpip", "parear", "conectar por rede", "descobre de novo", "desconecta o celular", "derrubar as conexoes", "conexoes antigas", "celular no wifi",
+        SkillDefinition("celular.sem-fio", "Depuração por Wi-Fi (sem cabo)", "Faz o `adb` falar com o celular por Wi-Fi, das duas formas que existem: **`adb tcpip 5555`** (precisa do cabo uma vez; cai quando o aparelho reinicia) e **Depuração sem fio do Android 11+** (pareamento com código de seis dígitos, sem cabo em momento nenhum). Ações: `listar` (quem está na rede e quem o adb alcança, com o `serial` pronto para escolher), `estado` (retrato de quem está por cabo e por rede), `ligar`, `parear`, `conectar`, `desconectar`, `explicar`. Na Depuração por Wi-Fi o Android **sorteia a porta** e a anuncia por mDNS: varrer a 5555 não acha o aparelho, o anúncio acha. Não adivinha IP nem porta: os valores vêm do anúncio do aparelho ou da tela do celular, e chutar significa conectar no aparelho errado da casa. Ligar o modo rede exige `confirmado: true` — muda o `adbd` do aparelho.", "Celular", CelularSemFioInput, celular_sem_fio_handler, side_effects=True, requires_confirmation=True, timeout_seconds=90, keywords=("wifi", "wi-fi", "sem fio", "sem cabo", "depuracao sem fio", "tcpip", "parear", "conectar por rede",
+                      "listar aparelhos", "quem esta na rede", "lista os celulares",
+                      "escolher o celular", "celular conectado por wifi", "descobre de novo", "desconecta o celular", "derrubar as conexoes", "conexoes antigas", "celular no wifi",
                      "sempre conectado", "celular conectado", "celular caiu", "celular desconectou",
                      "conectar de novo", "ficar conectado", "manter conectado", "nao desconecta")),
         SkillDefinition("casa.rede", "Quem está na minha rede", "Lista os aparelhos na rede local com IP, MAC, **fabricante** e tipo (Samsung, Apple, PC, TV, câmera, lâmpada smart) — tudo por leitura, **sem senha do roteador**. Compara com a lista de aparelhos seus e aponta os que sobram, sem acusar MAC aleatório (privacidade do iOS/Android) como intruso. Também devolve, sem rodeio, o que a senha do roteador compraria e o que não: ver aparelho desligado, trocar canal, bloquear. Não guarda senha de roteador.", "Casa", CasaRedeInput, casa_rede_handler, timeout_seconds=120, keywords=("quem esta na minha rede", "dispositivos na rede", "intruso", "wifi", "roteador", "mac", "invasor")),
@@ -6747,6 +6796,17 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         SkillDefinition("repos.remover", "Remover repositório", "Apaga a pasta baixada em `storage/repos` e tira do índice; nada fora dessa pasta é tocado.", "Repositórios", ReposRemoverInput, repos_remover_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=30),
         SkillDefinition("maquina.arrumar", "Arrumar a máquina agora", "Os braços. Em vez de entregar um .bat para você ler e rodar, executa a limpeza das sobras: fecha processo inútil (devolve RAM), remove app de loja sem uso, desativa tarefa de telemetria e serviço que ninguém usa, limpa cache e lixeira. Só o veredito 'sobra' é tocado — driver (NVIDIA Container), essencial (Store, VCLibs, Segurança) e o que depende do seu uso (Xbox, WinSxS, hibernação) nunca entram. Antes de encerrar um processo confere se o PID ainda é o mesmo; grava cada ação com comando e desfazer em storage/limpezas/. Exige JARVIS_HOST_ARRUMAR=1 e confirmação.", "Máquina", ArrumarInput, maquina_arrumar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=300),
         SkillDefinition("maquina.desfazer", "Desfazer a última limpeza", "Relê o último diário de `maquina.arrumar` e reverte o que tem volta: religa serviço e tarefa no modo original e reinstala app de loja pela Store. Processo fechado e cache apagado não voltam — o relatório diz exatamente o que ficou sem retorno. Exige confirmação.", "Máquina", DesfazerInput, maquina_desfazer_handler, side_effects=True, requires_confirmation=True, timeout_seconds=180),
+        SkillDefinition(
+            "estudo.tela-pc", "Ver a tela do PC no celular",
+            "O **vice-versa** do espelhamento: o `scrcpy` mostra o Android no PC, mas não o "
+            "contrário. Esta skill captura a tela do PC e serve a imagem ao navegador do celular, "
+            "com o token do host (tela do PC mostra senha e extrato — link aberto não é opção). "
+            "É foto sob demanda, não vídeo em tempo real. Guarda só a última, sempre com o mesmo nome.",
+            "Celular", TelaPcInput, tela_pc_handler, side_effects=True, dry_run_supported=True,
+            timeout_seconds=30,
+            keywords=("tela do pc no celular", "ver o pc no celular", "print do pc", "print da tela",
+                      "captura de tela do pc", "vice-versa", "vice versa", "tela do computador no celular"),
+        ),
         SkillDefinition(
             "celular.acesso", "Usar o JARVIS no celular",
             "Diz se o celular alcança o JARVIS e qual endereço digitar — nunca `127.0.0.1`, que no "

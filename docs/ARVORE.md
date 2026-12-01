@@ -3833,6 +3833,54 @@ recurso usado em atualização desde a 0.95.15.
 
 Suíte: **4505 passed** (6 falhas de ambiente).
 
+## 0.98.0 — a lista de aparelhos, e o `ok: não` que culpava a rede
+
+O dono pediu a lista de parâmetros da conexão, mandou conectar, e recebeu
+`ok: não`. Depois pediu o que resolve o problema de verdade: *"faça ele listar
+quais aparelhos estão conectados na rede/roteador para eu poder escolher e mexer
+no celular e vice-versa, com a depuração por Wi-Fi ligada, que é o caso do meu
+celular"*.
+
+**Por que o `ok: não` mentia.** Nada de permissão, senha ou token. `descobrir`
+chama `_servicos_mdns`, que faz `try: adb = _adb() except: return []` — o erro
+"o adb não está instalado" era **engolido** e virava lista vazia. A resposta
+então era a de rede vazia: confira o pareamento, o firewall, o roteador. Três
+caminhos, e o problema era o quarto. Agora, quando o `adb` falta, a resposta diz
+`falta: o adb (platform-tools)` e manda para `celular.preparar`.
+
+**A lista de parâmetros que ele recebeu não era a da skill.** `sem_cabo`,
+`como`, `serial` e `nome` são campos de retorno; o `Input` tem `acao`, `ip`,
+`porta`, `endereco`, `codigo`, `confirmado` — e agora `escolha`.
+
+**A porta não é 5555.** A varredura do `celular.rede` sonda portas fixas e
+marca a 5555 como "adb sem fio". Isso vale para `adb tcpip 5555`. Na Depuração
+por Wi-Fi o Android **sorteia a porta** (`192.168.15.22:45513`, e outra a cada
+pareamento) e a anuncia por mDNS — é por isso que o celular do dono estava na
+rede e não aparecia na lista. Quem acha é `adb mdns services`, e é ele que
+alimenta a lista nova.
+
+**`reconectar` nunca funcionou.** Ele lia `estado()["aparelhos"]`; a chave real
+é `conectados`. `em_rede` era sempre vazia, então com o celular já conectado
+ele não dizia "já está" — caía no mDNS e abria outra sessão.
+
+**`acao: listar`.** Duas listas de propósito: `conectados` (o adb já fala com
+eles — `pronto: true`, escolher é usar na hora) e `na_rede` (os vizinhos do
+roteador: TV, impressora, este PC — para reconhecer o aparelho pelo nome/MAC).
+Cada item traz o `serial` que se diz de volta, e o campo `escolha` aceita esse
+serial direto: nada de digitar IP que muda a cada DHCP. Aparelho **anunciado**
+pelo mDNS vem com `pronto: false` — anunciar não é conectar, e prometer o que
+não existe é o erro que esta versão conserta.
+
+**A volta do espelhamento.** `tela_pc.py` captura a tela do PC e serve a imagem
+ao navegador do celular — o `scrcpy` mostra o Android no PC, não o contrário.
+É foto sob demanda, não vídeo. A rota exige o token do host: o celular não vem
+de `127.0.0.1`, então o modo dono não se aplica ali, e a tela do PC mostra
+senha, extrato e conversa. **401** sem token, e um teste prova as duas metades
+(sem token e com token), porque o 404 de rota inexistente "passava" sem provar
+nada.
+
+Suíte: **4514 passed** (6 falhas de ambiente, as mesmas no commit base).
+
 ## 0.97.0 — o celular como microfone, e o que nenhum APK resolve
 
 As três metas do dono: conectar o JARVIS no celular, fazer ele funcionar por
