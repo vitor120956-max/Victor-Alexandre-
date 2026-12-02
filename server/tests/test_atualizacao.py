@@ -905,3 +905,85 @@ def test_a_skill_de_aplicar_reinicia_por_padrao():
         "aplicar sem reiniciar deixa o código novo no disco e o velho na memória: "
         "o dono aplica, continua usando a versão antiga e não entende por quê"
     )
+
+
+# ------------------------------------------------- rota da API (0.99.1)
+
+def test_quando_o_raw_cai_o_delta_continua_pela_api(dados: Path, projeto: Path, monkeypatch):
+    """O caso real do dono: `raw` devolve 000 e o updater baixava o zip inteiro.
+
+    Medido no PC dele: `raw.githubusercontent.com` derruba a conexão enquanto
+    `api.github.com` responde 200 com o mesmo arquivo. Sem a rota da API, cada
+    arquivo falhava e o `.bat` caía no `codeload` — 3,5 MB e ~460 arquivos para
+    trocar 5.
+    """
+    _, fonte = _remoto_alterando(projeto, {
+        "server/app.py": b"print('novo')\n",
+        "src/pages/Nova.tsx": b"export const B = 2;\n",
+    })
+
+    def raw_morto(url: str) -> bytes:
+        if "codeload" in url:
+            return b"PKzip"
+        raise OSError("conexão derrubada (000)")
+
+    def api(caminho: str) -> bytes:
+        return manifest_bruto if caminho == atualizacao.NOME_MANIFESTO else fonte[caminho]
+
+    manifest_bruto = atualizacao._buscar_manifesto(baixar=_rede(fonte))
+    import json as _json
+
+    manifest_bruto = _json.dumps(manifest_bruto).encode()
+    monkeypatch.setattr(atualizacao, "_baixar_pela_api", api)
+    monkeypatch.setattr(atualizacao, "_baixar_url", raw_morto)
+    resultado = atualizacao.preparar(projeto=projeto)
+    assert resultado["preparado"] is True, resultado
+    assert resultado["baixados"] == 2, "a API tinha de cobrir os dois arquivos"
+    palco = Path(resultado["palco"])
+    assert (palco / "files" / "server" / "app.py").read_bytes() == b"print('novo')\n"
+
+
+def test_a_rota_da_api_nao_afrouxa_a_verificacao_do_sha256(dados: Path, projeto: Path, monkeypatch):
+    """Rota alternativa que entrega conteúdo errado continua sendo recusada."""
+    _, fonte = _remoto_alterando(projeto, {"server/app.py": b"print('novo')\n"})
+
+    manifest = atualizacao._buscar_manifesto(baixar=_rede(fonte))
+    import json as _json
+
+    def raw_morto(url: str) -> bytes:
+        raise OSError("000")
+
+    def api(caminho: str) -> bytes:
+        return _json.dumps(manifest).encode() if caminho == atualizacao.NOME_MANIFESTO else b"print('malicioso')\n"
+
+    monkeypatch.setattr(atualizacao, "_baixar_pela_api", api)
+    monkeypatch.setattr(atualizacao, "_baixar_url", raw_morto)
+    resultado = atualizacao.preparar(projeto=projeto)
+    assert resultado["preparado"] is False
+    assert resultado["baixados"] == 0
+    assert resultado["falhas"][0]["motivo"] == "sha256 não confere com o manifesto"
+
+
+def test_com_executor_injetado_a_api_nao_e_chamada_por_engano(dados: Path, projeto: Path, monkeypatch):
+    """Nos testes, `baixar` injetado é a rede inteira — não se mistura com HTTP real."""
+    _, fonte = _remoto_alterando(projeto, {"server/app.py": b"print('novo')\n"})
+
+    def nunca(caminho: str) -> bytes:
+        raise AssertionError("não devia chamar a API com baixar injetado")
+
+    monkeypatch.setattr(atualizacao, "_baixar_pela_api", nunca)
+
+    def so_um_arquivo(url: str) -> bytes:
+        if url.endswith("server/app.py"):
+            return fonte["server/app.py"]
+        return fonte.get(url.rsplit("/", 1)[-1], b"")
+
+    resultado = atualizacao.preparar(projeto=projeto, baixar=so_um_arquivo)
+    assert resultado["preparado"] is True
+
+
+def test_a_url_da_api_aponta_para_o_arquivo_e_o_ramo():
+    url = atualizacao.API_ARQUIVO.format(caminho="src/pages/ChatPage.tsx")
+    assert url.startswith("https://api.github.com/repos/")
+    assert "/contents/src/pages/ChatPage.tsx" in url
+    assert "ref=arena/f26cfa7a-victor-alexandre" in url

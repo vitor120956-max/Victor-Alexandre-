@@ -60,7 +60,7 @@ from typing import Any, Callable
 
 from . import dados as dados_locais
 
-VERSAO = "0.99.0"
+VERSAO = "0.99.1"
 NOME_MANIFESTO = "manifest.json"
 
 # Onde o manifesto e os arquivos moram. Trocável por `JARVIS_ATUALIZACAO_URL`
@@ -80,6 +80,21 @@ BASE_PADRAO = (
 # `codeload` entrega o repositório **inteiro** em zip, não um arquivo por vez;
 # por isso ele não substitui a base normal e sim o plano B: baixa o zip, extrai
 # o palco. Custa mais banda e resolve o caso em que a rota principal morre.
+# 0.99.1 — terceira rota, e a que salvou o dono: **a API do GitHub**.
+#
+# Medido no PC dele (e no ambiente de teste): `raw.githubusercontent.com`
+# devolve **000** (conexão derrubada) enquanto `api.github.com` responde 200 com
+# o mesmo arquivo. Sem esta rota o updater desistia do delta e caía no
+# `codeload` — o **zip inteiro**, 3,5 MB e ~460 arquivos, para trocar 5.
+#
+# A API entrega **arquivo por arquivo** com `Accept: application/vnd.github.raw`,
+# então ela preserva o delta de verdade. O conteúdo é verificado pelo sha256 do
+# manifesto, como todas as outras rotas: rota alternativa não afrouxa a régua.
+API_ARQUIVO = (
+    "https://api.github.com/repos/vitor120956-max/Victor-Alexandre-"
+    "/contents/{caminho}?ref=arena/f26cfa7a-victor-alexandre"
+)
+
 BASE_CODELOAD = (
     "https://codeload.github.com/vitor120956-max/Victor-Alexandre-"
     "/zip/refs/heads/arena/f26cfa7a-victor-alexandre"
@@ -294,6 +309,32 @@ def _baixar_url(url: str) -> bytes:
         return resposta.content
 
 
+def _baixar_pela_api(caminho: str) -> bytes:
+    """Baixa **um** arquivo pela API do GitHub — a rota que passa onde o `raw` não passa.
+
+    `raw.githubusercontent.com` é bloqueado por DNS/operadora com frequência (no PC
+    do dono devolvia 000). A API entrega o mesmo conteúdo e responde 200. Falha
+    aqui não é problema: o chamador registra a falha por arquivo e o `.bat` ainda
+    tem o zip inteiro como último recurso.
+    """
+    import httpx  # noqa: PLC0415
+
+    url = API_ARQUIVO.format(caminho=caminho.replace("\\", "/"))
+    with httpx.Client(timeout=TIMEOUT, follow_redirects=True) as cliente:
+        resposta = cliente.get(
+            url,
+            headers={
+                "User-Agent": "JARVIS-atualizacao",
+                "Accept": "application/vnd.github.raw",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+        )
+        resposta.raise_for_status()
+        if len(resposta.content) > MAX_ARQUIVO:
+            raise ValueError(f"arquivo grande demais para atualização ({len(resposta.content)} bytes)")
+        return resposta.content
+
+
 def rota_funciona(baixar: Callable[[str], bytes] | None = None) -> dict[str, Any]:
     """A rota principal responde? Se não, qual usar.
 
@@ -328,8 +369,21 @@ def rota_funciona(baixar: Callable[[str], bytes] | None = None) -> dict[str, Any
 
 
 def _buscar_manifesto(baixar: Callable[[str], bytes] | None = None) -> dict[str, Any]:
+    """O manifesto, pela rota que responder.
+
+    0.99.1 — sem o plano B aqui, nada do delta presta quando o `raw` cai: o
+    manifesto falha primeiro, a checagem desiste, e o `.bat` baixa o zip inteiro.
+    Foi exatamente a causa de "está baixando todos os arquivos em vez de só os
+    alterados". A rota da API usa o mesmo endpoint de conteúdo, com o mesmo
+    sha256 conferido depois por arquivo.
+    """
     obter = baixar or _baixar_url
-    bruto = obter(f"{_base()}/{NOME_MANIFESTO}")
+    try:
+        bruto = obter(f"{_base()}/{NOME_MANIFESTO}")
+    except Exception:  # noqa: BLE001 - a próxima rota decide
+        if baixar is not None:
+            raise  # executor injetado é a rede inteira nos testes
+        bruto = _baixar_pela_api(NOME_MANIFESTO)
     try:
         return json.loads(bruto.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -584,10 +638,27 @@ def preparar(
     for item in diferenca["baixar"]:
         caminho = item["caminho"]
         url = f"{_base()}/{caminho}"
+        conteudo = b""
+        erro_raw = ""
         try:
             conteudo = obter(url)
-        except Exception as exc:
-            falhas.append({"caminho": caminho, "motivo": f"{type(exc).__name__}: {exc}"})
+        except Exception as exc:  # noqa: BLE001 - a próxima rota decide
+            erro_raw = f"{type(exc).__name__}: {exc}"
+        if not conteudo and baixar is None:
+            # 0.99.1 — `raw` bloqueado é o caso real do dono (000). Antes de
+            # desistir do delta, tenta a **API**, que entrega arquivo por arquivo
+            # e passa por onde o `raw` não passa. Sem isto, cada arquivo falhava e
+            # o `.bat` caía no zip inteiro — baixando tudo para trocar poucos.
+            try:
+                conteudo = _baixar_pela_api(caminho)
+            except Exception as exc:  # noqa: BLE001
+                falhas.append({
+                    "caminho": caminho,
+                    "motivo": f"raw: {erro_raw} / api: {type(exc).__name__}: {exc}",
+                })
+                continue
+        elif not conteudo:
+            falhas.append({"caminho": caminho, "motivo": erro_raw or "conteúdo vazio"})
             continue
         if hashlib.sha256(conteudo).hexdigest() != item["sha256"]:
             # Não “aplica assim mesmo”: arquivo que não confere é recusado.

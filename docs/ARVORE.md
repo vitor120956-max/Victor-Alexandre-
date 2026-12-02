@@ -3879,6 +3879,39 @@ senha, extrato e conversa. **401** sem token, e um teste prova as duas metades
 (sem token e com token), porque o 404 de rota inexistente "passava" sem provar
 nada.
 
+## 0.99.1 — o updater baixava tudo porque o `raw` estava morto
+
+O dono: *"ta dando erro na atualização, ta demorando muito, ele ta baixando
+arquivos todos em vez de só os que foram alterados"*. O manifesto existe
+exatamente para isso, então o sintoma apontava para uma rota quebrada — e
+estava.
+
+**A medição.** `raw.githubusercontent.com` devolveu **000** (conexão derrubada)
+neste ambiente enquanto `api.github.com` respondeu **200** com o mesmo arquivo
+(469 bytes, conteúdo idêntico). Não é hipótese: o próprio projeto já registrava
+esse bloqueio na sonda de 0.95.14.
+
+**O defeito em duas camadas.** A primeira é a óbvia: `preparar` montava
+`{base}/{caminho}` — só `raw`. Quando ele cai, **todo** arquivo falha, e o
+`.bat` cai no `codeload`: o zip inteiro, 3,5 MB e ~460 arquivos, para trocar 5.
+A segunda é pior e menos visível: `_buscar_manifesto` **também** vinha do `raw`,
+então a checagem desistia antes de tentar arquivo nenhum. O sintoma "baixa tudo"
+era, na verdade, "não consegue nem comparar".
+
+**A correção.** A API do GitHub entrega arquivo por arquivo com
+`Accept: application/vnd.github.raw`, no mesmo endpoint de conteúdo. Ela entra
+como plano B em `_buscar_manifesto` e em `preparar` — sempre **antes** do zip.
+O `sha256` do manifesto continua sendo a régua: rota alternativa que entrega
+outra coisa é recusada igual. Um teste troca o conteúdo da API e confirma que o
+arquivo malicioso não passa.
+
+**E a camada do PC.** O dono pediu confiança na rede de casa para o passo
+"abrir algo no PC pelo celular". `JARVIS_HOST_PC=1` entrou no
+`iniciar-jarvis.bat` (com `=0` no `.env` para desligar). A confirmação continua
+em cada pedido: quem alcança a API na rede abre programa, mas não abre sozinho.
+
+Suíte: **4561 passed**.
+
 ## 0.99.0 — desligar é software; ligar é firmware
 
 O dono perguntou se dá para ligar e desligar o PC pela BIOS. A resposta começou
