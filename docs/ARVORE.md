@@ -3879,6 +3879,45 @@ senha, extrato e conversa. **401** sem token, e um teste prova as duas metades
 (sem token e com token), porque o 404 de rota inexistente "passava" sem provar
 nada.
 
+## 0.98.2 — o QR que o Android desenhou, e a armadilha do `WIFI:`
+
+O dono perguntou: *"não tem como o JARVIS gerar o QR code para mim ler e fazer o
+pareamento?"* Tem, e é o caminho oficial: o PC sorteia um nome de serviço e uma
+senha e publica `WIFI:T:ADB;S:<servico>;P:<senha>;;`. O dono abre **Depuração
+sem fio → Parear dispositivo com QR code**, aponta a câmera, e o aparelho **se
+anuncia** por mDNS. O `adb pair` então usa o endereço que veio **do anúncio do
+celular** — o oposto do defeito da 0.98.0, em que a IA externa inventou um
+endereço e o pareamento nunca abriu.
+
+**A armadilha.** O formato começa com `WIFI:` porque é o do Android Studio, mas
+a câmera do sistema e o Google Lens leem isso como **"entrar nesta rede"**:
+derrubam o Wi-Fi de casa e salvam uma rede falsa com o nome do serviço. O QR só
+vale escaneado de dentro do diálogo de pareamento. O aviso viaja **junto** com o
+QR em todos os caminhos: separá-lo seria entregar a armadilha.
+
+**Sem dependência nova.** A atualização do projeto roda `pip install` quando
+`requirements.txt` muda; se o download falhar, a API não sobe. Um QR de 150
+bytes não vale arriscar o programa inteiro, então o encoder é próprio — e
+**errou nove vezes**: tabela de blocos, capacidade em bytes × codewords, as duas
+cópias do formato, o alinhamento 7x7, a sincronização em `(6,8)`. Nenhum erro
+aparecia na tela: um QR errado não avisa, o celular só não lê. Todos foram
+achados **comparando com o gabarito** (`qrcode` como referência, `OpenCV`
+decodificando o PNG de volta), e é isso que o teste passou a exigir.
+
+**Não no chat.** A aba **Máquina → Celular** mostra o QR. O chat renderiza
+texto, e um QR dentro de um bloco de texto não é escaneável — o dono confirmou
+que usa o JARVIS no PC e vai para o celular depois, então o QR nasce na tela
+grande. O caminho do código de seis dígitos continua valendo para quando ele
+estiver no celular.
+
+**A senha.** O pareamento em andamento fica em `storage/celular/` com `0600` e
+é apagado assim que pareia. `pareou?` usa o que está guardado: o dono não repete
+serviço nem senha. A rota `/api/celular/qr.png` exige o token do host — o QR
+carrega a senha, e no celular a requisição não vem de `127.0.0.1`.
+
+Suíte: **4536 passed**, 8 skipped (2 pulados são o encoder comparado à
+referência e o PNG decodificado: rodam onde as bibliotecas existem).
+
 ## 0.98.1 — a lista que não apareceu, e o pareamento que não abriu
 
 O dono pediu *"lista os aparelhos da rede"*, recebeu `ok: sim` e **nenhum

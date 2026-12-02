@@ -144,6 +144,21 @@ function formatCelularChatResult(skillId: string, result: Record<string, unknown
       .filter(Boolean)
       .join('\n\n');
   }
+  if (skillId === 'celular.sem-fio' && (result.qrcode || result.servico) && result.passos) {
+    // 0.98.2 — o QR não é renderizado no chat (o chat mostra texto), então aqui
+    // o que importa é levar o dono à aba onde o código aparece de verdade.
+    return [
+      String(result.aviso ?? ''),
+      'O QR está em **Máquina → Celular**: abra a aba e escaneie com o celular.',
+      String(result.passos ?? ''),
+      String(result.depois ?? ''),
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+  }
+  if (skillId === 'celular.sem-fio' && result.ja_conectado) {
+    return String(result.resumo ?? 'O celular já está conectado.');
+  }
   if (skillId === 'celular.sem-fio' && Array.isArray(result.conectados)) {
     // 0.98.0 — a lista para escolher. O dono pediu: *"faz ele listar quais
     // aparelhos estão conectados na rede/roteador para eu poder escolher e mexer

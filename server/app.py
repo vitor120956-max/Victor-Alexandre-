@@ -737,6 +737,27 @@ def create_app(
             if temporary_name:
                 Path(temporary_name).unlink(missing_ok=True)
 
+    @application.get("/api/celular/qr.png")
+    def ver_qr_do_pareamento(token: str = Query(default="", max_length=200)) -> Any:
+        """O QR de pareamento, servido como imagem para o dono escanear.
+
+        0.98.2 — o QR contém a **senha** de pareamento da sessão. No celular a
+        requisição não vem de `127.0.0.1`, então o modo dono não se aplica: sem
+        token, qualquer aparelho da rede leria a senha e poderia parear.
+        """
+        try:
+            esperado = sistema_token_host()
+        except Exception:  # noqa: BLE001
+            raise HTTPException(status_code=403, detail="QR indisponível.") from None
+        if not token or not secrets.compare_digest(str(token), str(esperado)):
+            raise HTTPException(status_code=401, detail="Token do host necessário para ver o QR.")
+        from . import dados as dados_locais  # noqa: PLC0415
+
+        caminho = dados_locais.raiz() / "celular" / "qr-pareamento.png"
+        if not caminho.exists():
+            raise HTTPException(status_code=404, detail="Nenhum QR gerado. Peça “gera o QR de pareamento”.")
+        return FileResponse(caminho, media_type="image/png", filename="qr-pareamento.png")
+
     @application.get("/api/tela/tela-do-pc.png")
     def ver_tela_do_pc(request: Request, token: str = Query(default="", max_length=200)) -> Any:
         """A tela do PC no celular — **só com o token do host**.

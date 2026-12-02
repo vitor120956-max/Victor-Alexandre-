@@ -31,6 +31,8 @@ receberem `confirmado=True`, como o resto do projeto.
 """
 from __future__ import annotations
 
+import json
+import os
 import re
 import time
 from typing import Any, Callable
@@ -217,6 +219,139 @@ def listar(
             "Nada de digitar IP: o `adb` anunciou esse endereço."
         ),
     }
+
+
+def qr_do_pareamento(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> dict[str, Any]:
+    """Gera o QR de pareamento — sem digitar IP, sem digitar código.
+
+    0.98.2 — pedido do dono: *"não tem como o JARVIS gerar o QR code para mim ler
+    e fazer o pareamento?"*. Tem, e é o caminho que o Android desenhou: o PC
+    inventa serviço e senha, o celular escaneia e **se anuncia** por mDNS, e o
+    `adb pair` fecha com o endereço que veio do próprio aparelho.
+
+    Isto resolve o defeito que atrapalhou a 0.98.0: nada de endereço inventado —
+    o do pareamento vem do anúncio do celular, e é o único que abre diálogo.
+    """
+    from . import qr as qr_mod  # noqa: PLC0415
+
+    pareamento = qr_mod.novo_pareamento()
+    if not pareamento.get("texto"):
+        return {"ok": False, "motivo": "Não foi possível montar o texto do QR."}
+
+    # Quem já está conectado não precisa de QR: o QR é para a primeira vez.
+    try:
+        atuais = aparelhos_conectados(rodar=rodar)
+    except Exception:  # noqa: BLE001 - lista de conveniência
+        atuais = []
+    prontos = [a for a in atuais if a.get("estado") == "device"]
+    if prontos:
+        return {
+            "ok": True,
+            "ja_conectado": True,
+            "serial": str(prontos[0].get("serial", "")),
+            "resumo": (
+                f"O celular já está conectado ({prontos[0].get('serial')}) — não precisa de QR. "
+                "O QR serve para a primeira vez ou depois que a depuração sem fio cai."
+            ),
+            "qrcode": "",
+        }
+
+    # O dono não deve decorar serviço e senha para dizer "pareou?": o pareamento
+    # em andamento fica guardado com os dois. É de sessão (mode 0600), não de
+    # histórico — a senha morre quando o diálogo do celular fecha.
+    try:
+        _guardar_pendente(pareamento)
+    except Exception:  # noqa: BLE001 - não guardar não impede o QR de funcionar
+        pass
+
+    return {
+        "ok": True,
+        "servico": pareamento["servico"],
+        "senha": pareamento["senha"],
+        "texto": pareamento["texto"],
+        "qrcode": qr_mod.png(pareamento["texto"]),
+        "validade": pareamento["validade"],
+        "passos": (
+            "No celular: Ajustes → Opções do desenvolvedor → Depuração sem fio → "
+            "“Parear dispositivo com QR code” → escaneie este código."
+        ),
+        "aviso": qr_mod.aviso_do_qr(),
+        "depois": (
+            "Assim que você escanear, o celular se anuncia na rede. Diga “pareou?” "
+            "e eu procuro o anúncio e fecho o pareamento — você não digita IP nem código."
+        ),
+    }
+
+
+def _arquivo_pendente() -> Path:
+    from . import dados  # noqa: PLC0415
+
+    return dados.raiz() / "celular" / "pareamento-em-andamento.json"
+
+
+def _guardar_pendente(pareamento: dict[str, Any]) -> None:
+    """Guarda serviço e senha do QR para o `pareou?` — só enquanto vale."""
+    caminho = _arquivo_pendente()
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    caminho.write_text(
+        json.dumps({"servico": pareamento["servico"], "senha": pareamento["senha"]}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    try:
+        os.chmod(caminho, 0o600)  # a senha está no arquivo
+    except OSError:
+        pass
+
+
+def pendente() -> dict[str, str]:
+    """O pareamento que está esperando o escaneamento, se houver."""
+    try:
+        dados = json.loads(_arquivo_pendente().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    servico = str(dados.get("servico") or "").strip()
+    senha = str(dados.get("senha") or "").strip()
+    return {"servico": servico, "senha": senha} if servico and senha else {}
+
+
+def fechar_pareamento(
+    *,
+    servico: str,
+    senha: str,
+    rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
+    tentativas: int = 1,
+) -> dict[str, Any]:
+    """Depois do escaneamento: acha o anúncio do celular e roda `adb pair`.
+
+    O celular anuncia `_adb-tls-pairing._tcp` com o **nome do serviço** que estava
+    no QR. Procurar por esse nome é o que garante que se está pareando com o
+    aparelho certo — e não com o vizinho da rede que também tem depuração ligada.
+    """
+    anuncios = _servicos_mdns(rodar=rodar)
+    if not anuncios:
+        return {
+            "ok": False,
+            "etapa": "procurando",
+            "motivo": (
+                "Nenhum anúncio de pareamento na rede ainda. No celular, confirme que o "
+                "diálogo “Parear dispositivo com QR code” está aberto e que o código foi "
+                "lido — o anúncio só existe enquanto esse diálogo está na tela."
+            ),
+        }
+    # O anúncio carrega o nome do serviço: é assim que se sabe que é o *nosso* QR.
+    meus = [a for a in anuncios if servico and servico in str(a.get("nome", ""))]
+    alvo = (meus or [a for a in anuncios if a.get("tipo") == "pareamento"] or [None])[0]
+    if not alvo or not alvo.get("endereco"):
+        return {
+            "ok": False,
+            "etapa": "procurando",
+            "motivo": (
+                "Vi anúncio de depuração, mas não o do QR que gerei. Pode ser outro "
+                "aparelho da casa: gere um QR novo e escaneie de novo."
+            ),
+            "anuncios": anuncios,
+        }
+    return parear(endereco=str(alvo["endereco"]), codigo=senha, rodar=rodar)
 
 
 def _varredura_padrao() -> dict[str, Any]:
@@ -618,13 +753,20 @@ def parear(
                 "e muda a cada vez."
             ),
         }
-    senha = re.sub(r"\D", "", codigo or "")
-    if len(senha) != 6:
+    # Duas origens, dois formatos de senha:
+    # **código da tela** — seis dígitos, que o dono lê no celular;
+    # **senha do QR**   — alfanumérica, que o celular recebeu pelo QR e nunca
+    #                     aparece na tela. Exigir seis dígitos dela recusava um
+    #                     pareamento que estava certo (o QR é o caminho novo).
+    bruta = (codigo or "").strip()
+    so_digitos = re.sub(r"\D", "", bruta)
+    senha = bruta if len(bruta) > 6 and re.fullmatch(r"[A-Za-z0-9._-]{6,40}", bruta) else so_digitos
+    if len(senha) != 6 and len(senha) < 8:
         return {
             "ok": False,
             "motivo": (
-                "O código de pareamento tem **seis dígitos**, e é o que está na tela do "
-                "aparelho na hora — ele expira. Confira na tela e repita."
+                "A senha veio vazia ou fora dos dois formatos: o **código da tela** tem "
+                "seis dígitos, e a **senha do QR** tem 8 ou mais caracteres. Confira e repita."
             ),
         }
     try:
@@ -681,6 +823,12 @@ def parear(
     codigo_saida, saida, erro = executor([adb, "pair", alvo, senha])
     texto = ((saida or "") + (erro or "")).strip()
     deu_certo = "successfully paired" in texto.lower()
+    if deu_certo:
+        # Pareou: a senha do QR já cumpriu o papel dela e não fica no disco.
+        try:
+            _arquivo_pendente().unlink(missing_ok=True)
+        except OSError:
+            pass
     return {
         "ok": deu_certo or (codigo_saida == 0 and "paired" in texto.lower()),
         "etapa": "pareado" if deu_certo else "pareamento",

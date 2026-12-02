@@ -9,6 +9,7 @@ import {
   RefreshCw,
   ShieldCheck,
   ShieldQuestion,
+  Smartphone,
   Sparkles,
   Undo2,
   Zap,
@@ -189,8 +190,13 @@ const mb = (valor: unknown) => {
 };
 
 export function MaquinaPage() {
-  const { backendOnline, executeSkill, pushToast } = useApp();
-  const [painel, setPainel] = useState<'processos' | 'pendrive' | 'limpeza'>('processos');
+  const { backendOnline, executeSkill, pushToast, hostToken } = useApp();
+  const [painel, setPainel] = useState<'processos' | 'pendrive' | 'limpeza' | 'celular'>('processos');
+  // 0.98.2 — o QR de pareamento vive aqui, e não no chat, por um motivo prático:
+  // o chat mostra texto, e um QR dentro de um bloco de texto não é escaneável.
+  const [qr, setQr] = useState<{ imagem: string; passos: string; aviso: string; texto: string } | null>(null);
+  const [qrErro, setQrErro] = useState('');
+  const [qrBusy, setQrBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [erro, setErro] = useState('');
   const [relatorio, setRelatorio] = useState<Relatorio | null>(null);
@@ -382,6 +388,10 @@ export function MaquinaPage() {
         <button className={painel === 'limpeza' ? 'ativo' : ''} onClick={() => setPainel('limpeza')}>
           <Trash2 size={16} /> Limpeza
           <small>o que sai do Windows sem quebrar nada</small>
+        </button>
+        <button className={painel === 'celular' ? 'ativo' : ''} onClick={() => setPainel('celular')}>
+          <Smartphone size={16} /> Celular
+          <small>parear por QR, sem digitar IP</small>
         </button>
       </div>
 
@@ -877,6 +887,73 @@ export function MaquinaPage() {
             </p>
           </section>
         </>
+      )}
+
+      {painel === 'celular' && (
+        <section className="panel maquina-celular">
+          <header><Smartphone size={16} /> <h2>Parear o celular por QR</h2></header>
+          <p>
+            O QR abre o pareamento sem digitar IP nem código. Ele é gerado aqui e mostrado <strong>nesta
+            tela</strong>: escaneie com o celular, não com o mesmo aparelho em que o JARVIS está aberto.
+          </p>
+          <button
+            className="button"
+            disabled={qrBusy || !backendOnline}
+            onClick={() => {
+              setQrBusy(true);
+              setQrErro('');
+              void executeSkill('celular.sem-fio', { acao: 'qrcode' })
+                .then((resposta) => {
+                  if (!resposta.ok) {
+                    setQrErro(resposta.error?.message ?? 'Não consegui gerar o QR.');
+                    return;
+                  }
+                  const dados = (resposta.result ?? {}) as Record<string, unknown>;
+                  if (dados.ja_conectado) {
+                    setQrErro(String(dados.resumo ?? 'O celular já está conectado.'));
+                    return;
+                  }
+                  const imagem = String(dados.imagem ?? '');
+                  setQr({
+                    imagem: imagem ? `${imagem}${imagem.includes('?') ? '&' : '?'}t=${Date.now()}` : '',
+                    passos: String(dados.passos ?? ''),
+                    aviso: String(dados.aviso ?? ''),
+                    texto: String(dados.servico ?? ''),
+                  });
+                })
+                .catch((erro: unknown) => setQrErro(erro instanceof Error ? erro.message : 'Falha ao gerar o QR.'))
+                .finally(() => setQrBusy(false));
+            }}
+          >
+            <RefreshCw size={16} /> {qrBusy ? 'Gerando…' : 'Gerar QR de pareamento'}
+          </button>
+          {!hostToken && (
+            <p className="maquina-alerta">
+              <AlertTriangle size={16} /> O token do host não está na tela: abra esta página no mesmo PC do
+              JARVIS (o QR tem a senha do pareamento e não sai sem token).
+            </p>
+          )}
+          {qrErro && (
+            <p className="maquina-alerta maquina-alerta-erro"><AlertTriangle size={16} /> {qrErro}</p>
+          )}
+          {qr && qr.imagem && (
+            <div className="maquina-qr">
+              <img src={qr.imagem} alt="QR de pareamento do celular" width={280} height={280} />
+              <div>
+                <p>{qr.passos}</p>
+                <p className="maquina-qr-aviso"><AlertTriangle size={14} /> {qr.aviso}</p>
+                <p>
+                  Depois de escanear, peça no chat <strong>“pareou?”</strong> — eu procuro o anúncio do
+                  celular na rede e fecho o pareamento. Nada de IP digitado.
+                </p>
+                <p>
+                  Se preferir o caminho antigo, ele continua valendo: no celular, o código de seis dígitos
+                  em “Parear com código” e diga <strong>“pareia com o código NNNNNN”</strong>.
+                </p>
+              </div>
+            </div>
+          )}
+        </section>
       )}
     </div>
   );

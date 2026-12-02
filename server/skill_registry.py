@@ -1344,10 +1344,10 @@ class CasaRedeInput(BaseModel):
 class CelularSemFioInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     acao: Literal[
-        "estado", "listar", "descobrir", "ligar", "parear", "conectar", "desconectar", "reconectar", "explicar"
+        "estado", "listar", "qrcode", "pareou", "descobrir", "ligar", "parear", "conectar", "desconectar", "reconectar", "explicar"
     ] = Field(
         default="estado", title="Ação",
-        json_schema_extra={"description": "listar (quem está na rede e quem o adb alcança, para escolher pelo serial), estado (retrato), descobrir (acha na rede e conecta, sem cabo), reconectar (religa o que caiu, sem cabo), ligar (tcpip, cabo uma vez), parear (Android 11+), conectar, desconectar, explicar."},
+        json_schema_extra={"description": "qrcode (gera o QR de pareamento: o dono escaneia e não digita IP nem código), pareou (depois do escaneamento: acha o anúncio e fecha o pareamento), listar (quem está na rede e quem o adb alcança, para escolher pelo serial), estado (retrato), descobrir (acha na rede e conecta, sem cabo), reconectar (religa o que caiu, sem cabo), ligar (tcpip, cabo uma vez), parear (Android 11+), conectar, desconectar, explicar."},
     )
     ip: str = Field(default="", max_length=60, title="IP do aparelho",
                     json_schema_extra={"description": "IP que o celular mostra. Sem ele, ligar e conectar param e pedem."})
@@ -1356,6 +1356,14 @@ class CelularSemFioInput(BaseModel):
                           json_schema_extra={"description": "Para parear/conectar/desconectar."})
     codigo: str = Field(default="", max_length=12, title="Código de 6 dígitos",
                         json_schema_extra={"description": "O que aparece na tela do celular ao parear."})
+    servico: str = Field(
+        default="", max_length=80, title="Serviço do QR",
+        json_schema_extra={"description": "O `servico` que veio no `qrcode`. É por ele que se acha o anúncio do celular."},
+    )
+    senha: str = Field(
+        default="", max_length=40, title="Senha do QR",
+        json_schema_extra={"description": "A `senha` que veio no `qrcode` — o celular a recebeu pelo QR."},
+    )
     escolha: str = Field(
         default="", max_length=60, title="Aparelho escolhido",
         json_schema_extra={
@@ -5328,6 +5336,44 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         try:
             if acao == "explicar":
                 return {"texto": sem_fio_mod.explicar()}
+            if acao == "qrcode":
+                resultado = sem_fio_mod.qr_do_pareamento()
+                # A imagem precisa de um arquivo para a tela mostrar: o dono vê o QR
+                # na tela e escaneia com o celular. Guardar em `storage/celular/`
+                # mantém a senha fora do versionamento (storage é ignorado).
+                if resultado.get("qrcode"):
+                    from . import dados as dados_locais  # noqa: PLC0415
+
+                    pasta = dados_locais.raiz() / "celular"
+                    pasta.mkdir(parents=True, exist_ok=True)
+                    (pasta / "qr-pareamento.png").write_bytes(resultado["qrcode"])
+                resultado.pop("qrcode", None)
+                try:
+                    from .sistema import token_host  # noqa: PLC0415
+
+                    resultado["imagem"] = (
+                        f"/api/celular/qr.png?token={token_host()}" if resultado.get("ok") else ""
+                    )
+                except Exception:  # noqa: BLE001
+                    resultado["imagem"] = ""
+                return resultado
+            if acao == "pareou":
+                # O dono diz "pareou?" e não repete serviço nem senha: o que ele
+                # escaneou está guardado. Se não houver nada guardado, aí sim usa
+                # o que veio nos parâmetros.
+                guardado = sem_fio_mod.pendente()
+                servico = data.servico or guardado.get("servico", "")
+                senha = data.senha or guardado.get("senha", "")
+                if not servico or not senha:
+                    return {
+                        "ok": False,
+                        "etapa": "sem_qr",
+                        "motivo": (
+                            "Não há QR de pareamento em andamento. Gere um na aba Máquina → Celular "
+                            "(ou peça “gera o QR de pareamento”) e escaneie antes de dizer “pareou”."
+                        ),
+                    }
+                return sem_fio_mod.fechar_pareamento(servico=servico, senha=senha)
             if acao == "listar":
                 # A lista de escolha: quem está na rede e quem o adb já alcança.
                 return sem_fio_mod.listar()
@@ -6708,6 +6754,8 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         SkillDefinition("celular.rede", "Dispositivos na rede local (quem está no Wi-Fi)", "Se o aparelho está conectado no Wi-Fi de casa, responde se dá para entrar nele e acessar pela rede sem cabo: varre a rede local (só leitura) e mostra o IP, o MAC, o nome e as portas abertas de cada dispositivo, marcando o que tem prefixo Samsung e o que tem a 5555 do adb sem fio. Diz sem rodeio que o Wi-Fi não substitui o cabo — o Android não abre porta nenhuma sem Depuração USB já ligada (ou sem `adb tcpip 5555` feito antes pelo cabo) — e que derrubar o Wi-Fi para o aparelho reconectar, ou cair a rede e voltar, não dá acesso a ele.", "Celular", EmptyInput, celular_rede_handler, timeout_seconds=60,
                         keywords=("aparelhos conectados", "dispositivos conectados", "tao conectados")),
         SkillDefinition("celular.sem-fio", "Depuração por Wi-Fi (sem cabo)", "Faz o `adb` falar com o celular por Wi-Fi, das duas formas que existem: **`adb tcpip 5555`** (precisa do cabo uma vez; cai quando o aparelho reinicia) e **Depuração sem fio do Android 11+** (pareamento com código de seis dígitos, sem cabo em momento nenhum). Ações: `listar` (quem está na rede e quem o adb alcança, com o `serial` pronto para escolher), `estado` (retrato de quem está por cabo e por rede), `ligar`, `parear`, `conectar`, `desconectar`, `explicar`. Na Depuração por Wi-Fi o Android **sorteia a porta** e a anuncia por mDNS: varrer a 5555 não acha o aparelho, o anúncio acha. Não adivinha IP nem porta: os valores vêm do anúncio do aparelho ou da tela do celular, e chutar significa conectar no aparelho errado da casa. Ligar o modo rede exige `confirmado: true` — muda o `adbd` do aparelho.", "Celular", CelularSemFioInput, celular_sem_fio_handler, side_effects=True, requires_confirmation=True, timeout_seconds=90, keywords=("wifi", "wi-fi", "sem fio", "sem cabo", "depuracao sem fio", "tcpip", "parear", "conectar por rede",
+                      "qr code", "qrcode", "qr de pareamento", "gera o qr", "escanear o qr", "leu o qr",
+                      "pareou", "escaneou", "escanei o qr", "ja escaneei", "parea com o codigo",
                       "listar aparelhos", "quem esta na rede", "lista os celulares",
                       "escolher o celular", "celular conectado por wifi", "descobre de novo", "desconecta o celular", "derrubar as conexoes", "conexoes antigas", "celular no wifi",
                      "sempre conectado", "celular conectado", "celular caiu", "celular desconectou",

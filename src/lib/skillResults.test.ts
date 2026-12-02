@@ -60,6 +60,21 @@ describe('formatPythonChatResult · celular', () => {
     expect(texto).not.toContain('— Wi-Fi, pronto');
   });
 
+  it('leva ao lugar onde o QR aparece de verdade (0.98.2)', () => {
+    // O chat mostra texto: um QR dentro de um bloco de texto não é escaneável.
+    // O resultado tem de dizer onde o código está, sem fingir que está aqui.
+    const texto = formatPythonChatResult('celular.sem-fio', {
+      servico: 'studio-jarvis-a1',
+      passos: 'No celular: Depuração sem fio → Parear com QR code.',
+      aviso: 'Escaneie apenas dentro do diálogo de pareamento.',
+      depois: 'Diga “pareou?” e eu fecho.',
+    });
+    expect(texto).toContain('Máquina → Celular');
+    expect(texto).toContain('Depuração sem fio');
+    expect(texto).toContain('pareou');
+    expect(texto).toContain('Escaneie apenas');
+  });
+
   it('usa `resposta` como saída de qualquer skill que a traga', () => {
     expect(formatPythonChatResult('qualquer.skill', { resposta: 'Texto pronto da skill.' })).toBe('Texto pronto da skill.');
   });
