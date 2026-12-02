@@ -3879,6 +3879,45 @@ senha, extrato e conversa. **401** sem token, e um teste prova as duas metades
 (sem token e com token), porque o 404 de rota inexistente "passava" sem provar
 nada.
 
+## 0.98.1 — a lista que não apareceu, e o pareamento que não abriu
+
+O dono pediu *"lista os aparelhos da rede"*, recebeu `ok: sim` e **nenhum
+aparelho**. Três defeitos meus, em ordem de gravidade:
+
+**1. A lista existia e não foi mostrada.** Ela vinha em `conectados`, um array —
+e a conversa executou pela **IA externa**, que repassa texto e deixa arrays no
+caminho. Ele leu *"Achei aparelho(s) na rede"* e não viu nenhum: um resumo que
+anuncia sem mostrar é pior que não listar, porque não há o que escolher. A lista
+agora vai **dentro do `resumo`**, linha por linha, e um teste cobra o serial no
+texto — não no array.
+
+**2. O tipo do anúncio mDNS era descartado.** O Android publica **duas portas
+separadas**: uma para conectar (`_adb-tls-connect`) e outra para parear
+(`_adb-tls-pairing`), que só abre enquanto o diálogo do código está na tela. O
+código cortava o nome do serviço antes de olhar a marca, então **todo** anúncio
+virava "conexao". Resultado: o código de seis dígitos foi gasto numa porta que
+não pareia, o `adb pair` falhou e o celular **não mostrou diálogo**. A lista
+agora marca `PAREAMENTO` no que é de parear, e o `parear` recusa a porta de
+conexão apontando a certa. Um segundo caso cai na mesma proteção: a IA externa
+**inventou** o endereço (`192,168,15,22:33871`) a partir da mensagem e o dono
+mandou o código nele — endereço que ninguém anuncia é recusado antes de gastar
+o código.
+
+**3. O formato do endereço que ele copiou certo foi recusado.** `192,168,15,22`
+é como o teclado numérico do Android digita e como a tela mostra. A resposta
+mandava "informe IP:PORTA exatamente como aparece" — apontando um formato que
+era o dele. Agora a limpeza é automática.
+
+E o pareamento sem `adb` respondia só `motivo`, então o chat respondeu *"código
+enviado, aguardando confirmação"* para um envio que **nunca aconteceu** — o
+`adb` não está instalado. A resposta agora diz `resultado: nada foi enviado` e
+manda para `celular.preparar`.
+
+De quebra: sem aparelho de adb mas **com** vizinho no roteador, a mensagem
+mandava conferir o Wi-Fi — que era justamente a parte certa. Agora ela diz que o
+Wi-Fi funciona e que o que falta é a Depuração sem fio anunciar.
+
+Suíte: **4521 passed** (6 falhas de ambiente, as mesmas no commit base).
 Suíte: **4514 passed** (6 falhas de ambiente, as mesmas no commit base).
 
 ## 0.97.0 — o celular como microfone, e o que nenhum APK resolve

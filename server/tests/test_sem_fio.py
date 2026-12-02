@@ -466,3 +466,150 @@ def test_listar_nao_quebra_quando_a_varredura_da_rede_falha(monkeypatch):
     assert resposta["ok"] is True
     assert len(resposta["conectados"]) == 1
     assert resposta["na_rede"] == []
+
+
+def test_o_resumo_traz_a_lista_e_nao_so_o_anuncio_dela(monkeypatch):
+    """0.98.0 — o pedido do dono voltou sem a lista.
+
+    A conversa executou pela IA externa, que repassa texto e deixa arrays no
+    caminho: ele leu "Achei aparelho(s) na rede" e não viu **nenhum**. Um resumo
+    que anuncia sem mostrar é pior que não listar — não há o que escolher.
+    """
+    monkeypatch.setattr(sem_fio, "aparelhos_conectados", lambda rodar=None: _saida("192.168.15.22:38625"))
+    monkeypatch.setattr(sem_fio, "_servicos_mdns", lambda rodar=None: [])
+    resumo = sem_fio.listar(scan=lambda: {"executado": False, "hosts": []})["resumo"]
+    assert "192.168.15.22:38625" in resumo, "o serial tem de estar no texto, não só no array"
+    assert "pronto" in resumo.lower()
+
+
+def test_resumo_calcula_o_prefixo_do_serial_sem_explodir(monkeypatch):
+    """`serial` sem porta: o `rsplit` não pode derrubar a lista inteira."""
+    monkeypatch.setattr(sem_fio, "aparelhos_conectados", lambda rodar=None: _saida("RXCW400ZV3F"))
+    monkeypatch.setattr(sem_fio, "_servicos_mdns", lambda rodar=None: [])
+    resposta = sem_fio.listar(scan=lambda: {"executado": True, "hosts": [{"ip": "192.168.15.22", "nome": "A34"}]})
+    assert "RXCW400ZV3F" in resposta["resumo"]
+    assert resposta["na_rede"][0]["ip"] == "192.168.15.22"
+
+
+def test_parear_aceita_o_endereco_com_virgulas_do_teclado_do_celular(monkeypatch):
+    """O dono mandou `192,168,15,22:33871` — é como o teclado numérico digita.
+
+    Recusar com "informe IP:PORTA exatamente como aparece" era culpar quem
+    copiou certo: a mensagem apontava o formato e o formato era o dele.
+    """
+    from server import anatomia
+
+    chamadas: list[list[str]] = []
+
+    monkeypatch.setattr(anatomia, "_adb", lambda: "adb")
+    resposta = sem_fio.parear(
+        endereco="192,168,15,22:33871",
+        codigo="519751",
+        rodar=lambda argumentos: (chamadas.append(argumentos) or (0, "Successfully paired to 192.168.15.22:33871", "")),
+    )
+    assert resposta["ok"] is True
+    # a primeira chamada é o `mdns services` da conferência de tipo; o `pair` é a seguinte
+    pareamento = [c for c in chamadas if "pair" in c]
+    assert pareamento and pareamento[0][2] == "192.168.15.22:33871", f"mandou o endereço cru: {chamadas}"
+
+
+def test_parear_sem_adb_diz_que_nada_foi_enviado(monkeypatch):
+    """O chat do dono respondeu "código enviado, aguardando confirmação".
+
+    Nada foi enviado: o `adb` não estava instalado. A resposta tem de dizer isso,
+    ou ele fica esperando um diálogo que nunca vai aparecer na tela.
+    """
+    from server import anatomia
+
+    def sem_adb():
+        raise anatomia.AnatomiaError("O `adb` não está instalado.")
+
+    monkeypatch.setattr(anatomia, "_adb", sem_adb)
+    resposta = sem_fio.parear(endereco="192.168.15.22:33871", codigo="519751")
+    assert resposta["ok"] is False
+    assert resposta["falta"] == "o `adb` (platform-tools)"
+    assert "nada foi enviado" in resposta["resultado"].lower()
+    assert "celular.preparar" in resposta["o_que_fazer"]
+
+
+def test_sem_adb_mas_com_vizinho_nao_culpa_o_wifi(monkeypatch):
+    """Wi-Fi funcionando + adb sem anunciar não é "confira o Wi-Fi"."""
+    monkeypatch.setattr(sem_fio, "aparelhos_conectados", lambda rodar=None: [])
+    monkeypatch.setattr(sem_fio, "_servicos_mdns", lambda rodar=None: [])
+    resposta = sem_fio.listar(
+        scan=lambda: {
+            "executado": True, "pc": "192.168.15.8", "rede": "192.168.15.0/24",
+            "hosts": [{"ip": "192.168.15.22", "nome": "A34", "mac": "", "fabricante": "Samsung"}],
+        }
+    )
+    assert "Wi-Fi está funcionando" in resposta["resumo"]
+    assert "192.168.15.22" in resposta["resumo"], "o vizinho tem de aparecer no texto"
+
+
+def test_listar_diz_qual_porta_e_de_pareamento(monkeypatch):
+    """O Android anuncia duas portas; só a de pareamento aceita o código.
+
+    O dono mandou o código de seis dígitos e nada apareceu na tela do celular:
+    a porta usada era a de **conexão**, e o `adb pair` falha nela sempre — com
+    o código certo. A mensagem de erro do adb culpa o código, o que levou a
+    conclusão errada.
+    """
+    monkeypatch.setattr(sem_fio, "aparelhos_conectados", lambda rodar=None: [])
+    monkeypatch.setattr(
+        sem_fio, "_servicos_mdns",
+        lambda rodar=None: [
+            {"nome": "adb-A34", "endereco": "192.168.15.22:33871", "tipo": "pareamento"},
+            {"nome": "adb-A34", "endereco": "192.168.15.22:45513", "tipo": "conexao"},
+        ],
+    )
+    resposta = sem_fio.listar(scan=lambda: {"executado": False, "hosts": []})
+    por_endereco = {item["serial"]: item for item in resposta["conectados"]}
+    assert "PAREAMENTO" in por_endereco["192.168.15.22:33871"]["estado"]
+    assert "PAREAMENTO" not in por_endereco["192.168.15.22:45513"]["estado"]
+    assert "192.168.15.22:33871" in resposta["resumo"], "a porta de parear tem de aparecer no texto"
+
+
+def test_parear_recusa_endereco_que_ninguem_anuncia(monkeypatch):
+    """O caso real do dono: a IA externa inventou o endereço.
+
+    Ele mandou o código de seis dígitos em `192,168,15,22:33871`, que não era
+    anunciado por aparelho nenhum (a lista nem tinha sido mostrada). O `adb pair`
+    falhou e o celular **não mostrou diálogo** — ele ficou esperando isso.
+    """
+    from server import anatomia
+
+    monkeypatch.setattr(anatomia, "_adb", lambda: "adb")
+    chamadas: list[list[str]] = []
+    resposta = sem_fio.parear(
+        endereco="192,168,15,22:33871",
+        codigo="519751",
+        rodar=lambda argumentos: (
+            chamadas.append(argumentos)
+            or (0, "adb-A34-xyz\t_adb-tls-pairing._tcp\t192.168.15.22:45513\t192.168.15.22:45513", "")
+        ),
+    )
+    assert resposta["ok"] is False
+    assert "não é anunciado" in resposta["motivo"]
+    assert resposta["endereco_de_pareamento"] == "192.168.15.22:45513"
+    assert not [c for c in chamadas if "pair" in c], "não podia gastar um pareamento em endereço inventado"
+
+
+def test_parear_recusa_a_porta_de_conexao_e_aponta_a_de_pareamento(monkeypatch):
+    """Preferir a porta de pareamento a gastar o código na porta errada."""
+    from server import anatomia
+
+    monkeypatch.setattr(anatomia, "_adb", lambda: "adb")
+    chamadas: list[list[str]] = []
+    saida = (
+        "adb-A34-xyz\t_adb-tls-connect._tcp\t192.168.15.22:45513\t192.168.15.22:45513\n"
+        "adb-A34-xyz\t_adb-tls-pairing._tcp\t192.168.15.22:33871\t192.168.15.22:33871"
+    )
+    resposta = sem_fio.parear(
+        endereco="192.168.15.22:45513",
+        codigo="519751",
+        rodar=lambda argumentos: (chamadas.append(argumentos) or (0, saida, "")),
+    )
+    assert resposta["ok"] is False
+    assert "conexão" in resposta["motivo"]
+    assert resposta["endereco_de_pareamento"] == "192.168.15.22:33871"
+    assert not [c for c in chamadas if "pair" in c], "não podia gastar um pareamento na porta errada"

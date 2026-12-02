@@ -40,6 +40,24 @@ from . import anatomia, celular
 PORTA_TCPIP = 5555
 # O pareamento do Android 11+ usa uma porta aleatória entre 30000 e 49999.
 _RE_PAREAMENTO = re.compile(r"^(\d{1,3}(?:\.\d{1,3}){3}):(\d{4,5})$")
+
+
+def _limpar_endereco(endereco: str) -> str:
+    """`192,168,15,22:33871` → `192.168.15.22:33871`.
+
+    0.98.0 — o dono mandou o endereço com **vírgulas**, que é como a tela do
+    celular mostra o IP e como o teclado numérico do Android digita. Recusar com
+    "informe IP:PORTA exatamente como aparece" era culpar quem copiou certo: a
+    mensagem de erro apontava o formato e o formato era o que ele tinha.
+    Só a parte do IP é limpa — a porta nunca tem vírgula.
+    """
+    limpo = (endereco or "").strip()
+    if not limpo:
+        return ""
+    host, separador, porta = limpo.rpartition(":")
+    if not separador:
+        return limpo.replace(",", ".")
+    return f"{host.replace(',', '.')}:{porta}"
 _RE_IP = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")
 
 
@@ -101,14 +119,20 @@ def listar(
         endereco = str(servico.get("endereco") or "").strip()
         if not endereco or endereco in vistos:
             continue
+        de_pareamento = servico.get("tipo") == "pareamento"
         itens.append(
             {
                 "serial": endereco,
                 "nome": str(servico.get("nome") or "").strip() or endereco,
-                "estado": "pareado, ainda não conectado",
+                "estado": (
+                    "porta de PAREAMENTO (use `parear` com o código da tela)"
+                    if de_pareamento
+                    else "pareado, ainda não conectado"
+                ),
                 "por": "rede",
                 "pronto": False,
                 "origem": "mdns",
+                "tipo": str(servico.get("tipo") or "conexao"),
             }
         )
         vistos.add(endereco)
@@ -121,24 +145,57 @@ def listar(
         varredura = {"executado": False, "hosts": []}
     na_rede = varredura.get("hosts") or []
 
+    # 0.98.0 — a lista precisa vir DENTRO do `resumo`.
+    #
+    # O dono pediu "lista os aparelhos da rede" e a tela mostrou só `ok`, `pc`,
+    # `rede`, `resumo` e `como_escolher` — a lista em si não apareceu. O motivo:
+    # a conversa executou pela IA externa, que recebe o resultado e repassa texto;
+    # arrays (`conectados`, `na_rede`) ficam no caminho e o dono lê um resumo que
+    # diz "achei aparelhos" e não mostra nenhum. Um resumo que anuncia sem mostrar
+    # é pior que não listar: ele não tem o que escolher.
+    linhas: list[str] = []
+    if itens:
+        linhas.append(f"{len(itens)} aparelho(s) de adb encontrado(s):")
+        for item in itens[:12]:
+            nome = item["nome"] if item["nome"] != item["serial"] else ""
+            marca = f" {nome}" if nome else ""
+            estado = "pronto" if item["pronto"] else item["estado"]
+            por = "cabo" if item["por"] == "cabo" else "Wi-Fi"
+            linhas.append(f"• {item['serial']}{marca} — {por}, {estado}")
+    vistos_ips = {item["serial"].rsplit(":", 1)[0] for item in itens}
+    vizinhos = [host for host in na_rede if str(host.get("ip")) not in vistos_ips]
+    if not itens:
+        # 0.98.0 — a diferença que muda o próximo passo: o celular pode estar
+        # **na rede** (responde ao roteador) e mesmo assim o `adb` não enxergar
+        # (a depuração sem fio não anunciou). Dizer só "nenhum aparelho" mandava
+        # o dono conferir o Wi-Fi, que era justamente a parte que estava certa.
+        if vizinhos:
+            linhas.append(
+                "Nenhum aparelho de **adb** apareceu, mas este PC enxerga o roteador: "
+                "o Wi-Fi está funcionando. Se um dos de baixo é o celular, o que falta "
+                "é a **Depuração sem fio** anunciar na rede (ligue e desligue ela no "
+                "aparelho; ela para de anunciar quando o Wi-Fi dorme ou o aparelho reinicia)."
+            )
+        else:
+            linhas.append(
+                "Nenhum aparelho de adb apareceu e nenhum vizinho respondeu. Confira no "
+                "celular: Depuração sem fio ligada, e o celular no **mesmo Wi-Fi** deste "
+                "PC (rede de visitante isola os aparelhos e o mDNS não atravessa)."
+            )
+    if vizinhos:
+        linhas.append(f"No roteador também aparecem {len(vizinhos)} (pode ser TV, impressora, este PC):")
+        for host in vizinhos[:8]:
+            nome = str(host.get("nome") or "")
+            marca = f" [{host['fabricante']}]" if host.get("fabricante") else ""
+            linhas.append(f"• {host.get('ip')}{f' — {nome}' if nome else ''}{marca}")
     prontos = [item for item in itens if item["pronto"]]
     if prontos:
-        resumo = (
-            f"{len(prontos)} aparelho(s) pronto(s) para usar agora: "
-            + ", ".join(item["serial"] for item in prontos[:3])
-            + ". Escolha um pelo `serial`."
+        linhas.append(
+            f"Prontos para usar agora: {', '.join(item['serial'] for item in prontos[:3])}."
         )
     elif itens:
-        resumo = (
-            "Achei aparelho(s) na rede, mas nenhum conectado ainda. "
-            "Escolha um pelo `serial` e a ação `conectar` fecha a ligação."
-        )
-    else:
-        resumo = (
-            "Nenhum aparelho de adb encontrado. Se a Depuração por Wi-Fi está ligada, "
-            "veja se o celular e o PC estão no mesmo Wi-Fi e se o roteador não isola os "
-            "aparelhos (rede de visitante isola)."
-        )
+        linhas.append("Nenhum conectado ainda: escolha um serial e a ação `conectar` fecha a ligação.")
+    resumo = "\n".join(linhas)
 
     return {
         "ok": True,
@@ -372,13 +429,24 @@ def _servicos_mdns(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None 
         partes = limpo.split("\t")
         endereco = partes[-1].strip() if len(partes) > 1 else ""
         nome = partes[0].strip()
+        # 0.98.0 — o tipo do serviço decide para que serve o endereço, e ele era
+        # descartado. O Android anuncia **duas portas diferentes**: uma para
+        # conectar (`_adb-tls-connect`) e outra para parear
+        # (`_adb-tls-pairing`), que só abre enquanto o diálogo do código está na
+        # tela. Usar a de conectar no `adb pair` falha sempre com o código certo.
+        # O tipo é lido do nome **antes** de cortar: cortando primeiro, a marca
+        # desaparece e todo anúncio virava "conexao" — inclusive o de pareamento,
+        # que é justamente o que decide se o código de seis dígitos vale.
+        # A marca fica na coluna do **tipo de serviço**, não na do nome: procurar
+        # só em `nome` dava "conexao" para todo anúncio.
+        tipo = "pareamento" if "_adb-tls-pairing." in limpo else "conexao"
         for marca in ("_adb-tls-connect.", "_adb-tls-pairing.", "_adb._tcp."):
             if marca in nome:
                 nome = nome.split(marca)[0].strip() or nome
                 break
         if endereco and not _RE_ENDERECO_QUALQUER.match(endereco):
             endereco = ""  # não é IP:porta: não dá para conectar com isso
-        achados.append({"nome": nome, "endereco": endereco})
+        achados.append({"nome": nome, "endereco": endereco, "tipo": tipo})
     return achados
 
 
@@ -539,7 +607,7 @@ def parear(
     no diálogo “Parear com código” na tela do aparelho. Este módulo não tenta
     descobri-la — adivinhar aqui significa conectar no aparelho errado da casa.
     """
-    alvo = (endereco or "").strip()
+    alvo = _limpar_endereco(endereco)
     achado = _RE_PAREAMENTO.match(alvo)
     if not achado:
         return {
@@ -562,7 +630,53 @@ def parear(
     try:
         adb = anatomia._adb()  # noqa: SLF001
     except Exception as exc:  # noqa: BLE001 - a frase do módulo já é a boa
-        return {"ok": False, "motivo": str(exc)}
+        # 0.98.0 — aqui a resposta é a única coisa que o dono vê. Sem `falta` e
+        # `o_que_fazer`, o chat dele respondeu "código enviado, aguardando
+        # confirmação" para um pareamento que **nunca rodou** (o `adb` não estava
+        # instalado): ele ficou esperando um diálogo que não ia aparecer na tela.
+        return {
+            "ok": False,
+            "falta": "o `adb` (platform-tools)",
+            "motivo": str(exc),
+            "resultado": "nada foi enviado ao celular: o `adb` não está instalado, "
+                         "então nenhum pareamento foi tentado",
+            "o_que_fazer": "Peça `celular.preparar` e depois `parear` de novo com um código novo.",
+        }
+    # O endereço de pareamento não é o de conexão: se o alvo é uma porta que o
+    # aparelho anunciou para **conectar**, o `adb pair` falha mesmo com o código
+    # certo — e a mensagem de erro do adb culpa o código. Avisar antes evita a
+    # conclusão errada.
+    anuncios = _servicos_mdns(rodar=rodar)
+    tipos = {item["endereco"]: item.get("tipo") for item in anuncios if item.get("endereco")}
+    # Dois casos caem aqui, e os dois gastam um pareamento sem motivo:
+    # (a) o alvo é a porta de **conexão**; (b) o alvo **não é anunciado por
+    # ninguém** — o que aconteceu de verdade foi a IA externa inventar um
+    # endereço a partir da minha mensagem e o dono mandar o código nele. Sem
+    # anunciar, não há aparelho escutando ali: `adb pair` falha e o Android não
+    # mostra diálogo nenhum, que é exatamente o que ele viu.
+    anunciado = alvo in tipos
+    if tipos and (tipos.get(alvo) == "conexao" or not anunciado):
+        de_pareamento = [e for e, tipo in tipos.items() if tipo == "pareamento"]
+        motivo = (
+            f"`{alvo}` é a porta de **conexão** do aparelho, não a de pareamento. "
+            "O Android anuncia as duas separadas e o código de seis dígitos só vale "
+            "na de pareamento."
+            if anunciado else
+            f"`{alvo}` **não é anunciado por nenhum aparelho** na rede. O endereço tem "
+            "de vir do que o celular mostra embaixo do código, ou da lista que o "
+            "`listar` devolve — endereço inventado não abre pareamento nenhum: o "
+            "`adb` falha e o celular não mostra diálogo."
+        )
+        return {
+            "ok": False,
+            "motivo": motivo,
+            "endereco_de_pareamento": de_pareamento[0] if de_pareamento else "",
+            "o_que_fazer": (
+                f"Use `{de_pareamento[0]}` com o código da tela." if de_pareamento else
+                "Abra no celular “Parear dispositivo com código” e leia o `IP:PORTA` que "
+                "aparece embaixo do código — é esse que vai no `parear`."
+            ),
+        }
     executor = rodar or (lambda argumentos: anatomia._rodar(argumentos))  # noqa: SLF001
     codigo_saida, saida, erro = executor([adb, "pair", alvo, senha])
     texto = ((saida or "") + (erro or "")).strip()
@@ -587,7 +701,7 @@ def conectar(
     rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
 ) -> dict[str, Any]:
     """`adb connect IP:PORTA` — depois do pareamento (Android 11+) ou do `tcpip`."""
-    alvo = (endereco or "").strip()
+    alvo = _limpar_endereco(endereco)
     # 0.95.17 — "como peço para conectar no meu celular?" respondia
     # “não é `IP:PORTA`”. O IP muda (DHCP), o dono não sabe qual é, e ele não
     # precisa saber: o `adb` acha o aparelho pareado pelo mDNS. Mandar digitar
