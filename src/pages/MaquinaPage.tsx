@@ -223,8 +223,13 @@ export function MaquinaPage() {
   // Quem o `adb` alcança e quem está no roteador. Uma varredura de mDNS leva
   // alguns segundos, por isso o botão próprio em vez de carregar junto da tela.
   const procurarAparelhos = useCallback((silencioso = false) => {
-    if (!silencioso) setListaBusy(true);
-    setListaErro('');
+    if (!silencioso) {
+      setListaBusy(true);
+      // Procurar de propósito é o "tentar de novo" do dono: o erro anterior
+      // sai da tela. A busca silenciosa (ao abrir a aba) não apaga o aviso de
+      // uma conexão que acabou de falhar.
+      setListaErro('');
+    }
     void executeSkill('celular.sem-fio', { acao: 'listar' })
       .then((resposta) => {
         if (!resposta.ok) {
@@ -245,7 +250,11 @@ export function MaquinaPage() {
   const conectarAparelho = useCallback((serial: string) => {
     setConectando(serial);
     setListaErro('');
-    void executeSkill('celular.sem-fio', { acao: 'conectar', endereco: serial, confirmado: true })
+    // O `confirmed` vai no **terceiro argumento**, não dentro dos parâmetros.
+    // 0.99.8 — estava dentro do objeto de parâmetros, o servidor nunca o lia, e
+    // toda conexão era recusada com "Confirme a gravação antes de executar esta
+    // skill": o dono clicava em Conectar e nada acontecia, duas versões seguidas.
+    void executeSkill('celular.sem-fio', { acao: 'conectar', endereco: serial }, { confirmed: true })
       .then((resposta) => {
         if (!resposta.ok) {
           setListaErro(resposta.error?.message ?? 'Não consegui conectar.');

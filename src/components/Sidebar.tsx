@@ -1,5 +1,6 @@
 import { NavLink } from 'react-router-dom';
 import {
+  Sunrise,
   BadgeCheck,
   Blocks,
   Bot,
@@ -63,6 +64,7 @@ const navigation = [
   { to: '/estudio', label: 'Estúdio', icon: SwatchBook },
   { to: '/direcao', label: 'Direção', icon: Palette },
   { to: '/estudo', label: 'Estudo', icon: GraduationCap },
+  { to: '/panorama', label: 'Panorama', icon: Sunrise },
   { to: '/maquina', label: 'Máquina', icon: Usb },
   { to: '/diagramas', label: 'Diagramas', icon: Workflow },
   { to: '/curadoria', label: 'Curadoria', icon: Library },

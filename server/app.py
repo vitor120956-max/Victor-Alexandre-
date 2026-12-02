@@ -60,6 +60,7 @@ from . import tela_pc as tela_pc_mod
 from . import tokens
 from .sistema import SistemaError, token_host as sistema_token_host
 from .skill_registry import SkillError, SkillRegistry, build_registry, precisa_confirmar
+from . import vigia as vigia_local
 from .workspace import MAX_DOCUMENT_BYTES, VISIBLE_EXTENSIONS, download_url, regular_file, safe_path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -239,6 +240,25 @@ def _estacao_lifespan(runtime: EstacaoRuntime):
         thread = threading.Thread(target=laco, daemon=True, name="estacao-agenda")
         thread.start()
         _avisar_versao_nova(parar)
+
+        # 0.99.8 — o JARVIS que procura o dono.
+        #
+        # Até aqui, "aviso" era um `setInterval` no navegador: aba fechada, nada
+        # acontece. Este laço vive no **servidor**, então o aviso das 7h sai com
+        # o navegador fechado — que é o ponto de um assistente e não de uma tela.
+        # Thread e não `asyncio`: o vigia é síncrono e curto (ler dois JSON e
+        # comparar), e rodar aqui fora evita competir com as rotas da API.
+        def laco_do_vigia() -> None:
+            while not parar.wait(vigia_local.PASSO_SEGUNDOS):
+                try:
+                    novos = vigia_local._um_passo()
+                    if novos:
+                        print(f"  [vigia] {len(novos)} aviso(s) novo(s) esperando na tela.")
+                except Exception:  # noqa: BLE001 - o vigia nunca derruba a API
+                    continue
+
+        vigia_thread = threading.Thread(target=laco_do_vigia, daemon=True, name="jarvis-vigia")
+        vigia_thread.start()
         try:
             yield
         finally:
@@ -469,6 +489,33 @@ def create_app(
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
         return response
+
+    @application.get("/api/vigia/avisos")
+    def vigia_avisos() -> dict[str, Any]:
+        """O que o JARVIS achou que você precisa saber — **sozinho**, 24h por dia.
+
+        A tela chama isto ao abrir e de tempos em tempos. Mostrar é o que marca
+        como lido: até ser mostrado, o aviso fica na fila, inclusive se você
+        aberto a tela só à noite. É a diferença entre um aviso e um registro.
+        """
+        pendentes = vigia_local.avisos_pendentes()
+        return {
+            "ok": True,
+            "total": len(pendentes),
+            "avisos": pendentes,
+            "panorama": vigia_local.leitura_do_dia(),
+        }
+
+    @application.post("/api/vigia/avisos/lidos")
+    def vigia_avisos_lidos() -> dict[str, Any]:
+        """A tela mostrou e você viu: a fila esvazia."""
+        vigia_local.limpar_avisos()
+        return {"ok": True}
+
+    @application.get("/api/vigia/panorama")
+    def vigia_panorama() -> dict[str, Any]:
+        """Só a leitura do dia, para a tela de panorama."""
+        return {"ok": True, **vigia_local.leitura_do_dia()}
 
     @application.get("/api/agenda/lembretes")
     def agenda_lembretes(

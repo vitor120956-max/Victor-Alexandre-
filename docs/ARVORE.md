@@ -3879,6 +3879,47 @@ senha, extrato e conversa. **401** sem token, e um teste prova as duas metades
 (sem token e com token), porque o 404 de rota inexistente "passava" sem provar
 nada.
 
+## 0.99.8 — o JARVIS que procura (e o `confirmado` no lugar errado)
+
+### Primeiro: por que o Conectar falhou de novo
+
+O dono perguntou *"vc o atualizou? pq ainda deu os mesmos problemas"* — e estava
+certo em perguntar. O erro era meu e estava na chamada:
+
+```js
+executeSkill('celular.sem-fio', { acao: 'conectar', endereco: serial, confirmado: true })
+```
+
+O `confirmado` ia **dentro dos parâmetros**. O servidor o lê em argumento
+separado (`payload.confirmed`), então recebia `false` e recusava sempre com
+`CONFIRMATION_REQUIRED`. Duas versões seguidas com o mesmo defeito, porque eu
+testei o servidor (que estava certo) e não a chamada. Medido agora no
+`TestClient`: o payload antigo recusa; o novo chega ao `adb`.
+
+### Depois: procurar o dono
+
+Pedido: *"me avise sozinho (te procura de manhã, me cutuca no prazo) e uma tela
+de panorama"*.
+
+O que existia era um `setInterval` **dentro do navegador**: aba fechada, nada
+acontece. Um assistente que só existe quando chamado é uma tela, não um
+assistente.
+
+`server/vigia.py` põe o laço no servidor, de minuto em minuto:
+
+- **estado em disco** (`vigia.json`): reiniciar a API não repete o que já foi
+  avisado — um `set` em memória daria o mesmo aviso três vezes numa tarde;
+- **fila em disco** (`avisos.json`): quem abre a tela à noite encontra o aviso da
+  manhã esperando;
+- **"bom dia" uma vez por dia**, entre 7h e 11h — quem liga ao meio-dia não
+  recebe o resumo da manhã como se fosse cedo;
+- **poda de 7 dias**: sem ela o arquivo cresce para sempre.
+
+A tela **Panorama** mostra o que ele achou e a leitura do dia. As rotas são
+`/api/vigia/avisos`, `/avisos/lidos` e `/panorama`.
+
+Suíte: **4609 passed** (8 skipped, 6 falhas de ambiente).
+
 ## 0.99.7 — "conectado" que não conectava
 
 O aparelho **apareceu** na lista (`adb-RXCW400ZV3F-nuFml5`,
