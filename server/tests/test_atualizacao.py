@@ -987,3 +987,55 @@ def test_a_url_da_api_aponta_para_o_arquivo_e_o_ramo():
     assert url.startswith("https://api.github.com/repos/")
     assert "/contents/src/pages/ChatPage.tsx" in url
     assert "ref=arena/f26cfa7a-victor-alexandre" in url
+
+
+# ------------------------------------- ordem de definição (0.99.3)
+
+def test_reiniciar_esta_definido_antes_do_bloco_main():
+    """O dono levou `NameError: name 'reiniciar' is not defined` **depois** de aplicar.
+
+    `_cli()` chama `reiniciar()`, mas o bloco `if __name__ == "__main__"` estava
+    acima da definição: importado funcionava, e rodando como módulo
+    (`python -m server.atualizacao --aplicar --reiniciar`, que é exatamente o que
+    o `atualizar.bat` faz) o Python executava `_cli()` antes de definir a função.
+
+    O teste importa o arquivo como **script separado**, não como módulo já
+    carregado — outro processo, como no `.bat`.
+    """
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    raiz = Path(atualizacao.__file__).resolve().parents[1]
+    codigo = (
+        "import runpy, sys; "
+        "sys.argv = ['atualizacao', '--json']; "
+        "mod = runpy.run_module('server.atualizacao', run_name='__main__')"
+    )
+    # `run_name='__main__'` executa o bloco de entrada: é a mesma coisa que o -m
+    concluido = subprocess.run(
+        [sys.executable, "-c", codigo],
+        cwd=str(raiz), capture_output=True, text=True, timeout=120,
+    )
+    saida = (concluido.stdout or "") + (concluido.stderr or "")
+    assert "NameError" not in saida, f"rodando como módulo o nome não existe:\n{saida[-800:]}"
+    assert "is not defined" not in saida, f"nome usado antes de ser definido:\n{saida[-800:]}"
+
+
+def test_o_modulo_nunca_usa_nome_definido_depois_do_main():
+    """Régua geral: qualquer `def` tem de vir antes do bloco de entrada.
+
+    O erro passou porque importar define tudo; só a execução como script mostrou.
+    Esta checagem é textual e não depende de rodar: se o `__main__` não é o último
+    bloco do arquivo, alguma definição ficou para trás.
+    """
+    from pathlib import Path
+
+    linhas = Path(atualizacao.__file__).resolve().read_text(encoding="utf-8").splitlines()
+    indice = next(i for i, linha in enumerate(linhas) if linha.startswith('if __name__ == "__main__":'))
+    # O corpo do `if` vem indentado; contar código não indentado depois dele.
+    restante = [
+        linha for linha in linhas[indice + 1:]
+        if linha.strip() and not linha.startswith((" ", "\t"))
+    ]
+    assert not restante, f"código depois do bloco __main__: {restante[:3]}"

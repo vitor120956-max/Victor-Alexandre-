@@ -3879,6 +3879,40 @@ senha, extrato e conversa. **401** sem token, e um teste prova as duas metades
 (sem token e com token), porque o 404 de rota inexistente "passava" sem provar
 nada.
 
+## 0.99.3 — o delta funcionou; o `reiniciar` não existia ainda
+
+O `.bat` do dono mostrou as duas coisas ao mesmo tempo:
+
+```
+Versão nova: 0.99.2 (a sua é 0.99.1). 15 arquivo(s), 673 KB — em vez do zip inteiro.
+Aplicando (com backup do que for substituído)...
+Falhou: NameError: name 'reiniciar' is not defined
+```
+
+A **primeira linha era a boa notícia**: o delta da 0.99.1 funcionou — 15 arquivos,
+não 726. A segunda era um defeito meu, e o pior tipo: só aparecia no caminho do
+`.bat`.
+
+**A causa.** O bloco `if __name__ == "__main__":` estava na linha 999; `def
+reiniciar` na 1048. Rodando como módulo
+(`python -m server.atualizacao --aplicar --reiniciar`), o Python executa `_cli()`
+antes de chegar na definição — e `_cli()` chama `reiniciar()`. Importado, o
+módulo carrega inteiro e funciona: por isso nenhum teste meu pegou. O dono usa
+**só** o caminho do `.bat`.
+
+**O agravante.** O erro vinha **depois** de os arquivos serem aplicados. Do lado
+dele, parecia que a atualização tinha falhado — e tinha, mas na última linha, com
+o código novo já no disco. O `.bat` então caiu no zip inteiro: 726 arquivos por
+cima de 15 que já estavam certos.
+
+**A régua.** O teste novo roda o módulo **em outro processo** com
+`runpy.run_module(..., run_name="__main__")` — a diferença que o teste antigo não
+fazia. E uma checagem textual recusa código top-level depois do bloco de entrada,
+para o próximo caso não depender de alguém notar. Varri `server/`: é o único
+módulo com esse defeito.
+
+Suíte: **4570 passed** (8 skipped, 6 falhas de ambiente do sandbox).
+
 ## 0.99.2 — `Permission denied` não era permissão
 
 O dono: *"A skill “Baixar adb e scrcpy” recusou o pedido: [Errno 13] Permission

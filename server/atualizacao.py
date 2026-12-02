@@ -60,7 +60,7 @@ from typing import Any, Callable
 
 from . import dados as dados_locais
 
-VERSAO = "0.99.2"
+VERSAO = "0.99.3"
 NOME_MANIFESTO = "manifest.json"
 
 # Onde o manifesto e os arquivos moram. Trocável por `JARVIS_ATUALIZACAO_URL`
@@ -996,10 +996,6 @@ def _cli(argv: list[str] | None = None) -> int:
     return 0
 
 
-if __name__ == "__main__":
-    raise SystemExit(_cli())
-
-
 # ---------------------------------------------------------------------------
 # Reiniciar sem fechar janela (0.95.15)
 # ---------------------------------------------------------------------------
@@ -1114,3 +1110,13 @@ def _abrir_processo(argumentos: list[str], cwd: Path) -> None:
     if sys.platform == "win32":
         flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | NEW_PROCESS_GROUP
     subprocess.Popen(argumentos, cwd=str(cwd), creationflags=flags, close_fds=True)
+
+
+# O `__main__` tem de ficar no **fim** do arquivo, e não é estilo: `_cli()` chama
+# `reiniciar()`, que está definida abaixo. Rodando como módulo (`python -m
+# server.atualizacao --aplicar --reiniciar`), o Python executava `_cli()` antes de
+# chegar na definição — e o dono levava `NameError: name 'reiniciar' is not
+# defined` **depois** de os arquivos já estarem aplicados. Importado, funcionava;
+# era só pelo `.bat` que quebrava, que é justamente como ele usa.
+if __name__ == "__main__":
+    raise SystemExit(_cli())
