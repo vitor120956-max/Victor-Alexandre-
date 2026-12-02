@@ -314,6 +314,21 @@ def pendente() -> dict[str, str]:
     return {"servico": servico, "senha": senha} if servico and senha else {}
 
 
+def _anuncio_de_conexao(
+    *, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None
+) -> str:
+    """O endereço que o celular anuncia para **conectar** (`_adb-tls-connect`).
+
+    Distinto do de pareamento: são dois serviços mDNS, com portas sorteadas e
+    diferentes. Depois de pareado, é por aqui que a ligação fecha sem ninguém
+    digitar IP.
+    """
+    for anuncio in _servicos_mdns(rodar=rodar):
+        if anuncio.get("tipo") == "conexao" and anuncio.get("endereco"):
+            return str(anuncio["endereco"])
+    return ""
+
+
 def fechar_pareamento(
     *,
     servico: str,
@@ -329,18 +344,70 @@ def fechar_pareamento(
     """
     anuncios = _servicos_mdns(rodar=rodar)
     if not anuncios:
+        # 0.99.7 — o anúncio de **pareamento** some quando o pareamento dá certo:
+        # ele existe só enquanto o diálogo do QR está na tela, e o celular fecha
+        # esse diálogo ao concluir. Culpar o diálogo aqui mandava o dono repetir
+        # um pareamento que já tinha valido.
+        ligados = aparelhos_conectados(rodar=rodar)
+        if ligados:
+            return {
+                "ok": True,
+                "etapa": "pareado",
+                "conectados": ligados,
+                "motivo": "O celular já aparece conectado: o pareamento valeu.",
+            }
+        # Sem anúncio de pareamento, a porta de conexão pode estar anunciada: o
+        # pareamento concluiu e só falta fechar a ligação.
+        anuncio_conexao = _anuncio_de_conexao(rodar=rodar)
+        if anuncio_conexao:
+            ligacao = conectar(endereco=anuncio_conexao, rodar=rodar)
+            if ligacao.get("ok"):
+                return {**ligacao, "etapa": "conectado", "pareamento": "valido"}
+            return {
+                **ligacao,
+                "etapa": "pareado_sem_conexao",
+                "motivo": (
+                    "O pareamento valeu (o celular já anuncia a porta de conexão), mas a "
+                    f"ligação não fechou: {ligacao.get('motivo', '')}"
+                ),
+            }
         return {
             "ok": False,
             "etapa": "procurando",
             "motivo": (
-                "Nenhum anúncio de pareamento na rede ainda. No celular, confirme que o "
-                "diálogo “Parear dispositivo com QR code” está aberto e que o código foi "
-                "lido — o anúncio só existe enquanto esse diálogo está na tela."
+                "O celular não está anunciando nem a porta de pareamento nem a de conexão. "
+                "No celular, confirme que a **Depuração sem fio** continua ligada e que ele "
+                "está no mesmo Wi-Fi deste PC (ela para de anunciar quando o Wi-Fi dorme)."
+            ),
+            "o_que_fazer": (
+                "Ligue e desligue a Depuração sem fio no aparelho, e diga `pareou` de novo. "
+                "Se ainda não aparecer, gere um QR novo e escaneie."
             ),
         }
+    # 0.99.7 — só o anúncio de **pareamento** serve aqui. O de conexão também
+    # aparece (o celular anuncia os dois), e passar o endereço de conexão para o
+    # `adb pair` falha **sempre**, mesmo com a senha certa — o Android usa portas
+    # diferentes para cada coisa. Antes o `alvo` era o primeiro anúncio que
+    # aparecesse, fosse qual fosse.
+    de_pareamento = [a for a in anuncios if a.get("tipo") == "pareamento" and a.get("endereco")]
+    if not de_pareamento:
+        # Só há anúncio de conexão: o pareamento já valeu e só falta a ligação.
+        anuncio_conexao = _anuncio_de_conexao(rodar=rodar)
+        if anuncio_conexao:
+            ligacao = conectar(endereco=anuncio_conexao, rodar=rodar)
+            if ligacao.get("ok"):
+                return {**ligacao, "etapa": "conectado", "pareamento": "valido"}
+            return {
+                **ligacao,
+                "etapa": "pareado_sem_conexao",
+                "motivo": (
+                    "O pareamento valeu (o celular anuncia a porta de conexão), mas a "
+                    f"ligação não fechou: {ligacao.get('motivo', '')}"
+                ),
+            }
     # O anúncio carrega o nome do serviço: é assim que se sabe que é o *nosso* QR.
-    meus = [a for a in anuncios if servico and servico in str(a.get("nome", ""))]
-    alvo = (meus or [a for a in anuncios if a.get("tipo") == "pareamento"] or [None])[0]
+    meus = [a for a in de_pareamento if servico and servico in str(a.get("nome", ""))]
+    alvo = (meus or de_pareamento or [None])[0]
     if not alvo or not alvo.get("endereco"):
         return {
             "ok": False,
@@ -894,8 +961,53 @@ def conectar(
                 "sozinho."
             ),
         }
+    # 0.99.7 — "connected to" **não** é estar conectado.
+    #
+    # O dono clicou em Conectar e a tela ficou em "carregando" sem conectar. O
+    # `adb connect` responde `connected to IP:PORTA` e o aparelho aparece como
+    # `offline` em `adb devices`: o TCP abriu, a autenticação não passou (é o que
+    # acontece quando o pareamento não foi feito ou a chave expirou). Responder
+    # `ok: True` ali fazia o JARVIS comemorar uma conexão que não existe.
     ligados = aparelhos_conectados(rodar=rodar)
-    return {"ok": True, "serial": alvo, "conectados": ligados}
+    meu = next((a for a in ligados if str(a.get("serial")) == alvo), None)
+
+    if meu is not None and str(meu.get("estado")) == "device":
+        return {"ok": True, "serial": alvo, "estado": "device", "conectados": ligados}
+
+    if meu is not None:
+        # Conhecido, mas não pronto: `offline`/`unauthorized`.
+        estado = str(meu.get("estado") or "offline")
+        return {
+            "ok": False,
+            "serial": alvo,
+            "estado": estado,
+            "conectados": ligados,
+            "motivo": (
+                f"O `adb` aceitou o endereço, mas o aparelho respondeu **{estado}**: "
+                "a ligação de rede abriu e a autorização não passou."
+            ),
+            "dica": (
+                "Rode `pareou` de novo com um QR novo (a chave do pareamento expira) e "
+                "confirme na tela do celular que ele pediu para autorizar este PC."
+                if estado in ("offline", "unauthorized")
+                else "Veja no celular se a Depuração sem fio continua ligada."
+            ),
+        }
+
+    return {
+        "ok": False,
+        "serial": alvo,
+        "conectados": ligados,
+        "motivo": (
+            "O `adb` respondeu “connected to”, mas o aparelho **não aparece** na lista de "
+            "conectados. Isso acontece quando o pareamento não foi feito por inteiro: o "
+            "endereço de conexão é anunciado antes de a autorização existir."
+        ),
+        "dica": (
+            "Faça o caminho completo: gere o QR, escaneie em “Parear dispositivo com QR "
+            "code”, diga `pareou` — e só então conecte."
+        ),
+    }
 
 
 def desconectar(

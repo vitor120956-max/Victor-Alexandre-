@@ -3879,6 +3879,34 @@ senha, extrato e conversa. **401** sem token, e um teste prova as duas metades
 (sem token e com token), porque o 404 de rota inexistente "passava" sem provar
 nada.
 
+## 0.99.7 — "conectado" que não conectava
+
+O aparelho **apareceu** na lista (`adb-RXCW400ZV3F-nuFml5`,
+192.168.15.22:34179). A lista funcionou. O clique em Conectar, não.
+
+**`connected to` não é estar conectado.** O `adb connect` responde
+`connected to IP:PORTA` mesmo quando o aparelho fica `offline` em `adb devices`
+— o TCP abriu e a autorização não passou. O código tratava a frase como sucesso
+e devolvia `ok: True` com `conectados: []`. Na tela: o botão voltava ao normal,
+nada conectava, e não havia o que ler. Agora quem decide é o `adb devices`:
+`device` é sucesso; `offline`/`unauthorized` é falha com a razão e o que fazer.
+
+**Um teste protegia o defeito.** `test_conectar_sem_porta_usa_5555` exigia
+`ok: True` com `aparelhos_conectados` sempre vazio — isto é, exigia que
+"connected to" bastasse. Corrigido junto.
+
+**O QR pareou e o JARVIS culpou o diálogo.** O anúncio `_adb-tls-pairing` só
+existe enquanto o diálogo do QR está na tela, e o celular o fecha **porque** o
+pareamento deu certo. O `pareou` então respondia "confirme que o diálogo está
+aberto" — mandando repetir o que já tinha valido. Agora, sem anúncio de
+pareamento, ele procura o de **conexão**, conecta e devolve `etapa: conectado`.
+
+**E havia um erro de porta.** O `fechar_pareamento` pegava o primeiro anúncio
+mDNS que aparecesse. O de conexão passado ao `adb pair` falha **sempre**, com a
+senha certa: o Android usa portas diferentes para parear e para conectar.
+
+Suíte: **4596 passed** (8 skipped, 6 falhas de ambiente).
+
 ## 0.99.6 — a tela do celular: QR que não saía e lista que não existia
 
 Duas queixas na mesma tela, e a primeira explica a segunda.

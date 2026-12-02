@@ -2325,14 +2325,28 @@ def test_conectar_com_endereco_escrito_nao_desvia_para_o_mdns(monkeypatch):
 
     monkeypatch.setattr(sem_fio, "descobrir", descobrir_que_nao_deveria)
     monkeypatch.setattr(sem_fio.anatomia, "_adb", lambda: "adb", raising=False)
+    # `aparelhos_conectados` passa por `celular.ligado()`, que lê a variável de
+    # ambiente. Sem isto o teste mediria "sem permissão", não "conectou".
+    from server import celular as celular_mod
+
+    monkeypatch.setattr(celular_mod, "ligado", lambda: True)
     rodados = []
 
     def rodar_falso(argumentos):
         rodados.append(argumentos)
-        return (0, "connected to 10.0.0.5:5555", "")
+        # 0.99.7 — `connected to` não basta: o aparelho tem de aparecer em
+        # `adb devices` como `device`, senão pode estar `offline` e o JARVIS
+        # estaria comemorando uma conexão que não existe.
+        verbo = argumentos[1] if len(argumentos) > 1 else ""
+        if verbo == "devices":
+            return (0, "List of devices attached\n10.0.0.5:5555\tdevice\n", "")
+        if verbo == "connect":
+            return (0, "connected to 10.0.0.5:5555", "")
+        return (0, "", "")
 
     resultado = sem_fio.conectar(endereco="10.0.0.5", rodar=rodar_falso)
     assert resultado.get("ok") is True
+    assert resultado.get("estado") == "device"
     assert any("connect" in " ".join(a) for a in rodados)
 
 
@@ -2421,7 +2435,18 @@ def test_descobrir_limpa_conexao_morta_antes_de_procurar(monkeypatch):
     """Conexão `offline` do mesmo aparelho ocupa lugar e confunde o scrcpy."""
     from server import sem_fio
 
-    monkeypatch.setattr(sem_fio, "aparelhos_conectados", lambda **k: [{"serial": "192.168.15.22:11111", "estado": "offline"}])
+    # A lista muda depois do `connect` — é o que o `adb` real faz. Devolver
+    # sempre a mesma lista deixava o teste impossível de passar: o aparelho
+    # recém-conectado nunca aparecia.
+    estado = {"conectado": False}
+    monkeypatch.setattr(
+        sem_fio, "aparelhos_conectados",
+        lambda **k: (
+            [{"serial": "192.168.15.22:22222", "estado": "device"}]
+            if estado["conectado"]
+            else [{"serial": "192.168.15.22:11111", "estado": "offline"}]
+        ),
+    )
     monkeypatch.setattr(sem_fio, "_servicos_mdns", lambda **k: [{"nome": "adb-X", "endereco": "192.168.15.22:22222"}])
     monkeypatch.setattr(sem_fio.anatomia, "_adb", lambda: "adb", raising=False)
 
@@ -2429,7 +2454,16 @@ def test_descobrir_limpa_conexao_morta_antes_de_procurar(monkeypatch):
 
     def rodar_falso(argumentos):
         comandos.append(argumentos)
-        return (0, "connected to 192.168.15.22:22222", "")
+        verbo = argumentos[1] if len(argumentos) > 1 else ""
+        # 0.99.7 — o `devices` também é chamado, e devolver "connected to" para
+        # ele é devolver lixo: o aparelho tem de aparecer como `device` para a
+        # conexão contar como feita.
+        if verbo == "devices":
+            return (0, "List of devices attached\n192.168.15.22:22222\tdevice\n", "")
+        if verbo == "connect":
+            estado["conectado"] = True
+            return (0, "connected to 192.168.15.22:22222", "")
+        return (0, "", "")
 
     resultado = sem_fio.descobrir(rodar=rodar_falso)
     assert resultado.get("ok") is True

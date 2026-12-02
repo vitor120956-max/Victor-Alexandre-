@@ -182,12 +182,21 @@ def test_fechar_pareamento_acha_o_anuncio_pelo_nome_do_servico(monkeypatch):
     assert pareamentos[0][3] == pareamento["senha"], "a senha do QR tem de ir no pair"
 
 
-def test_fechar_pareamento_sem_anuncio_explica_o_dialogo_aberto(monkeypatch):
+def test_fechar_pareamento_sem_anuncio_explica_o_que_falta(monkeypatch):
+    """Sem anúncio nenhum, a resposta diz o que conferir — sem culpar o diálogo.
+
+    0.99.7 — antes esta mensagem mandava conferir se o diálogo do QR estava
+    aberto. Mas o celular **fecha** esse diálogo quando o pareamento dá certo, e
+    o anúncio de pareamento some junto: culpar o diálogo mandava repetir um
+    pareamento que já tinha valido. A mensagem agora fala da Depuração sem fio e
+    do Wi-Fi, que é o que de fato costuma faltar.
+    """
     resultado = sem_fio.fechar_pareamento(
         servico="studio-jarvis-x", senha="abc123", rodar=lambda argumentos: (0, "", "")
     )
     assert resultado["ok"] is False
-    assert "diálogo" in resultado["motivo"]
+    assert "Depuração sem fio" in resultado["motivo"]
+    assert resultado.get("o_que_fazer")
 
 
 def test_rota_do_qr_recusa_sem_token_e_serve_png_com_ele(monkeypatch, tmp_path):

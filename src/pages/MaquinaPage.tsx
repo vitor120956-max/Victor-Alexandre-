@@ -252,6 +252,16 @@ export function MaquinaPage() {
           return;
         }
         const dados = (resposta.result ?? {}) as Record<string, unknown>;
+        // 0.99.7 — o servidor agora sabe a diferença entre "o adb aceitou o
+        // endereço" e "o aparelho está pronto". Se não está, a tela diz **por
+        // quê**: antes o botão voltava ao normal como se tivesse dado certo.
+        if (dados.ok === false) {
+          const motivo = String(dados.motivo ?? 'Não consegui conectar.');
+          const dica = String(dados.dica ?? '');
+          setListaErro(dica ? `${motivo} ${dica}` : motivo);
+          procurarAparelhos(true);
+          return;
+        }
         pushToast(
           'Celular conectado',
           String(dados.resumo ?? `${serial} conectado. Você já pode espelhar a tela.`),

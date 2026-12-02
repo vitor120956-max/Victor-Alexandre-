@@ -66,14 +66,40 @@ def test_pareamento_recusado_ensina_o_que_conferir(monkeypatch):
 
 
 def test_conectar_sem_porta_usa_5555(monkeypatch):
+    """Endereço sem porta vira `:5555` — e o sucesso exige o aparelho pronto.
+
+    0.99.7 — este teste exigia `ok: True` com `aparelhos_conectados` **sempre
+    vazio**: isto é, protegia o defeito em que "connected to" era tratado como
+    "conectado". `adb connect` responde isso e o aparelho pode continuar
+    `offline`; quem diz se conectou é o `adb devices`.
+    """
     from server import anatomia
 
     monkeypatch.setattr(anatomia, "_adb", lambda: "adb")
-    monkeypatch.setattr(sem_fio, "aparelhos_conectados", lambda rodar=None: [])
+    monkeypatch.setattr(
+        sem_fio, "aparelhos_conectados",
+        lambda rodar=None: [{"serial": "192.168.0.15:5555", "estado": "device"}],
+    )
     rodar = _rodar_falso({"connect": (0, "connected to 192.168.0.15:5555", "")})
     resposta = sem_fio.conectar(endereco="192.168.0.15", rodar=rodar)
     assert resposta["ok"] is True
+    assert resposta["estado"] == "device"
     assert ["adb", "connect", "192.168.0.15:5555"] in rodar.chamadas
+
+
+def test_conectar_sem_porta_avisa_quando_o_aparelho_fica_offline(monkeypatch):
+    """A porta foi a 5555, o adb disse "connected to", mas o aparelho está offline."""
+    from server import anatomia
+
+    monkeypatch.setattr(anatomia, "_adb", lambda: "adb")
+    monkeypatch.setattr(
+        sem_fio, "aparelhos_conectados",
+        lambda rodar=None: [{"serial": "192.168.0.15:5555", "estado": "offline"}],
+    )
+    rodar = _rodar_falso({"connect": (0, "connected to 192.168.0.15:5555", "")})
+    resposta = sem_fio.conectar(endereco="192.168.0.15", rodar=rodar)
+    assert resposta["ok"] is False
+    assert resposta["estado"] == "offline"
 
 
 def test_conectar_recusado_explica_que_o_android_nao_abre_a_porta(monkeypatch):
@@ -680,3 +706,105 @@ def test_pedir_o_qr_escolhe_a_acao_qrcode_e_nao_parear():
 
     for frase in ("gera o QR de pareamento", "qr de pareamento", "gera o qr do celular"):
         assert asyncio.run(consultar(frase)) == "qrcode", frase
+
+
+# ------------------- "conectado" de mentira e QR que pareou (0.99.7)
+
+def _cenario(linhas_mdns, estado_em_devices="device", resposta_connect="connected to 192.168.15.22:34179"):
+    """Um adb de mentira que responde como o do PC do dono."""
+    def rodar(cmd):
+        junto = " ".join(cmd)
+        if "mdns" in junto:
+            return (0, "List of discovered mdns services\n" + linhas_mdns, "")
+        if "connect" in junto:
+            return (0, resposta_connect + "\n", "")
+        if "devices" in junto:
+            corpo = f"192.168.15.22:34179\t{estado_em_devices}\n" if estado_em_devices else ""
+            return (0, f"List of devices attached\n{corpo}", "")
+        return (0, "", "")
+    return rodar
+
+
+def _rodar(rodar, funcao, **kwargs):
+    from unittest import mock
+
+    from server import anatomia, celular
+
+    with mock.patch.object(anatomia, "_adb", return_value="adb"), \
+         mock.patch.object(celular, "ligado", return_value=True):
+        return funcao(rodar=rodar, **kwargs)
+
+
+def test_conectar_nao_diz_ok_quando_o_aparelho_esta_offline():
+    """O dono clicou em Conectar e a tela ficou carregando sem conectar.
+
+    O `adb connect` responde "connected to" e o aparelho fica `offline` em
+    `adb devices`: o TCP abriu, a autorização não passou. Antes isto voltava
+    `ok: True` — o JARVIS comemorava uma conexão que não existia.
+    """
+    from server import sem_fio
+
+    resultado = _rodar(_cenario("", estado_em_devices="offline"),
+                       sem_fio.conectar, endereco="192.168.15.22:34179")
+    assert resultado["ok"] is False
+    assert resultado["estado"] == "offline"
+    assert "offline" in resultado["motivo"]
+
+
+def test_conectar_avisa_quando_o_aparelho_nao_aparece():
+    from server import sem_fio
+
+    resultado = _rodar(_cenario("", estado_em_devices=None),
+                       sem_fio.conectar, endereco="192.168.15.22:34179")
+    assert resultado["ok"] is False
+    assert "não aparece" in resultado["motivo"]
+
+
+def test_conectar_so_diz_ok_com_estado_device():
+    from server import sem_fio
+
+    resultado = _rodar(_cenario(""), sem_fio.conectar, endereco="192.168.15.22:34179")
+    assert resultado["ok"] is True
+    assert resultado["estado"] == "device"
+
+
+def test_pareamento_que_valreu_conecta_em_vez_de_culpar_o_dialogo():
+    """O celular fecha o diálogo do QR **porque** o pareamento deu certo.
+
+    O anúncio de pareamento some junto, e o `pareou` respondia "confirme que o
+    diálogo está aberto" — mandando repetir um pareamento que já tinha valido.
+    """
+    from server import sem_fio
+
+    conexao = "adb-RXCW400ZV3F\t_adb-tls-connect._tcp\t192.168.15.22:34179"
+    resultado = _rodar(_cenario(conexao), sem_fio.fechar_pareamento,
+                       servico="studio-x", senha="Kr3ywBFeLQJ")
+    assert resultado["ok"] is True
+    assert resultado["etapa"] == "conectado"
+    assert resultado["pareamento"] == "valido"
+
+
+def test_pareamento_so_usa_o_anuncio_de_pareamento():
+    """Passar o endereço de **conexão** para o `adb pair` falha sempre."""
+    from server import sem_fio
+
+    # anúncio de pareamento presente: tem de tentar `adb pair`, não `connect`
+    _rodar(lambda cmd: (0, "", ""), lambda **k: None)
+    pareamento = "adb-RXCW400ZV3F\t_adb-tls-pairing._tcp\t192.168.15.22:41233"
+
+    tentativas: list[str] = []
+
+    def rodar(cmd):
+        junto = " ".join(cmd)
+        tentativas.append(junto)
+        if "mdns" in junto:
+            return (0, "List of discovered mdns services\n" + pareamento, "")
+        if "pair" in junto:
+            return (0, "Successfully paired to 192.168.15.22:41233\n", "")
+        return (0, "", "")
+
+    resultado = _rodar(rodar, sem_fio.fechar_pareamento,
+                       servico="studio-x", senha="Kr3ywBFeLQJ")
+    assert resultado["ok"] is True
+    assert any(" pair " in f" {t} " for t in tentativas)
+    assert not any("connect" in t for t in tentativas)
