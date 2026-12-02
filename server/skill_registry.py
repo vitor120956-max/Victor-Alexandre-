@@ -41,6 +41,7 @@ from . import professor as professor_local
 from . import exposicao as exposicao_local
 from . import acesso_celular as acesso_celular_mod
 from . import tela_pc as tela_pc_mod
+from . import energia as energia_mod
 from . import portatil as portatil_local
 from . import atualizacao as atualizacao_local
 from . import ia_local as ia_local_mod
@@ -2335,6 +2336,25 @@ class PcArquivoInput(BaseModel):
 class PcComandoInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     nome: Literal["ip", "ip-tudo", "sistema", "processos", "usuarios", "versao", "disco", "data", "boot"] = Field(title="Comando", json_schema_extra={"description": "Comando de leitura da lista fechada — não é linha digitada."})
+
+
+class PcEnergiaInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    acao: Literal["diagnostico", "desligar", "hibernar", "suspender", "cancelar", "acordar"] = Field(
+        default="diagnostico", title="Ação",
+        json_schema_extra={
+            "description": (
+                "diagnostico (mede se dá para ligar de fora), hibernar (recomendado: "
+                "acorda no horário e por rede), desligar (só WoL acorda), suspender, "
+                "cancelar (desfaz um desligamento agendado), acordar (manda o magic packet)."
+            )
+        },
+    )
+    segundos: int = Field(default=60, ge=0, le=3600, title="Aviso antes de desligar",
+                         json_schema_extra={"description": "Tempo para cancelar. Padrão 60s."})
+    mac: str = Field(default="", max_length=20, title="MAC do PC",
+                     json_schema_extra={"description": "Vazio usa o da própria máquina, medido na hora."})
+    confirmado: bool = Field(default=False, title="Confirmar")
 
 
 class CelularPlanoInput(BaseModel):
@@ -4843,6 +4863,30 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         except instalador.InstaladorError as exc:
             raise SkillError(str(exc)) from exc
 
+    def pc_energia_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, PcEnergiaInput)
+        try:
+            if data.acao == "diagnostico":
+                return energia_mod.diagnostico()
+            if data.acao == "cancelar":
+                return energia_mod.cancelar()
+            if data.acao == "acordar":
+                return energia_mod.acordar(mac=data.mac)
+            if dry_run:
+                return {
+                    "simulacao": True,
+                    "acao": data.acao,
+                    "efeito": energia_mod.MODOS.get(data.acao, ("", ""))[1],
+                    "nota": "Simulação: nada foi desligado.",
+                }
+            return energia_mod.desligar(
+                modo=data.acao if data.acao != "desligar" else "desligar",
+                segundos=data.segundos,
+                confirmado=data.confirmado,
+            )
+        except energia_mod.EnergiaError as exc:
+            raise SkillError(str(exc)) from exc
+
     def pc_programas_handler(_data: BaseModel, _dry_run: bool) -> dict[str, Any]:
         return pc.programas()
 
@@ -6722,6 +6766,22 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         SkillDefinition("instalador.destinos", "Onde guardar o instalador", "Mostra as pastas possíveis para o arquivo do programa, com o espaço livre de cada uma, e o que fica fora da quarentena (guardar sim, instalar não). Só lê.", "Instalador", EmptyInput, instalador_destinos_handler, timeout_seconds=10),
         SkillDefinition("instalador.analisar", "O programa roda no meu PC?", "Lê o cabeçalho do instalador (EXE, MSI, MSIX, APPX, ZIP) sem executar e compara com o PC medido: arquitetura, versão mínima de Windows declarada no binário, .NET exigido, RAM, disco e assinatura. Devolve “roda / roda com ressalva / não roda”, com o motivo. Aceita também o que a página do fabricante exige.", "Instalador", InstaladorAnalisarInput, instalador_analisar_handler, timeout_seconds=45),
         SkillDefinition("instalador.baixar", "Baixar instalador para a pasta escolhida", "Baixa pela quarentena (rede + token), guarda na subpasta escolhida com SHA-256 e já analisa se roda neste PC. Move o arquivo — não executa e não instala.", "Instalador", InstaladorBaixarInput, instalador_baixar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=300),
+        SkillDefinition(
+            "pc.energia", "Desligar, hibernar e acordar o PC",
+            "Desliga, hiberna e acorda o PC. **Hibernar** é o recomendado: o Windows arma a placa "
+            "de rede para acordar em S4 e o próprio firmware guarda o pedido; de **desligado** (S5) "
+            "só o Wake-on-LAN acorda, e apenas se a BIOS aceitar — o Windows não arma nada nesse "
+            "estado. `diagnostico` **mede** antes de prometer: placa no cabo ou Wi-Fi, MAC, opção "
+            "de pacote mágico e Fast Startup. Wi-Fi quase nunca acorda o PC. Nada de BIOS pelo "
+            "JARVIS: a UEFI roda antes do sistema, sem rede e sem serviço — só leitura do que ela "
+            "decidiu. Desligar exige `confirmado: true` e dá 60s para `cancelar`; o chat não "
+            "sobrevive ao desligamento, então não há como desfazer depois.",
+            "PC", PcEnergiaInput, pc_energia_handler, side_effects=True,
+            dry_run_supported=True, requires_confirmation=True, timeout_seconds=90,
+            keywords=("desligar o pc", "ligar o pc", "desliga o computador", "hibernar",
+                      "suspender o pc", "acordar o pc", "ligar de longe", "wake on lan",
+                      "energia", "bios", "ligar pela bios", "desligar pelo celular"),
+        ),
         SkillDefinition("pc.programas", "Programas e comandos do PC", "Lista o que ele consegue abrir (bloco de notas, calculadora, paint, explorer, cmd, powershell…) e quais comandos de leitura sabe rodar. Só lê a lista; não abre nada.", "PC", EmptyInput, pc_programas_handler, timeout_seconds=10),
         SkillDefinition("pc.abrir-programa", "Abrir programa no PC", "Abre um programa da lista fechada, sem argumento e sem caminho livre. Exige `JARVIS_HOST_PC=1` e confirmação; no Linux/macOS a skill recusa e explica.", "PC", PcProgramaInput, pc_abrir_programa_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=20),
         SkillDefinition("pc.abrir-arquivo", "Abrir arquivo no PC", "Abre um documento com o programa padrão do Windows, só dentro de storage/, Downloads, Documentos, Desktop ou OneDrive, e só de formato de leitura — `.exe`, `.bat`, `.ps1` e `.lnk` são recusados.", "PC", PcArquivoInput, pc_abrir_arquivo_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=20),

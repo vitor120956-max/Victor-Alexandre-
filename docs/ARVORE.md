@@ -3879,6 +3879,41 @@ senha, extrato e conversa. **401** sem token, e um teste prova as duas metades
 (sem token e com token), porque o 404 de rota inexistente "passava" sem provar
 nada.
 
+## 0.99.0 — desligar é software; ligar é firmware
+
+O dono perguntou se dá para ligar e desligar o PC pela BIOS. A resposta começou
+por separar três coisas que parecem uma:
+
+**Desligar** é software puro (`shutdown /s`). **Acordar** não pode ser pedido ao
+JARVIS: ele roda *dentro* do PC — desligado, ele não existe. A ordem tem de vir
+de fora. **A BIOS não tem API**: a UEFI roda antes do sistema, sem rede, sem
+serviço, sem porta. Só leitura do que ela decidiu.
+
+**A recomendação técnica que o dono não pediu, mas precisa.** Ele quer ligar a
+qualquer momento, e o PC está no cabo — então os dois caminhos existem. Mas eles
+não são equivalentes:
+
+- **S4 (hibernar)** — o Windows **arma** a placa de rede e o firmware guarda o
+  pedido. Acorda no horário sempre, e por rede na maioria das máquinas.
+- **S5 (desligado)** — o Windows **não arma nada**. Só a BIOS pode acordar, e
+  isso não é universal entre placas.
+
+Por isso a skill recomenda hibernar. É o caminho que não depende de sorte de
+firmware — e a memória volta como estava.
+
+**Medir antes de prometer.** `pc.energia` começa por `diagnostico`: a placa é
+cabo ou Wi-Fi, qual é o MAC, a opção de pacote mágico está ligada, e o Fast
+Startup está ativo. Wi-Fi quase nunca acorda o PC do S5, e Fast Startup faz
+"desligar" hibernar o kernel sem armar a placa — as duas causas nº 1 de "não
+funciona". Sem medição, o veredito do WoL é `None`, **nunca `True`**: dizer "eu
+ligo para você" sem base deixa o dono com o PC desligado e sem ninguém para
+contestar.
+
+**Desligar pede confirmação e dá 60s.** Sem `confirmado`, a ação só devolve o
+plano. Depois de desligar não há como desfazer por chat — o chat vai junto.
+
+Suíte: **4557 passed** (6 falhas de ambiente, as mesmas no commit base).
+
 ## 0.98.2 — o QR que o Android desenhou, e a armadilha do `WIFI:`
 
 O dono perguntou: *"não tem como o JARVIS gerar o QR code para mim ler e fazer o
