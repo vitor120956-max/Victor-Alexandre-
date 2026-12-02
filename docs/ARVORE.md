@@ -3879,6 +3879,35 @@ senha, extrato e conversa. **401** sem token, e um teste prova as duas metades
 (sem token e com token), porque o 404 de rota inexistente "passava" sem provar
 nada.
 
+## 0.99.2 — `Permission denied` não era permissão
+
+O dono: *"A skill “Baixar adb e scrcpy” recusou o pedido: [Errno 13] Permission
+denied: 'D:\JARVIS\storage\ferramentas\platform-tools\adb.exe'"*.
+
+A leitura óbvia — "a pasta está sem permissão" — é a errada. No Windows, **arquivo
+em uso devolve o mesmo erro**, e o `adb.exe` é segurado pelo próprio servidor do
+adb (porta 5037) que uma tentativa anterior deixou rodando. A mensagem mandava o
+dono para um problema que ele não tinha.
+
+**O segundo caso era pior.** O código abria `open(alvo, "wb")`, que **trunca antes
+de escrever**. Uma tentativa interrompida deixava um `adb.exe` pela metade — e a
+próxima tentativa falhava igual, para sempre, porque o arquivo já existia
+truncado. O erro se repetia sem que nada tivesse mudado.
+
+**Três correções, na ordem em que resolvem.** Escrever ao lado e **trocar**
+(`os.replace`): arquivo travado nunca fica pela metade, e original íntegro
+sobrevive a falha. Continuar com os outros arquivos mesmo se um falhar. E, se
+ainda houver travado, **dizer o que solta**: fechar o JARVIS, `adb kill-server`,
+repetir — em vez de devolver o `Errno 13` cru.
+
+**E a pergunta que devia ter vindo antes:** o `adb` que já está no disco
+funciona? Baixar 90 MB por cima de uma instalação boa é trabalho que pode falhar
+por rede lenta e por arquivo travado. `preparar` agora roda `adb version` — se
+responde, não baixa nada. Presença não é funcionamento: `adb.exe` truncado existe
+e não roda, e esse conta como quebrado.
+
+Suíte: **4568 passed**.
+
 ## 0.99.1 — o updater baixava tudo porque o `raw` estava morto
 
 O dono: *"ta dando erro na atualização, ta demorando muito, ele ta baixando

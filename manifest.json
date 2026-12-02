@@ -1,6 +1,6 @@
 {
- "versao": "0.99.1",
- "gerado": "2026-12-02T01:24:26+00:00",
+ "versao": "0.99.2",
+ "gerado": "2026-12-02T02:28:31+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -702,6 +702,10 @@
    "sha256": "631f04226596cee6dce0f5a9623948fb6dc66947572411f270cc13673ddc7bc0",
    "bytes": 2592
   },
+  "NOVO-0.99.1.md": {
+   "sha256": "5f266e8eafcb49a99300a5f4a299f60df602ca15526b61a60faf3250f0c21963",
+   "bytes": 1901
+  },
   "README.md": {
    "sha256": "5c73078a57091b461cd9b7ab8ee62d1b33cafdcc4b354343b7c0409ef993d973",
    "bytes": 135440
@@ -759,7 +763,7 @@
    "bytes": 17504
   },
   "conferir-versao.bat": {
-   "sha256": "f023a023d6737f22b350e293f52ef1617d0e73d17170db7ad100c88afea4fec1",
+   "sha256": "b3fa3bfc7ac58c35d69135903f86a45397adb574ef731dce88522a4693581e53",
    "bytes": 761
   },
   "configurar-celular.py": {
@@ -819,8 +823,8 @@
    "bytes": 45900
   },
   "docs/ARVORE.md": {
-   "sha256": "201df3174a75bd34a9c9395a9de3dfe25fbc4f210726aedd856f9e9a821a578d",
-   "bytes": 208579
+   "sha256": "a4363994bf9e58bcd4f2c141618d97037c0fa8d1572176e4e5f1891e1c2a6f52",
+   "bytes": 210142
   },
   "docs/ATUALIZACAO.md": {
    "sha256": "89ea6bca324814835e2242dab1ca302b28812d4cb8399511c4d82aeb8b7e1b76",
@@ -1043,8 +1047,8 @@
    "bytes": 13847
   },
   "docs/TESTES.md": {
-   "sha256": "2f72791a2ece27f1495bc9db7ad5d701139c7db53c707268d6956dad2d7c0293",
-   "bytes": 77286
+   "sha256": "4eecf11a9d09f3083281d3fbd6075ea48fb0ab9fc193464bc1ef04737c014bf1",
+   "bytes": 78363
   },
   "docs/licenses/addyosmani-agent-skills.txt": {
    "sha256": "6f202f8bd568cd730dbb2b0d1f8e243bc74c2fa1f64dbce9b2c7ea08bd5c9fd7",
@@ -1163,7 +1167,7 @@
    "bytes": 547
   },
   "iniciar-jarvis.bat": {
-   "sha256": "d14615510c5bdabbc8f83de89092d5c96132c474a76c0e03e74de378e2d339a5",
+   "sha256": "f9c4e35f843c101a383bf3c16d7b4c2b902bf16e98817749d3cca3eae2f42576",
    "bytes": 6335
   },
   "iniciar.py": {
@@ -1187,11 +1191,11 @@
    "bytes": 13450
   },
   "package-lock.json": {
-   "sha256": "6fe8c4ac5644c7226ac1a4501a6cf207dd743ca04a16d2c45362c4840179bfce",
+   "sha256": "f6f2011d43764b7982c9cb348279cd19d6d355e498e4bd0ebf0f365e5fc17a43",
    "bytes": 81798
   },
   "package.json": {
-   "sha256": "d8eea050bf71f5c65210d2c59499a42a0a7fc159000d1e6a42a3ec2ed1d399b0",
+   "sha256": "c6aa556a83ebbf080231cd8f9809140d2681124c495a0cc5b815f872114f3966",
    "bytes": 1350
   },
   "parar-jarvis.bat": {
@@ -1311,7 +1315,7 @@
    "bytes": 78891
   },
   "server/atualizacao.py": {
-   "sha256": "5dfa021ea1d13f64af7025ea7a01fc74a95794ce971048e920be15b13f90ea60",
+   "sha256": "ebcba2c60486a78628adefd08c600aca386389db78857db1bdfef3919203a355",
    "bytes": 45595
   },
   "server/backup.py": {
@@ -1343,8 +1347,8 @@
    "bytes": 17612
   },
   "server/celular.py": {
-   "sha256": "f6a90c30c9f92d81fcfdd9743dc4fa4db5d4446a293e886aba844973615831cd",
-   "bytes": 112953
+   "sha256": "f470812e1c0e7823a71b994a04cce0225d46848fa15b865f7e25ddaaf2c05342",
+   "bytes": 119481
   },
   "server/chave_web.py": {
    "sha256": "bebad58cdf18ef94344795b38cb521dc5810c3209b15dfd04d49680567fdddbd",
@@ -1443,7 +1447,7 @@
    "bytes": 26898
   },
   "server/energia.py": {
-   "sha256": "a57eba644103a54fba9021f09a511da723ea8ae5dd675f27130dcc9beb35bd58",
+   "sha256": "8984038c920a81939e11ff7ebd3420f4c000342a523650583d96e8f170060b0c",
    "bytes": 14893
   },
   "server/engineering.py": {
@@ -1659,7 +1663,7 @@
    "bytes": 22488
   },
   "server/qr.py": {
-   "sha256": "c9b569262edbf5c188d9b44b20628469b161e6641a31a874f4acad96c6861984",
+   "sha256": "78885de4af70b85cbaacec669535aa8d5768275280e11566506f7c173ca294fc",
    "bytes": 16220
   },
   "server/repos.py": {
@@ -1711,7 +1715,7 @@
    "bytes": 58246
   },
   "server/tela_pc.py": {
-   "sha256": "87fb184912220cb538145fddb3441c2448aec4bb0b6ee00630fb21d14f3a7cef",
+   "sha256": "8c64c0efa7c7f036e39ba4404e2ba12074e650c7c286f2668f56a028b8629f67",
    "bytes": 5933
   },
   "server/tempo.py": {
@@ -1799,8 +1803,8 @@
    "bytes": 9611
   },
   "server/tests/test_celular.py": {
-   "sha256": "870eb8f0ebff3c532ebf65a40ec66c633ffa52bf875d2f9a46ec9879c89f1a4c",
-   "bytes": 95939
+   "sha256": "69d60634aca91a4cb4e5e78ff3e0f5acab091435dd9206e8c5b717bdb7af9cfa",
+   "bytes": 100451
   },
   "server/tests/test_celular_acoes.py": {
    "sha256": "6d81020528e3a26c901e3a9b693c37533e9076832a667f2490068627c70af382",
@@ -2719,7 +2723,7 @@
    "bytes": 38
   },
   "teclado-pelo-pc.bat": {
-   "sha256": "df0c5a0c29b5a23fc64aae30cafbebb32e506c9e9cde9b0784a09dc592773551",
+   "sha256": "8ac0913cbe6ce346e3fdec1eee2d9acf0d689b8796f3e327ca2cc83a8aa76cc2",
    "bytes": 5844
   },
   "testar-no-iphone.bat": {
@@ -2887,7 +2891,7 @@
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "1cc9c098ee8d875c3d5eaccb621c8def3e1b5a46535be944742884b936a38ef5",
+   "sha256": "8fe194b0f1fa5536caa3a458a6304a356f4b4faedfb844948cf453436136417a",
    "bytes": 67
   }
  }

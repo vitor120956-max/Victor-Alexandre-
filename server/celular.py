@@ -2332,10 +2332,24 @@ def puxar(
 
 
 def _extrair(zip_path: Path, destino: Path) -> int:
-    """Extrai um zip recusando caminho que escape da pasta (zip-slip) e teto de tamanho."""
+    """Extrai um zip recusando caminho que escape da pasta (zip-slip) e teto de tamanho.
+
+    0.99.2 — `Permission denied` ao escrever `adb.exe` **não** é o Windows negando
+    permissão: no Windows, arquivo em uso devolve exatamente esse erro, e o
+    `adb.exe` fica em uso pelo servidor do adb (porta 5037) que uma tentativa
+    anterior deixou de pé. Havia um segundo caso, pior: tentativa interrompida
+    deixava um `adb.exe` **truncado**, e o `open("wb")` trunca de novo antes de
+    escrever — então a falha se repetia para sempre.
+
+    A correção tem três partes: escrever ao lado e **trocar** (arquivo travado
+    nunca fica pela metade), seguir com os outros arquivos mesmo se um falhar, e
+    se ainda houver travado explicar o que solta — nunca repetir o `Errno 13`
+    sem dizer como sair dele.
+    """
     destino.mkdir(parents=True, exist_ok=True)
     base = destino.resolve()
     total = 0
+    travados: list[str] = []
     with zipfile.ZipFile(zip_path) as pacote:
         for info in pacote.infolist():
             alvo = (base / info.filename).resolve()
@@ -2348,9 +2362,121 @@ def _extrair(zip_path: Path, destino: Path) -> int:
                 alvo.mkdir(parents=True, exist_ok=True)
                 continue
             alvo.parent.mkdir(parents=True, exist_ok=True)
-            with pacote.open(info) as origem, open(alvo, "wb") as saida:
-                shutil.copyfileobj(origem, saida)
+            try:
+                _gravar_membro(pacote, info, alvo)
+            except PermissionError:
+                travados.append(str(alvo))
+    if travados:
+        raise CelularError(
+            "O Windows não deixa escrever nestes arquivos porque **estão em uso**: "
+            + ", ".join(travados[:4])
+            + ". O `adb.exe` fica em uso pelo servidor do adb (porta 5037). Feche o "
+            "JARVIS e qualquer janela do `adb`, rode `adb kill-server` num prompt e "
+            "peça `preparar celular` de novo — nada foi corrompido: a extração parou "
+            "em vez de deixar executável pela metade."
+        )
     return total
+
+
+def _ja_instalado() -> dict[str, Any]:
+    """As ferramentas que já estão aqui respondem? Se sim, não há o que baixar.
+
+    Só considera pronto quando o `adb` **executa** (`version` responde 0) e o
+    `scrcpy` existe. Arquivo presente mas quebrado não conta: um `adb.exe`
+    truncado de tentativa interrompida existe e não funciona.
+    """
+    try:
+        atual = ferramentas()
+    except Exception:  # noqa: BLE001 - medir não pode impedir o download
+        return {"tudo": False}
+    adb = str(atual.get("adb") or "")
+    scrcpy = str(atual.get("scrcpy") or "")
+    if not adb or not scrcpy:
+        return {"tudo": False, "ferramentas": atual}
+    try:
+        codigo, saida, _erro = _rodar([adb, "version"], timeout=20)
+    except Exception:  # noqa: BLE001
+        return {"tudo": False, "ferramentas": atual}
+    if codigo != 0 or "android debug bridge" not in f"{saida}".lower():
+        return {"tudo": False, "ferramentas": atual}
+    primeira = next((ln for ln in (saida or "").splitlines() if "version" in ln.lower()), "").strip()
+    return {
+        "tudo": True,
+        "pasta": str(pasta_ferramentas()),
+        "baixados": [],
+        "ja_estava": True,
+        "ferramentas": atual,
+        "versao_adb": primeira[:120],
+        "resposta": (
+            f"As duas ferramentas já estavam instaladas e o `adb` responde ({primeira[:60]}). "
+            "Não baixei nada — nada foi tocado. Se quiser forçar a reinstalação, peça "
+            "`preparar celular` de novo depois de apagar a pasta `storage/ferramentas`."
+        ),
+    }
+
+
+def _soltar_adb_em_uso() -> None:
+    """Pede ao adb instalado que derrube o próprio servidor, liberando `adb.exe`.
+
+    Só age se já existe um `adb` extraído. Nunca levanta: não conseguir soltar é
+    informação, não motivo para abortar antes de tentar a extração.
+    """
+    try:
+        atual = ferramentas().get("adb") or ""
+    except Exception:  # noqa: BLE001
+        return
+    if not atual:
+        return
+    try:
+        _rodar([atual, "kill-server"], timeout=15)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _como_soltar(exc: Exception) -> str:
+    """Traduz `Errno 13` em instrução — repetir o erro não resolve nada.
+
+    O dono recebeu `[Errno 13] Permission denied: ...\adb.exe` e não tinha como
+    saber que o causador é o próprio adb rodando. Uma mensagem que só repete o
+    erro empurra o problema de volta para quem não tem a informação.
+    """
+    texto = str(exc)
+    if "Permission denied" not in texto and "WinError 5" not in texto:
+        return texto
+    return (
+        "O Windows recusou escrever no `adb.exe` porque o arquivo **está em uso**. "
+        "Não é falta de permissão na pasta: o servidor do adb (que roda na porta "
+        "5037) segura o próprio executável.\n\n"
+        "Para soltar, nesta ordem:\n"
+        "1. feche o JARVIS (o `parar-jarvis.bat` faz isso);\n"
+        "2. abra o Prompt e rode `adb kill-server` (se o `adb` não estiver no PATH, "
+        "use o caminho completo: `D:\\JARVIS\\storage\\ferramentas\\platform-tools\\adb.exe kill-server`);\n"
+        "3. peça **preparar celular** de novo.\n\n"
+        "O arquivo que já estava lá continua íntegro — a extração parou antes de "
+        "deixá-lo pela metade."
+    )
+
+
+def _gravar_membro(pacote: zipfile.ZipFile, info: zipfile.ZipInfo, alvo: Path) -> None:
+    """Escreve um membro do zip sem truncar o que já está lá.
+
+    Escreve ao lado, confere o tamanho e **troca** de uma vez: um arquivo travado
+    nunca fica pela metade, e um arquivo existente não é truncado antes de a
+    escrita nova estar pronta. Tentativa interrompida deixa o antigo intacto em
+    vez de um executável quebrado.
+    """
+    temporario = alvo.with_name(alvo.name + ".novo")
+    try:
+        with pacote.open(info) as origem, open(temporario, "wb") as saida:
+            shutil.copyfileobj(origem, saida)
+        if temporario.stat().st_size != max(info.file_size, 0):
+            raise CelularError(f"Extração incompleta em {alvo.name}: o tamanho não confere.")
+        os.replace(temporario, alvo)
+    finally:
+        try:
+            temporario.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def normalizar(nome: str, executaveis: tuple[str, ...]) -> Path | None:
@@ -2426,8 +2552,18 @@ def preparar(
     resolver_scrcpy: Callable[[], dict[str, Any]] | None = None,
     autorizacao: str = "",
 ) -> dict[str, Any]:
-    """Baixa platform-tools e scrcpy, confere o SHA-256 e extrai em `ferramentas/`."""
+    """Baixa platform-tools e scrcpy, confere o SHA-256 e extrai em `ferramentas/`.
+
+    0.99.2 — antes de baixar, **pergunta ao que já está no disco**. O dono viu
+    `Permission denied` ao escrever `adb.exe` que já existia: baixar 90 MB e
+    sobrescrever podia ser trabalho desnecessário — se o `adb` instalado responde
+    `version`, ele está bom e não precisa ser tocado. Rede lenta e arquivo travado
+    deixam de ser um problema quando não há nada a fazer.
+    """
     _exigir_ligado()
+    pronto = _ja_instalado()
+    if pronto.get("tudo"):
+        return pronto
     if baixar is None:
         from . import sistema
 
@@ -2452,7 +2588,16 @@ def preparar(
                 "Confira a pasta storage/host-downloads: se ela estiver vazia, o "
                 "arquivo não chegou ao disco e o problema é a conexão."
             )
-        extraido = _extrair(caminho, destino)
+        # 0.99.2 — antes de extrair por cima, soltar o `adb.exe`: se o servidor do
+        # adb está de pé (porta 5037), ele é o dono do arquivo e o Windows recusa
+        # a escrita mesmo que a pasta seja dele. Isto é tentativa, não requisito:
+        # se não houver adb rodando, o `kill-server` simplesmente não responde.
+        if nome == "platform-tools":
+            _soltar_adb_em_uso()
+        try:
+            extraido = _extrair(caminho, destino)
+        except CelularError as exc:
+            raise CelularError(_como_soltar(exc)) from exc
         # O zip já cumpriu o papel. Guardar 90 MB num pendrive de 4 GB só atrapalha
         # o próximo download; a quarentena é do próprio JARVIS, não do usuário.
         try:

@@ -2437,3 +2437,112 @@ def test_descobrir_limpa_conexao_morta_antes_de_procurar(monkeypatch):
         "deixou a conexão morta ocupando entrada; é o que faz o scrcpy recusar"
     )
     assert resultado.get("serial") == "192.168.15.22:22222"
+
+
+# ------------------------------------------- escrita travada (0.99.2)
+
+def test_extrair_troca_o_arquivo_em_vez_de_truncar(tmp_path):
+    """Tentativa interrompida deixava `adb.exe` truncado e o erro se repetia.
+
+    O `open("wb")` trunca ANTES de escrever: um arquivo em uso (ou pela metade de
+    uma tentativa anterior) recebia `Permission denied` para sempre. Escrever ao
+    lado e trocar resolve os dois casos.
+    """
+    import zipfile
+
+    from server import celular
+
+    origem = tmp_path / "p.zip"
+    with zipfile.ZipFile(origem, "w") as pacote:
+        pacote.writestr("platform-tools/adb.exe", b"conteudo-novo-completo")
+    destino = tmp_path / "destino"
+    (destino / "plat" / "platform-tools").mkdir(parents=True)
+    # o arquivo já existe, truncado (como uma tentativa interrompida deixaria)
+    alvo = destino / "plat" / "platform-tools" / "adb.exe"
+    alvo.write_bytes(b"x")
+
+    celular._extrair(origem, destino / "plat")
+    assert alvo.read_bytes() == b"conteudo-novo-completo"
+
+
+def test_extrair_nao_deixa_arquivo_pela_metade_quando_falha(tmp_path, monkeypatch):
+    """Se a escrita falhar, o original continua íntegro — não vira lixo."""
+    import zipfile
+
+    from server import celular
+
+    origem = tmp_path / "p.zip"
+    with zipfile.ZipFile(origem, "w") as pacote:
+        pacote.writestr("platform-tools/adb.exe", b"novo")
+    destino = tmp_path / "d"
+    (destino / "platform-tools").mkdir(parents=True)
+    alvo = destino / "platform-tools" / "adb.exe"
+    alvo.write_bytes(b"antigo-inteiro")
+
+    def recusa(origem_arquivo, alvo_arquivo):  # noqa: ANN001
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(celular.os, "replace", recusa)
+    with pytest.raises(celular.CelularError) as erro:
+        celular._extrair(origem, destino)
+    assert alvo.read_bytes() == b"antigo-inteiro", "o arquivo bom foi destruído"
+    assert "em uso" in str(erro.value)
+    assert not list(destino.rglob("*.novo")), "sobrou arquivo temporário no disco"
+
+
+def test_erro_de_permissao_diz_como_soltar_o_adb():
+    """`Errno 13` sozinho não diz nada; a mensagem tem de dar a saída."""
+    from server import celular
+
+    texto = celular._como_soltar(PermissionError(13, "Permission denied"))
+    assert "em uso" in texto
+    assert "kill-server" in texto
+    assert "5037" in texto
+    assert "preparar celular" in texto
+    assert "íntegro" in texto, "o dono precisa saber que nada foi corrompido"
+
+
+def test_outro_erro_nao_e_vestido_de_permissao():
+    """Erro que não é de arquivo travado passa como está, sem inventar causa."""
+    from server import celular
+
+    assert celular._como_soltar(ValueError("zip corrompido")) == "zip corrompido"
+
+
+def test_preparar_nao_baixa_se_o_adb_ja_responde(monkeypatch, tmp_path):
+    """Baixar 90 MB por cima de um `adb` que funciona é o desperdício que travou.
+
+    O dono viu `Permission denied` ao escrever um `adb.exe` que **já existia**.
+    Se o que está lá responde `version`, não há o que instalar.
+    """
+    from server import celular
+
+    monkeypatch.setenv("JARVIS_HOST_CELULAR", "1")
+    monkeypatch.setattr(celular, "ferramentas", lambda: {"adb": "C:\\adb.exe", "scrcpy": "C:\\scrcpy.exe"})
+    monkeypatch.setattr(
+        celular, "_rodar",
+        lambda argumentos, timeout=30: (0, "Android Debug Bridge version 1.0.41\nVersion 35.0.2", ""),
+    )
+    chamou = []
+    resultado = celular.preparar(baixar=lambda url, autorizacao="": chamou.append(url) or {})
+    assert resultado.get("ja_estava") is True
+    assert resultado["baixados"] == []
+    assert chamou == [], "não podia baixar nada"
+    assert "já estavam instaladas" in resultado["resposta"]
+
+
+def test_adb_que_existe_mas_nao_responde_conta_como_quebrado(monkeypatch):
+    """`adb.exe` truncado existe e não roda: presença não é funcionamento."""
+    from server import celular
+
+    monkeypatch.setattr(celular, "ferramentas", lambda: {"adb": "C:\\adb.exe", "scrcpy": "C:\\scrcpy.exe"})
+    monkeypatch.setattr(celular, "_rodar", lambda argumentos, timeout=30: (1, "", "não é um aplicativo válido"))
+    assert celular._ja_instalado().get("tudo") is not True
+
+
+def test_sem_scrcpy_nao_considera_pronto(monkeypatch):
+    from server import celular
+
+    monkeypatch.setattr(celular, "ferramentas", lambda: {"adb": "C:\\adb.exe", "scrcpy": ""})
+    monkeypatch.setattr(celular, "_rodar", lambda argumentos, timeout=30: (0, "Android Debug Bridge version", ""))
+    assert celular._ja_instalado().get("tudo") is not True
