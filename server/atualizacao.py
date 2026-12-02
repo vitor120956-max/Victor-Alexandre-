@@ -48,6 +48,7 @@ arquivo estranho), ele cai no zip de sempre.
 """
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import os
@@ -60,7 +61,7 @@ from typing import Any, Callable
 
 from . import dados as dados_locais
 
-VERSAO = "0.99.3"
+VERSAO = "0.99.4"
 NOME_MANIFESTO = "manifest.json"
 
 # Onde o manifesto e os arquivos moram. Trocável por `JARVIS_ATUALIZACAO_URL`
@@ -679,6 +680,20 @@ def preparar(
         "pronto": pronto,
     }
     (pasta / "pronto.json").write_text(json.dumps(registro, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    # 0.99.4 — `motivo` **nominal**. Antes, o palco falho voltava sem `motivo` e o
+    # `--auto` caía no genérico "o download não fechou": o dono via a mensagem e
+    # não sabia **qual** arquivo tinha falhado nem por quê. Agora o terminal diz o
+    # nome e a razão do primeiro que falhou — e a lista inteira vai em `falhas`.
+    motivo = ""
+    if not pronto:
+        primeiro = next((f for f in falhas if f.get("caminho")), None)
+        if primeiro:
+            motivo = f"{primeiro['caminho']}: {primeiro.get('motivo') or 'falhou'}"
+            if len(falhas) > 1:
+                motivo += f" (e mais {len(falhas) - 1})"
+        else:
+            motivo = f"{len(falhas)} arquivo(s) não conferiram"
+
     return {
         **checagem,
         "preparado": pronto,
@@ -686,11 +701,13 @@ def preparar(
         "baixados": len(baixados),
         "bytes_baixados": sum(item["bytes"] for item in baixados),
         "falhas": falhas,
+        "motivo": motivo,
         "resumo": (
             f"Baixei {len(baixados)} arquivo(s), {_mb(sum(i['bytes'] for i in baixados))}, "
             f"para o palco. Nada foi aplicado ainda."
             if pronto
-            else f"Baixei {len(baixados)} e falharam {len(falhas)}: o palco não é confiável. Use o atualizar.bat."
+            else f"Baixei {len(baixados)} e falharam {len(falhas)}: o palco não é confiável. "
+                 f"{motivo}. Use o atualizar.bat."
         ),
     }
 
@@ -805,6 +822,158 @@ def aplicar(
     salvo.update({"aplicada": registro.get("versao", ""), "aplicada_em": carimbo, "disponivel": False})
     _gravar_estado(salvo, raiz)
     return resultado
+
+
+# ---------------------------------------------------------------------------
+# Desfazer e conferir a árvore (0.99.4)
+# ---------------------------------------------------------------------------
+#
+# O dono levou `ImportError: cannot import name 'LeanError' from 'server.lean'`
+# **depois** de atualizar: `skill_registry.py` era novo e `lean.py` era velho. A
+# atualização tem três travas para não aplicar palco incompleto, e ainda assim a
+# árvore dele ficou mista — o que faltava era (a) poder **voltar** e (b) alguém
+# **conferir** a árvore antes de a API subir. Sem isso, um arquivo velho no meio
+# de arquivos novos derruba o JARVIS e não há saída a não ser baixar 4,8 MB com
+# a mão.
+
+
+def _backups_do_palco(raiz: Path | None = None) -> list[Path]:
+    """Pastas `backup-*` da mais nova para a mais velha."""
+    base = Path(raiz) if raiz is not None else Path(dados_locais.raiz())
+    pasta_raiz = base / "atualizacao"
+    if not pasta_raiz.is_dir():
+        return []
+    return sorted(
+        (c for c in pasta_raiz.iterdir() if c.is_dir() and c.name.startswith("backup-")),
+        key=lambda c: c.name,
+        reverse=True,
+    )
+
+
+def desfazer(*, raiz: Path | None = None, projeto: Path | None = None) -> dict[str, Any]:
+    """Devolve os arquivos do backup mais recente para o projeto.
+
+    Existe porque uma atualização que deixa a instalação pior do que estava
+    precisa ter volta. O `aplicar` já copia o que vai substituir para
+    `atualizacao/backup-<carimbo>`; isto é o caminho de volta, sem git e sem
+    baixar nada.
+
+    Não apaga o arquivo novo que só existia na versão nova: devolver o antigo é o
+    objetivo, e remover por conta própria poderia apagar algo que o dono criou.
+    Esses ficam listados em `sobraram` para ele decidir.
+    """
+    projeto = Path(projeto) if projeto is not None else Path(__file__).resolve().parents[1]
+    backups = _backups_do_palco(raiz)
+    if not backups:
+        return {
+            "desfeito": False,
+            "motivo": "Não há backup de atualização para onde voltar.",
+            "restaurados": [],
+        }
+    origem = backups[0]
+    restaurados: list[str] = []
+    falharam: list[dict[str, str]] = []
+    for arquivo in sorted(origem.rglob("*")):
+        if not arquivo.is_file():
+            continue
+        relativo = arquivo.relative_to(origem).as_posix()
+        if not gerenciado(Path(relativo)):
+            continue
+        destino = projeto / relativo
+        try:
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(arquivo, destino)
+            restaurados.append(relativo)
+        except OSError as exc:
+            falharam.append({"caminho": relativo, "motivo": f"{type(exc).__name__}: {exc}"})
+
+    # A instalação volta a ser a de antes: o carimbo de "já apliquei" precisa sair,
+    # senão a próxima subida acha que está atualizada e não tenta de novo.
+    return {
+        "desfeito": bool(restaurados),
+        "backup": str(origem),
+        "restaurados": restaurados,
+        "falharam": falharam,
+        "resumo": (
+            f"Voltei {len(restaurados)} arquivo(s) do backup {origem.name}."
+            if restaurados
+            else "O backup estava vazio: nada a restaurar."
+        ),
+    }
+
+
+def conferir_arvore(projeto: Path | None = None) -> dict[str, Any]:
+    """A árvore consegue ser importada? Roda **antes** de a API subir.
+
+    O defeito real não foi o `ImportError`: foi descobrir isso só quando a API
+    tentou subir, com o processo já morto e o dono na frente de um traceback. Uma
+    varredura de import é barata perto de um JARVIS que não abre.
+
+    Não importa de verdade — isso carregaria meio projeto e teria efeito
+    colateral. Pergunta ao `ast` se todo `from .X import a, b` existe como
+    definição (ou import) no arquivo `X`. É a checagem que pega exatamente o caso
+    do `LeanError`.
+    """
+    raiz = Path(projeto) if projeto is not None else Path(__file__).resolve().parents[1]
+    problemas: list[dict[str, str]] = []
+
+    def nomes_definidos(caminho: Path) -> set[str]:
+        try:
+            arvore = ast.parse(caminho.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, SyntaxError):
+            return set()
+        nomes: set[str] = set()
+        for no in arvore.body:
+            if isinstance(no, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                nomes.add(no.name)
+            elif isinstance(no, ast.Assign):
+                for alvo in no.targets:
+                    if isinstance(alvo, ast.Name):
+                        nomes.add(alvo.id)
+            elif isinstance(no, ast.AnnAssign) and isinstance(no.target, ast.Name):
+                nomes.add(no.target.id)
+            elif isinstance(no, ast.Import):
+                for alias in no.names:
+                    nomes.add(alias.asname or alias.name.split(".")[0])
+            elif isinstance(no, ast.ImportFrom):
+                for alias in no.names:
+                    nomes.add(alias.asname or alias.name)
+        return nomes
+
+    for arquivo in sorted((raiz / "server").glob("*.py")):
+        try:
+            arvore = ast.parse(arquivo.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, SyntaxError) as exc:
+            problemas.append({"arquivo": arquivo.name, "motivo": f"não abre: {exc}"})
+            continue
+        for no in ast.walk(arvore):
+            if not isinstance(no, ast.ImportFrom) or no.level != 1 or not no.module:
+                continue
+            irmao = raiz / "server" / f"{no.module.split('.')[0]}.py"
+            if not irmao.is_file():
+                continue
+            definidos = nomes_definidos(irmao)
+            for alias in no.names:
+                if alias.name == "*":
+                    continue
+                if alias.name not in definidos:
+                    problemas.append({
+                        "arquivo": arquivo.name,
+                        "falta": alias.name,
+                        "em": irmao.name,
+                    })
+
+    return {
+        "ok": not problemas,
+        "problemas": problemas,
+        "resumo": (
+            "A árvore confere: tudo o que é importado existe."
+            if not problemas
+            else f"{len(problemas)} import(s) apontam para nome que não existe "
+                 f"(primeiro: {problemas[0]['arquivo']} pede {problemas[0].get('falta')} "
+                 f"de {problemas[0].get('em')})."
+        ),
+    }
 
 
 # ---------------------------------------------------------------------------

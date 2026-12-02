@@ -3879,6 +3879,40 @@ senha, extrato e conversa. **401** sem token, e um teste prova as duas metades
 (sem token e com token), porque o 404 de rota inexistente "passava" sem provar
 nada.
 
+## 0.99.4 — a árvore ficou mista e não havia como voltar
+
+Duas mensagens, um dono sem saída:
+
+```
+A atualização não veio inteira — seguindo com a versão atual. (o download não fechou)
+ImportError: cannot import name 'LeanError' from 'server.lean'
+```
+
+A primeira não diz nada: "o download não fechou" é o `or` do `--auto` quando o
+palco falha — e `preparar()` voltava **sem** o campo `motivo`, então a lista
+`falhas` (que tem arquivo e causa) era descartada. Ele não podia saber o que
+quebrou nem tentar de novo só aquilo.
+
+A segunda é o resultado: `skill_registry.py` novo importando `LeanError` de um
+`lean.py` velho. A árvore ficou pela metade e o JARVIS não subiu.
+
+**Não existia volta.** O `aplicar()` grava `atualizacao/backup-<carimbo>` antes de
+substituir — e nada lia aquilo nunca. Backup que ninguém restaura não é backup.
+
+**O que entrou.**
+
+- `preparar()` devolve `motivo` nominal: `web-dist/assets/index.js: ConnectError
+  (e mais 3)`. O terminal passa a dizer o arquivo e a razão.
+- `conferir_arvore()`: pergunta ao `ast` se cada `from .X import nome` tem `nome`
+  definido em `X`. Não importa o projeto (efeito colateral), e pega o caso exato
+  do `LeanError`. Medido: na árvore boa dá `ok`, e com o `lean.py` sem a classe
+  acusa `skill_registry.py pede LeanError de lean.py`.
+- `desfazer()`: restaura o backup mais novo, só o que o manifesto gerencia.
+- `iniciar.py`: depois de atualizar, confere. Árvore que não fecha → volta o
+  backup sozinho, antes de a API tentar subir.
+
+Suíte: **4579 passed** (8 skipped, 6 falhas de ambiente do sandbox).
+
 ## 0.99.3 — o delta funcionou; o `reiniciar` não existia ainda
 
 O `.bat` do dono mostrou as duas coisas ao mesmo tempo:

@@ -49,8 +49,34 @@ def _atualizar_sozinho() -> None:
         resultado = atualizacao.auto_atualizar(projeto=RAIZ)
         if resultado.get("resumo"):
             print(f"  {resultado['resumo']}")
+        if resultado.get("atualizou"):
+            _conferir_depois_de_atualizar(atualizacao)
     except Exception as exc:  # nunca impede o start
         print(f"  [atualizacao] nao deu para atualizar agora ({type(exc).__name__}); seguindo.")
+
+
+def _conferir_depois_de_atualizar(atualizacao) -> None:
+    """A árvore ainda fecha depois de aplicar? Se não, desfaz na hora.
+
+    O dono já levou `ImportError: cannot import name 'LeanError'` **depois** de
+    atualizar: arquivo novo chamando nome que o arquivo velho não tinha. A
+    atualização acertou o resto, mas o JARVIS não subiu — e da frente do
+    traceback não havia o que fazer.
+
+    Aqui a conta fecha antes de a API tentar subir: arquivo aplicado + árvore que
+    não importa = volta o backup. Se nem o backup resolver, segue como está e diz
+    — subir com a árvore mista é pior do que subir com a antiga.
+    """
+    conferencia = atualizacao.conferir_arvore(RAIZ)
+    if conferencia.get("ok"):
+        print("  Arvore conferida: nada ficou pela metade.")
+        return
+    print(f"  ATENCAO: {conferencia.get('resumo')}")
+    volta = atualizacao.desfazer(projeto=RAIZ)
+    if volta.get("desfeito"):
+        print(f"  Voltei para a versao anterior: {len(volta.get('restaurados') or [])} arquivo(s).")
+    else:
+        print(f"  Nao consegui voltar sozinho ({volta.get('motivo')}).")
 
 
 def _pasta_da_interface() -> Path | None:

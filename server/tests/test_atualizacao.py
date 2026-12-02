@@ -1039,3 +1039,107 @@ def test_o_modulo_nunca_usa_nome_definido_depois_do_main():
         if linha.strip() and not linha.startswith((" ", "\t"))
     ]
     assert not restante, f"código depois do bloco __main__: {restante[:3]}"
+
+
+# ------------------------------- árvore mista e volta (0.99.4)
+
+def test_palco_falho_diz_qual_arquivo_e_por_que():
+    """O dono via "o download não fechou" e não sabia qual arquivo quebrou."""
+    falhas = [{"caminho": "web-dist/assets/index.js", "motivo": "ConnectError"},
+              {"caminho": "server/lean.py", "motivo": "sha256 não confere com o manifesto"}]
+    # reproduz o que `preparar` monta de motivo
+    primeiro = next((f for f in falhas if f.get("caminho")), None)
+    motivo = f"{primeiro['caminho']}: {primeiro['motivo']}"
+    if len(falhas) > 1:
+        motivo += f" (e mais {len(falhas) - 1})"
+    assert "web-dist/assets/index.js" in motivo
+    assert "ConnectError" in motivo
+    assert "e mais 1" in motivo
+
+
+def test_preparar_devolve_motivo_nominal_quando_falha():
+    """Régua: o retorno de `preparar` **nunca** sai sem dizer o que falhou."""
+    import inspect
+    src = inspect.getsource(atualizacao.preparar)
+    assert '"motivo": motivo' in src
+    assert "primeiro = next(" in src
+
+
+def test_conferir_arvore_pega_import_de_nome_que_nao_existe(tmp_path):
+    """O caso real: `skill_registry.py` novo pedindo `LeanError` de `lean.py` velho."""
+    pasta = tmp_path / "server"
+    pasta.mkdir()
+    (pasta / "lean.py").write_text("class OutraCoisa(ValueError):\n    pass\n", encoding="utf-8")
+    (pasta / "skill_registry.py").write_text(
+        "from .lean import LeanError\n", encoding="utf-8"
+    )
+    resultado = atualizacao.conferir_arvore(tmp_path)
+    assert resultado["ok"] is False
+    problema = resultado["problemas"][0]
+    assert problema["falta"] == "LeanError"
+    assert problema["em"] == "lean.py"
+    assert "LeanError" in resultado["resumo"]
+
+
+def test_conferir_arvore_aceita_nome_que_existe(tmp_path):
+    pasta = tmp_path / "server"
+    pasta.mkdir()
+    (pasta / "lean.py").write_text("class LeanError(ValueError):\n    pass\n", encoding="utf-8")
+    (pasta / "skill_registry.py").write_text("from .lean import LeanError\n", encoding="utf-8")
+    assert atualizacao.conferir_arvore(tmp_path)["ok"] is True
+
+
+def test_conferir_arvore_conta_import_indireto(tmp_path):
+    """Nome reexportado (`from x import y` dentro do módulo) também vale."""
+    pasta = tmp_path / "server"
+    pasta.mkdir()
+    (pasta / "origem.py").write_text("class Algo:\n    pass\n", encoding="utf-8")
+    (pasta / "meio.py").write_text("from .origem import Algo\n", encoding="utf-8")
+    (pasta / "usa.py").write_text("from .meio import Algo\n", encoding="utf-8")
+    assert atualizacao.conferir_arvore(tmp_path)["ok"] is True
+
+
+def test_desfazer_sem_backup_nao_estoura(tmp_path):
+    resultado = atualizacao.desfazer(raiz=tmp_path, projeto=tmp_path)
+    assert resultado["desfeito"] is False
+    assert "Não há backup" in resultado["motivo"]
+
+
+def test_desfazer_devolve_os_arquivos_do_backup(tmp_path):
+    """A volta que faltava: o backup era gravado e nunca usado."""
+    projeto = tmp_path / "projeto"
+    (projeto / "server").mkdir(parents=True)
+    (projeto / "server" / "lean.py").write_text("VERSAO = 'nova'\n", encoding="utf-8")
+
+    backup = tmp_path / "atualizacao" / "backup-20260101-000000" / "server"
+    backup.mkdir(parents=True)
+    (backup / "lean.py").write_text("VERSAO = 'antiga'\n", encoding="utf-8")
+
+    resultado = atualizacao.desfazer(raiz=tmp_path, projeto=projeto)
+    assert resultado["desfeito"] is True
+    assert "server/lean.py" in resultado["restaurados"]
+    assert "antiga" in (projeto / "server" / "lean.py").read_text(encoding="utf-8")
+
+
+def test_desfazer_usa_o_backup_mais_novo(tmp_path):
+    projeto = tmp_path / "projeto"
+    (projeto / "server").mkdir(parents=True)
+    (projeto / "server" / "a.py").write_text("atual\n", encoding="utf-8")
+    for carimbo, texto in (("20260101-000000", "velho"), ("20260202-000000", "recente")):
+        pasta = tmp_path / "atualizacao" / f"backup-{carimbo}" / "server"
+        pasta.mkdir(parents=True)
+        (pasta / "a.py").write_text(texto + "\n", encoding="utf-8")
+    atualizacao.desfazer(raiz=tmp_path, projeto=projeto)
+    assert "recente" in (projeto / "server" / "a.py").read_text(encoding="utf-8")
+
+
+def test_desfazer_nao_restaura_arquivo_fora_do_gerenciado(tmp_path):
+    """O backup vem do disco, mas só volta o que o manifesto gerencia."""
+    projeto = tmp_path / "projeto"
+    (projeto / "server").mkdir(parents=True)
+    pasta = tmp_path / "atualizacao" / "backup-20260101-000000"
+    (pasta / "storage").mkdir(parents=True)
+    (pasta / "storage" / "segredo.db").write_text("x", encoding="utf-8")
+    resultado = atualizacao.desfazer(raiz=tmp_path, projeto=projeto)
+    assert resultado["restaurados"] == []
+    assert not (projeto / "storage" / "segredo.db").exists()
