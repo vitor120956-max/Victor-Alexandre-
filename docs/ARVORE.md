@@ -3879,6 +3879,35 @@ senha, extrato e conversa. **401** sem token, e um teste prova as duas metades
 (sem token e com token), porque o 404 de rota inexistente "passava" sem provar
 nada.
 
+## 0.99.5 — a lista que não chegou (e a que não existia)
+
+O dono rodou "listar aparelhos" e recebeu:
+
+```
+ok: sim
+- pc: 192.168.15.8
+- rede: 192.168.15.0/24
+- como_escolher: Diga o `serial` que aparece na lista...
+```
+
+Nenhum aparelho — e o convite para dizer um serial que não estava lá.
+
+**Causa 1, exibição.** `formatar_resultado` monta os escalares no fim e pula
+string com mais de 160 caracteres. O `resumo` do `sem_fio.listar` tem ~300 e é
+ele que explica o que falta; as listas `conectados`/`na_rede` são listas de
+dicionário, que aquele laço nem olha. Sobraram `ok`, `pc`, `rede` e
+`como_escolher`.
+
+**Causa 2, medição.** O `resumo` que ninguém viu dizia "nenhum aparelho de adb
+apareceu". O `listar` roda `adb mdns services`, e veio vazio: o A34 não está
+anunciando a Depuração sem fio. Anunciar é coisa que o aparelho **para** de
+fazer quando o Wi-Fi dorme ou ele reinicia.
+
+Corrigido: `_formatar_celular` mostra o resumo e o `serial` de cada aparelho, e
+não convida a escolher quando não há nada para escolher.
+
+Suíte: **4586 passed** (8 skipped, 6 falhas de ambiente).
+
 ## 0.99.4 — a árvore ficou mista e não havia como voltar
 
 Duas mensagens, um dono sem saída:

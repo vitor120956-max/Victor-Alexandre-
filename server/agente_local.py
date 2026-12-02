@@ -3273,6 +3273,10 @@ def formatar_resultado(resultado: Any) -> str:
     if especial is not None:
         return especial
 
+    especial = _formatar_celular(resultado)
+    if especial is not None:
+        return especial
+
     especial = _formatar_git(resultado)
     if especial is not None:
         return especial
@@ -3376,6 +3380,67 @@ def formatar_resultado(resultado: Any) -> str:
         partes.append(json.dumps(resultado, ensure_ascii=False, indent=2))
     texto = "\n\n".join(partes)
     return texto[:LIMITE_RESPOSTA] + ("…" if len(texto) > LIMITE_RESPOSTA else "")
+
+
+def _formatar_celular(resultado: dict[str, Any]) -> str | None:
+    """O celular no chat: a lista para escolher, e o motivo quando não achou.
+
+    O dono pediu "lista os aparelhos da rede" e recebeu:
+
+        ok: sim
+        - pc: 192.168.15.8
+        - rede: 192.168.15.0/24
+        - como_escolher: Diga o `serial`...
+
+    O `resumo` (que explica o que falta) e as listas `conectados`/`na_rede`
+    ficaram de fora. A causa estava aqui: o laço de escalares **descarta string
+    com mais de 160 caracteres** — o resumo tem 300 — e ninguém sabia mostrar
+    lista de aparelhos. O dono ficava sem o `serial` para escolher, que era o
+    ponto inteiro do pedido.
+    """
+    if "conectados" not in resultado and "na_rede" not in resultado:
+        return None
+
+    linhas: list[str] = []
+    resumo = resultado.get("resumo")
+    if isinstance(resumo, str) and resumo.strip():
+        linhas.append(resumo.strip())
+
+    aparelhos = [a for a in (resultado.get("conectados") or []) if isinstance(a, dict)]
+    if aparelhos and not resumo:
+        linhas.append("Para escolher um, diga o serial:")
+        for item in aparelhos[:12]:
+            serial = str(item.get("serial") or "")
+            nome = str(item.get("nome") or "").strip()
+            rotulo = f" {nome}" if nome and nome != serial else ""
+            por = "cabo" if item.get("por") == "cabo" else "Wi-Fi"
+            estado = "pronto" if item.get("pronto") else str(item.get("estado") or "não conectado")
+            linhas.append(f"• {serial}{rotulo} — {por}, {estado}")
+
+    # O `resumo` do `sem_fio.listar` já descreve os vizinhos por extenso. Repetir
+    # a mesma lista logo abaixo é ruído — a lista explícita só entra quando o
+    # resumo não veio (outra skill com `na_rede`, ou resumo vazio).
+    vizinhos = [h for h in (resultado.get("na_rede") or []) if isinstance(h, dict)]
+    if vizinhos and not resumo:
+        linhas.append(
+            f"Também aparecem {len(vizinhos)} na rede (pode ser TV, impressora ou este PC):"
+        )
+        for host in vizinhos[:10]:
+            ip = str(host.get("ip") or "")
+            nome = str(host.get("nome") or "").strip()
+            marca = str(host.get("fabricante") or "").strip()
+            extra = f" — {nome}" if nome and nome != ip else ""
+            selo = f" [{marca}]" if marca else ""
+            linhas.append(f"• {ip}{extra}{selo}")
+
+    # "Diga o serial que aparece na lista" só faz sentido havendo lista. Com a
+    # lista vazia isso vira um beco: o dono procura um serial que não existe.
+    if aparelhos and isinstance(resultado.get("como_escolher"), str) and resultado["como_escolher"].strip():
+        linhas.append(str(resultado["como_escolher"]).strip())
+
+    if not linhas:
+        return None
+    return "\n".join(linhas)[:LIMITE_RESPOSTA]
 
 
 def _formatar_atualizacao(resultado: dict[str, Any]) -> str | None:

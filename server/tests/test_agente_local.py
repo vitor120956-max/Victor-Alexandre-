@@ -3522,3 +3522,68 @@ def test_pedir_missao_nao_recebe_a_correcao(tmp_path):
     registro = skill_registry.build_registry(Path(__file__).resolve().parents[2])
     pedido = asyncio.run(atender("me da uma missao", registry=registro, raiz=tmp_path, consultar_web=False, criar=False))
     assert (pedido.get("skill") or {}).get("id") == "estudo.missao"
+
+
+# ------------------- a lista do celular no chat (0.99.5)
+
+def test_lista_de_aparelhos_aparece_no_chat():
+    """O dono pediu a lista e recebeu só `ok`, `pc`, `rede` e `como_escolher`.
+
+    O laço de escalares do `formatar_resultado` **descarta string com mais de
+    160 caracteres** — o `resumo` tem 300 — e listas de aparelhos não tinham
+    formatador. O `serial`, que era o ponto do pedido, não chegava na tela.
+    """
+    from server import sem_fio
+    from server.agente_local import formatar_resultado
+
+    resultado = sem_fio.listar(
+        rodar=lambda _cmd: (0, "", ""),
+        scan=lambda **_k: {"pc": "192.168.15.8", "rede": "192.168.15.0/24", "hosts": []},
+    )
+    texto = formatar_resultado(resultado)
+    # o que ele viu antes não pode ser o que aparece agora
+    assert "Depuração sem fio" in texto or "Depuracao sem fio" in texto
+    assert resultado["resumo"].strip() in texto
+
+
+def test_lista_mostra_o_serial_de_cada_aparelho():
+    from server.agente_local import formatar_resultado
+
+    resultado = {
+        "ok": True,
+        "conectados": [
+            {"serial": "192.168.15.22:38625", "nome": "SM-A346E", "estado": "device",
+             "por": "rede", "pronto": True},
+        ],
+        "na_rede": [],
+    }
+    texto = formatar_resultado(resultado)
+    assert "192.168.15.22:38625" in texto
+    assert "SM-A346E" in texto
+    assert "Wi-Fi" in texto
+    assert "pronto" in texto
+
+
+def test_sem_aparelho_nao_manda_dizer_um_serial_que_nao_existe():
+    """Com a lista vazia, "diga o serial" é um beco sem saída."""
+    from server.agente_local import formatar_resultado
+
+    vazio = {
+        "ok": True,
+        "conectados": [],
+        "na_rede": [],
+        "resumo": "Nenhum aparelho de adb apareceu e nenhum vizinho respondeu.",
+        "como_escolher": "Diga o `serial` que aparece na lista.",
+    }
+    texto = formatar_resultado(vazio)
+    assert "Nenhum aparelho" in texto
+    assert "Diga o `serial`" not in texto
+
+
+def test_resumo_longo_nao_e_descartado_pelo_limite_de_160():
+    """Régua: o limite de 160 caracteres dos escalares não vale para resumo."""
+    from server.agente_local import formatar_resultado
+
+    longo = "x" * 300
+    texto = formatar_resultado({"conectados": [], "na_rede": [], "resumo": longo})
+    assert longo in texto
