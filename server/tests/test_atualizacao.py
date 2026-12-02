@@ -1143,3 +1143,87 @@ def test_desfazer_nao_restaura_arquivo_fora_do_gerenciado(tmp_path):
     resultado = atualizacao.desfazer(raiz=tmp_path, projeto=projeto)
     assert resultado["restaurados"] == []
     assert not (projeto / "storage" / "segredo.db").exists()
+
+
+def test_consertar_arquivos_detecta_arvore_misturada():
+    """O conserto antigo só via arquivo **vazio**. Árvore misturada passava.
+
+    Foi o caso do dono: `lean.py` com 30 KB, só que de versão antiga. O `.bat`
+    dizia "tudo no lugar" e o JARVIS não subia. O conserto agora pergunta ao
+    `conferir_arvore`, que enxerga versão, não tamanho.
+    """
+    from pathlib import Path
+
+    raiz = Path(atualizacao.__file__).resolve().parents[1]
+    texto = (raiz / "consertar-arquivos.bat").read_bytes().decode("utf-8")
+    assert "conferir_arvore" in texto
+    assert "MISTURADA" in texto
+    # o exit code é o que faz o `.bat` cair no download: tem de estar ligado
+    assert "sys.exit(0 if r['ok'] else 1)" in texto
+
+
+def test_desfazer_limpa_o_carimbo_de_aplicada(tmp_path):
+    """Sem isso o JARVIS ficaria parado na versão velha para sempre.
+
+    `estado()` grava `aplicada` em `atualizacao.json`. Se o desfazer não limpar,
+    a próxima subida acha que já está na versão nova e nem tenta baixar de novo.
+    """
+    import json
+
+    projeto = tmp_path / "projeto"
+    (projeto / "server").mkdir(parents=True)
+    (projeto / "server" / "a.py").write_text("novo\n", encoding="utf-8")
+    backup = tmp_path / "atualizacao" / "backup-20260101-000000" / "server"
+    backup.mkdir(parents=True)
+    (backup / "a.py").write_text("velho\n", encoding="utf-8")
+    (tmp_path / "atualizacao.json").write_text(
+        json.dumps({"aplicada": "0.99.4", "aplicada_em": "20260101-000000", "disponivel": False}),
+        encoding="utf-8",
+    )
+
+    atualizacao.desfazer(raiz=tmp_path, projeto=projeto)
+
+    salvo = json.loads((tmp_path / "atualizacao.json").read_text(encoding="utf-8"))
+    assert "aplicada" not in salvo
+    assert salvo["disponivel"] is True
+
+
+def test_auto_atualizar_desfaz_quando_a_arvore_nao_fecha(tmp_path, monkeypatch):
+    """O caso do dono: aplicou, e o JARVIS não subiu por `ImportError`.
+
+    `aplicar` é simulado deixando a árvore mista (o `lean.py` sem `LeanError`);
+    o automático tem de voltar o backup em vez de subir quebrado.
+    """
+    projeto = tmp_path / "projeto"
+    (projeto / "server").mkdir(parents=True)
+    (projeto / "server" / "lean.py").write_text(
+        "class LeanError(ValueError):\n    pass\n", encoding="utf-8"
+    )
+    (projeto / "server" / "skill_registry.py").write_text(
+        "from .lean import LeanError\n", encoding="utf-8"
+    )
+    # o "aplicar" estraga o lean.py, exatamente como o palco truncado faria
+    (projeto / "server" / "lean.py").write_text("class Outra:\n    pass\n", encoding="utf-8")
+
+    monkeypatch.setattr(atualizacao, "auto_ligado", lambda *a, **k: True)
+    monkeypatch.setattr(
+        atualizacao, "verificar",
+        lambda **k: {"checou": True, "disponivel": True, "local": "0.99.3", "remota": "0.99.4"},
+    )
+    monkeypatch.setattr(
+        atualizacao, "preparar",
+        lambda **k: {"preparado": True, "remota": "0.99.4", "baixados": 2},
+    )
+    monkeypatch.setattr(
+        atualizacao, "aplicar",
+        lambda **k: {"versao": "0.99.4", "substituidos": ["server/lean.py"], "adicionados": []},
+    )
+    voltou = {"desfeito": True, "restaurados": ["server/lean.py"]}
+    monkeypatch.setattr(atualizacao, "desfazer", lambda **k: voltou)
+
+    resultado = atualizacao.auto_atualizar(projeto=projeto)
+
+    assert resultado["atualizou"] is False
+    assert resultado["desfeito"] is True
+    assert "LeanError" in resultado["motivo"]
+    assert "Voltei" in resultado["resumo"]

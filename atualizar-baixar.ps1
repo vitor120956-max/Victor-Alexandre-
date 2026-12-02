@@ -305,6 +305,33 @@ try {
     $raiz = Extrair -De $Zip -Para $Pasta
     $quantos = Copiar -De $raiz -Para $Destino
 
+    # 0.99.4 - conferir DEPOIS de copiar. O zip pode vir truncado (o download
+    # para no meio sem erro), e a expansao entrega o que veio: metade dos
+    # arquivos nova, metade velha. Foi assim que o JARVIS do dono parou com
+    # "cannot import name 'LeanError'": `skill_registry.py` novo chamando
+    # `lean.py` que ficou para tras. Arquivo que existe e tem tamanho passa em
+    # qualquer checagem de "esta no lugar"; quem ve versao e o Python.
+    # Sem `.venv` nao ha como perguntar ao Python, e sair calado seria repetir o
+    # defeito: o `iniciar-jarvis.bat` cria a venv depois, e a conferencia nunca
+    # teria rodado. Avisa para o `.bat` fazer a conta quando a venv existir.
+    $python = Join-Path $Destino '.venv\Scripts\python.exe'
+    if (Test-Path -LiteralPath $python) {
+        Escrever ''
+        Escrever '  Conferindo se a versao dos arquivos combina entre si...'
+        $checagem = 'import sys;sys.path.insert(0,".");from server import atualizacao as a;r=a.conferir_arvore();print(r["resumo"]);sys.exit(0 if r["ok"] else 1)'
+        $saida = & $python -c $checagem 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            Escrever ('  ATENCAO: {0}' -f ($saida | Select-Object -Last 1))
+            Escrever '  A copia nao fechou: algum arquivo ficou de versao antiga.'
+            throw ('A versao dos arquivos nao combina depois de copiar. Detalhe: ' + ($saida | Select-Object -Last 1))
+        }
+        Escrever '  ok: a versao dos arquivos combina entre si.'
+    }
+    else {
+        Escrever ''
+        Escrever '  (sem .venv ainda: a conferencia da versao roda quando o JARVIS subir)'
+    }
+
     Remove-Item -LiteralPath $Zip -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $Pasta -Recurse -Force -ErrorAction SilentlyContinue
 

@@ -1,6 +1,6 @@
 {
  "versao": "0.99.4",
- "gerado": "2026-12-02T03:00:04+00:00",
+ "gerado": "2026-12-02T03:21:22+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -743,8 +743,8 @@
    "bytes": 30671
   },
   "atualizar-baixar.ps1": {
-   "sha256": "bd36335c2b431dd760a50f24145b20b554ff0cf4869d9eb5fc3f1cc328886fd1",
-   "bytes": 12588
+   "sha256": "64c3ef5aacd89959e12b0d9ee5381735d3997575f225989d1cd8a4dac08920f1",
+   "bytes": 14235
   },
   "atualizar.bat": {
    "sha256": "5bd54438e4ed4c879ee443cfd56bb8d0ac56fe709fec87b2c8f71b2af37680d5",
@@ -783,8 +783,8 @@
    "bytes": 29303
   },
   "consertar-arquivos.bat": {
-   "sha256": "c69c6c4e6cbbcbcddd9caae36f83ccabd3075701e4c9a0903696f07563619a94",
-   "bytes": 3941
+   "sha256": "d89a243efd275c75e2534b468290f09fcf6aa9bec3bbab397246bd26d32d6d80",
+   "bytes": 5033
   },
   "desfazer-limpeza.bat": {
    "sha256": "9fcd7ed22eb860b5f589c591ac54deb40a1a458d779bca41a64bd6d346fc8a54",
@@ -831,8 +831,8 @@
    "bytes": 45900
   },
   "docs/ARVORE.md": {
-   "sha256": "90ae58fb238d7ac62a51f290e90e8eb3b9fff3569033ff176bc109f8afca8e30",
-   "bytes": 213293
+   "sha256": "a0066e0d9496147c6d132c7d2dd894eb5a4c69a186530b9f6a7e86705b504f49",
+   "bytes": 213338
   },
   "docs/ATUALIZACAO.md": {
    "sha256": "89ea6bca324814835e2242dab1ca302b28812d4cb8399511c4d82aeb8b7e1b76",
@@ -1055,8 +1055,8 @@
    "bytes": 13847
   },
   "docs/TESTES.md": {
-   "sha256": "5c9ff0a0a6b6669881d88ebd4a14bdaae545d198f87430baf9a8d0b397e875e9",
-   "bytes": 80244
+   "sha256": "8705786b4e22ffe4dd39f730fc1cc806ed93863c6586115d41856b98634f3246",
+   "bytes": 81074
   },
   "docs/licenses/addyosmani-agent-skills.txt": {
    "sha256": "6f202f8bd568cd730dbb2b0d1f8e243bc74c2fa1f64dbce9b2c7ea08bd5c9fd7",
@@ -1323,8 +1323,8 @@
    "bytes": 78891
   },
   "server/atualizacao.py": {
-   "sha256": "66882bfdb54635ed1bbdd13d271a682d4ca205112f5d0c8b7fdb69d461fa77c8",
-   "bytes": 53335
+   "sha256": "aad87eaabd4e34d021cb8eaa7e6941e1d80216948861fa85e54b1d8e48ce7707",
+   "bytes": 55656
   },
   "server/backup.py": {
    "sha256": "9c429a7a103a2f285596ae4986bf1323518f9826180847b857e85dbd336d8bc0",
@@ -1779,8 +1779,8 @@
    "bytes": 70497
   },
   "server/tests/test_atualizacao.py": {
-   "sha256": "d5c9ea2fda4f5675412f3f977253b1ac551252b83e43684b0fd15e97347af324",
-   "bytes": 51340
+   "sha256": "620b7769174004b5ae3c5679c616afa980eaa433e4d2b5eb99ad2955379b47f5",
+   "bytes": 54826
   },
   "server/tests/test_atualizador.py": {
    "sha256": "1db49674fbfa5566bb2ec25728b5a2a69d15db2ef2ceb2d8003e94b498719b7d",
@@ -2899,7 +2899,7 @@
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "de71f773ea59d2088916e215bcf087d7f229c8c6f44b4c9606d56517055dd639",
+   "sha256": "903a21bbd8be54a1f31970ab50250de10aa8e2a7918fc152c2d8aaad0d887751",
    "bytes": 67
   }
  }

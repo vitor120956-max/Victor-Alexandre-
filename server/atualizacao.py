@@ -887,8 +887,27 @@ def desfazer(*, raiz: Path | None = None, projeto: Path | None = None) -> dict[s
         except OSError as exc:
             falharam.append({"caminho": relativo, "motivo": f"{type(exc).__name__}: {exc}"})
 
-    # A instalação volta a ser a de antes: o carimbo de "já apliquei" precisa sair,
-    # senão a próxima subida acha que está atualizada e não tenta de novo.
+    # A instalação volta a ser a de antes, e o carimbo de "já apliquei" tem de
+    # sair junto: `estado()` guarda `aplicada` em `atualizacao.json`, e se ele
+    # continuar apontando para a versão que acabei de desfazer a próxima subida
+    # acha que está tudo em dia e **nunca** tenta de novo — o JARVIS ficaria
+    # parado na versão velha sem ninguém entender por quê.
+    if restaurados:
+        try:
+            arquivo_estado = (Path(raiz) if raiz is not None else Path(dados_locais.raiz())) / "atualizacao.json"
+            if arquivo_estado.is_file():
+                salvo = json.loads(arquivo_estado.read_text(encoding="utf-8"))
+                salvo.pop("aplicada", None)
+                salvo.pop("aplicada_em", None)
+                salvo["disponivel"] = True
+                arquivo_estado.write_text(
+                    json.dumps(salvo, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+                )
+        except (OSError, ValueError):
+            # Não poder limpar o carimbo não invalida a volta: os arquivos já
+            # voltaram, que é o que faz o JARVIS subir de novo.
+            pass
+
     return {
         "desfeito": bool(restaurados),
         "backup": str(origem),
@@ -1058,6 +1077,35 @@ def auto_atualizar(
 
     aplicada = aplicar(versao=str(estagio.get("remota") or ""), raiz=raiz, projeto=raiz_projeto, confirmado=True)
     mexidos = list(aplicada.get("substituidos") or []) + list(aplicada.get("adicionados") or [])
+
+    # 0.99.4 — aplicado nao e o mesmo que inteiro. O dono levou
+    # `ImportError: cannot import name 'LeanError'` **depois** de aplicar: os
+    # arquivos vieram, mas um ficou de versao antiga e o JARVIS nao subiu. Aqui
+    # a conta fecha antes do start: se a arvore nao importa, volta o backup.
+    conferencia = conferir_arvore(raiz_projeto)
+    volta: dict[str, Any] | None = None
+    if mexidos and not conferencia.get("ok"):
+        volta = desfazer(raiz=raiz, projeto=raiz_projeto)
+        return {
+            "automatico": True,
+            "pulou": False,
+            "atualizou": False,
+            "desfeito": bool(volta.get("desfeito")),
+            "de": checagem.get("local"),
+            "para": checagem.get("local"),
+            "versao_nova": aplicada.get("versao"),
+            "arquivos": mexidos,
+            "conferencia": conferencia,
+            "motivo": conferencia.get("resumo"),
+            "resumo": (
+                f"A versao {aplicada.get('versao')} veio incompleta ({conferencia.get('resumo')}). "
+                + (
+                    f"Voltei {len(volta.get('restaurados') or [])} arquivo(s) e segue a {checagem.get('local')}."
+                    if volta.get("desfeito")
+                    else "Nao consegui voltar sozinho; rode consertar-arquivos.bat."
+                )
+            ),
+        }
     dependencias = any(caminho in _ARQUIVOS_DE_DEPENDENCIA for caminho in mexidos)
     return {
         "automatico": True,

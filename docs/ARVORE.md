@@ -3911,7 +3911,7 @@ substituir — e nada lia aquilo nunca. Backup que ninguém restaura não é bac
 - `iniciar.py`: depois de atualizar, confere. Árvore que não fecha → volta o
   backup sozinho, antes de a API tentar subir.
 
-Suíte: **4579 passed** (8 skipped, 6 falhas de ambiente do sandbox).
+Suíte: **4584 passed** (8 skipped, 6 falhas de ambiente do sandbox).
 
 ## 0.99.3 — o delta funcionou; o `reiniciar` não existia ainda
 

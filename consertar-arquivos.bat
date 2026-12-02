@@ -21,6 +21,27 @@ echo.
 echo   Conferindo os arquivos principais...
 echo.
 
+rem A arvore pode estar MISTURADA: todos os arquivos existem e tem tamanho,
+rem mas um e novo e o outro e velho. Foi assim que o JARVIS parou com
+rem "cannot import name LeanError". Um arquivo vazio o Windows mostra;
+rem um arquivo de 3 meses atras, nao. Quem sabe e o Python.
+set MISTURADA=
+if not exist ".venv\Scripts\python.exe" goto sem_python
+".venv\Scripts\python.exe" -c "import sys;sys.path.insert(0,'.');from server import atualizacao as a;r=a.conferir_arvore();print(r['resumo']);sys.exit(0 if r['ok'] else 1)" >nul 2>&1
+if errorlevel 1 set MISTURADA=1
+if defined MISTURADA (
+  echo     MISTURADA  a versao de um arquivo nao combina com a dos outros
+  echo     ^(e o que da "cannot import name ..." na hora de abrir^)
+  echo.
+  ".venv\Scripts\python.exe" -c "import sys;sys.path.insert(0,'.');from server import atualizacao as a;print('    '+a.conferir_arvore()['resumo'])"
+  echo.
+  set RUINS=1
+) else (
+  echo     ok       a versao dos arquivos combina entre si
+)
+:sem_python
+echo.
+
 set RUINS=
 for %%F in (iniciar-jarvis.bat atualizar.bat parar-jarvis.bat arrumar-pc.bat desfazer-limpeza.bat consertar-arquivos.bat iniciar.py package.json web-dist\index.html) do (
   if not exist "%%F" (
@@ -41,8 +62,9 @@ for %%F in (iniciar-jarvis.bat atualizar.bat parar-jarvis.bat arrumar-pc.bat des
 if not defined RUINS goto tudo_bem
 
 echo.
-echo   Ha arquivo faltando ou vazio. Vou baixar a versao atual do GitHub
-echo   e copiar SO os arquivos que faltam - nada seu e apagado.
+echo   Ha arquivo faltando, vazio ou de versao diferente das outras.
+echo   Vou baixar a versao atual do GitHub e copiar por cima - o que faltava
+echo   vem, o que estava velho e substituido. Nada seu e apagado.
 echo   Ficam intocados: .env, storage, .venv, node_modules e .git.
 echo.
 pause
