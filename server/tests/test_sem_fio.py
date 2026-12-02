@@ -613,3 +613,70 @@ def test_parear_recusa_a_porta_de_conexao_e_aponta_a_de_pareamento(monkeypatch):
     assert "conexão" in resposta["motivo"]
     assert resposta["endereco_de_pareamento"] == "192.168.15.22:33871"
     assert not [c for c in chamadas if "pair" in c], "não podia gastar um pareamento na porta errada"
+
+
+# ---------------- confirmação por ação e QR pelo chat (0.99.6)
+
+def test_qrcode_nao_exige_confirmacao_mas_conectar_exige():
+    """O dono clicou em "Gerar QR de pareamento" e recebeu
+    *"Confirme a gravação antes de executar esta skill"* — sem gravação em jogo
+    e sem QR. Gerar o desenho do código não muda nada no aparelho.
+    """
+    from server.skill_registry import CelularSemFioInput, SkillDefinition, precisa_confirmar
+
+    definicao = SkillDefinition(
+        "celular.sem-fio", "x", "x", "Celular", CelularSemFioInput, lambda a, b: {},
+        side_effects=True, requires_confirmation=True,
+        acoes_que_confirmam=("ligar", "conectar", "parear", "desconectar"),
+    )
+    for acao in ("qrcode", "listar", "explicar", "estado", "pareou", "descobrir", "reconectar"):
+        assert precisa_confirmar(definicao, {"acao": acao}) is False, acao
+    for acao in ("ligar", "conectar", "parear", "desconectar"):
+        assert precisa_confirmar(definicao, {"acao": acao}) is True, acao
+
+
+def test_skill_sem_lista_de_acoes_continua_confirmando_tudo():
+    """A regra nova não pode afrouxar quem já pedia confirmação sempre."""
+    from server.skill_registry import CelularSemFioInput, SkillDefinition, precisa_confirmar
+
+    definicao = SkillDefinition(
+        "x", "x", "x", "Celular", CelularSemFioInput, lambda a, b: {},
+        side_effects=True, requires_confirmation=True,
+    )
+    assert precisa_confirmar(definicao, {"acao": "qrcode"}) is True
+
+
+def test_acao_ausente_usa_o_padrao_do_formulario():
+    from server.skill_registry import CelularSemFioInput, SkillDefinition, precisa_confirmar
+
+    definicao = SkillDefinition(
+        "celular.sem-fio", "x", "x", "Celular", CelularSemFioInput, lambda a, b: {},
+        side_effects=True, requires_confirmation=True,
+        acoes_que_confirmam=("ligar", "conectar", "parear", "desconectar"),
+    )
+    # o padrão da skill é `estado`, que não grava
+    assert precisa_confirmar(definicao, {}) is False
+
+
+def test_pedir_o_qr_escolhe_a_acao_qrcode_e_nao_parear():
+    """"qr de pareamento" conjugava com `parear` e o agente tentava parear de
+    verdade — que exige código e serviço, e falha. O dono pedia o desenho.
+    """
+    import asyncio
+    import tempfile
+    from pathlib import Path
+
+    from server import agente_local, skill_registry
+
+    raiz = Path(tempfile.mkdtemp())
+    registro = skill_registry.build_registry(raiz)
+
+    async def consultar(frase: str) -> str:
+        resposta = await agente_local.atender(
+            frase, registry=registro, raiz=raiz, criar=False,
+            consultar_web=False, somente_skill=True,
+        )
+        return str((resposta.get("parametros") or {}).get("acao") or "")
+
+    for frase in ("gera o QR de pareamento", "qr de pareamento", "gera o qr do celular"):
+        assert asyncio.run(consultar(frase)) == "qrcode", frase

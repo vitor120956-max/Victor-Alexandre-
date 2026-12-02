@@ -59,7 +59,7 @@ from . import sistema as sistema_mod
 from . import tela_pc as tela_pc_mod
 from . import tokens
 from .sistema import SistemaError, token_host as sistema_token_host
-from .skill_registry import SkillError, SkillRegistry, build_registry
+from .skill_registry import SkillError, SkillRegistry, build_registry, precisa_confirmar
 from .workspace import MAX_DOCUMENT_BYTES, VISIBLE_EXTENSIONS, download_url, regular_file, safe_path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -647,7 +647,10 @@ def create_app(
             definition = skill_registry.get(skill_id)
         except SkillError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
-        if definition.requires_confirmation and not payload.dry_run and not payload.confirmed:
+        # 0.99.6 — a confirmação é da **ação**, não da skill. Ver
+        # `precisa_confirmar`: gerar o QR de pareamento não grava nada, e pedir
+        # confirmação ali deixava o dono sem QR nenhum.
+        if precisa_confirmar(definition, payload.parameters) and not payload.dry_run and not payload.confirmed:
             return {
                 "ok": False,
                 "error": {"code": "CONFIRMATION_REQUIRED", "message": "Confirme a gravação antes de executar esta skill."},

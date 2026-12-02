@@ -822,7 +822,13 @@ _SINONIMOS_DE_ACAO: dict[str, tuple[str, ...]] = {
     "desconectar": ("derruba", "derrubar", "desliga a conexao", "desliga o wifi", "tira do wifi"),
     "descobrir": ("acha", "achar", "encontra", "procurar de novo", "busca de novo"),
     "ligar": ("ativa", "ativar", "liga o modo", "coloca em rede", "poe em rede"),
-    "parear": ("pareamento", "codigo de pareamento", "emparelha", "emparelhar"),
+    # 0.99.6 — "qr de pareamento" casava com `parear`, e `parear` **pareia de
+    # verdade** (exige código e serviço). O dono digitava "gera o QR de
+    # pareamento" e o agente tentava parear sem QR nenhum. A ação que ele pediu
+    # é `qrcode`: desenhar o código para ele escanear.
+    "qrcode": ("qr", "qrcode", "qr code", "codigo qr", "gera o qr", "gerar o qr",
+               "mostra o qr", "qr de pareamento", "qr do pareamento", "codigo de pareamento"),
+    "parear": ("emparelha", "emparelhar", "parea", "parea com o codigo"),
     "conectar": ("conecta de novo", "reconecta", "reconectar"),
     "estado": ("como esta", "ta como", "situacao", "retrato"),
 }
@@ -843,6 +849,17 @@ def _escolher_enum(consulta: str, opcoes: list[Any], rotulos: list[Any] | None =
     # pedia `descobrir` e caía no padrão (`estado`) porque só a palavra exata
     # casava. Só na mesma raiz de verbo (-ar/-er/-ir) e só quando UMA opção casa;
     # empate continua sem escolha, em vez de sortear a ação.
+    # 0.99.6 — sinônimo **específico** vem antes da conjugação. "qr de
+    # pareamento" conjuga com `parear` e virava `parear` de verdade, que exige
+    # código e serviço: o dono pedia o desenho do código e recebia um erro.
+    # Quando a frase traz o termo próprio de uma ação (`qr`), é essa a ação.
+    normalizado_cru = f" {normalizar(limpo)} "
+    for opcao in opcoes:
+        for sinonimo in _SINONIMOS_DE_ACAO.get(str(opcao), ()):
+            if f" {normalizar(sinonimo)} " in normalizado_cru and normalizar(sinonimo) in (
+                "qr", "qrcode", "qr code", "codigo qr"
+            ):
+                return str(opcao)
     termos = normalizar(consulta).split()
     candidatas: list[str] = []
     for opcao in opcoes:

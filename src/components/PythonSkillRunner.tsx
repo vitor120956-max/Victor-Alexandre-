@@ -16,6 +16,24 @@ function initialParameters(skill: PythonSkill | null): Record<string, unknown> {
   }));
 }
 
+/**
+ * A ação escolhida grava algo?
+ *
+ * 0.99.6 — a confirmação era da skill inteira. Em `celular.sem-fio` isso
+ * pedia "confirme a gravação" para *gerar um QR*, que não grava nada: o dono
+ * clicou em "Gerar QR de pareamento" e recebeu
+ * *"Confirme a gravação antes de executar esta skill"*, sem QR nenhum.
+ * Quem grava (`ligar`, `conectar`, `parear`, `desconectar`) continua pedindo.
+ */
+function pedeConfirmacao(skill: PythonSkill | null, parameters: Record<string, unknown>): boolean {
+  if (!skill || !skill.requiresConfirmation) return false;
+  const lista = skill.acoesQueConfirmam ?? [];
+  if (!lista.length) return true;
+  const acao = String(parameters.acao ?? '').trim().toLowerCase()
+    || String(skill.inputSchema.properties.acao?.default ?? '').trim().toLowerCase();
+  return lista.includes(acao);
+}
+
 function resultText(execution: SkillExecution): string {
   if (!execution.result) return '';
   const result = execution.result;
@@ -177,9 +195,9 @@ export function PythonSkillRunner({
               .map(([name, property]) => renderField(name, property))}
             {Object.keys(skill.inputSchema.properties).length === 0 && <p className="form-note">Esta skill não precisa de parâmetros. A execução consultará o núcleo Python diretamente.</p>}
             {skill.dryRunSupported && <div className="setting-row dry-run-row"><div><strong>Modo de simulação</strong><p>Valida tudo e mostra o que seria feito, sem gravar alterações.</p></div><button type="button" className={`switch ${dryRun ? 'switch-on' : ''}`} role="switch" aria-checked={dryRun} onClick={() => { setDryRun((value) => !value); setExecution(null); }}><span /></button></div>}
-            {skill.requiresConfirmation && !dryRun && <label className="confirmation-box"><ShieldAlert size={18} /><span>Revise os parâmetros e confirme a gravação na área isolada do JARVIS.</span><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /></label>}
+            {pedeConfirmacao(skill, parameters) && !dryRun && <label className="confirmation-box"><ShieldAlert size={18} /><span>Revise os parâmetros e confirme a gravação na área isolada do JARVIS.</span><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /></label>}
             {requestError && <div className="execution-error">{requestError}</div>}
-            <div className="modal-actions"><button type="button" className="button button-ghost" onClick={onClose}>Fechar</button><button type="submit" className="button button-primary" disabled={running || (skill.requiresConfirmation && !dryRun && !confirmed)}><Play size={15} />{running ? 'Executando...' : dryRun ? 'Simular skill' : skill.requiresConfirmation ? 'Confirmar e executar' : 'Executar skill'}</button></div>
+            <div className="modal-actions"><button type="button" className="button button-ghost" onClick={onClose}>Fechar</button><button type="submit" className="button button-primary" disabled={running || (pedeConfirmacao(skill, parameters) && !dryRun && !confirmed)}><Play size={15} />{running ? 'Executando...' : dryRun ? 'Simular skill' : pedeConfirmacao(skill, parameters) ? 'Confirmar e executar' : 'Executar skill'}</button></div>
           </form>
           {execution && (
             <div className={execution.ok ? 'execution-result' : 'execution-result execution-refused'}>

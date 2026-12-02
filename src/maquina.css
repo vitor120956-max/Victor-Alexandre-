@@ -818,3 +818,163 @@
   padding-left: 10px;
   font-size: 0.92em;
 }
+
+/* ============================================================
+   0.99.6 — lista de aparelhos, como no Bluetooth do Windows
+   ============================================================
+   O dono pediu: "seria bom ele ter a interface igual à do Bluetooth com o
+   aparelho aparecendo para poder conectar". O QR exigia ir ao celular, ligar a
+   depuração e escanear; com a lista, o aparelho aparece e o clique conecta.
+   O QR não sai: vira o caminho de quando o celular não se anuncia. */
+
+.maquina-aparelhos-topo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 14px 0 10px;
+}
+
+.maquina-aparelhos-dica {
+  font-size: 0.85em;
+  color: var(--muted);
+}
+
+.maquina-aparelhos {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.maquina-aparelhos .aparelho {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface-raised);
+}
+
+/* Já conectado: sem botão, um selo. O que está pronto não precisa de ação. */
+.maquina-aparelhos .aparelho.pronto {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(52, 211, 153, 0.07);
+}
+
+.maquina-aparelhos .aparelho svg {
+  flex: 0 0 auto;
+  color: var(--text-soft);
+}
+
+.maquina-aparelhos .aparelho-texto {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.maquina-aparelhos .aparelho-texto strong {
+  font-size: 0.97em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.maquina-aparelhos .aparelho-texto small {
+  font-size: 0.82em;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.maquina-aparelhos .aparelho-conectar {
+  flex: 0 0 auto;
+}
+
+.maquina-aparelhos .aparelho-selo {
+  flex: 0 0 auto;
+  font-size: 0.78em;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: #34d399;
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+
+.maquina-aparelhos-vazio {
+  font-size: 0.9em;
+  color: var(--muted);
+  border-left: 3px solid var(--line-strong);
+  padding-left: 10px;
+  margin: 12px 0;
+}
+
+.maquina-vizinhos {
+  font-size: 0.9em;
+  border-left: 3px solid var(--aviso, #d97706);
+  padding-left: 10px;
+  margin: 12px 0;
+}
+
+.maquina-vizinhos ul {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.maquina-vizinhos li {
+  font-size: 0.88em;
+  color: var(--text-soft);
+}
+
+.maquina-vizinhos li em {
+  font-style: normal;
+  color: var(--muted);
+}
+
+.maquina-vizinhos li small {
+  color: var(--muted-2);
+}
+
+.maquina-aparelhos-resumo {
+  font-size: 0.85em;
+  color: var(--muted);
+  white-space: pre-line;
+  margin: 10px 0;
+}
+
+/* O QR fica recolhido: quem já tem o aparelho na lista nunca precisa dele. */
+.maquina-qr-caixa {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+
+.maquina-qr-caixa > summary {
+  cursor: pointer;
+  color: var(--text-soft);
+  font-size: 0.92em;
+  padding: 4px 0;
+}
+
+.maquina-qr-caixa > summary:hover {
+  color: var(--text);
+}
+
+/* O clique em "Conectar" muda o `adbd` do aparelho (é `acoes_que_confirmam` no
+   servidor). O botão avisa, em vez de gravar escondido. */
+.maquina-aparelhos-aviso {
+  font-size: 0.84em;
+  color: var(--muted);
+  margin: 6px 0 0;
+}

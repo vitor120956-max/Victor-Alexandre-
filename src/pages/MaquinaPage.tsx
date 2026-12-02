@@ -189,12 +189,85 @@ const mb = (valor: unknown) => {
   return n >= 1024 ? `${(n / 1024).toFixed(1)} GB` : `${Math.round(n)} MB`;
 };
 
+type Aparelho = {
+  serial: string;
+  nome?: string;
+  estado?: string;
+  por?: string;
+  pronto?: boolean;
+};
+
+type Vizinho = {
+  ip?: string;
+  nome?: string;
+  mac?: string;
+  fabricante?: string;
+};
+
 export function MaquinaPage() {
   const { backendOnline, executeSkill, pushToast, hostToken } = useApp();
   const [painel, setPainel] = useState<'processos' | 'pendrive' | 'limpeza' | 'celular'>('processos');
   // 0.98.2 — o QR de pareamento vive aqui, e não no chat, por um motivo prático:
   // o chat mostra texto, e um QR dentro de um bloco de texto não é escaneável.
+  // 0.99.6 — a lista de aparelhos, como no Bluetooth do Windows: o aparelho
+  // aparece, você clica e conecta. O QR continua, mas é o caminho de quando o
+  // celular **não** se anuncia — com a lista, o caso comum é um clique.
+  const [aparelhos, setAparelhos] = useState<Aparelho[]>([]);
+  const [vizinhos, setVizinhos] = useState<Vizinho[]>([]);
+  const [listaBusy, setListaBusy] = useState(false);
+  const [listaErro, setListaErro] = useState('');
+  const [listaResumo, setListaResumo] = useState('');
+  const [conectando, setConectando] = useState('');
   const [qr, setQr] = useState<{ imagem: string; passos: string; aviso: string; texto: string } | null>(null);
+
+  // Quem o `adb` alcança e quem está no roteador. Uma varredura de mDNS leva
+  // alguns segundos, por isso o botão próprio em vez de carregar junto da tela.
+  const procurarAparelhos = useCallback((silencioso = false) => {
+    if (!silencioso) setListaBusy(true);
+    setListaErro('');
+    void executeSkill('celular.sem-fio', { acao: 'listar' })
+      .then((resposta) => {
+        if (!resposta.ok) {
+          setListaErro(resposta.error?.message ?? 'Não consegui listar os aparelhos.');
+          return;
+        }
+        const dados = (resposta.result ?? {}) as Record<string, unknown>;
+        setAparelhos(Array.isArray(dados.conectados) ? (dados.conectados as Aparelho[]) : []);
+        setVizinhos(Array.isArray(dados.na_rede) ? (dados.na_rede as Vizinho[]) : []);
+        setListaResumo(String(dados.resumo ?? ''));
+      })
+      .catch((erro: unknown) => setListaErro(erro instanceof Error ? erro.message : 'Falha ao listar.'))
+      .finally(() => setListaBusy(false));
+  }, [executeSkill]);
+
+  // O clique no aparelho: é o `conectar` com o `serial` que o próprio `adb`
+  // anunciou. Ninguém digita IP, e o endereço vem de quem sabe qual é.
+  const conectarAparelho = useCallback((serial: string) => {
+    setConectando(serial);
+    setListaErro('');
+    void executeSkill('celular.sem-fio', { acao: 'conectar', endereco: serial, confirmado: true })
+      .then((resposta) => {
+        if (!resposta.ok) {
+          setListaErro(resposta.error?.message ?? 'Não consegui conectar.');
+          return;
+        }
+        const dados = (resposta.result ?? {}) as Record<string, unknown>;
+        pushToast(
+          'Celular conectado',
+          String(dados.resumo ?? `${serial} conectado. Você já pode espelhar a tela.`),
+          'success',
+        );
+        procurarAparelhos();
+      })
+      .catch((erro: unknown) => setListaErro(erro instanceof Error ? erro.message : 'Falha ao conectar.'))
+      .finally(() => setConectando(''));
+  }, [executeSkill, procurarAparelhos, pushToast]);
+
+  // Abrir a aba e não ver nada é indistinguível de estar quebrado. Busca
+  // sozinha ao entrar — a varredura é de leitura e não muda nada no aparelho.
+  useEffect(() => {
+    if (painel === 'celular' && backendOnline) procurarAparelhos(true);
+  }, [painel, backendOnline, procurarAparelhos]);
   const [qrErro, setQrErro] = useState('');
   const [qrBusy, setQrBusy] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -891,8 +964,94 @@ export function MaquinaPage() {
 
       {painel === 'celular' && (
         <section className="panel maquina-celular">
-          <header><Smartphone size={16} /> <h2>Parear o celular por QR</h2></header>
+          <header><Smartphone size={16} /> <h2>Celular</h2></header>
           <p>
+            Ligue a <strong>Depuração sem fio</strong> no celular e ele aparece abaixo. Clique em conectar —
+            sem digitar IP, sem código. Se ele não aparecer, o QR continua ali embaixo.
+          </p>
+          <div className="maquina-aparelhos-topo">
+            <button className="button" disabled={listaBusy || !backendOnline} onClick={() => procurarAparelhos()}>
+              <RefreshCw size={16} /> {listaBusy ? 'Procurando…' : 'Procurar aparelhos'}
+            </button>
+            {listaBusy && <span className="maquina-aparelhos-dica">varrendo a rede (alguns segundos)…</span>}
+          </div>
+          {listaErro && (
+            <p className="maquina-alerta maquina-alerta-erro"><AlertTriangle size={16} /> {listaErro}</p>
+          )}
+
+          {!!aparelhos.length && (
+            <p className="maquina-aparelhos-aviso">
+              Conectar muda o modo de depuração do aparelho — por isso continua pedindo confirmação.
+              Procurar a lista não muda nada.
+            </p>
+          )}
+          {!!aparelhos.length && (
+            <ul className="maquina-aparelhos">
+              {aparelhos.map((aparelho) => {
+                const nome = (aparelho.nome || '').trim();
+                const rotulo = nome && nome !== aparelho.serial ? nome : aparelho.serial;
+                const por = aparelho.por === 'cabo' ? 'cabo' : 'Wi-Fi';
+                const pronto = Boolean(aparelho.pronto);
+                return (
+                  <li key={aparelho.serial} className={pronto ? 'aparelho pronto' : 'aparelho'}>
+                    <Smartphone size={18} />
+                    <div className="aparelho-texto">
+                      <strong>{rotulo}</strong>
+                      <small>
+                        {aparelho.serial} · {por}
+                        {pronto ? '' : ` · ${aparelho.estado || 'não conectado'}`}
+                      </small>
+                    </div>
+                    {pronto ? (
+                      <span className="aparelho-selo">conectado</span>
+                    ) : (
+                      <button
+                        className="button button-primary aparelho-conectar"
+                        disabled={conectando === aparelho.serial}
+                        onClick={() => conectarAparelho(aparelho.serial)}
+                      >
+                        {conectando === aparelho.serial ? 'Conectando…' : 'Conectar'}
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {!listaBusy && !aparelhos.length && !vizinhos.length && (
+            <p className="maquina-aparelhos-vazio">
+              Nenhum aparelho encontrado. Confira no celular: <strong>Depuração sem fio</strong> ligada, no
+              mesmo Wi-Fi deste PC (rede de visitante isola os aparelhos).
+            </p>
+          )}
+
+          {!aparelhos.length && !!vizinhos.length && (
+            <div className="maquina-vizinhos">
+              <p>
+                Nenhum aparelho de <strong>adb</strong> apareceu, mas a rede está funcionando — vi{' '}
+                {vizinhos.length} aparelho(s) no roteador. Se o seu celular está na lista abaixo, o que falta
+                é a Depuração sem fio se anunciar: ligue e desligue ela no aparelho.
+              </p>
+              <ul>
+                {vizinhos.slice(0, 8).map((host) => (
+                  <li key={String(host.ip ?? host.mac ?? Math.random())}>
+                    <span>{host.ip}</span>
+                    {host.nome && host.nome !== host.ip ? <em> {host.nome}</em> : null}
+                    {host.fabricante ? <small> [{host.fabricante}]</small> : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {listaResumo && !!aparelhos.length && (
+            <p className="maquina-aparelhos-resumo">{listaResumo}</p>
+          )}
+
+          <details className="maquina-qr-caixa">
+            <summary>O celular não aparece na lista — parear por QR</summary>
+            <p>
             O QR abre o pareamento sem digitar IP nem código. Ele é gerado aqui e mostrado <strong>nesta
             tela</strong>: escaneie com o celular, não com o mesmo aparelho em que o JARVIS está aberto.
           </p>
@@ -953,6 +1112,7 @@ export function MaquinaPage() {
               </div>
             </div>
           )}
+          </details>
         </section>
       )}
     </div>

@@ -67,6 +67,8 @@ export interface PythonSkill {
   sideEffects: boolean;
   dryRunSupported: boolean;
   requiresConfirmation: boolean;
+  /** Ações que de fato gravam; vazio = a skill inteira pede confirmação. */
+  acoesQueConfirmam?: string[];
   /** Limite do servidor em segundos — é o número que a bolha do chat mostra. */
   timeoutSeconds?: number;
 }

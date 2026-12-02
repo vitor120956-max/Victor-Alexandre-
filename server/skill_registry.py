@@ -3059,6 +3059,15 @@ class SkillDefinition:
     side_effects: bool = False
     dry_run_supported: bool = False
     requires_confirmation: bool = False
+    # 0.99.6 — confirmação **por ação**, quando a skill faz coisas de peso
+    # diferente. `celular.sem-fio` tem 11 ações: `qrcode`, `listar` e `explicar`
+    # só leem e não mudam nada no aparelho; `ligar`, `conectar` e `parear`
+    # mexem no `adbd`. Marcar a skill inteira como "confirme a gravação" fez o
+    # dono clicar em "Gerar QR de pareamento" e receber
+    # *"Confirme a gravação antes de executar esta skill"* — sem gravação
+    # nenhuma em jogo, e sem QR. Com esta lista, quem lê não pede confirmação;
+    # quem muda continua pedindo.
+    acoes_que_confirmam: tuple[str, ...] = ()
     timeout_seconds: int = 8
     # Palavras que o agente local trata como **fortes** na hora de escolher a
     # skill. Sem isto, “escreve oi no bloco de notas” empatava com uma skill de
@@ -3079,9 +3088,33 @@ class SkillDefinition:
             "sideEffects": self.side_effects,
             "dryRunSupported": self.dry_run_supported,
             "requiresConfirmation": self.requires_confirmation,
+            "acoesQueConfirmam": list(self.acoes_que_confirmam),
             "timeoutSeconds": self.timeout_seconds,
             "runtime": "python",
         }
+
+
+def precisa_confirmar(definition: "SkillDefinition", parametros: dict[str, Any]) -> bool:
+    """Esta execução precisa de confirmação explícita?
+
+    Duas coisas diferentes, de propósito:
+
+    - `requires_confirmation=True` sem lista: a skill inteira grava.
+    - `acoes_que_confirmam`: só aquelas ações gravam. Gerar o QR de pareamento
+      desenha uma imagem e mais nada — exigir confirmação ali só impede o
+      dono de chegar ao que ele pediu.
+    """
+    if not definition.requires_confirmation:
+        return False
+    if not definition.acoes_que_confirmam:
+        return True
+    acao = str(parametros.get("acao") or "").strip().lower()
+    if not acao:
+        # Sem ação explícita, quem manda é o padrão do formulário.
+        campo = definition.input_model.model_fields.get("acao")
+        padrao = getattr(campo, "default", "") if campo is not None else ""
+        acao = str(padrao or "").strip().lower()
+    return acao in definition.acoes_que_confirmam
 
 
 _STOPWORDS = {
@@ -6813,7 +6846,7 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         SkillDefinition("celular.eventos", "O que passou na USB (histórico do Windows)", "Lê o log de eventos do Windows (canal System, sem precisar de administrador) e mostra o que o sistema registrou de USB/PnP nos últimos minutos — inclusive um aparelho que apareceu por menos de um segundo, que a vigia de 2 s pode não pegar. Diz se algum evento cita Samsung, VID_04E8 ou Android, e o que isso significa: com mau contato no conector, o aparelho pisca e some.", "Celular", CelularEventosInput, celular_eventos_handler, timeout_seconds=60),
         SkillDefinition("celular.rede", "Dispositivos na rede local (quem está no Wi-Fi)", "Se o aparelho está conectado no Wi-Fi de casa, responde se dá para entrar nele e acessar pela rede sem cabo: varre a rede local (só leitura) e mostra o IP, o MAC, o nome e as portas abertas de cada dispositivo, marcando o que tem prefixo Samsung e o que tem a 5555 do adb sem fio. Diz sem rodeio que o Wi-Fi não substitui o cabo — o Android não abre porta nenhuma sem Depuração USB já ligada (ou sem `adb tcpip 5555` feito antes pelo cabo) — e que derrubar o Wi-Fi para o aparelho reconectar, ou cair a rede e voltar, não dá acesso a ele.", "Celular", EmptyInput, celular_rede_handler, timeout_seconds=60,
                         keywords=("aparelhos conectados", "dispositivos conectados", "tao conectados")),
-        SkillDefinition("celular.sem-fio", "Depuração por Wi-Fi (sem cabo)", "Faz o `adb` falar com o celular por Wi-Fi, das duas formas que existem: **`adb tcpip 5555`** (precisa do cabo uma vez; cai quando o aparelho reinicia) e **Depuração sem fio do Android 11+** (pareamento com código de seis dígitos, sem cabo em momento nenhum). Ações: `listar` (quem está na rede e quem o adb alcança, com o `serial` pronto para escolher), `estado` (retrato de quem está por cabo e por rede), `ligar`, `parear`, `conectar`, `desconectar`, `explicar`. Na Depuração por Wi-Fi o Android **sorteia a porta** e a anuncia por mDNS: varrer a 5555 não acha o aparelho, o anúncio acha. Não adivinha IP nem porta: os valores vêm do anúncio do aparelho ou da tela do celular, e chutar significa conectar no aparelho errado da casa. Ligar o modo rede exige `confirmado: true` — muda o `adbd` do aparelho.", "Celular", CelularSemFioInput, celular_sem_fio_handler, side_effects=True, requires_confirmation=True, timeout_seconds=90, keywords=("wifi", "wi-fi", "sem fio", "sem cabo", "depuracao sem fio", "tcpip", "parear", "conectar por rede",
+        SkillDefinition("celular.sem-fio", "Depuração por Wi-Fi (sem cabo)", "Faz o `adb` falar com o celular por Wi-Fi, das duas formas que existem: **`adb tcpip 5555`** (precisa do cabo uma vez; cai quando o aparelho reinicia) e **Depuração sem fio do Android 11+** (pareamento com código de seis dígitos, sem cabo em momento nenhum). Ações: `listar` (quem está na rede e quem o adb alcança, com o `serial` pronto para escolher), `estado` (retrato de quem está por cabo e por rede), `ligar`, `parear`, `conectar`, `desconectar`, `explicar`. Na Depuração por Wi-Fi o Android **sorteia a porta** e a anuncia por mDNS: varrer a 5555 não acha o aparelho, o anúncio acha. Não adivinha IP nem porta: os valores vêm do anúncio do aparelho ou da tela do celular, e chutar significa conectar no aparelho errado da casa. Ligar o modo rede exige `confirmado: true` — muda o `adbd` do aparelho.", "Celular", CelularSemFioInput, celular_sem_fio_handler, side_effects=True, requires_confirmation=True, timeout_seconds=90, acoes_que_confirmam=("ligar", "conectar", "parear", "desconectar"), keywords=("wifi", "wi-fi", "sem fio", "sem cabo", "depuracao sem fio", "tcpip", "parear", "conectar por rede",
                       "qr code", "qrcode", "qr de pareamento", "gera o qr", "escanear o qr", "leu o qr",
                       "pareou", "escaneou", "escanei o qr", "ja escaneei", "parea com o codigo",
                       "listar aparelhos", "quem esta na rede", "lista os celulares",

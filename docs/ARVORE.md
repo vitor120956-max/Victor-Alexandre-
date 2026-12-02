@@ -3879,6 +3879,34 @@ senha, extrato e conversa. **401** sem token, e um teste prova as duas metades
 (sem token e com token), porque o 404 de rota inexistente "passava" sem provar
 nada.
 
+## 0.99.6 — a tela do celular: QR que não saía e lista que não existia
+
+Duas queixas na mesma tela, e a primeira explica a segunda.
+
+**"nao gerou nenhum qr code".** A aba mostrava, em vermelho, *"Confirme a
+gravação antes de executar esta skill"*. `celular.sem-fio` é uma skill só com 11
+ações, e estava marcada `requires_confirmation=True` inteira. Gerar QR não grava
+nada — mas o botão pedia confirmação de uma gravação que não existe, e o QR
+nunca aparecia. Agora a skill declara `acoes_que_confirmam`: `ligar`,
+`conectar`, `parear` e `desconectar` pedem; `qrcode`, `listar` e `explicar`
+passam direto. A tela e o servidor usam a mesma regra (`precisa_confirmar`).
+
+**"igual à do bluetooth".** O QR era o único caminho, e ele exige ir ao celular
+e escanear. A aba agora lista os aparelhos como o Bluetooth do Windows: procurar,
+o aparelho aparece com nome e `serial`, e o botão **Conectar** fecha — sem IP e
+sem código. O QR continua, recolhido em "o celular não aparece na lista", porque
+é exatamente para isso que ele serve.
+
+**Um terceiro, achado no caminho.** Pedir o QR *pelo chat* também falhava:
+"qr de pareamento" conjugava com `parear`, e o agente tentava parear de verdade —
+que exige código e serviço. Sinônimo específico de QR agora vem antes da
+conjugação, porque "qrcode" é o que a frase pede.
+
+Medido no servidor vivo: `qrcode` devolve 200 e um PNG de 921 bytes que é lido
+como QR; `conectar` sem confirmação devolve `CONFIRMATION_REQUIRED`.
+
+Suíte: **4590 passed** (8 skipped, 6 falhas de ambiente).
+
 ## 0.99.5 — a lista que não chegou (e a que não existia)
 
 O dono rodou "listar aparelhos" e recebeu:
