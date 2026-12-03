@@ -252,7 +252,7 @@ export function MaquinaPage() {
     setConectando(serial);
     setListaErro('');
     // O `confirmed` vai no **terceiro argumento**, não dentro dos parâmetros.
-    // 0.99.10 — estava dentro do objeto de parâmetros, o servidor nunca o lia, e
+    // 0.99.11 — estava dentro do objeto de parâmetros, o servidor nunca o lia, e
     // toda conexão era recusada com "Confirme a gravação antes de executar esta
     // skill": o dono clicava em Conectar e nada acontecia, duas versões seguidas.
     void executeSkill('celular.sem-fio', { acao: 'conectar', endereco: serial }, { confirmed: true })
@@ -282,6 +282,23 @@ export function MaquinaPage() {
       .catch((erro: unknown) => setListaErro(erro instanceof Error ? erro.message : 'Falha ao conectar.'))
       .finally(() => setConectando(''));
   }, [executeSkill, procurarAparelhos, pushToast]);
+
+  const abrirNoCelular = useCallback(() => {
+    setTunelBusy(true);
+    void executeSkill('celular.sem-fio', { acao: 'chamar_pelo_celular' })
+      .then((resposta) => {
+        if (!resposta.ok) {
+          setTunel({ ok: false, motivo: resposta.error?.message ?? 'Não consegui ligar o túnel.' });
+          return;
+        }
+        setTunel((resposta.result ?? {}) as typeof tunel);
+        pushToast('Túnel do celular verificado.', 'success');
+      })
+      .catch((erro: unknown) =>
+        setTunel({ ok: false, motivo: erro instanceof Error ? erro.message : 'Falha ao ligar o túnel.' }),
+      )
+      .finally(() => setTunelBusy(false));
+  }, [executeSkill, pushToast]);
 
   // A conexão também é perguntada: quem cai é o `adbd` do celular, não o JARVIS.
   useEffect(() => {
@@ -341,11 +358,15 @@ export function MaquinaPage() {
   }, [painel, backendOnline, procurarAparelhos]);
   const [qrErro, setQrErro] = useState('');
   const [qrBusy, setQrBusy] = useState(false);
-  // 0.99.10 — o andamento do pareamento, perguntado ao servidor. Antes a tela
+  // 0.99.11 — o andamento do pareamento, perguntado ao servidor. Antes a tela
   // gerava o QR e ficava esperando o dono dizer "pareou", enquanto o celular
   // ficava em "Pareando dispositivo…" e ninguém procurava nada.
-  // 0.99.10 — a conexão sem fio cai quando a tela do celular apaga. O servidor
+  // 0.99.11 — a conexão sem fio cai quando a tela do celular apaga. O servidor
   // religa sozinho; a tela só conta isso, para o dono não achar que quebrou.
+  // 0.99.11 — o túnel que faz o celular abrir o JARVIS em `localhost` e o
+  // microfone funcionar (contexto seguro sem certificado).
+  const [tunel, setTunel] = useState<{ ok?: boolean; url?: string; resumo?: string; motivo?: string; o_que_fazer?: string; passos?: string[] } | null>(null);
+  const [tunelBusy, setTunelBusy] = useState(false);
   const [conexao, setConexao] = useState<{ estado?: string; serial?: string; quando?: string } | null>(null);
   const [pareando, setPareando] = useState<{ pendente?: boolean; estado?: string; segundos_restantes?: number; venceu?: boolean; motivo?: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1052,7 +1073,40 @@ export function MaquinaPage() {
               <RefreshCw size={16} /> {listaBusy ? 'Procurando…' : 'Procurar aparelhos'}
             </button>
             {listaBusy && <span className="maquina-aparelhos-dica">varrendo a rede (alguns segundos)…</span>}
+            {!!aparelhos.length && (
+              <button className="button" disabled={tunelBusy || !backendOnline} onClick={abrirNoCelular}>
+                <Smartphone size={16} /> {tunelBusy ? 'Abrindo…' : 'Abrir no celular (com voz)'}
+              </button>
+            )}
           </div>
+
+          {!!tunel && (
+            <div className={tunel.ok ? 'maquina-tunel' : 'maquina-alerta'}>
+              {tunel.ok ? (
+                <>
+                  <p>
+                    <CheckCircle2 size={16} /> <strong>Abra no celular:</strong>{' '}
+                    <code>{tunel.url}</code>
+                  </p>
+                  <p className="maquina-tunel-dica">
+                    Por esse endereço o <strong>microfone funciona</strong> — o navegador trata
+                    `localhost` como seguro, sem precisar de certificado. O tráfego vai pelo `adb`,
+                    então nada fica aberto no roteador.
+                  </p>
+                  {!!tunel.passos?.length && (
+                    <ol className="maquina-tunel-passos">
+                      {tunel.passos.map((passo) => <li key={passo}>{passo}</li>)}
+                    </ol>
+                  )}
+                </>
+              ) : (
+                <p>
+                  <AlertTriangle size={16} /> {tunel.motivo}
+                  {tunel.o_que_fazer ? <> {tunel.o_que_fazer}</> : null}
+                </p>
+              )}
+            </div>
+          )}
           {listaErro && (
             <p className="maquina-alerta maquina-alerta-erro"><AlertTriangle size={16} /> {listaErro}</p>
           )}

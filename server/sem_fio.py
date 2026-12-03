@@ -1463,12 +1463,27 @@ def religar_se_preciso(
         if descoberto.get("ok"):
             serial = str(descoberto.get("serial") or "")
             _marcar_conexao("reconectado", serial)
-            return {
+            # 0.99.11 — o túnel do celular morre junto com a conexão. Se o dono
+            # estava falando com o JARVIS pelo aparelho, o endereço `localhost`
+            # dele parou de funcionar no mesmo instante. Refazer aqui é o que
+            # transforma "religou a conexão" em "voltou a dar para usar".
+            tunel = {}
+            try:
+                tunel = tunel_para_o_celular(rodar=rodar)
+            except Exception:  # noqa: BLE001 - túnel é bônus, não pode impedir a conexão
+                tunel = {}
+            resposta = {
                 "estado": "reconectado",
                 "serial": serial,
                 "tentativas": tentativa + 1,
                 "resumo": "A conexão tinha caído; eu reliaguei sozinho.",
             }
+            if tunel.get("ok"):
+                resposta["tunel"] = {"url": tunel.get("url"), "refeito": True}
+                resposta["resumo"] += (
+                    f" O túnel do celular também foi refeito: {tunel.get('url')} continua abrindo."
+                )
+            return resposta
         if tentativa < TENTATIVAS_DE_RELIGAR - 1:
             time.sleep(2)
 
@@ -1516,3 +1531,194 @@ def _garantir_vigia_de_conexao() -> bool:
         )
         _VIGIA_DE_CONEXAO.start()
         return True
+
+
+# ---------------------------------------------------------------------------
+# O túnel que faz o celular tratar o JARVIS como "localhost" (0.99.11)
+# ---------------------------------------------------------------------------
+#
+# Pedido do dono: "bora chamar o JARVIS pelo celular". O chat já responde a
+# qualquer aparelho da casa (o `_mesma_origem` aceita; o token só é exigido para
+# gravar/instalar). O bloqueio real é **a voz**, e ele é do navegador, não nosso:
+#
+#   Em `http://192.168.15.8:8000` o Chrome entrega `navigator.mediaDevices`
+#   como `undefined` — sem "permissão negada", sem diálogo, sem nada. Contexto
+#   inseguro. O microfone só existe em HTTPS ou em `localhost`.
+#
+# A saída não exige certificado nem comprar nada: `adb reverse` faz o
+# `localhost` **do celular** apontar para a porta do PC. O Chrome do aparelho lê
+# `http://localhost:8000`, considera contexto seguro (a especificação trata
+# localhost como seguro) e libera o microfone. O tráfego passa pelo `adb`, que
+# já está pareado — nada de porta aberta no roteador.
+#
+# Sem isto o dono teria três caminhos ruins: comprar certificado, configurar
+# Tailscale, ou descobrir no meio do teste que o botão de voz não faz nada.
+
+# A porta que o JARVIS usa. É a mesma que o `iniciar.py` sobe.
+PORTA_DO_JARVIS = 8000
+
+
+def _executar(rodar: Callable[[list[str]], tuple[int, str, str]] | None, argumentos: list[str]):
+    """Roda uma linha do `adb` — de verdade ou pelo executor de mentira."""
+    if rodar is not None:
+        return rodar(argumentos)
+    return anatomia._rodar(argumentos)  # noqa: SLF001
+
+
+def _valores_do_reverse(saida: str) -> dict[str, str]:
+    """Lê o `adb reverse --list`: `host-15 tcp:8000 tcp:8000` → mapa."""
+    mapa: dict[str, str] = {}
+    for linha in (saida or "").splitlines():
+        limpo = linha.strip()
+        if not limpo or "list" in limpo.lower():
+            continue
+        # Formato: "<serial> tcp:<device_port> tcp:<host_port>"
+        pedacos = limpo.split()
+        portas = [p for p in pedacos if p.startswith("tcp:")]
+        if len(portas) >= 2:
+            mapa[portas[0]] = portas[1]
+    return mapa
+
+
+def tunel_para_o_celular(
+    *,
+    rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
+    porta: int = PORTA_DO_JARVIS,
+) -> dict[str, Any]:
+    """Liga o `adb reverse` — o celular passa a alcançar o JARVIS em `localhost`.
+
+    Devolve o endereço para digitar no aparelho e, quando não dá, o motivo em
+    uma frase que aponta o próximo passo (não "tente de novo").
+    """
+    try:
+        adb = anatomia._adb()  # noqa: SLF001
+    except Exception as exc:  # noqa: BLE001 - sem adb não há túnel
+        return {
+            "ok": False,
+            "motivo": f"O `adb` não está disponível ({exc}).",
+            "o_que_fazer": "Instale as ferramentas de plataforma do Android e tente de novo.",
+        }
+
+    # Só faz sentido com aparelho conectado: o túnel mora na conexão dele.
+    atuais = aparelhos_conectados(rodar=rodar)
+    prontos = [a for a in atuais if a.get("estado") == "device"]
+    if not prontos:
+        return {
+            "ok": False,
+            "motivo": (
+                "Nenhum celular conectado ao `adb` agora. O túnel vive na conexão — "
+                "sem ela, `adb reverse` não tem onde existir."
+            ),
+            "o_que_fazer": "Conecte o celular primeiro (Conectar, ou o QR) e rode de novo.",
+            "aparelhos": atuais,
+        }
+    serial = str(prontos[0].get("serial") or "").strip()
+
+    argumentos = [adb]
+    if serial:
+        argumentos += ["-s", serial]
+    argumentos += ["reverse", f"tcp:{porta}", f"tcp:{porta}"]
+    codigo, saida, erro = _executar(rodar, argumentos)
+
+    url = f"http://localhost:{porta}"
+    if codigo != 0:
+        return {
+            "ok": False,
+            "serial": serial,
+            "motivo": (
+                f"O `adb` recusou o túnel: {(erro or saida or '').strip()[:160] or 'sem mensagem'}"
+            ),
+            "o_que_fazer": (
+                "Confira se o aparelho continua em `device` (tela acesa, Depuração sem fio "
+                "ativa). O túnel cai quando a conexão cai."
+            ),
+        }
+
+    # Confirma que o mapeamento existe de fato: `adb reverse` pode responder 0
+    # e não registrar nada (acontece com `adbd` velho).
+    conferir = [adb] + (["-s", serial] if serial else []) + ["reverse", "--list"]
+    _c2, lista, _e2 = _executar(rodar, conferir)
+    mapa = _valores_do_reverse(lista)
+    if mapa and f"tcp:{porta}" not in mapa:
+        return {
+            "ok": False,
+            "serial": serial,
+            "motivo": "O `adb` disse ok, mas o mapeamento não apareceu na lista.",
+            "o_que_fazer": "Rode de novo; se persistir, atualize as ferramentas de plataforma.",
+        }
+
+    return {
+        "ok": True,
+        "serial": serial,
+        "url": url,
+        "porta": porta,
+        "mapeamento": mapa,
+        "resumo": (
+            f"Túnel ligado. No celular, abra {url} — o navegador trata `localhost` como "
+            "contexto seguro, então **o microfone funciona** sem HTTPS nem certificado, "
+            "e o tráfego passa pelo próprio `adb` (nada aberto no roteador)."
+        ),
+        "aviso": (
+            "O túnel morre quando a conexão cai (inclusive quando a tela apaga). "
+            "A vigia da conexão religa o aparelho, mas o túnel precisa ser refeito: "
+            "rode isto de novo — ou peça \"chamar o jarvis pelo celular\"."
+        ),
+    }
+
+
+def microfone_no_celular(
+    *,
+    rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
+    porta: int = PORTA_DO_JARVIS,
+) -> dict[str, Any]:
+    """Responde a pergunta do dono: *como falo com o JARVIS pelo celular?*
+
+    Duas coisas diferentes, e confundi-las custa uma tarde:
+
+    - **Digitar** no celular: já funciona por `http://IP_DO_PC:8000` (o chat não
+      pede token; só gravar/instalar pede).
+    - **Falar** (microfone): só em contexto seguro. O caminho curto é o túnel.
+    """
+    tunel = tunel_para_o_celular(rodar=rodar, porta=porta)
+    if tunel.get("ok"):
+        return {
+            "ok": True,
+            "modo": "tunel",
+            "url": tunel["url"],
+            "microfone": True,
+            "resumo": tunel["resumo"],
+            "aviso": tunel["aviso"],
+            "passos": [
+                f"No PC: túnel ligado (porta {porta}).",
+                f"No celular: abra {tunel['url']} no Chrome.",
+                "Aceite o microfone quando o navegador pedir — e adicione à tela inicial.",
+                "Se a conexão cair, peça de novo: \"chamar o jarvis pelo celular\".",
+            ],
+        }
+
+    try:
+        from . import acesso_celular  # noqa: PLC0415
+
+        ip = acesso_celular.ip_da_maquina()
+    except Exception:  # noqa: BLE001
+        ip = ""
+    return {
+        "ok": False,
+        "modo": "rede",
+        "url": f"http://{ip}:{porta}" if ip else "",
+        "microfone": False,
+        "resumo": (
+            "Sem túnel, o celular alcança o JARVIS pelo endereço de rede e você pode "
+            "**digitar** normalmente. Só o microfone não funciona: em `http://` numa rede "
+            "o Chrome não entrega o microfone, e não é permissão — `navigator.mediaDevices` "
+            "vem `undefined`."
+        ),
+        "motivo": tunel.get("motivo"),
+        "o_que_fazer": tunel.get("o_que_fazer") or "Conecte o celular e rode de novo.",
+        "alternativa_sem_adb": (
+            "Se não quiser depender do `adb`, no Chrome do celular abra "
+            "`chrome://flags/#unsafely-treat-insecure-origin-as-secure`, adicione o "
+            f"endereço `{f'http://{ip}:{porta}' if ip else 'http://IP_DO_PC:8000'}` e reinicie "
+            "o navegador. É gambiarra e o Chrome avisa isso; o túnel é o caminho limpo."
+        ),
+    }

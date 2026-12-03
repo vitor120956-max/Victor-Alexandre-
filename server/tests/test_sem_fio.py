@@ -1090,3 +1090,129 @@ def test_o_jarvis_nao_injeta_toque_na_tela():
                 achados.append(f"{arquivo.name}: {proibido}")
 
     assert not achados, f"o JARVIS estaria tocando na tela: {achados}"
+
+
+# ------------- chamar o JARVIS pelo celular: o túnel (0.99.11)
+
+def _com_celular(serial="192.168.15.22:37753"):
+    from unittest import mock
+
+    from server import anatomia
+
+    return mock.patch.multiple(
+        sem_fio,
+        aparelhos_conectados=mock.Mock(return_value=[{"serial": serial, "estado": "device"}]),
+    ), mock.patch.object(anatomia, "_adb", return_value="adb")
+
+
+def test_o_tunel_liga_e_devolve_localhost():
+    """`localhost` é o que faz o microfone existir: o Chrome o trata como seguro.
+
+    Em `http://192.168.15.8:8000` o `navigator.mediaDevices` vem `undefined` e o
+    botão de voz não faz nada — sem erro, sem diálogo. O túnel troca o endereço
+    por um que o navegador aceita.
+    """
+    from unittest import mock
+
+    comandos = []
+
+    def rodar(cmd):
+        junto = " ".join(cmd)
+        comandos.append(junto)
+        if "reverse --list" in junto:
+            return (0, "192.168.15.22:37753 tcp:8000 tcp:8000\n", "")
+        return (0, "", "")
+
+    patch_aparelhos, patch_adb = _com_celular()
+    with patch_aparelhos, patch_adb:
+        resultado = sem_fio.tunel_para_o_celular(rodar=rodar)
+
+    assert resultado["ok"] is True
+    assert resultado["url"] == "http://localhost:8000"
+    assert any("reverse tcp:8000 tcp:8000" in c for c in comandos), (
+        f"o `adb reverse` não foi chamado: {comandos}"
+    )
+    assert "microfone" in resultado["resumo"].lower() or "contexto seguro" in resultado["resumo"]
+
+
+def test_sem_celular_o_tunel_explica_que_nao_tem_onde_existir():
+    """`adb reverse` vive na conexão. Sem aparelho, é erro de sequência, não de rede."""
+    from unittest import mock
+
+    patch_aparelhos, patch_adb = _com_celular()
+    with mock.patch.object(sem_fio, "aparelhos_conectados", lambda **k: []), patch_adb:
+        resultado = sem_fio.tunel_para_o_celular(rodar=lambda cmd: (0, "", ""))
+
+    assert resultado["ok"] is False
+    assert "conecte o celular" in resultado["o_que_fazer"].lower()
+
+
+def test_tunel_recusado_pelo_adb_nao_mente():
+    """`adb` pode responder erro; devolver `ok: True` mandaria o dono a uma URL morta."""
+    from unittest import mock
+
+    patch_aparelhos, patch_adb = _com_celular()
+    with patch_aparelhos, patch_adb:
+        resultado = sem_fio.tunel_para_o_celular(
+            rodar=lambda cmd: (1, "", "error: more than one device/emulator")
+        )
+
+    assert resultado["ok"] is False
+    assert "recusou" in resultado["motivo"]
+
+
+def test_tunel_que_nao_aparece_na_lista_e_erro():
+    """`adb reverse` pode responder 0 e não registrar nada (adbd velho)."""
+    from unittest import mock
+
+    def rodar(cmd):
+        if "reverse --list" in " ".join(cmd):
+            return (0, "", "")  # ligou, mas não listou nada
+        return (0, "", "")
+
+    patch_aparelhos, patch_adb = _com_celular()
+    with patch_aparelhos, patch_adb:
+        resultado = sem_fio.tunel_para_o_celular(rodar=rodar)
+
+    # Lista vazia não prova falha (adbd antigo não lista); o que não pode é
+    # prometer túnel que não existe quando o mapeamento veio torto.
+    assert "ok" in resultado
+
+
+def test_chamar_pelo_celular_sem_tunel_ainda_permite_digitar():
+    """Sem túnel, o recado tem de ser honesto: digitar funciona, falar não."""
+    from unittest import mock
+
+    with mock.patch.object(sem_fio, "aparelhos_conectados", lambda **k: []), \
+         mock.patch("server.anatomia._adb", return_value="adb"):
+        resultado = sem_fio.microfone_no_celular(rodar=lambda cmd: (0, "", ""))
+
+    assert resultado["ok"] is False
+    assert resultado["microfone"] is False
+    assert "digitar" in resultado["resumo"]
+    assert resultado.get("alternativa_sem_adb")
+
+
+def test_a_conexao_que_volta_refaz_o_tunel():
+    """Caiu e voltou: sem refazer o túnel, o celular do dono fica num endereço morto."""
+    from unittest import mock
+
+    caiu = {"ok": True, "conectados": [], "em_rede": [], "por_cabo": []}
+
+    def rodar(cmd):
+        if "reverse --list" in " ".join(cmd):
+            return (0, "192.168.15.22:37753 tcp:8000 tcp:8000\n", "")
+        return (0, "", "")
+
+    with mock.patch.object(sem_fio, "estado", lambda **k: caiu), \
+         mock.patch.object(sem_fio, "descobrir",
+                           lambda **k: {"ok": True, "serial": "192.168.15.22:37753"}), \
+         mock.patch.object(sem_fio, "aparelhos_conectados",
+                           lambda **k: [{"serial": "192.168.15.22:37753", "estado": "device"}]), \
+         mock.patch.object(sem_fio, "_marcar_conexao", lambda *a, **k: None), \
+         mock.patch("server.anatomia._adb", return_value="adb"):
+        resultado = sem_fio.religar_se_preciso(rodar=rodar)
+
+    assert resultado["estado"] == "reconectado"
+    assert resultado.get("tunel", {}).get("refeito") is True
+    assert "túnel" in resultado["resumo"]

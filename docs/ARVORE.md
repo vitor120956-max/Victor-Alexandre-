@@ -4410,3 +4410,61 @@ suíte, restaurados em binário. **Bump de arquivo Windows agora é feito em
 `read_bytes`/`write_bytes`, trocando só os bytes da versão.**
 
 Suíte: **4622 passed** (6 falhas de ambiente).
+
+---
+
+## 0.99.11 — chamar o JARVIS pelo celular (o microfone, não o chat)
+
+Pedido do dono, passo 2 da missão de três: *"bora chamar o JARVIS pelo celular"*.
+
+### O que já funcionava, sem ninguém saber
+
+O chat responde a qualquer aparelho da casa. Medido no `TestClient`: uma requisição
+com `Host` e `Origin` de `192.168.15.8:8000` passa pelo `_mesma_origem` (ele
+compara a origem com o próprio host, então o celular é "mesma origem") e chega ao
+agente. O token só é exigido para **gravar, instalar e executar** — não para
+conversar. O `iniciar-jarvis.bat` já sobe em `0.0.0.0`.
+
+Ou seja: **digitar** no celular já funcionava. O que faltava era **falar**.
+
+### Por que falar não funcionava — e não é permissão
+
+Em `http://192.168.15.8:8000`, o Chrome entrega `navigator.mediaDevices` como
+`undefined`. Não aparece "permissão negada", não aparece diálogo: o botão de voz
+simplesmente não faz nada. É o mesmo fato que o `acesso_celular.py` documenta
+desde a 0.97.0, e um APK que abra a mesma página herda a mesma regra.
+
+### A saída que não custa nada
+
+`adb reverse tcp:8000 tcp:8000` faz o `localhost` **do celular** apontar para a
+porta do PC. O Chrome do aparelho abre `http://localhost:8000`, a especificação
+trata localhost como contexto seguro, e **o microfone funciona** — sem
+certificado, sem Tailscale, sem porta aberta no roteador (o tráfego passa pelo
+`adb`, que já está pareado).
+
+`tunel_para_o_celular` liga o mapeamento e confere o `--list`: `adb` pode
+responder sucesso e não registrar nada em `adbd` velho. `microfone_no_celular`
+responde a pergunta do dono separando as duas coisas — digitar funciona pela
+rede, falar precisa do túnel — e, quando não dá, oferece a alternativa do
+`chrome://flags` deixando claro que é gambiarra.
+
+Na tela: **"Abrir no celular (com voz)"**, com o endereço em destaque e os
+passos. Na boca: *"chamar o JARVIS pelo celular"*.
+
+### O detalhe que faz diferença no dia dele
+
+O túnel morre junto com a conexão — e ele apaga a tela toda hora, por causa do
+toque fantasma. Sem tratar isso, o dono teria um endereço morto exatamente
+quando precisasse. Por isso `religar_se_preciso` **refaz o túnel** ao reconectar
+e diz que refez.
+
+### A armadilha de roteamento
+
+`chamar_pelo_celular` tem nome composto, e `_eh_verbo("celular")` responde sim
+(termina como infinitivo). Resultado: **qualquer** frase com "celular" virava
+essa ação — inclusive *"o celular caiu de novo"*, que é `reconectar`. Seis testes
+existentes caíram na hora. Corrigido na raiz: ação de nome composto entra só
+pela lista de sinônimos, nunca pela conjugação. Nove testes fixam as duas
+direções.
+
+Suíte: **4637 passed** (6 falhas de ambiente).

@@ -34,6 +34,7 @@ from server.agente_local import (
     pontuar,
     procurar_na_web,
     texto_livre,
+    _escolher_enum,
     _RECEITAS_POR_ID,
 )
 from server.app import create_app
@@ -3587,3 +3588,34 @@ def test_resumo_longo_nao_e_descartado_pelo_limite_de_160():
     longo = "x" * 300
     texto = formatar_resultado({"conectados": [], "na_rede": [], "resumo": longo})
     assert longo in texto
+
+
+# 0.99.11 — "chamar o JARVIS pelo celular" é ação nova, e ela disputava com
+# `reconectar`: `_eh_verbo("celular")` responde sim (termina como infinitivo),
+# então QUALQUER frase com "celular" virava `chamar_pelo_celular` — inclusive
+# "o celular caiu de novo", que é reconectar. O dono pediria para religar a
+# conexão e receberia um túnel.
+
+OPCOES_DO_SEM_FIO = [
+    "estado", "listar", "qrcode", "pareou", "descobrir", "ligar", "parear",
+    "conectar", "desconectar", "reconectar", "explicar", "chamar_pelo_celular",
+]
+
+
+@pytest.mark.parametrize(
+    ("frase", "esperado"),
+    [
+        ("chamar o jarvis pelo celular", "chamar_pelo_celular"),
+        ("quero falar com o jarvis no celular", "chamar_pelo_celular"),
+        ("abrir o jarvis no celular", "chamar_pelo_celular"),
+        ("o microfone do celular nao funciona", "chamar_pelo_celular"),
+        # As que existiam e não podem mudar de dono.
+        ("o celular caiu de novo", "reconectar"),
+        ("reconecta o celular", "reconectar"),
+        ("desconecta o celular do wifi", "desconectar"),
+        ("gera o qr de pareamento", "qrcode"),
+        ("quero deixar o celular sempre conectado", "reconectar"),
+    ],
+)
+def test_chamar_pelo_celular_nao_rouba_as_outras_acoes(frase, esperado):
+    assert _escolher_enum(frase, OPCOES_DO_SEM_FIO) == esperado

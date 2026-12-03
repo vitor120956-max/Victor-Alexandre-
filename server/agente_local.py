@@ -829,6 +829,12 @@ _SINONIMOS_DE_ACAO: dict[str, tuple[str, ...]] = {
     "qrcode": ("qr", "qrcode", "qr code", "codigo qr", "gera o qr", "gerar o qr",
                "mostra o qr", "qr de pareamento", "qr do pareamento", "codigo de pareamento"),
     "parear": ("emparelha", "emparelhar", "parea", "parea com o codigo"),
+    # 0.99.11 — "chamar o JARVIS pelo celular". Os termos exigem "pelo/do/no
+    # celular" ou o microfone: sem isso, "celular caiu" (que é `reconectar`)
+    # passaria a ser esta ação — e o dono pediria para religar a conexão
+    # recebendo um túnel. Já aconteceu no primeiro esboço.
+    "chamar_pelo_celular": ("pelo celular", "no celular", "do celular", "microfone do celular",
+                            "voz no celular", "falar com o jarvis", "usar no celular"),
     "conectar": ("conecta de novo", "reconecta", "reconectar"),
     "estado": ("como esta", "ta como", "situacao", "retrato"),
 }
@@ -866,6 +872,14 @@ def _escolher_enum(consulta: str, opcoes: list[Any], rotulos: list[Any] | None =
         alvo = normalizar(str(opcao).replace("-", " ").replace("_", " "))
         palavras_opcao = [parte for parte in alvo.split() if len(parte) >= 4]
         if not palavras_opcao or not _eh_verbo(palavras_opcao[-1]):
+            continue
+        # 0.99.11 — ação de nome composto (`chamar_pelo_celular` → "chamar pelo
+        # celular") tem por "verbo" a última palavra, que aqui é um **adjetivo de
+        # lugar**, não um verbo. `_eh_verbo("celular")` diz sim porque termina
+        # como um infinitivo, e aí qualquer frase com "celular" — inclusive
+        # "o celular caiu de novo", que é `reconectar` — virava esta ação.
+        # Composto só entra pela lista de sinônimos, nunca pela conjugação.
+        if len(palavras_opcao) > 1:
             continue
         if any(_verbo_conjugado(termo, palavras_opcao[-1]) for termo in termos):
             candidatas.append(str(opcao))
