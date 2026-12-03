@@ -2750,3 +2750,158 @@ def preparar(
         "Confira a pasta e me diga o que apareceu."
     )
     return resultado
+
+
+# --- audio e microfone do celular (0.99.16) ----------------------------------
+
+
+def audio_do_celular(
+    serial: str = "", *, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None
+) -> dict[str, Any]:
+    """Fotografa o caminho de áudio do Android. **Só leitura** — nada muda.
+
+    0.99.16 — o dono: chamada funciona, WhatsApp/Chrome não gravam. Isso tem uma
+    explicação concreta no Android, e ela aparece no `dumpsys`:
+
+    - chamada e gravação usam **perfis diferentes**: `MODE_IN_COMMUNICATION` (com o
+      cancelamento de eco do aparelho) contra `MODE_NORMAL`/`SOURCE_MIC`;
+    - o perfil de chamada pega o microfone principal; o de gravação pode ser
+      roteado para um **fone fantasma** (conector com fiapo, USB-C, Bluetooth) —
+      e aí o app grava silêncio de um microfone que não existe;
+    - apps de assistente de voz seguram o microfone em modo de comunicação.
+
+    O que o `dumpsys` mostra e o que significa:
+    - `mode:` diferente de `NORMAL` sem chamada em curso = alguém está com o áudio
+      em modo de chamada (efeito colateral clássico de assistente de voz);
+    - `Devices: ...` com `headset`/`usb`/`bluetooth` = o sistema acha que há fone;
+    - `mRingerMode`/`STREAM_MUSIC muted` = volume quebrado, outro problema.
+    """
+    try:
+        adb = _achar(ADB_NOMES) or "adb"
+    except Exception:  # noqa: BLE001
+        adb = "adb"
+    executor = rodar or (lambda argumentos: _rodar(argumentos))
+
+    return _audio_do_celular(serial, adb=str(adb), executor=executor)
+
+
+def _audio_do_celular(
+    serial: str, *, adb: str, executor: Callable[[list[str]], tuple[int, str, str]]
+) -> dict[str, Any]:
+    alvo = serial
+    if not alvo:
+        try:
+            aparelhos = estado(rodar=executor).get("aparelhos", [])
+        except Exception:  # noqa: BLE001
+            aparelhos = []
+        prontos = [a for a in aparelhos if a.get("estado") == "device"]
+        if not prontos:
+            return {"ok": False, "motivo": "Nenhum aparelho autorizado pelo adb."}
+        alvo = str(prontos[0].get("serial") or "")
+        # Por rede: `adb reverse`/`shell` funcionam, mas o serial precisa ser o IP.
+        if not alvo:
+            return {"ok": False, "motivo": "O aparelho não informou o serial."}
+
+    try:
+        codigo, saida, erro = executor(
+            [str(adb), "-s", alvo, "shell", "dumpsys", "audio"]
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "motivo": str(exc), "serial": alvo}
+    if codigo != 0:
+        return {
+            "ok": False,
+            "serial": alvo,
+            "motivo": (erro or "o dumpsys audio não respondeu").strip()[:200],
+        }
+
+    texto = saida or ""
+    modo = ""
+    dispositivos = ""
+    for linha in texto.splitlines():
+        limpo = linha.strip()
+        if limpo.startswith("mode:") and not modo:
+            modo = limpo.split(":", 1)[1].strip()
+        if limpo.startswith("Devices:") and not dispositivos:
+            dispositivos = limpo.split(":", 1)[1].strip()
+
+    saida_de_fone = _tem_saida_de_fone(dispositivos)
+    em_modo_de_chamada = bool(modo) and not modo.upper().startswith("NORMAL")
+
+    return {
+        "ok": True,
+        "serial": alvo,
+        "modo": modo,
+        "dispositivos": dispositivos,
+        "modo_de_chamada": em_modo_de_chamada,
+        "fone_conectado": saida_de_fone,
+        "leitura": texto[:6000],
+    }
+
+
+def _tem_saida_de_fone(dispositivos: str) -> bool:
+    """`Devices:` do `dumpsys audio` cita o que está ativo no aparelho."""
+    baixo = dispositivos.lower()
+    return any(
+        marca in baixo
+        for marca in ("headset", "headphone", "bluetooth", "usb_device", "usb_headset")
+    )
+
+
+def _interpretar_audio(dados: dict[str, Any]) -> dict[str, Any]:
+    """Transforma a leitura do `dumpsys` em algo que o dono entende — sem inventar."""
+    if not dados.get("ok"):
+        return {
+            "ok": False,
+            "resumo": (
+                "Não consegui ler o áudio do aparelho. Sem `adb` falando com ele, "
+                "não dá para dizer nada — e chutar aqui é o que faz o dono perder "
+                "tempo trocando app por app."
+            ),
+            "motivo": dados.get("motivo", ""),
+        }
+
+    achados: list[str] = []
+    passos: list[str] = []
+    modo = str(dados.get("modo") or "")
+    if dados.get("modo_de_chamada"):
+        achados.append(
+            f"O áudio está em **modo de chamada** (`{modo}`) sem chamada em curso."
+        )
+        passos.append(
+            "Feche o app de assistente de voz (Bixby, Google, JARVIS aberto na aba do "
+            "celular) — e ligue o Bluetooth de novo só depois do teste."
+        )
+    if dados.get("fone_conectado"):
+        achados.append(
+            f"O aparelho acha que há um **fone/áudio externo** ativo: `{dados.get('dispositivos')}`."
+        )
+        passos.append(
+            "Tire o fone do conector (e limpe a porta USB-C com uma luz e um palito "
+            "sem ponta). Com fiapo lá dentro, o Android manda a gravação para um "
+            "microfone que não existe — e a ligação continua, porque usa outro caminho."
+        )
+
+    if not achados:
+        achados.append(
+            "Do lado do sistema, o áudio está normal: **não há fone fantasma nem "
+            "modo de chamada preso**. O problema está dentro dos apps (permissão) "
+            "ou no microfone de gravação."
+        )
+        passos.append(
+            "Configurações → Privacidade → Gerenciador de permissões → Microfone: "
+            "confirme Chrome e WhatsApp em *Permitir*."
+        )
+        passos.append(
+            "Grave 5 segundos no **Gravador de Voz** da Samsung. Se sair mudo, é o "
+            "aparelho — não os apps."
+        )
+
+    return {
+        "ok": True,
+        "resumo": " ".join(achados),
+        "achados": achados,
+        "passos": passos,
+        "modo_de_chamada": bool(dados.get("modo_de_chamada")),
+        "fone_conectado": bool(dados.get("fone_conectado")),
+    }

@@ -1431,3 +1431,95 @@ def test_tela_ligada_e_lida_sem_mudar_nada():
     ) is True
     # Sem informação não é "ligada" nem "desligada".
     assert celular.tela_ligada_do_celular("x", rodar=lambda a: (0, "", "")) is None
+
+
+# ------------- áudio/microfone do celular (0.99.16)
+
+def test_audio_acusa_o_fone_fantasma():
+    """"A ligação funciona mas o WhatsApp não grava" — fone fantasma explica.
+
+    Chamada usa o microfone principal; gravação pode ser roteada para um fone que
+    o sistema acha que existe (fiapo no USB-C, headset, Bluetooth). A ligação
+    continuar funcionando é justamente o que engana.
+    """
+    from server import celular
+
+    leitura = celular._interpretar_audio({
+        "ok": True,
+        "modo": "NORMAL",
+        "dispositivos": "speaker, headset",
+        "modo_de_chamada": False,
+        "fone_conectado": True,
+    })
+
+    assert leitura["fone_conectado"] is True
+    assert any("fone" in a.lower() for a in leitura["achados"])
+    assert any("USB-C" in p for p in leitura["passos"])
+
+
+def test_audio_acusa_modo_de_chamada_preso():
+    """Assistente de voz segurando o microfone deixa o áudio em modo de chamada."""
+    from server import celular
+
+    leitura = celular._interpretar_audio({
+        "ok": True,
+        "modo": "IN_COMMUNICATION",
+        "dispositivos": "speaker",
+        "modo_de_chamada": True,
+        "fone_conectado": False,
+    })
+
+    assert leitura["modo_de_chamada"] is True
+    assert any("modo de chamada" in a.lower() for a in leitura["achados"])
+
+
+def test_audio_limpo_nao_inventa_culpado():
+    """Sem fone fantasma e sem modo de chamada, a resposta diz isso — não chuta.
+
+    O dono já avisou que o defeito é anterior ao JARVIS. Uma skill que inventa
+    causa em aparelho limpo manda ele trocar app por app à toa.
+    """
+    from server import celular
+
+    leitura = celular._interpretar_audio({
+        "ok": True,
+        "modo": "NORMAL",
+        "dispositivos": "speaker",
+        "modo_de_chamada": False,
+        "fone_conectado": False,
+    })
+
+    assert leitura["fone_conectado"] is False
+    assert leitura["modo_de_chamada"] is False
+    assert "normal" in leitura["resumo"].lower()
+    assert any("Gravador de Voz" in p for p in leitura["passos"])
+
+
+def test_audio_sem_adb_nao_promete_nada():
+    from server import celular
+
+    leitura = celular._interpretar_audio({"ok": False, "motivo": "sem adb"})
+
+    assert leitura["ok"] is False
+    assert "não consegui ler" in leitura["resumo"].lower()
+
+
+def test_audio_nao_roda_comando_que_muda_o_aparelho():
+    """É diagnóstico: se um dia alguém puser `settings put` aqui, o teste acusa."""
+    from server import celular
+
+    rodados: list[list[str]] = []
+
+    def rodar(argumentos):
+        rodados.append(argumentos)
+        return 0, "mode: NORMAL\n  Devices: speaker", ""
+
+    celular.audio_do_celular("192.168.15.22:1", rodar=rodar)
+
+    assert rodados, "não leu nada"
+    proibidos = ("put", "set", "reboot", "force-stop", "kill", "am ")
+    for comando in rodados:
+        junto = " ".join(comando)
+        assert "dumpsys" in junto, f"comando inesperado: {junto}"
+        for proibido in proibidos:
+            assert proibido not in junto, f"o diagnóstico tentou mudar o aparelho: {junto}"

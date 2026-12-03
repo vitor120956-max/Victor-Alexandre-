@@ -4995,6 +4995,24 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         except celular.CelularError as exc:
             raise SkillError(str(exc)) from exc
 
+    def celular_audio_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
+        """0.99.16 — o dono: "meu áudio do Chrome não funciona, mas na ligação
+        funciona; nem mandar áudio no WhatsApp".
+
+        Essa combinação tem explicação no Android e ela é **verificável**: chamada
+        e gravação usam perfis de áudio diferentes. O `dumpsys audio` mostra dois
+        suspeitos concretos — modo de chamada preso (assistente de voz) e fone
+        fantasma no USB-C — e, quando não há nenhum dos dois, diz isso também, em
+        vez de inventar culpado.
+        """
+        assert isinstance(data, EmptyInput)
+        if dry_run:
+            return {"leria": "adb shell dumpsys audio", "nota": "Só leitura: nada muda no aparelho."}
+        try:
+            return celular.audio_do_celular()
+        except celular.CelularError as exc:
+            raise SkillError(str(exc)) from exc
+
     def celular_espelhar_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
         assert isinstance(data, CelularEspelharInput)
         if dry_run:
@@ -6869,6 +6887,31 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
                      "abrir o jarvis no celular", "tunel para o celular", "adb reverse")),
         SkillDefinition("casa.rede", "Quem está na minha rede", "Lista os aparelhos na rede local com IP, MAC, **fabricante** e tipo (Samsung, Apple, PC, TV, câmera, lâmpada smart) — tudo por leitura, **sem senha do roteador**. Compara com a lista de aparelhos seus e aponta os que sobram, sem acusar MAC aleatório (privacidade do iOS/Android) como intruso. Também devolve, sem rodeio, o que a senha do roteador compraria e o que não: ver aparelho desligado, trocar canal, bloquear. Não guarda senha de roteador.", "Casa", CasaRedeInput, casa_rede_handler, timeout_seconds=120, keywords=("quem esta na minha rede", "dispositivos na rede", "intruso", "wifi", "roteador", "mac", "invasor")),
         SkillDefinition("celular.plano", "Plano para destravar o celular sem tela", "Mede o aparelho com `adb devices` e monta o caminho exato para o estado encontrado — inclusive quando a Depuração USB nunca foi ligada. Traz os comandos, a sequência de teclas do `scrcpy --otg`, o TalkBack, a tela de teste e o limite do flash sem Desbloqueio OEM.", "Celular", CelularPlanoInput, celular_plano_handler, timeout_seconds=40),
+        SkillDefinition(
+            "celular.audio",
+            "Microfone e áudio do celular",
+            "Investiga o áudio do aparelho pelo `adb shell dumpsys audio` (só leitura) e "
+            "diz o que encontra, sem chutar. Serve para o caso que o dono descreveu: "
+            "**a ligação funciona, mas o Chrome e a nota de voz do WhatsApp não gravam**. "
+            "Ligação e gravação usam perfis de áudio diferentes no Android, e dois "
+            "defeitos explicam essa diferença: (1) o áudio preso em **modo de chamada** "
+            "por um assistente de voz que segurou o microfone; (2) **fone fantasma** — o "
+            "sistema achando que há headset/USB-C/Bluetooth plugado e mandando a gravação "
+            "para um microfone que não existe (fiapo no conector faz isso). Quando os dois "
+            "estão limpos, a resposta diz isso com todas as letras e aponta para permissão "
+            "de app e para o Gravador de Voz da Samsung (o teste que separa app de "
+            "aparelho). Não conserta o aparelho: mede e diz o próximo passo honesto.",
+            "Celular",
+            EmptyInput,
+            celular_audio_handler,
+            timeout_seconds=90,
+            keywords=(
+                "microfone", "microfone do celular", "audio do celular", "áudio do celular",
+                "nao grava audio", "não grava áudio", "nota de voz", "whatsapp audio",
+                "whatsapp áudio", "nao consigo mandar audio", "nao consigo mandar áudio",
+                "chrome sem audio", "chrome sem áudio", "ligacao funciona", "ligação funciona",
+            ),
+        ),
         SkillDefinition("celular.espelhar", "Ver o celular na tela do PC", "Abre o `scrcpy`: a tela do celular vira uma janela do Windows, com mouse e teclado do PC — funciona mesmo com o painel quebrado, desde que a depuração já esteja autorizada. Exige `JARVIS_HOST_CELULAR=1` e confirmação.", "Celular", CelularEspelharInput, celular_espelhar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=30),
         SkillDefinition("celular.puxar", "Resgatar fotos e documentos do celular", "Copia por `adb pull` as pastas de mídia permitidas (DCIM, Pictures, Download, Documents, Movies, Music, WhatsApp, Telegram) para dentro da raiz de dados. Não lê `/data`, não copia chave de aplicativo e não apaga nada no aparelho.", "Celular", CelularPuxarInput, celular_puxar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=900),
         SkillDefinition(

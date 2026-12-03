@@ -17,6 +17,7 @@ import {
   Zap,
   Trash2,
   Usb,
+  Volume2,
   Wrench,
 } from 'lucide-react';
 import type { SkillExecution } from '../lib/api';
@@ -253,7 +254,7 @@ export function MaquinaPage() {
     setConectando(serial);
     setListaErro('');
     // O `confirmed` vai no **terceiro argumento**, não dentro dos parâmetros.
-    // 0.99.15 — estava dentro do objeto de parâmetros, o servidor nunca o lia, e
+    // 0.99.16 — estava dentro do objeto de parâmetros, o servidor nunca o lia, e
     // toda conexão era recusada com "Confirme a gravação antes de executar esta
     // skill": o dono clicava em Conectar e nada acontecia, duas versões seguidas.
     void executeSkill('celular.sem-fio', { acao: 'conectar', endereco: serial }, { confirmed: true })
@@ -287,6 +288,18 @@ export function MaquinaPage() {
   // "preparar o celular": baixa platform-tools e scrcpy, com SHA-256 conferido.
   // Só aparece quando o espelhamento disse que falta ferramenta — o dono não
   // deveria precisar saber o nome de uma skill interna para conseguir espelhar.
+  const diagnosticarAudio = useCallback(() => {
+    setAudioCelular(null);
+    void executeSkill('celular.audio', {}, { confirmed: true })
+      .then((resposta) => {
+        const dados = (resposta.result ?? {}) as { resumo?: string; passos?: string[]; motivo?: string };
+        setAudioCelular({ resumo: dados.resumo, passos: dados.passos ?? [], erro: dados.motivo });
+      })
+      .catch((erro: unknown) => {
+        setAudioCelular({ erro: erro instanceof Error ? erro.message : String(erro) });
+      });
+  }, [executeSkill]);
+
   const prepararCelular = useCallback(() => {
     setEspelhando(true);
     setEspelho({ ok: false, motivo: 'Baixando platform-tools e scrcpy (pode levar alguns minutos)…' });
@@ -405,19 +418,21 @@ export function MaquinaPage() {
   }, [painel, backendOnline, procurarAparelhos]);
   const [qrErro, setQrErro] = useState('');
   const [qrBusy, setQrBusy] = useState(false);
-  // 0.99.15 — o andamento do pareamento, perguntado ao servidor. Antes a tela
+  // 0.99.16 — o andamento do pareamento, perguntado ao servidor. Antes a tela
   // gerava o QR e ficava esperando o dono dizer "pareou", enquanto o celular
   // ficava em "Pareando dispositivo…" e ninguém procurava nada.
-  // 0.99.15 — a conexão sem fio cai quando a tela do celular apaga. O servidor
+  // 0.99.16 — a conexão sem fio cai quando a tela do celular apaga. O servidor
   // religa sozinho; a tela só conta isso, para o dono não achar que quebrou.
-  // 0.99.15 — o túnel que faz o celular abrir o JARVIS em `localhost` e o
+  // 0.99.16 — o túnel que faz o celular abrir o JARVIS em `localhost` e o
   // microfone funcionar (contexto seguro sem certificado).
   const [tunel, setTunel] = useState<{ ok?: boolean; url?: string; resumo?: string; motivo?: string; o_que_fazer?: string; passos?: string[] } | null>(null);
   const [tunelBusy, setTunelBusy] = useState(false);
-  // 0.99.15 — a tela dizia "pode espelhar a tela" e não tinha como espelhar:
+  // 0.99.16 — a tela dizia "pode espelhar a tela" e não tinha como espelhar:
   // o dono teria de adivinhar que existia uma skill para digitar no chat.
   const [espelhando, setEspelhando] = useState(false);
   const [espelho, setEspelho] = useState<{ ok?: boolean; resumo?: string; resposta?: string; motivo?: string; o_que_fazer?: string; faltando?: string[] } | null>(null);
+  /** 0.99.16 — diagnóstico de áudio: "ligação funciona, app não grava". */
+  const [audioCelular, setAudioCelular] = useState<{ resumo?: string; passos?: string[]; erro?: string } | null>(null);
   const [conexao, setConexao] = useState<{ estado?: string; serial?: string; quando?: string } | null>(null);
   const [pareando, setPareando] = useState<{ pendente?: boolean; estado?: string; segundos_restantes?: number; venceu?: boolean; motivo?: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1194,6 +1209,13 @@ export function MaquinaPage() {
                         >
                           <Monitor size={15} /> {espelhando ? 'Abrindo…' : 'Espelhar'}
                         </button>
+                        <button
+                          className="button"
+                          onClick={() => diagnosticarAudio()}
+                          title="Ligação funciona mas WhatsApp/Chrome não gravam? Mede o áudio do aparelho."
+                        >
+                          <Volume2 size={15} /> Áudio do celular
+                        </button>
                         <span className="aparelho-selo">conectado</span>
                       </>
                     ) : (
@@ -1209,6 +1231,25 @@ export function MaquinaPage() {
                 );
               })}
             </ul>
+          )}
+
+          {!!audioCelular && (
+            <div className={audioCelular.erro ? 'maquina-alerta maquina-alerta-erro' : 'maquina-tunel'}>
+              {audioCelular.erro ? (
+                <p><AlertTriangle size={16} /> {audioCelular.erro}</p>
+              ) : (
+                <>
+                  <p><Volume2 size={16} /> {audioCelular.resumo}</p>
+                  {!!audioCelular.passos?.length && (
+                    <ol className="maquina-tunel-passos">
+                      {audioCelular.passos.map((passo) => (
+                        <li key={passo}>{passo}</li>
+                      ))}
+                    </ol>
+                  )}
+                </>
+              )}
+            </div>
           )}
 
           {!!espelho && (
@@ -1228,7 +1269,7 @@ export function MaquinaPage() {
               ) : (
                 <>
                   <p><CheckCircle2 size={16} /> {espelho.resposta ?? espelho.resumo ?? 'Janela do celular aberta.'}</p>
-                  {/* 0.99.15 — o dono viu a janela fechar ao desbloquear o celular e
+                  {/* 0.99.16 — o dono viu a janela fechar ao desbloquear o celular e
                       não sabia por quê. Explicar antes economiza um ciclo de "quebrou?" */}
                   <p className="maquina-tunel-dica">
                     Enquanto a janela estiver aberta, mexa no celular por ela — mouse e teclado

@@ -4704,3 +4704,52 @@ teste nenhum: ele impede a correção.
 Reescritos para o contrato certo, com o motivo no docstring.
 
 Suíte: **4651 passed** (6 falhas de ambiente).
+
+---
+
+## 0.99.16 — "a ligação funciona, o app não grava"
+
+O dono: *"meu áudio do Chrome não funciona, mas quando atendo uma ligação funciona"* — e
+depois, corrigindo o meu reflexo: *"meu celular já apresentava esses bugs antes do JARVIS"*.
+
+### O JARVIS não toca no áudio do celular
+
+Verificado antes de opinar: não existe `getUserMedia`, `MediaRecorder` nem captura de áudio em
+nenhum arquivo do projeto. O áudio que o programa produz no PC é o de **ler** respostas.
+
+### A ligação que funciona é a pista, não o mistério
+
+| Caminho | Perfil | Pode ser roteado para |
+|---|---|---|
+| Chamada | `MODE_IN_COMMUNICATION` | microfone principal, com cancelamento de eco |
+| Gravação de app | `MODE_NORMAL` / `SOURCE_MIC` | **qualquer entrada** — inclusive uma que não existe |
+
+É por isso que o microfone pode estar perfeito na chamada e mudo no WhatsApp: o perfil de
+gravação aceita ser desviado para um **fone fantasma** (fiapo no USB-C, headset que o sistema
+acha plugado, Bluetooth). A chamada tem prioridade e não passa por esse desvio.
+
+### A skill `celular.audio`
+
+`adb shell dumpsys audio` — **só leitura** — responde duas perguntas concretas:
+
+- `mode:` diferente de `NORMAL` sem chamada em curso → alguém segurou o microfone em modo de
+  chamada (efeito colateral clássico de assistente de voz);
+- `Devices:` citando `headset`/`usb`/`bluetooth` → o sistema acha que há fone.
+
+E quando os dois estão limpos, a resposta **diz que estão limpos** e aponta para permissão de
+app e para o Gravador de Voz. Uma skill que inventa causa em aparelho limpo manda o dono trocar
+app por app à toa.
+
+Um teste falha se alguém puser comando de escrita dentro do diagnóstico.
+
+### O limite, dito sem rodeio
+
+O Android **não permite** escolher o perfil de captura (`VOICE_COMMUNICATION`) pelo navegador.
+O `echoCancellation: true` num `getUserMedia` costuma chegar lá no Chrome — mas o JARVIS usa o
+`webkitSpeechRecognition`, que entrega o stream ao navegador sem aceitar constraints. Um
+caminho alternativo (gravar com `getUserMedia` e transcrever no servidor) existe, mas: o
+`requirements.txt` não tem engine de transcrição, cada envio subiria áudio pela rede, e em
+`http://192.168.x.x` o navegador nem oferece o microfone. **O que conserta de verdade é a
+entrada de áudio estar certa** — que é exatamente o que a skill mede.
+
+Suíte: **4656 passed** (6 falhas de ambiente). Skill count 371.

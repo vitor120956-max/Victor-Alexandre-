@@ -96,10 +96,18 @@ export function useSpeechInput() {
         setListening(false);
         return;
       }
+      // 0.99.16 — `audio-capture` é o erro que aparece quando o microfone existe
+      // mas o Android não entrega áudio dele. Duas causas concretas, e o dono
+      // viu a primeira: o sistema pode mandar a captura para um **fone fantasma**
+      // (fiapo no USB-C, headset que não existe). A ligação continua funcionando
+      // porque usa outro perfil de áudio — e é isso que faz parecer sem sentido.
       const messages: Record<string, string> = {
         'not-allowed': 'Permita o uso do microfone para falar com o JARVIS.',
         'no-speech': 'Não consegui ouvir. Tente falar um pouco mais perto do microfone.',
-        'audio-capture': 'Nenhum microfone disponível foi encontrado.',
+        'audio-capture':
+          'O sistema não entregou áudio do microfone. Se a ligação do celular funciona e só ' +
+          'os apps falham, pode ser um fone fantasma: tire qualquer fone do conector e limpe a ' +
+          'porta USB-C. A aba Máquina tem o diagnóstico "Microfone e áudio do celular".',
       };
       setError(messages[event.error] ?? 'O reconhecimento de voz foi interrompido. Tente novamente.');
       setListening(false);
