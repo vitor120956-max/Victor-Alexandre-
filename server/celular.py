@@ -2158,6 +2158,37 @@ def otg(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> 
     }
 
 
+def tela_ligada_do_celular(
+    serial: str, *, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None
+) -> bool | None:
+    """Pergunta ao Android se a tela está acesa. `None` quando não dá para saber.
+
+    0.99.15 — serve para a vigia do espelhamento: se a tela apagou (pelo botão
+    do aparelho, pela tela de bloqueio, ou pelo fantasma), a sessão sem fio cai
+    em seguida e a janela do `scrcpy` morre. Saber antes permite avisar em vez de
+    deixar o dono descobrir com a janela sumindo.
+
+    `dumpsys power` é leitura e não muda nada no aparelho.
+    """
+    try:
+        adb = _achar(ADB_NOMES) or "adb"
+    except Exception:  # noqa: BLE001
+        adb = "adb"
+    executor = rodar or (lambda argumentos: _rodar(argumentos))
+    try:
+        _codigo, saida, _erro = executor([str(adb), "-s", serial, "shell", "dumpsys", "power"])
+    except Exception:  # noqa: BLE001
+        return None
+    for linha in (saida or "").splitlines():
+        limpo = linha.strip()
+        # Android novo: `mWakefulness=Awake`; antigo: `mScreenOn=true`.
+        if limpo.startswith("mWakefulness="):
+            return limpo.split("=", 1)[1].strip().lower() == "awake"
+        if limpo.startswith("mScreenOn="):
+            return limpo.split("=", 1)[1].strip().lower() == "true"
+    return None
+
+
 def _sem_fio_serial_de_rede(serial: str) -> bool:
     """`IP:porta` é conexão de rede direta — a preferida entre as duplicatas."""
     from . import sem_fio  # noqa: PLC0415 - import tardio evita ciclo
@@ -2168,7 +2199,7 @@ def _sem_fio_serial_de_rede(serial: str) -> bool:
 def espelhar(
     *,
     gravar: bool = False,
-    desligar_painel: bool = True,
+    desligar_painel: bool = False,
     rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
     abrir: Callable[[list[str]], Any] | None = None,
 ) -> dict[str, Any]:
@@ -2247,15 +2278,35 @@ def espelhar(
     argumentos = [info["scrcpy"]]
     if bons:
         argumentos += ["-s", str(bons[0]["serial"])]
-    # 0.95.18 — `--turn-screen-off` apaga o painel e **não** impede o aparelho de
-    # dormir. No print do dono: pediu para espelhar, a tela apagou e o celular
-    # dormiu — dormindo, o Wi-Fi solta a sessão do `adb` e a janela morre junto.
-    # Apagar a tela e manter acordado são coisas diferentes, e precisam das duas
-    # flags; a documentação do scrcpy é explícita ("keep the phone awake with
-    # --stay-awake", e a conexão Wi-Fi "drops when phones sleep").
+    # 0.99.15 — o dono: "abriu mas apagou a tela do nada, e quando desbloqueei
+    # o celular ele fechou o espelhamento".
+    #
+    # A tela **não** apagou do nada: quem mandou apagar foi este código, com
+    # `--turn-screen-off`. E a documentação do scrcpy diz, para essa flag:
+    # "turn the screen off while mirroring" — é uma mudança no aparelho, feita
+    # de propósito. Num celular com toque fantasma, isso é o pior botão possível:
+    # apagar o painel era justamente o que o dono faz para o fantasma parar, e
+    # agora o programa fazia sozinho.
+    #
+    # Pior: apagar a tela derruba a sessão sem fio (`adbd` a encerra por
+    # economia), então o `scrcpy` perde a conexão e **fecha a janela** — que é o
+    # que ele viu ao desbloquear. O `--stay-awake` que tentamos na 0.95.18 não
+    # cobre isso: a própria documentação avisa que ele "has no effect if the
+    # device is not plugged in", e ele está em Wi-Fi.
+    #
+    # Resultado: o padrão agora é **não mexer no painel**, e `--stay-awake` só
+    # entra quando faz sentido (por cabo). Quem quiser a tela apagada pede.
     if desligar_painel:
         argumentos.append("--turn-screen-off")
-    argumentos.append("--stay-awake")
+    por_cabo = bool(bons) and not _sem_fio_serial_de_rede(str(bons[0].get("serial", "")))
+    if por_cabo:
+        argumentos.append("--stay-awake")
+    else:
+        # Em Wi-Fi o `--stay-awake` não faz nada (é o Android: só vale plugado).
+        # O que existe é o `--keep-active`, que sinaliza atividade de tempos em
+        # tempos — e a configuração do próprio aparelho, abaixo.
+        argumentos.append("--keep-active")
+        _manter_acordado_no_wifi(str(bons[0].get("serial", "")) if bons else "", rodar=rodar)
     if gravar:
         argumentos.append("--record")
         argumentos.append(datetime.now().strftime("celular-%Y%m%d-%H%M%S.mp4"))
@@ -2279,9 +2330,57 @@ def espelhar(
         "resposta": (
             ("A conexão tinha caído e eu reconectei sozinho. " if reconectou else "")
             + f"Abri o espelhamento — `{comando}`. A janela do celular deve aparecer. "
-            "O aparelho fica acordado enquanto a janela estiver aberta (é o que segura "
-            "a conexão por Wi-Fi); se mesmo assim ela fechar, peça \"reconecta o celular\" "
-            "e abra de novo."
+            + (
+                "A tela do aparelho continua acesa: apagá-la derrubaria a conexão por Wi-Fi "
+                "e a janela fecharia junto."
+                if not desligar_painel
+                else "ATENÇÃO: você pediu para apagar a tela do aparelho. Em Wi-Fi isso derruba "
+                "a conexão e a janela fecha — se acontecer, é por isso."
+            )
+        ),
+    }
+
+
+def _manter_acordado_no_wifi(
+    serial: str, *, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None
+) -> dict[str, Any]:
+    """Liga "manter acordado enquanto carrega" no aparelho — vale em Wi-Fi.
+
+    0.99.15 — em Wi-Fi, nem `--stay-awake` do scrcpy nem a tela desligada por
+    nós funcionam: o `adbd` encerra a sessão sem fio quando o aparelho dorme.
+    O ajuste que existe é do próprio Android (`stay_on_while_plugged_in`), que
+    aceita carga sem fio no bitmask e **não exige root** — é o mesmo que o dono
+    ligaria em Opções do desenvolvedor → "Manter tela ativa".
+
+    Falha aqui não impede o espelhamento: é proteção extra, não requisito.
+    """
+    if not serial:
+        return {"ok": False, "motivo": "sem serial"}
+    try:
+        adb = _achar(ADB_NOMES)
+    except Exception:  # noqa: BLE001
+        return {"ok": False, "motivo": "sem adb"}
+    if not adb:
+        return {"ok": False, "motivo": "sem adb"}
+    executor = rodar or (lambda argumentos: _rodar(argumentos))
+    # 7 = AC | USB | sem fio. `stay_on_while_plugged_in` não reverte sozinho:
+    # fica até alguém desligar (ou o aparelho reiniciar). Por isso a tela também
+    # avisa que o ajuste foi feito — mudar o aparelho sem dizer é o que não se faz.
+    try:
+        codigo, _saida, erro = executor(
+            [str(adb), "-s", serial, "shell", "settings", "put", "global",
+             "stay_on_while_plugged_in", "7"]
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "motivo": str(exc)}
+    if codigo != 0:
+        return {"ok": False, "motivo": (erro or "").strip()[:160]}
+    return {
+        "ok": True,
+        "resumo": (
+            "Liguei \"manter acordado enquanto carrega\" no aparelho (sem fio incluído) — "
+            "é o que segura a conexão. Fica ligado até você desligar em Opções do "
+            "desenvolvedor."
         ),
     }
 

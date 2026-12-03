@@ -253,7 +253,7 @@ export function MaquinaPage() {
     setConectando(serial);
     setListaErro('');
     // O `confirmed` vai no **terceiro argumento**, não dentro dos parâmetros.
-    // 0.99.14 — estava dentro do objeto de parâmetros, o servidor nunca o lia, e
+    // 0.99.15 — estava dentro do objeto de parâmetros, o servidor nunca o lia, e
     // toda conexão era recusada com "Confirme a gravação antes de executar esta
     // skill": o dono clicava em Conectar e nada acontecia, duas versões seguidas.
     void executeSkill('celular.sem-fio', { acao: 'conectar', endereco: serial }, { confirmed: true })
@@ -313,7 +313,7 @@ export function MaquinaPage() {
   const espelharTela = useCallback(() => {
     setEspelhando(true);
     setEspelho(null);
-    void executeSkill('celular.espelhar', { desligar_painel: true }, { confirmed: true })
+    void executeSkill('celular.espelhar', {}, { confirmed: true })
       .then((resposta) => {
         if (!resposta.ok) {
           setEspelho({ ok: false, motivo: resposta.error?.message ?? 'Não consegui abrir o espelhamento.' });
@@ -405,16 +405,16 @@ export function MaquinaPage() {
   }, [painel, backendOnline, procurarAparelhos]);
   const [qrErro, setQrErro] = useState('');
   const [qrBusy, setQrBusy] = useState(false);
-  // 0.99.14 — o andamento do pareamento, perguntado ao servidor. Antes a tela
+  // 0.99.15 — o andamento do pareamento, perguntado ao servidor. Antes a tela
   // gerava o QR e ficava esperando o dono dizer "pareou", enquanto o celular
   // ficava em "Pareando dispositivo…" e ninguém procurava nada.
-  // 0.99.14 — a conexão sem fio cai quando a tela do celular apaga. O servidor
+  // 0.99.15 — a conexão sem fio cai quando a tela do celular apaga. O servidor
   // religa sozinho; a tela só conta isso, para o dono não achar que quebrou.
-  // 0.99.14 — o túnel que faz o celular abrir o JARVIS em `localhost` e o
+  // 0.99.15 — o túnel que faz o celular abrir o JARVIS em `localhost` e o
   // microfone funcionar (contexto seguro sem certificado).
   const [tunel, setTunel] = useState<{ ok?: boolean; url?: string; resumo?: string; motivo?: string; o_que_fazer?: string; passos?: string[] } | null>(null);
   const [tunelBusy, setTunelBusy] = useState(false);
-  // 0.99.14 — a tela dizia "pode espelhar a tela" e não tinha como espelhar:
+  // 0.99.15 — a tela dizia "pode espelhar a tela" e não tinha como espelhar:
   // o dono teria de adivinhar que existia uma skill para digitar no chat.
   const [espelhando, setEspelhando] = useState(false);
   const [espelho, setEspelho] = useState<{ ok?: boolean; resumo?: string; resposta?: string; motivo?: string; o_que_fazer?: string; faltando?: string[] } | null>(null);
@@ -1226,7 +1226,17 @@ export function MaquinaPage() {
                   )}
                 </p>
               ) : (
-                <p><CheckCircle2 size={16} /> {espelho.resposta ?? espelho.resumo ?? 'Janela do celular aberta.'}</p>
+                <>
+                  <p><CheckCircle2 size={16} /> {espelho.resposta ?? espelho.resumo ?? 'Janela do celular aberta.'}</p>
+                  {/* 0.99.15 — o dono viu a janela fechar ao desbloquear o celular e
+                      não sabia por quê. Explicar antes economiza um ciclo de "quebrou?" */}
+                  <p className="maquina-tunel-dica">
+                    Enquanto a janela estiver aberta, mexa no celular por ela — mouse e teclado
+                    do PC. Se a tela do aparelho apagar (ou você bloquear), a conexão por Wi-Fi
+                    cai e a janela fecha junto: é o Android, não o JARVIS. Para reabrir, clique em
+                    Espelhar de novo.
+                  </p>
+                </>
               )}
             </div>
           )}

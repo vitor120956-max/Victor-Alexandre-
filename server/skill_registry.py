@@ -2448,7 +2448,7 @@ class CelularPuxarInput(BaseModel):
 class CelularEspelharInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     gravar: bool = Field(default=False, title="Gravar a sessão", json_schema_extra={"description": "Salva um .mp4 da tela do celular na raiz de dados."})
-    desligar_painel: bool = Field(default=True, title="Desligar o painel do celular", json_schema_extra={"description": "Economiza bateria e evita vsync de painel quebrado."})
+    desligar_painel: bool = Field(default=False, title="Desligar o painel do celular", json_schema_extra={"description": "Apaga a tela do aparelho enquanto espelha. Cuidado: em Wi-Fi isso derruba a conexão (o adbd encerra a sessão) e a janela do scrcpy fecha junto. Só vale por cabo."})
     autorizacao: str = Field(default="", max_length=200, title="Token de host")
 
 

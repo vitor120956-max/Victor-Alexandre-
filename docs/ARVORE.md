@@ -4637,3 +4637,70 @@ usou outra; sabia que era o mesmo aparelho e pediu para o dono decidir; sabia do
 mapeamentos velhos e deixou. O dono pagou com três telas de erro.
 
 Suíte: **4646 passed** (6 falhas de ambiente).
+
+---
+
+## 0.99.15 — a tela não apagou "do nada": fomos nós
+
+O dono: *"abriu mas apagou a tela do nada, e quando desbloqueei o celular ele
+fechou o espelhamento"*.
+
+A própria tela do JARVIS entregou o culpado, na resposta do espelhamento:
+
+```
+scrcpy.exe -s 192.168.15.22:34333 --turn-screen-off --stay-awake
+```
+
+### `--turn-screen-off` é literalmente "apague a tela"
+
+A documentação do scrcpy: *"turn the device screen off while mirroring"*. Não é
+efeito colateral, não é bug do aparelho — é a flag fazendo o que promete. Estava
+no comando **desde a 0.95.18** e ninguém ligou uma coisa à outra.
+
+E o pior contexto possível: o celular do dono tem **toque fantasma**, e apagar a
+tela é exatamente o que ele faz para o fantasma parar. O programa passou a fazer
+isso sozinho, sem pedir. Do ponto de vista dele, o celular apagou "do nada".
+
+### Por que a janela fechou ao desbloquear
+
+Apagar a tela derruba a sessão sem fio — o `adbd` encerra por economia. O
+`scrcpy` perde o `adb` e fecha a janela. A cadeia é:
+
+```
+nós apagamos a tela → adbd encerra a sessão Wi-Fi → scrcpy perde a conexão → janela fecha
+```
+
+Ele desbloqueou o celular e a janela sumiu. Coincidência de um segundo, causalidade
+direta.
+
+### O `--stay-awake` nunca ajudou ali
+
+A 0.95.18 tentou consertar com `--stay-awake`. A documentação do scrcpy diz, com
+todas as letras: *"If the device is not plugged in (i.e. only connected over
+TCP/IP), `--stay-awake` has no effect (this is the Android behavior)."*
+
+Ele está em Wi-Fi. A flag não fazia nada — e o comentário no código, escrito por
+mim, afirmava que fazia. Corrigir com uma flag inerte é pior que não corrigir:
+dá a sensação de que o problema foi tratado.
+
+### O que passou a valer
+
+- **Padrão: não mexer no painel.** Na função (`desligar_painel: bool = False`), no
+  modelo da skill e na tela (que mandava `true` explicitamente).
+- **Em Wi-Fi:** `--keep-active` (sinaliza atividade ao sistema de tempos em tempos)
+  e `settings put global stay_on_while_plugged_in 7` no aparelho — que aceita carga
+  sem fio no bitmask e **não exige root**. É o mesmo ajuste que ele ligaria em
+  Opções do desenvolvedor → "Manter tela ativa".
+- **Por cabo:** `--stay-awake`, que ali funciona de verdade.
+- **Se ele pedir a tela apagada**, o programa faz — e diz o preço **antes**.
+
+### Os testes cobravam o defeito
+
+Três testes de `test_celular.py` exigiam `--turn-screen-off` no comando e
+`--stay-awake` em Wi-Fi. Eles passavam havia versões, provando o comportamento
+errado com selo de aprovação. Um teste que congela a decisão errada é pior que
+teste nenhum: ele impede a correção.
+
+Reescritos para o contrato certo, com o motivo no docstring.
+
+Suíte: **4651 passed** (6 falhas de ambiente).

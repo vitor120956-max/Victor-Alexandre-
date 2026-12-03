@@ -202,13 +202,19 @@ def test_espelhar_sem_scrcpy_recusa(ligado):
 
 
 def test_espelhar_monta_o_comando(ligado):
+    """0.99.15 — o padrão NÃO apaga a tela do dono.
+
+    Antes este teste exigia `--turn-screen-off` no comando. O dono viu o
+    resultado: "abriu mas apagou a tela do nada", e ao desbloquear a janela
+    fechou (tela apagada derruba a sessão sem fio). O teste cobrava o defeito.
+    """
     _fingir_ferramentas(ligado)
     abertos = []
     resultado = C.espelhar(abrir=lambda argumentos: abertos.append(argumentos))
     assert abertos and abertos[0][0].endswith("scrcpy.exe")
-    assert "--turn-screen-off" in abertos[0]
+    assert "--turn-screen-off" not in abertos[0]
     assert resultado["aberto"] is True
-    assert "--turn-screen-off" in resultado["comando"]
+    assert "--turn-screen-off" not in resultado["comando"]
 
 
 def test_espelhar_com_gravacao(ligado):
@@ -2360,7 +2366,14 @@ def test_conectar_com_endereco_escrito_nao_desvia_para_o_mdns(monkeypatch):
 # phone awake with --stay-awake"; Wi-Fi "drops when phones sleep".
 
 def test_espelhar_mantem_o_aparelho_acordado(monkeypatch):
-    """Apagar a tela sem manter acordado derruba a sessão que abre a própria janela."""
+    """Dormir derruba a conexão — mas em Wi-Fi o remédio não é `--stay-awake`.
+
+    0.99.15 — este teste cobrava `--turn-screen-off` **e** `--stay-awake`, e o
+    dono viu as duas falharem juntas: a tela apagou (por nossa causa) e o
+    `--stay-awake` não segura nada em TCP/IP, porque a documentação do scrcpy
+    diz que ele "has no effect if the device is not plugged in". Em Wi-Fi, o que
+    existe é `--keep-active` mais o ajuste `stay_on_while_plugged_in` no aparelho.
+    """
     from server import celular
 
     monkeypatch.setattr(
@@ -2369,13 +2382,16 @@ def test_espelhar_mantem_o_aparelho_acordado(monkeypatch):
     )
     monkeypatch.setattr(celular, "ferramentas", lambda: {"scrcpy": r"C:\scrcpy.exe"})
     monkeypatch.setattr(celular, "_exigir_ligado", lambda: None)
+    monkeypatch.setattr(celular, "_manter_acordado_no_wifi", lambda *a, **k: {"ok": True})
 
     aberto = {}
     celular.espelhar(rodar=lambda *a: (0, "", ""), abrir=lambda args: aberto.update(args=args))
-    assert "--turn-screen-off" in aberto["args"]
-    assert "--stay-awake" in aberto["args"], (
-        "apagou a tela sem manter o aparelho acordado: ele dorme, o adb cai e o "
-        "espelhamento fecha sozinho"
+    assert "--turn-screen-off" not in aberto["args"], (
+        "o programa apagou a tela do dono sozinho — foi exatamente a queixa dele"
+    )
+    assert "--keep-active" in aberto["args"], (
+        "sem keep-active e sem stay-awake (inútil em Wi-Fi), o aparelho dorme, "
+        "o adb cai e o espelhamento fecha sozinho"
     )
 
 
@@ -2393,7 +2409,11 @@ def test_espelhar_sem_apagar_a_tela_tambem_fica_acordado(monkeypatch):
     aberto = {}
     celular.espelhar(desligar_painel=False, rodar=lambda *a: (0, "", ""), abrir=lambda args: aberto.update(args=args))
     assert "--turn-screen-off" not in aberto["args"]
-    assert "--stay-awake" in aberto["args"]
+    # 0.99.15 — este aparelho está por rede (`192.168.15.22:1`), e em TCP/IP o
+    # `--stay-awake` não faz nada (a documentação do scrcpy é explícita). Quem
+    # mantém vivo ali é o `--keep-active`.
+    assert "--stay-awake" not in aberto["args"]
+    assert "--keep-active" in aberto["args"]
 
 
 def test_descobrir_prefere_a_conexao_que_ja_esta_viva(monkeypatch):

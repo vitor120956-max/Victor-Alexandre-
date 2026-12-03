@@ -1349,3 +1349,85 @@ def test_o_mesmo_aparelho_em_duas_conexoes_nao_impede_espelhar():
     rede = [a for a in duplicados if celular._sem_fio_serial_de_rede(str(a["serial"]))]
     assert len(rede) == 1
     assert rede[0]["serial"] == "192.168.15.22:35469"
+
+
+# ------------- espelhar não pode apagar a tela do dono (0.99.15)
+
+def _espelhar(serial="192.168.15.22:33881", **kwargs):
+    """Roda `espelhar` com ferramentas e aparelho de mentira."""
+    import os
+    from unittest import mock
+
+    from server import celular
+
+    with mock.patch.dict(os.environ, {"JARVIS_HOST_CELULAR": "1"}), \
+         mock.patch.object(celular, "ferramentas", lambda: {
+             "adb": "adb", "scrcpy": "scrcpy", "ligado": True,
+             "completo": True, "faltando": [], "pasta": "",
+         }), \
+         mock.patch.object(celular, "estado", lambda **k: {
+             "aparelhos": [{"serial": serial, "estado": "device", "model": "SM_A346M"}]
+         }), \
+         mock.patch.object(celular, "_manter_acordado_no_wifi", lambda s, **k: {"ok": True}):
+        return celular.espelhar(rodar=lambda a: (0, "", ""), abrir=lambda a: None, **kwargs)
+
+
+def test_espelhar_nao_apaga_a_tela_por_conta_propria():
+    """O dono: *"abriu mas apagou a tela do nada"*.
+
+    Não era do nada: `--turn-screen-off` **é** o scrcpy apagando o painel, e
+    estava no comando desde a 0.95.18. Num celular com toque fantasma, isso é o
+    pior botão possível — apagar a tela era o que ele faz para o fantasma parar,
+    e o programa passou a fazer sozinho. Em Wi-Fi ainda derruba a conexão, e a
+    janela fecha junto (que é o "fechou quando desbloqueei").
+    """
+    resultado = _espelhar()
+
+    assert "--turn-screen-off" not in resultado["comando"], (
+        "o espelhamento voltou a apagar a tela do dono sozinho"
+    )
+    assert "continua acesa" in resultado["resposta"]
+
+
+def test_espelhar_em_wifi_nao_usa_stay_awake_e_liga_o_keep_active():
+    """`--stay-awake` é inútil em TCP/IP — a documentação do scrcpy diz isso."""
+    resultado = _espelhar("192.168.15.22:33881")
+
+    assert "--stay-awake" not in resultado["comando"], (
+        "--stay-awake só vale plugado; em Wi-Fi ele só promete o que não faz"
+    )
+    assert "--keep-active" in resultado["comando"]
+
+
+def test_espelhar_por_cabo_usa_stay_awake():
+    """Por cabo o `--stay-awake` funciona de verdade — ali não é enfeite."""
+    resultado = _espelhar("RXCW400ZV3F")
+
+    assert "--stay-awake" in resultado["comando"]
+    assert "--keep-active" not in resultado["comando"]
+
+
+def test_espelhar_avisa_quando_o_dono_pede_para_apagar_a_tela():
+    """Se ele pedir, o programa faz — mas diz o preço antes, não depois."""
+    resultado = _espelhar(desligar_painel=True)
+
+    assert "--turn-screen-off" in resultado["comando"]
+    assert "derruba" in resultado["resposta"] or "ATENÇÃO" in resultado["resposta"]
+
+
+def test_tela_ligada_e_lida_sem_mudar_nada():
+    """`dumpsys power` é leitura; a vigia usa isso para saber se a janela vai morrer."""
+    from server import celular
+
+    assert celular.tela_ligada_do_celular(
+        "x", rodar=lambda a: (0, "Power Manager State:\n  mWakefulness=Awake\n", "")
+    ) is True
+    assert celular.tela_ligada_do_celular(
+        "x", rodar=lambda a: (0, "  mWakefulness=Asleep\n", "")
+    ) is False
+    # Formato antigo do Android.
+    assert celular.tela_ligada_do_celular(
+        "x", rodar=lambda a: (0, "  mScreenOn=true\n", "")
+    ) is True
+    # Sem informação não é "ligada" nem "desligada".
+    assert celular.tela_ligada_do_celular("x", rodar=lambda a: (0, "", "")) is None
