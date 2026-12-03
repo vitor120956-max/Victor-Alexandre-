@@ -7,6 +7,7 @@ import {
   Cpu,
   HardDriveDownload,
   ListTree,
+  Monitor,
   RefreshCw,
   ShieldCheck,
   ShieldQuestion,
@@ -252,7 +253,7 @@ export function MaquinaPage() {
     setConectando(serial);
     setListaErro('');
     // O `confirmed` vai no **terceiro argumento**, não dentro dos parâmetros.
-    // 0.99.11 — estava dentro do objeto de parâmetros, o servidor nunca o lia, e
+    // 0.99.12 — estava dentro do objeto de parâmetros, o servidor nunca o lia, e
     // toda conexão era recusada com "Confirme a gravação antes de executar esta
     // skill": o dono clicava em Conectar e nada acontecia, duas versões seguidas.
     void executeSkill('celular.sem-fio', { acao: 'conectar', endereco: serial }, { confirmed: true })
@@ -282,6 +283,52 @@ export function MaquinaPage() {
       .catch((erro: unknown) => setListaErro(erro instanceof Error ? erro.message : 'Falha ao conectar.'))
       .finally(() => setConectando(''));
   }, [executeSkill, procurarAparelhos, pushToast]);
+
+  // "preparar o celular": baixa platform-tools e scrcpy, com SHA-256 conferido.
+  // Só aparece quando o espelhamento disse que falta ferramenta — o dono não
+  // deveria precisar saber o nome de uma skill interna para conseguir espelhar.
+  const prepararCelular = useCallback(() => {
+    setEspelhando(true);
+    setEspelho({ ok: false, motivo: 'Baixando platform-tools e scrcpy (pode levar alguns minutos)…' });
+    void executeSkill('celular.preparar', {}, { confirmed: true })
+      .then((resposta) => {
+        if (!resposta.ok) {
+          setEspelho({ ok: false, motivo: resposta.error?.message ?? 'Não consegui preparar.' });
+          return;
+        }
+        const dados = (resposta.result ?? {}) as Record<string, unknown>;
+        const completo = Boolean(dados.completo);
+        setEspelho({
+          ok: completo,
+          resposta: completo ? 'Ferramentas prontas. Clique em Espelhar de novo.' : undefined,
+          motivo: completo ? undefined : String(dados.nota ?? 'Ainda falta alguma ferramenta.'),
+        });
+      })
+      .catch((erro: unknown) =>
+        setEspelho({ ok: false, motivo: erro instanceof Error ? erro.message : 'Falha ao preparar.' }),
+      )
+      .finally(() => setEspelhando(false));
+  }, [executeSkill]);
+
+  const espelharTela = useCallback(() => {
+    setEspelhando(true);
+    setEspelho(null);
+    void executeSkill('celular.espelhar', { desligar_painel: true }, { confirmed: true })
+      .then((resposta) => {
+        if (!resposta.ok) {
+          setEspelho({ ok: false, motivo: resposta.error?.message ?? 'Não consegui abrir o espelhamento.' });
+          return;
+        }
+        const dados = (resposta.result ?? {}) as typeof espelho;
+        setEspelho(dados);
+        if (dados?.ok === false) return;
+        pushToast('Espelhamento', String(dados?.resposta ?? dados?.resumo ?? 'Janela do celular aberta.'), 'success');
+      })
+      .catch((erro: unknown) =>
+        setEspelho({ ok: false, motivo: erro instanceof Error ? erro.message : 'Falha ao espelhar.' }),
+      )
+      .finally(() => setEspelhando(false));
+  }, [executeSkill, pushToast]);
 
   const abrirNoCelular = useCallback(() => {
     setTunelBusy(true);
@@ -358,15 +405,19 @@ export function MaquinaPage() {
   }, [painel, backendOnline, procurarAparelhos]);
   const [qrErro, setQrErro] = useState('');
   const [qrBusy, setQrBusy] = useState(false);
-  // 0.99.11 — o andamento do pareamento, perguntado ao servidor. Antes a tela
+  // 0.99.12 — o andamento do pareamento, perguntado ao servidor. Antes a tela
   // gerava o QR e ficava esperando o dono dizer "pareou", enquanto o celular
   // ficava em "Pareando dispositivo…" e ninguém procurava nada.
-  // 0.99.11 — a conexão sem fio cai quando a tela do celular apaga. O servidor
+  // 0.99.12 — a conexão sem fio cai quando a tela do celular apaga. O servidor
   // religa sozinho; a tela só conta isso, para o dono não achar que quebrou.
-  // 0.99.11 — o túnel que faz o celular abrir o JARVIS em `localhost` e o
+  // 0.99.12 — o túnel que faz o celular abrir o JARVIS em `localhost` e o
   // microfone funcionar (contexto seguro sem certificado).
   const [tunel, setTunel] = useState<{ ok?: boolean; url?: string; resumo?: string; motivo?: string; o_que_fazer?: string; passos?: string[] } | null>(null);
   const [tunelBusy, setTunelBusy] = useState(false);
+  // 0.99.12 — a tela dizia "pode espelhar a tela" e não tinha como espelhar:
+  // o dono teria de adivinhar que existia uma skill para digitar no chat.
+  const [espelhando, setEspelhando] = useState(false);
+  const [espelho, setEspelho] = useState<{ ok?: boolean; resumo?: string; resposta?: string; motivo?: string; o_que_fazer?: string; faltando?: string[] } | null>(null);
   const [conexao, setConexao] = useState<{ estado?: string; serial?: string; quando?: string } | null>(null);
   const [pareando, setPareando] = useState<{ pendente?: boolean; estado?: string; segundos_restantes?: number; venceu?: boolean; motivo?: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1135,7 +1186,16 @@ export function MaquinaPage() {
                       </small>
                     </div>
                     {pronto ? (
-                      <span className="aparelho-selo">conectado</span>
+                      <>
+                        <button
+                          className="button button-primary aparelho-conectar"
+                          disabled={espelhando}
+                          onClick={() => espelharTela()}
+                        >
+                          <Monitor size={15} /> {espelhando ? 'Abrindo…' : 'Espelhar'}
+                        </button>
+                        <span className="aparelho-selo">conectado</span>
+                      </>
                     ) : (
                       <button
                         className="button button-primary aparelho-conectar"
@@ -1149,6 +1209,26 @@ export function MaquinaPage() {
                 );
               })}
             </ul>
+          )}
+
+          {!!espelho && (
+            <div className={espelho.ok === false ? 'maquina-alerta maquina-alerta-erro' : 'maquina-tunel'}>
+              {espelho.ok === false ? (
+                <p>
+                  <AlertTriangle size={16} /> {espelho.motivo}
+                  {espelho.o_que_fazer ? <> {espelho.o_que_fazer}</> : null}
+                  {/(scrcpy|adb|platform-tools).*(não está instalado|nao esta instalado)/i.test(String(espelho.motivo ?? '')) && (
+                    <> Posso baixar e conferir as duas ferramentas por você — clique em{' '}
+                      <button className="maquina-link" disabled={espelhando} onClick={prepararCelular}>
+                        preparar o celular
+                      </button>.
+                    </>
+                  )}
+                </p>
+              ) : (
+                <p><CheckCircle2 size={16} /> {espelho.resposta ?? espelho.resumo ?? 'Janela do celular aberta.'}</p>
+              )}
+            </div>
           )}
 
           {!listaBusy && !aparelhos.length && !vizinhos.length && (

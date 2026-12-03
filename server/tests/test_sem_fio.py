@@ -1216,3 +1216,46 @@ def test_a_conexao_que_volta_refaz_o_tunel():
     assert resultado["estado"] == "reconectado"
     assert resultado.get("tunel", {}).get("refeito") is True
     assert "túnel" in resultado["resumo"]
+
+
+# ------------- o endereço que libera o microfone (0.99.12)
+
+def test_o_tunel_e_o_unico_endereco_com_microfone():
+    """A tela de voz tem de apontar o túnel, e não mandar "permitir o microfone".
+
+    Em `http://192.168.x.x` o Chrome responde `not-allowed` sem nunca ter
+    oferecido permissão — porque a página não é contexto seguro. Mandar o dono
+    "permitir" faz ele procurar um botão que não existe.
+    """
+    from unittest import mock
+
+    def rodar(cmd):
+        if "reverse --list" in " ".join(cmd):
+            return (0, "192.168.15.22:37753 tcp:8000 tcp:8000\n", "")
+        return (0, "", "")
+
+    with mock.patch.object(sem_fio, "aparelhos_conectados",
+                           lambda **k: [{"serial": "192.168.15.22:37753", "estado": "device"}]), \
+         mock.patch("server.anatomia._adb", return_value="adb"):
+        resultado = sem_fio.microfone_no_celular(rodar=rodar)
+
+    assert resultado["ok"] is True
+    assert resultado["url"].startswith("http://localhost:")
+    assert resultado["microfone"] is True
+    # O motivo tem de ser técnico e verificável, não "tente de novo".
+    assert "contexto seguro" in resultado["resumo"].lower()
+
+
+def test_sem_tunel_o_microfone_diz_que_digitar_ainda_funciona():
+    """Sem túnel a conversa não morre: só a voz. Dizer isso evita desistência."""
+    from unittest import mock
+
+    with mock.patch.object(sem_fio, "aparelhos_conectados", lambda **k: []), \
+         mock.patch("server.anatomia._adb", return_value="adb"):
+        resultado = sem_fio.microfone_no_celular(rodar=lambda cmd: (0, "", ""))
+
+    assert resultado["microfone"] is False
+    assert "digitar" in resultado["resumo"].lower()
+    # E oferece a saída manual, declarando que é gambiarra.
+    assert "unsafely-treat-insecure-origin-as-secure" in resultado["alternativa_sem_adb"]
+    assert "gambiarra" in resultado["alternativa_sem_adb"].lower()

@@ -81,6 +81,21 @@ export function useSpeechInput() {
       if (finalText.trim()) finalTextRef.current = finalText.trim();
     };
     recognition.onerror = (event) => {
+      // 0.99.12 — em `http://192.168.x.x` o Chrome responde `not-allowed` não
+      // porque o dono negou, mas porque a página não é contexto seguro. A
+      // mensagem antiga mandava "permita o microfone" — e ele ia procurar uma
+      // permissão que **não existe**. Quem sabe a diferença é `isSecureContext`.
+      const inseguro = typeof window !== 'undefined' && window.isSecureContext === false;
+      if (event.error === 'not-allowed' && inseguro) {
+        setError(
+          'O microfone precisa de uma conexão segura, e esta página está em `http://` numa rede. ' +
+            'Não é permissão: o navegador nem oferece o microfone aqui. Abra o JARVIS pelo endereço ' +
+            '`http://localhost:8000` do túnel (aba Máquina → “Abrir no celular (com voz)”) — ' +
+            'por ali o microfone funciona.',
+        );
+        setListening(false);
+        return;
+      }
       const messages: Record<string, string> = {
         'not-allowed': 'Permita o uso do microfone para falar com o JARVIS.',
         'no-speech': 'Não consegui ouvir. Tente falar um pouco mais perto do microfone.',

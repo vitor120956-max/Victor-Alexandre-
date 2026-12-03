@@ -4468,3 +4468,56 @@ pela lista de sinônimos, nunca pela conjugação. Nove testes fixam as duas
 direções.
 
 Suíte: **4637 passed** (6 falhas de ambiente).
+
+---
+
+## 0.99.12 — a tela dizia "pode espelhar" e não havia como espelhar
+
+Pergunta do dono: *"como faço o espelhamento e o teste do microfone?"*. A resposta
+tinha um constrangimento: **não dava para espelhar pela tela.** A aba Máquina
+mostrava o selo *"conectado"* e o texto *"Conectado — pode espelhar a tela"*, mas o
+botão não existia. Para espelhar era preciso saber que havia uma skill
+`celular.espelhar` e digitá-la no chat — conhecimento que o dono não tem obrigação
+de ter, e que a tela não sugeria em lugar nenhum.
+
+Isso é a mesma família de defeito da 0.99.9: a tela prometia um resultado
+("pode espelhar") sem dar o caminho. Frase bonita não é função.
+
+### O que passou a existir
+
+**Botão Espelhar** em cada aparelho conectado. Ele manda `confirmed` no **terceiro
+argumento** (o erro que custou duas versões na 0.99.8) e trata três desfechos
+distintos, medidos no `TestClient`:
+
+1. sem `JARVIS_HOST_CELULAR=1` → *"Operar o celular está desligado. Abra
+   ligar-celular.bat e depois iniciar-jarvis.bat"*;
+2. com a variável e sem `scrcpy` → *"O `scrcpy` não está instalado"*; nesse caso a
+   tela oferece **preparar o celular** (`celular.preparar`), que baixa
+   platform-tools e scrcpy com SHA-256 conferido — em vez de mandar o dono rodar
+   uma skill interna;
+3. tudo instalado → janela aberta, com `resposta` (não `resumo`: o campo lido
+   errado teria mostrado "Janela do celular aberta" mesmo em erro).
+
+### O microfone: o diagnóstico estava mentindo
+
+No celular em `http://192.168.15.8:8000`, o `SpeechRecognition` falha com
+`not-allowed`. A mensagem existente traduzia isso como **"Permita o uso do
+microfone"** — e o dono ia procurar uma permissão que o navegador nunca ofereceu,
+porque a página não é contexto seguro. Procurar no lugar errado é pior que não
+procurar: parece que ele fez algo errado.
+
+Agora `isSecureContext === false` separa os dois casos e a mensagem diz o que é:
+*"O microfone precisa de uma conexão segura... abra o JARVIS pelo
+`http://localhost:8000` do túnel"*. E o botão de voz do chat avisa **antes** de
+tentar, em vez de deixar o dono bater na parede.
+
+### Como testar, em ordem
+
+1. `ligar-celular.bat` (uma vez — garante `JARVIS_HOST_CELULAR=1` no `.env`);
+2. `iniciar-jarvis.bat`;
+3. Máquina → Celular → **Procurar** → **Conectar**;
+4. **Espelhar** (se faltar ferramenta, a tela oferece baixar);
+5. **Abrir no celular (com voz)** → abrir `http://localhost:8000` no Chrome do
+   aparelho → tocar no microfone e falar.
+
+Suíte: **4639 passed** (6 falhas de ambiente).

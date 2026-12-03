@@ -35,7 +35,22 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
     setInput('');
   };
 
+  // 0.99.12 — avisar antes, não depois do erro: em `http://` numa rede o
+  // microfone não existe, e o dono não tem como saber isso sem bater na parede.
+  const semMicrofoneAqui =
+    typeof window !== 'undefined' && window.isSecureContext === false;
+
   const startVoice = () => {
+    if (semMicrofoneAqui) {
+      pushToast(
+        'Microfone indisponível neste endereço',
+        'O navegador só libera o microfone em conexão segura (ou em localhost). ' +
+          'Este endereço é `http://` numa rede. Abra o JARVIS pelo túnel: Máquina → ' +
+          '“Abrir no celular (com voz)” → `http://localhost:8000`. Ali a voz funciona.',
+        'warning',
+      );
+      return;
+    }
     voice.toggle((text) => {
       setInput('');
       sendMessage(text);
