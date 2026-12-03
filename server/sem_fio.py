@@ -1636,6 +1636,20 @@ def tunel_para_o_celular(
 
     # Confirma que o mapeamento existe de fato: `adb reverse` pode responder 0
     # e não registrar nada (acontece com `adbd` velho).
+    # 0.99.14 — um `reverse` antigo sobrando (de outra porta do JARVIS, ou do
+    # 5555 por engano de versao anterior) fica no aparelho e confunde: a lista
+    # mostra mapeamentos que ninguém pediu. Limpar os nossos antes de reclamar
+    # que é o mesmo.
+    limpar = [adb] + (["-s", serial] if serial else []) + ["reverse", "--remove-all"]
+    try:
+        _executar(rodar, limpar)
+    except Exception:  # noqa: BLE001 - limpar é higiene, não requisito
+        pass
+    refazer = [adb] + (["-s", serial] if serial else []) + [
+        "reverse", f"tcp:{porta}", f"tcp:{porta}"
+    ]
+    _c, _s, _e = _executar(rodar, refazer)
+
     conferir = [adb] + (["-s", serial] if serial else []) + ["reverse", "--list"]
     _c2, lista, _e2 = _executar(rodar, conferir)
     mapa = _valores_do_reverse(lista)

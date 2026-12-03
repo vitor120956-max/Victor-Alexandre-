@@ -4583,3 +4583,57 @@ cobram os dois lados: o manifesto tem de descrever o repositório, e a cópia n�
 pode tocar no que está rodando.
 
 Suíte: **4642 passed** (6 falhas de ambiente).
+
+---
+
+## 0.99.14 — o túnel foi ligado na porta do `adb`
+
+Três imagens do dono, e todas apontam para o mesmo lugar. O celular em
+`localhost:5555` mostrando `ERR_EMPTY_RESPONSE`; o PC dizendo *"Abra no celular:
+http://localhost:5555"*; e a lista com dois botões **Espelhar** ao lado de um
+aviso *"Há mais de uma conexão com o aparelho"*.
+
+### A porta errada
+
+`CelularSemFioInput` tem um campo `porta` com padrão **5555** — a porta do
+`adb tcpip 5555`, que existe ali desde antes deste trabalho. O handler novo fazia:
+
+```python
+return sem_fio_mod.microfone_no_celular(porta=data.porta or 8000)
+```
+
+`5555 or 8000` é `5555`. O `or` nunca cai no padrão quando o campo já vem com um
+valor — e ele **sempre** vem, porque tem default. Então o túnel mapeou
+`tcp:5555` para `tcp:5555`, o celular abriu a porta em que o `adbd` atende, e o
+navegador recebeu uma resposta vazia. `ERR_EMPTY_RESPONSE` é literalmente isso:
+alguém atendeu e não falou nada.
+
+É a armadilha clássica de reaproveitar um campo para outra coisa. `porta` ali
+significa "porta do adb"; a do JARVIS é outra. Agora 5555 é lido como "não
+disse": vale `PORTA_DO_JARVIS`.
+
+### O mesmo aparelho contado duas vezes
+
+O `adb` listava `192.168.15.22:35469` **e**
+`adb-RXCW400ZV3F-nuFml5._adb-tls-connect._tcp` — o mesmo A34, alcançado por IP e
+pelo nome mDNS. A tela oferecia Espelhar nos dois, e `espelhar()` recusava os dois
+com *"rode desconectar e descobrir — fica uma conexão só"*.
+
+Isso é mandar o dono fazer o que o programa sabe fazer. O `adb devices -l` publica
+`model` e `device`, e os dois são iguais nas duas linhas: é o mesmo aparelho. Agora
+`espelhar` reconhece e escolhe uma — preferindo `IP:porta`, que sobrevive ao
+serviço mDNS cair. Recusar fica só para aparelhos **diferentes** de verdade.
+
+### Reverse velho acumulando
+
+Cada `chamar_pelo_celular` empilhava um mapeamento. Depois de duas versões
+testando, o aparelho tinha `tcp:5555` e `tcp:8000` ao mesmo tempo — e a lista que
+o dono vê vira ruído. Agora `reverse --remove-all` antes de refazer.
+
+### O padrão que se repete
+
+Nas três, o programa tinha a informação e não a usava: sabia a porta do JARVIS e
+usou outra; sabia que era o mesmo aparelho e pediu para o dono decidir; sabia dos
+mapeamentos velhos e deixou. O dono pagou com três telas de erro.
+
+Suíte: **4646 passed** (6 falhas de ambiente).

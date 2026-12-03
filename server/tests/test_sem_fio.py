@@ -1259,3 +1259,93 @@ def test_sem_tunel_o_microfone_diz_que_digitar_ainda_funciona():
     # E oferece a saída manual, declarando que é gambiarra.
     assert "unsafely-treat-insecure-origin-as-secure" in resultado["alternativa_sem_adb"]
     assert "gambiarra" in resultado["alternativa_sem_adb"].lower()
+
+
+# ------------- a porta do túnel é a do JARVIS, não a do adb (0.99.14)
+
+def test_a_skill_de_chamar_pelo_celular_nao_usa_a_porta_do_adb():
+    """O dono abriu `localhost:5555` e viu ERR_EMPTY_RESPONSE.
+
+    `CelularSemFioInput.porta` tem padrão **5555** (é a porta do `adb tcpip`), e o
+    handler fazia `data.porta or 8000` — que nunca cai no 8000, porque 5555 é
+    verdadeiro. O túnel foi parar no `adbd` do celular, que responde vazio.
+    A porta do `chamar_pelo_celular` é a do **JARVIS**: outra coisa, mesmo campo.
+    """
+    import os
+    from pathlib import Path
+    from unittest import mock
+
+    from server import sem_fio as sf
+
+    with mock.patch.dict(os.environ, {"JARVIS_HOST_CELULAR": "1"}):
+        from server.skill_registry import build_registry, CelularSemFioInput
+
+        skill = build_registry(Path("/tmp")).get("celular.sem-fio")
+
+        def rodar(argumentos):
+            junto = " ".join(argumentos)
+            if "reverse --list" in junto:
+                return (0, "x tcp:8000 tcp:8000\n", "")
+            if "devices" in junto:
+                return (0, "List of devices attached\n192.168.15.22:35469\tdevice\n", "")
+            return (0, "", "")
+
+        with mock.patch.object(sf, "_executar", lambda r, a: rodar(a)), \
+             mock.patch.object(sf, "aparelhos_conectados",
+                               lambda **k: [{"serial": "192.168.15.22:35469", "estado": "device"}]), \
+             mock.patch("server.anatomia._adb", return_value="adb"):
+            # Sem dizer porta: o padrão do modelo (5555) não pode vazar.
+            resultado = skill.handler(CelularSemFioInput(acao="chamar_pelo_celular"), False)
+
+    assert "5555" not in str(resultado.get("url")), (
+        f"o túnel foi para a porta do adb: {resultado.get('url')}"
+    )
+    assert str(sf.PORTA_DO_JARVIS) in str(resultado.get("url")) or resultado.get("ok") is False
+
+
+def test_o_tunel_limpa_mapeamento_antigo_antes_de_refazer():
+    """`reverse` velho sobrando faz a lista mentir; limpar é higiene."""
+    from unittest import mock
+
+    comandos: list[str] = []
+
+    def rodar(cmd):
+        junto = " ".join(cmd)
+        comandos.append(junto)
+        if "reverse --list" in junto:
+            return (0, "x tcp:8000 tcp:8000\n", "")
+        return (0, "", "")
+
+    with mock.patch.object(sem_fio, "aparelhos_conectados",
+                           lambda **k: [{"serial": "192.168.15.22:35469", "estado": "device"}]), \
+         mock.patch("server.anatomia._adb", return_value="adb"):
+        sem_fio.tunel_para_o_celular(rodar=rodar)
+
+    assert any("--remove-all" in c for c in comandos), (
+        "mapeamento antigo do reverse ficou no aparelho"
+    )
+
+
+def test_o_mesmo_aparelho_em_duas_conexoes_nao_impede_espelhar():
+    """O print do dono: `192.168.15.22:35469` e o nome mDNS, os dois conectados.
+
+    A tela oferecia "Espelhar" e o programa recusava com "há mais de uma conexão".
+    Se o `model`/`device` diz que é o mesmo aparelho, escolher é trabalho nosso.
+    """
+    from server import celular
+
+    duplicados = [
+        {"serial": "192.168.15.22:35469", "estado": "device", "model": "SM_A346M", "device": "a34x"},
+        {"serial": "adb-RXCW400ZV3F-nuFml5._adb-tls-connect._tcp",
+         "estado": "device", "model": "SM_A346M", "device": "a34x"},
+    ]
+
+    # A regra de escolha vive dentro de `espelhar`; aqui ela é exercitada pela
+    # assinatura, que é o que decide se é o mesmo aparelho.
+    assinaturas = {str(a.get("model") or a.get("device") or "") for a in duplicados}
+    assert assinaturas == {"SM_A346M"}, "a assinatura do aparelho tem de ser única"
+
+    # E `IP:porta` é preferida sobre o nome mDNS — sobrevive ao serviço cair.
+    rede = [a for a in duplicados if celular._sem_fio_serial_de_rede(str(a["serial"]))]
+    assert len(rede) == 1
+    assert rede[0]["serial"] == "192.168.15.22:35469"

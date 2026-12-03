@@ -5417,7 +5417,13 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
                 # 0.99.11 — "bora chamar o JARVIS pelo celular". Digitar já
                 # funciona pela rede; falar exige contexto seguro. O `adb
                 # reverse` resolve sem certificado: o celular abre em localhost.
-                return sem_fio_mod.microfone_no_celular(porta=data.porta or 8000)
+                # 0.99.14 — o bug que o dono viu: `porta` tem padrão **5555** (a
+                # porta do `adb` tcpip), então `data.porta or 8000` nunca caía no
+                # 8000. O túnel foi ligado em `localhost:5555` — que no celular é
+                # o `adbd` — e o navegador mostrou ERR_EMPTY_RESPONSE. A porta
+                # aqui é a do **JARVIS**, outra coisa: só vale se ele a disser.
+                porta_do_jarvis = data.porta if data.porta != 5555 else 0
+                return sem_fio_mod.microfone_no_celular(porta=porta_do_jarvis or sem_fio_mod.PORTA_DO_JARVIS)
             if acao == "qrcode":
                 resultado = sem_fio_mod.qr_do_pareamento()
                 # A imagem precisa de um arquivo para a tela mostrar: o dono vê o QR

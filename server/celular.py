@@ -2158,6 +2158,13 @@ def otg(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> 
     }
 
 
+def _sem_fio_serial_de_rede(serial: str) -> bool:
+    """`IP:porta` é conexão de rede direta — a preferida entre as duplicatas."""
+    from . import sem_fio  # noqa: PLC0415 - import tardio evita ciclo
+
+    return sem_fio._serial_de_rede(serial)
+
+
 def espelhar(
     *,
     gravar: bool = False,
@@ -2208,12 +2215,29 @@ def espelhar(
     # O mesmo aparelho conectado duas vezes (descobrir duas vezes, porta nova)
     # faz o scrcpy recusar com "more than one device" — e a janela não abre.
     if len(bons) > 1:
-        seriais = ", ".join(str(a.get("serial")) for a in bons)
-        raise CelularError(
-            f"Há mais de uma conexão com o aparelho ({seriais}) e o scrcpy não escolhe "
-            "sozinho. Rode `celular.sem-fio` acao: \"desconectar\" e depois "
-            "acao: \"descobrir\" — fica uma conexão só."
-        )
+        # 0.99.14 — o dono viu isto e ficou sem espelhar: o MESMO aparelho
+        # conectado duas vezes (`192.168.15.22:35469` e
+        # `adb-RXCW400ZV3F-nuFml5._adb-tls-connect._tcp`). Recusar com "rode
+        # desconectar e descobrir" manda ele resolver o que o programa sabe
+        # resolver: o `model`/`device` do `adb devices -l` diz que é o mesmo
+        # aparelho, e entre as duas conexões uma é melhor.
+        assinatura = lambda a: str(a.get("model") or a.get("device") or "").strip()
+        marcas = {assinatura(a) for a in bons} - {""}
+        if len(marcas) == 1:
+            # Mesmo aparelho: preferir a de **rede por IP**, que sobrevive ao
+            # mDNS e é a que o `adb` usa por padrão. A do nome mDNS depende de
+            # resolução de nome e cai junto com o serviço.
+            escolhido = next(
+                (a for a in bons if _sem_fio_serial_de_rede(str(a.get("serial", "")))), bons[0]
+            )
+            bons = [escolhido]
+        else:
+            seriais = ", ".join(str(a.get("serial")) for a in bons)
+            raise CelularError(
+                f"Há mais de um aparelho conectado ({seriais}) e o scrcpy não escolhe "
+                "sozinho. Peça para conectar só um, ou rode `celular.sem-fio` acao: \"desconectar\" "
+                "e depois acao: \"descobrir\"."
+            )
     if listados and not bons:
         raise CelularError(
             "O aparelho está listado mas não autorizou a sessão (offline). Rode "
