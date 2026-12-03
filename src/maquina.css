@@ -978,3 +978,52 @@
   color: var(--muted);
   margin: 6px 0 0;
 }
+
+/* 0.99.9 — o andamento do pareamento. O dono escaneava o QR e a tela não
+   dizia mais nada enquanto o celular ficava em "Pareando dispositivo…". */
+.maquina-pareando {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border: 1px solid rgba(96, 165, 250, 0.35);
+  background: rgba(96, 165, 250, 0.07);
+  border-radius: 10px;
+}
+
+.maquina-pareando div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.maquina-pareando small {
+  color: var(--muted);
+  font-size: 0.82em;
+}
+
+.maquina-pareando-luz {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #60a5fa;
+  box-shadow: 0 0 0 0 rgba(96, 165, 250, 0.6);
+  animation: maquina-pulsar 1.6s infinite;
+  flex: 0 0 auto;
+}
+
+@keyframes maquina-pulsar {
+  0% { box-shadow: 0 0 0 0 rgba(96, 165, 250, 0.6); }
+  70% { box-shadow: 0 0 0 10px rgba(96, 165, 250, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(96, 165, 250, 0); }
+}
+
+.maquina-pareando-ok {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  color: #34d399;
+  font-size: 0.92em;
+}

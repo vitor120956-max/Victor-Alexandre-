@@ -4290,3 +4290,63 @@ plano o navegador suspende o microfone, então "sempre escutando" com o JARVIS
 fechado só existe em programa nativo.
 
 Suíte: **4499 passed** (6 falhas de ambiente).
+
+---
+
+## 0.99.9 — quem procura o anúncio é o assistente, não o dono
+
+Dois prints do dono, 02/12/2026. Às 21:08 o celular em **"Pareando
+dispositivo..."**, girando. Às 21:09 o PC: *"failed to connect to
+192.168.15.22:40911 · Sem pareamento (Android 11+)…"*. O gate de confirmação da
+0.99.8 estava vencido — o `adb` foi chamado de verdade, o erro era do `adb`. Mas
+a tela do celular girar significa que **o pareamento não fechou**, e o pareamento
+não fecha porque o JARVIS não estava procurando.
+
+### O que a documentação do AOSP diz — e o que o código fazia
+
+O QR carrega `WIFI:T:ADB;S:studio-<aleatório>;P:<senha>;;`. Quando o dono escaneia,
+**o celular** passa a anunciar um serviço `_adb-tls-pairing._tcp` com o *instance
+name* `studio-<aleatório>` — o mesmo que veio no QR. O PC só precisa achá-lo e
+rodar `adb pair`. Ou seja: o celular anunciar é responsabilidade dele; **notar
+que ele anunciou** é responsabilidade do JARVIS. E o JARVIS não notava: ele
+gravava serviço e senha em `pareamento-em-andamento.json` e ficava esperando o
+dono digitar *"pareou?"*.
+
+Foi o suficiente para parecer que o QR "não funciona". O dono escaneou, o celular
+ficou em "Pareando...", e do lado do PC nada aconteceu — porque nada estava
+olhando. Diagnóstico que só existe quando alguém pergunta não é diagnóstico.
+
+### O que passou a existir
+
+`qr_do_pareamento` agora grava também o instante (`gerado_em`) e o estado, e sobe
+uma thread só (`_iniciar_vigia_de_pareamento`, com trava e nome
+`jarvis-pareamento`). Essa thread roda `vigiar_pareamento`, que a cada segundo:
+
+1. pergunta os serviços mDNS (`adb mdns services`, via `_servicos_mdns`);
+2. filtra só `tipo == "pareamento"` — o anúncio de conexão nunca é alvo de `adb pair`;
+3. casa pelo **instance name do QR**. Não é preciosismo: numa casa com outros
+   aparelhos, o primeiro anúncio pode ser de outra pessoa, e parear nele devolve
+   *protocol fault* — erro que parece de software e é de escolha;
+4. pareia, conecta pelo anúncio de conexão (`_adb-tls-connect`) e apaga o pendente.
+
+O QR vale **120 s** (`VALIDADE_DO_QR_SEGUNDOS`), o mesmo que o Android dá. Passado
+isso, não há anúncio a esperar, e a rota diz *"o QR venceu, gere outro"* em vez de
+procurar para sempre. Se em **90 s** (`ESPERA_DO_PAREAMENTO_SEGUNDOS`) nada
+aparecer, a desistência aponta **rede**: Firewall do Windows (a rede precisa ser
+*privada* para o `adb.exe` receber mDNS na 5353/UDP) ou isolamento de clientes no
+roteador — nunca "tente de novo".
+
+`GET /api/celular/pareamento` (`pareamento_pendente`) conta o andamento, e a
+`MaquinaPage` pergunta a cada 2 s: *"Esperando você escanear…"*, *"Escaneou —
+procurando o anúncio do celular…"*, o relógio do QR, e *"Conectado"* quando fecha.
+O texto antigo — *"peça no chat 'pareou?'"* — saiu: era o defeito escrito na
+própria instrução.
+
+### O que continua sendo do celular e da rede
+
+Nada aqui faz o celular anunciar. Se o anúncio não sai — ou sai e não chega —,
+o problema está no aparelho (depuração sem fio desligada, tela bloqueada) ou no
+caminho (firewall, rede de visitante, isolamento). O que o JARVIS garante agora
+é que ele **sabe disso em 90 s e diz o que conferir**, em vez de ficar calado.
+
+Suíte: **4616 passed** (6 falhas de ambiente).

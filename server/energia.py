@@ -41,7 +41,7 @@ import subprocess
 import sys
 from typing import Any, Callable
 
-VERSAO = "0.99.8"
+VERSAO = "0.99.9"
 
 AMBIENTE = "JARVIS_HOST_PC"
 

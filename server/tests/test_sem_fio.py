@@ -6,6 +6,8 @@ conectar no aparelho errado da casa.
 """
 from __future__ import annotations
 
+import os
+
 from server import sem_fio
 
 
@@ -808,3 +810,175 @@ def test_pareamento_so_usa_o_anuncio_de_pareamento():
     assert resultado["ok"] is True
     assert any(" pair " in f" {t} " for t in tentativas)
     assert not any("connect" in t for t in tentativas)
+
+
+# ------------- o pareamento que se fecha sozinho (0.99.9)
+
+def _com_ambiente(raiz, funcao, **kwargs):
+    """Roda com um `adb` e uma pasta de dados de mentira."""
+    from unittest import mock
+
+    from server import anatomia, celular
+
+    with mock.patch.dict(os.environ, {"JARVIS_DADOS": str(raiz)}), \
+         mock.patch.object(anatomia, "_adb", return_value="adb"), \
+         mock.patch.object(celular, "ligado", return_value=True):
+        return funcao(**kwargs)
+
+
+def _env(raiz):
+    """Aponta a pasta de dados para `raiz` enquanto o bloco durar."""
+    from contextlib import contextmanager
+    from unittest import mock
+
+    @contextmanager
+    def _dentro():
+        with mock.patch.dict(os.environ, {"JARVIS_DADOS": str(raiz)}):
+            yield
+
+    return _dentro()
+
+
+def _qr(tmp_path):
+    """Gera o QR de verdade (sem adb): é ele que grava o pendente."""
+    from unittest import mock
+
+    from server import anatomia, celular
+
+    # A pasta de dados é lida por variável de ambiente, dentro de um import
+    # tardio: monkeypatch em `dados.raiz` não alcança o que já foi importado.
+    with mock.patch.dict(os.environ, {"JARVIS_DADOS": str(tmp_path)}), \
+         mock.patch.object(anatomia, "_adb", return_value="adb"), \
+         mock.patch.object(celular, "ligado", return_value=True), \
+         mock.patch.object(sem_fio, "aparelhos_conectados", lambda **k: []), \
+         mock.patch.object(sem_fio, "_iniciar_vigia_de_pareamento", lambda: True):
+        return sem_fio.qr_do_pareamento()
+
+
+def test_o_qr_guarda_o_pareamento_com_carimbo(tmp_path):
+    """Sem o carimbo, o JARVIS procuraria um anúncio que já não pode vir."""
+    _qr(tmp_path)
+
+    with _env(tmp_path):
+        pendente = sem_fio._pendente_completo()
+
+    assert pendente["servico"].startswith("studio-")
+    assert pendente["senha"]
+    assert pendente["gerado_em"], "o instante em que o QR foi gerado tem de ficar gravado"
+    assert pendente["estado"] == "esperando_escaneamento"
+
+
+def test_rota_conta_o_andamento_do_pareamento(tmp_path):
+    _qr(tmp_path)
+
+    with _env(tmp_path):
+        estado = sem_fio.pareamento_pendente()
+
+    assert estado["pendente"] is True
+    assert estado["segundos_restantes"] > 0
+
+
+def test_qr_vencido_nao_fica_pendente(tmp_path):
+    """O Android dá 2 minutos; depois disso não há anúncio a esperar."""
+    from datetime import datetime, timedelta
+
+    _qr(tmp_path)
+
+    with _env(tmp_path):
+        estado = sem_fio.pareamento_pendente(agora=datetime.now() + timedelta(minutes=5))
+
+    assert estado["pendente"] is False
+    assert estado["venceu"] is True
+    assert "venceu" in estado["motivo"].lower() or "Gere outro" in estado["motivo"]
+
+
+def test_o_vigia_pareia_sozinho_quando_o_anuncio_aparece(tmp_path):
+    """O caso do dono: escaneou, o celular ficou em "Pareando dispositivo…".
+
+    O JARVIS não podia esperar ele digitar "pareou" — tem de procurar sozinho.
+    """
+    _qr(tmp_path)
+    pareamento = "adb-RXCW400ZV3F\t_adb-tls-pairing._tcp\t192.168.15.22:41233"
+
+    def rodar(cmd):
+        junto = " ".join(cmd)
+        if "mdns" in junto:
+            return (0, "List of discovered mdns services\n" + pareamento, "")
+        if "pair" in junto:
+            return (0, "Successfully paired to 192.168.15.22:41233\n", "")
+        if "devices" in junto:
+            return (0, "List of devices attached\n192.168.15.22:41233\tdevice\n", "")
+        return (0, "", "")
+
+    resultado = _com_ambiente(tmp_path, sem_fio.vigiar_pareamento, rodar=rodar, espera=5)
+
+    assert resultado["estado"] == "conectado"
+    assert resultado["pareado"] is True
+    assert resultado["serial"] == "192.168.15.22:41233"
+
+
+def test_o_vigia_espera_o_anuncio_em_vez_de_desistir_na_primeira(tmp_path):
+    """Rede lenta: a primeira olhada pode não ver nada. Insistir é o ponto."""
+    _qr(tmp_path)
+    vistos = {"n": 0}
+
+    def rodar(cmd):
+        junto = " ".join(cmd)
+        if "mdns" in junto:
+            vistos["n"] += 1
+            if vistos["n"] < 3:
+                return (0, "List of discovered mdns services\n", "")
+            return (0, "List of discovered mdns services\nadb-X\t_adb-tls-pairing._tcp\t10.0.0.9:40000\n", "")
+        if "pair" in junto:
+            return (0, "Successfully paired to 10.0.0.9:40000\n", "")
+        if "devices" in junto:
+            return (0, "List of devices attached\n10.0.0.9:40000\tdevice\n", "")
+        return (0, "", "")
+
+    resultado = _com_ambiente(tmp_path, sem_fio.vigiar_pareamento, rodar=rodar, espera=8)
+
+    assert vistos["n"] >= 3, "desistiu antes de o anúncio aparecer"
+    assert resultado["estado"] == "conectado"
+
+
+def test_o_vigia_escolhe_o_anuncio_do_nosso_qr(tmp_path):
+    """Outro aparelho da casa pode estar anunciando pareamento. Parear nele falha."""
+    _qr(tmp_path)
+    with _env(tmp_path):
+        nosso = sem_fio._pendente_completo()["servico"]
+    anuncios = (
+        "adb-vizinho\t_adb-tls-pairing._tcp\t192.168.15.99:39000\n"
+        f"{nosso}\t_adb-tls-pairing._tcp\t192.168.15.22:41233\n"
+    )
+    escolhido = {"endereco": ""}
+
+    def rodar(cmd):
+        junto = " ".join(cmd)
+        if "mdns" in junto:
+            return (0, "List of discovered mdns services\n" + anuncios, "")
+        if "pair" in junto:
+            escolhido["endereco"] = cmd[2]
+            return (0, "Successfully paired to 192.168.15.22:41233\n", "")
+        if "devices" in junto:
+            return (0, "List of devices attached\n192.168.15.22:41233\tdevice\n", "")
+        return (0, "", "")
+
+    _com_ambiente(tmp_path, sem_fio.vigiar_pareamento, rodar=rodar, espera=5)
+
+    assert escolhido["endereco"] == "192.168.15.22:41233", (
+        "pareou no anúncio do vizinho em vez do QR que o dono escaneou"
+    )
+
+
+def test_o_vigia_desiste_dizendo_o_que_conferir(tmp_path):
+    """Sem anúncio nenhum, a resposta tem de apontar a rede, não o código."""
+    _qr(tmp_path)
+
+    resultado = _com_ambiente(
+        tmp_path, sem_fio.vigiar_pareamento,
+        rodar=lambda cmd: (0, "List of discovered mdns services\n", ""), espera=2,
+    )
+
+    assert resultado["estado"] == "desistiu"
+    assert "Firewall" in resultado["motivo"] or "isolamento" in resultado["motivo"]
+    assert resultado.get("o_que_fazer")

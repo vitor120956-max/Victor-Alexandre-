@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Ban,
+  CheckCircle2,
   ChevronDown,
   Cpu,
   HardDriveDownload,
@@ -251,7 +252,7 @@ export function MaquinaPage() {
     setConectando(serial);
     setListaErro('');
     // O `confirmed` vai no **terceiro argumento**, não dentro dos parâmetros.
-    // 0.99.8 — estava dentro do objeto de parâmetros, o servidor nunca o lia, e
+    // 0.99.9 — estava dentro do objeto de parâmetros, o servidor nunca o lia, e
     // toda conexão era recusada com "Confirme a gravação antes de executar esta
     // skill": o dono clicava em Conectar e nada acontecia, duas versões seguidas.
     void executeSkill('celular.sem-fio', { acao: 'conectar', endereco: serial }, { confirmed: true })
@@ -282,6 +283,36 @@ export function MaquinaPage() {
       .finally(() => setConectando(''));
   }, [executeSkill, procurarAparelhos, pushToast]);
 
+  // Enquanto houver QR na tela, pergunta ao servidor como está o pareamento.
+  useEffect(() => {
+    if (!qr?.imagem) return;
+    let vivo = true;
+    const olhar = async () => {
+      try {
+        const resposta = await fetch('/api/celular/pareamento');
+        if (!resposta.ok) return;
+        const dados = (await resposta.json()) as typeof pareando;
+        if (!vivo) return;
+        setPareando(dados);
+        if (dados?.pendente === false && dados?.venceu) {
+          setQrErro(String(dados.motivo ?? 'O QR venceu. Gere outro.'));
+        }
+        // Já está conectado? Então a lista é o que interessa agora.
+        if ((dados?.estado ?? '').includes('conectado')) {
+          procurarAparelhos(true);
+        }
+      } catch {
+        // Sem resposta: a tela segue mostrando o que já sabia.
+      }
+    };
+    void olhar();
+    const relogio = window.setInterval(() => void olhar(), 2000);
+    return () => {
+      vivo = false;
+      window.clearInterval(relogio);
+    };
+  }, [qr?.imagem, procurarAparelhos]);
+
   // Abrir a aba e não ver nada é indistinguível de estar quebrado. Busca
   // sozinha ao entrar — a varredura é de leitura e não muda nada no aparelho.
   useEffect(() => {
@@ -289,6 +320,10 @@ export function MaquinaPage() {
   }, [painel, backendOnline, procurarAparelhos]);
   const [qrErro, setQrErro] = useState('');
   const [qrBusy, setQrBusy] = useState(false);
+  // 0.99.9 — o andamento do pareamento, perguntado ao servidor. Antes a tela
+  // gerava o QR e ficava esperando o dono dizer "pareou", enquanto o celular
+  // ficava em "Pareando dispositivo…" e ninguém procurava nada.
+  const [pareando, setPareando] = useState<{ pendente?: boolean; estado?: string; segundos_restantes?: number; venceu?: boolean; motivo?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [erro, setErro] = useState('');
   const [relatorio, setRelatorio] = useState<Relatorio | null>(null);
@@ -1120,10 +1155,40 @@ export function MaquinaPage() {
               <div>
                 <p>{qr.passos}</p>
                 <p className="maquina-qr-aviso"><AlertTriangle size={14} /> {qr.aviso}</p>
-                <p>
-                  Depois de escanear, peça no chat <strong>“pareou?”</strong> — eu procuro o anúncio do
-                  celular na rede e fecho o pareamento. Nada de IP digitado.
-                </p>
+                <p><strong>Escaneie e não faça mais nada.</strong> Eu procuro o anúncio do celular na rede e fecho o pareamento sozinho — o andamento aparece aqui embaixo.</p>
+                {pareando?.pendente && (
+                  <div className="maquina-pareando">
+                    <span className="maquina-pareando-luz" />
+                    <div>
+                      <strong>
+                        {pareando.estado === 'procurando_anuncio'
+                          ? 'Escaneou — procurando o anúncio do celular…'
+                          : 'Esperando você escanear…'}
+                      </strong>
+                      <small>
+                        {typeof pareando.segundos_restantes === 'number'
+                          ? `O código vale por ${pareando.segundos_restantes}s.`
+                          : ''}
+                      </small>
+                    </div>
+                  </div>
+                )}
+                {(pareando?.estado ?? '').includes('conectado') && (
+                  <p className="maquina-pareando-ok">
+                    <CheckCircle2 size={16} /> Conectado — pode espelhar a tela.
+                  </p>
+                )}
+                {pareando?.estado === 'pareado_sem_conexao' && (
+                  <p className="maquina-alerta">
+                    <AlertTriangle size={16} /> Pareou. Abra a Depuração sem fio na tela do celular
+                    para ele anunciar a porta de conexão.
+                  </p>
+                )}
+                {pareando?.venceu && (
+                  <p className="maquina-alerta maquina-alerta-erro">
+                    <AlertTriangle size={16} /> {pareando.motivo}
+                  </p>
+                )}
                 <p>
                   Se preferir o caminho antigo, ele continua valendo: no celular, o código de seis dígitos
                   em “Parear com código” e diga <strong>“pareia com o código NNNNNN”</strong>.

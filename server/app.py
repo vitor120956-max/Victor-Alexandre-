@@ -241,7 +241,7 @@ def _estacao_lifespan(runtime: EstacaoRuntime):
         thread.start()
         _avisar_versao_nova(parar)
 
-        # 0.99.8 — o JARVIS que procura o dono.
+        # 0.99.9 — o JARVIS que procura o dono.
         #
         # Até aqui, "aviso" era um `setInterval` no navegador: aba fechada, nada
         # acontece. Este laço vive no **servidor**, então o aviso das 7h sai com
@@ -489,6 +489,18 @@ def create_app(
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
         return response
+
+    @application.get("/api/celular/pareamento")
+    def celular_pareamento_estado() -> dict[str, Any]:
+        """Como está o pareamento do QR — a tela pergunta e mostra.
+
+        0.99.9 — sem isto, a tela gerava o QR e ficava esperando o dono dizer
+        "pareou", enquanto o celular ficava em "Pareando dispositivo…". Agora o
+        próprio servidor procura e esta rota conta o andamento.
+        """
+        from . import sem_fio as sem_fio_mod  # noqa: PLC0415
+
+        return {"ok": True, **sem_fio_mod.pareamento_pendente()}
 
     @application.get("/api/vigia/avisos")
     def vigia_avisos() -> dict[str, Any]:

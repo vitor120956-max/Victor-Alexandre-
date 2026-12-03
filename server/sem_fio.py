@@ -34,7 +34,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import time
+from datetime import datetime
 from typing import Any, Callable
 
 from . import anatomia, celular
@@ -277,30 +279,44 @@ def qr_do_pareamento(*, rodar: Callable[[list[str]], tuple[int, str, str]] | Non
         ),
         "aviso": qr_mod.aviso_do_qr(),
         "depois": (
-            "Assim que você escanear, o celular se anuncia na rede. Diga “pareou?” "
-            "e eu procuro o anúncio e fecho o pareamento — você não digita IP nem código."
+            "Escaneie e não faça mais nada: eu fico procurando o anúncio do celular e fecho "
+            "o pareamento sozinho. Se a tela do celular ficar em “Pareando dispositivo…”, "
+            "ela desiste em ~1 minuto — se isso acontecer, o problema é de rede, não do código."
         ),
+        "vigia_iniciado": _iniciar_vigia_de_pareamento(),
     }
+
+
+def _iniciar_vigia_de_pareamento() -> bool:
+    """Começa a procurar o anúncio **sem o dono pedir** (0.99.9).
+
+    O defeito que isto conserta: ele escaneou o QR, o celular ficou em "Pareando
+    dispositivo..." e o JARVIS só ia olhar a rede se ele digitasse "pareou". Um
+    assistente não espera ser avisado de algo que ele mesmo pode medir.
+
+    Uma thread só, e só uma: dois QRs seguidos não podem gerar dois laços
+    procurando ao mesmo tempo.
+    """
+    global _VIGIA_DE_PAREAMENTO
+    with _TRAVA_DO_VIGIA:
+        if _VIGIA_DE_PAREAMENTO is not None and _VIGIA_DE_PAREAMENTO.is_alive():
+            return False
+        _VIGIA_DE_PAREAMENTO = threading.Thread(
+            target=vigiar_pareamento, daemon=True, name="jarvis-pareamento"
+        )
+        _VIGIA_DE_PAREAMENTO.start()
+        return True
+
+
+# O laço que procura o pareamento sozinho. Um só, sempre.
+_TRAVA_DO_VIGIA = threading.Lock()
+_VIGIA_DE_PAREAMENTO: "threading.Thread | None" = None
 
 
 def _arquivo_pendente() -> Path:
     from . import dados  # noqa: PLC0415
 
     return dados.raiz() / "celular" / "pareamento-em-andamento.json"
-
-
-def _guardar_pendente(pareamento: dict[str, Any]) -> None:
-    """Guarda serviço e senha do QR para o `pareou?` — só enquanto vale."""
-    caminho = _arquivo_pendente()
-    caminho.parent.mkdir(parents=True, exist_ok=True)
-    caminho.write_text(
-        json.dumps({"servico": pareamento["servico"], "senha": pareamento["senha"]}, ensure_ascii=False),
-        encoding="utf-8",
-    )
-    try:
-        os.chmod(caminho, 0o600)  # a senha está no arquivo
-    except OSError:
-        pass
 
 
 def pendente() -> dict[str, str]:
@@ -1114,3 +1130,239 @@ def reconectar(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = No
         ),
         "dura": DURACAO,
     }
+
+
+# ---------------------------------------------------------------------------
+# O pareamento que se fecha sozinho (0.99.9)
+# ---------------------------------------------------------------------------
+#
+# O dono escaneou o QR e o celular ficou **"Pareando dispositivo..."** para
+# sempre, enquanto o JARVIS só olhava a rede quando ele digitava "pareou".
+# A documentação do AOSP descreve o fluxo: depois do escaneamento, **o celular**
+# anuncia `_adb-tls-pairing._tcp` com o nome que veio no QR; o PC então roda
+# `adb pair`. Se a tela do celular fica em "Pareando...", o anúncio ou não saiu
+# ou não chegou — e sem ninguém olhando o JARVIS não tinha como saber.
+#
+# Aqui está quem olha: enquanto houver um QR pendente e válido, o servidor
+# procura o anúncio a cada segundo, fecha o pareamento assim que ele aparecer e
+# conclui a conexão. O dono não digita mais nada.
+
+# Quanto tempo um QR gerado continua valendo. O Android dá 120 s; dar o mesmo
+# prazo aqui evita procurar um anúncio que já não pode vir.
+VALIDADE_DO_QR_SEGUNDOS = 120
+
+# Quanto tempo o vigia insiste depois do escaneamento antes de desistir e dizer
+# o que conferir. Curto o bastante para o dono saber rápido, longo o bastante
+# para uma rede lenta.
+ESPERA_DO_PAREAMENTO_SEGUNDOS = 90
+
+
+def _guardar_pendente(pareamento: dict[str, Any]) -> None:
+    """(já existia) — agora também grava o instante em que o QR foi gerado."""
+    caminho = _arquivo_pendente()
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    caminho.write_text(
+        json.dumps(
+            {
+                "servico": pareamento["servico"],
+                "senha": pareamento["senha"],
+                "gerado_em": datetime.now().isoformat(timespec="seconds"),
+                "estado": "esperando_escaneamento",
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    try:
+        os.chmod(caminho, 0o600)  # a senha do pareamento está no arquivo
+    except OSError:
+        pass
+
+
+def _pendente_completo() -> dict[str, Any]:
+    """O QR pendente com o instante e o estado — o que o vigia precisa saber."""
+    try:
+        dados = json.loads(_arquivo_pendente().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(dados, dict):
+        return {}
+    servico = str(dados.get("servico") or "").strip()
+    senha = str(dados.get("senha") or "").strip()
+    return {
+        "servico": servico,
+        "senha": senha,
+        "gerado_em": str(dados.get("gerado_em") or ""),
+        "estado": str(dados.get("estado") or ""),
+    } if servico and senha else {}
+
+
+def _marcar_pendente(estado: str) -> None:
+    atual = _pendente_completo()
+    if not atual:
+        return
+    try:
+        _arquivo_pendente().write_text(
+            json.dumps({**atual, "estado": estado}, ensure_ascii=False), encoding="utf-8"
+        )
+    except OSError:
+        pass
+
+
+def _qr_ainda_vale(*, agora: datetime | None = None) -> bool:
+    pendente = _pendente_completo()
+    if not pendente or not pendente.get("gerado_em"):
+        return True  # sem carimbo (QR de versão antiga): não reprova por isso
+    try:
+        gerado = datetime.fromisoformat(pendente["gerado_em"])
+    except ValueError:
+        return True
+    momento = agora or datetime.now()
+    return (momento - gerado).total_seconds() <= VALIDADE_DO_QR_SEGUNDOS
+
+
+def pareamento_pendente(*, agora: datetime | None = None) -> dict[str, Any]:
+    """Há um QR esperando? Responde o bastante para a tela mostrar um relógio."""
+    pendente = _pendente_completo()
+    if not pendente:
+        return {"pendente": False}
+    if not _qr_ainda_vale(agora=agora):
+        return {
+            "pendente": False,
+            "venceu": True,
+            "motivo": "O QR venceu (o Android dá 2 minutos). Gere outro e escaneie de novo.",
+        }
+    restam = VALIDADE_DO_QR_SEGUNDOS
+    if pendente.get("gerado_em"):
+        try:
+            gerado = datetime.fromisoformat(pendente["gerado_em"])
+            restam = max(0, VALIDADE_DO_QR_SEGUNDOS - int(((agora or datetime.now()) - gerado).total_seconds()))
+        except ValueError:
+            pass
+    return {
+        "pendente": True,
+        "estado": pendente.get("estado") or "esperando_escaneamento",
+        "segundos_restantes": restam,
+        "servico": pendente.get("servico"),
+    }
+
+
+def fechar_pareamento_sozinho(
+    *,
+    rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
+    agora: datetime | None = None,
+) -> dict[str, Any]:
+    """Uma olhada: o anúncio apareceu? Se sim, pareia e conecta — tudo de uma vez.
+
+    Devolve sempre um dicionário com `estado`, para o laço saber se continua,
+    se desiste ou se terminou. Nunca levanta: quem chama é uma thread de fundo.
+    """
+    pendente = _pendente_completo()
+    if not pendente:
+        return {"estado": "sem_qr"}
+    if not _qr_ainda_vale(agora=agora):
+        return {"estado": "venceu", "motivo": "O QR venceu. Gere outro."}
+
+    try:
+        anuncios = _servicos_mdns(rodar=rodar)
+    except Exception:  # noqa: BLE001 - a thread não pode morrer por um adb travado
+        return {"estado": "procurando", "motivo": "o adb não respondeu nesta rodada"}
+
+    de_pareamento = [a for a in anuncios if a.get("tipo") == "pareamento" and a.get("endereco")]
+    if not de_pareamento:
+        _marcar_pendente("procurando_anuncio")
+        return {
+            "estado": "procurando",
+            "anuncios": anuncios,
+            "motivo": (
+                "O celular ainda não anunciou a porta de pareamento. Enquanto a tela dele diz "
+                "“Pareando dispositivo…”, ele está tentando — se passar de um minuto, veja a "
+                "rede: é preciso que este PC e o celular estejam no mesmo Wi-Fi e que o "
+                "Firewall do Windows deixe o `adb` receber mDNS (rede **privada**)."
+            ),
+        }
+
+    # O nome do serviço é a identidade do nosso QR: parear no anúncio errado
+    # falha com "protocol fault" e a culpa parece do código.
+    nosso = [a for a in de_pareamento if pendente["servico"] in str(a.get("nome", ""))]
+    alvo = (nosso or de_pareamento)[0]
+    resultado = parear(
+        endereco=str(alvo["endereco"]), codigo=pendente["senha"], rodar=rodar
+    )
+    if not resultado.get("ok"):
+        _marcar_pendente("falhou")
+        return {"estado": "falhou", **resultado}
+
+    # Pareou. Agora a conexão: o `adb` costuma fechar sozinho; se não, é o
+    # anúncio de conexão que diz o endereço.
+    ligados = aparelhos_conectados(rodar=rodar)
+    prontos = [a for a in ligados if a.get("estado") == "device"]
+    if prontos:
+        _marcar_pendente("conectado")
+        return {
+            "estado": "conectado",
+            "pareado": True,
+            "serial": str(prontos[0].get("serial")),
+            "conectados": ligados,
+            "resumo": f"Pareado e conectado: {prontos[0].get('serial')}.",
+        }
+
+    anuncio_conexao = _anuncio_de_conexao(rodar=rodar)
+    if anuncio_conexao:
+        ligacao = conectar(endereco=anuncio_conexao, rodar=rodar)
+        if ligacao.get("ok"):
+            _marcar_pendente("conectado")
+            return {
+                "estado": "conectado",
+                "pareado": True,
+                **ligacao,
+                "resumo": f"Pareado e conectado em {anuncio_conexao}.",
+            }
+        _marcar_pendente("pareado_sem_conexao")
+        return {"estado": "pareado_sem_conexao", "pareado": True, **ligacao}
+
+    _marcar_pendente("pareado_sem_conexao")
+    return {
+        "estado": "pareado_sem_conexao",
+        "pareado": True,
+        "motivo": (
+            "O pareamento valeu, mas o celular ainda não anunciou a porta de conexão. "
+            "Isso costuma resolver em segundos: abra a Depuração sem fio na tela do celular."
+        ),
+    }
+
+
+def vigiar_pareamento(
+    *,
+    rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
+    espera: int = ESPERA_DO_PAREAMENTO_SEGUNDOS,
+) -> dict[str, Any]:
+    """Fica procurando até parear, vencer ou passar do tempo. Bloqueante.
+
+    Chamada por uma thread com `daemon=True`: o pareamento acontece **sozinho**,
+    sem o dono dizer "pareou". Era o que faltava quando a tela do celular ficou
+    em "Pareando dispositivo..." e nada mais aconteceu.
+    """
+    inicio = datetime.now()
+    while True:
+        resultado = fechar_pareamento_sozinho(rodar=rodar)
+        if resultado.get("estado") in ("conectado", "pareado_sem_conexao", "falhou", "venceu", "sem_qr"):
+            if resultado.get("estado") == "conectado":
+                try:
+                    _arquivo_pendente().unlink(missing_ok=True)
+                except OSError:
+                    pass
+            return resultado
+        if (datetime.now() - inicio).total_seconds() >= espera:
+            _marcar_pendente("desistiu")
+            return {
+                "estado": "desistiu",
+                "motivo": (
+                    f"Procurei por {espera} segundos e o celular não anunciou a porta de "
+                    "pareamento. Gere um QR novo e escaneie; se repetir, o problema é de "
+                    "rede — o Firewall do Windows (rede privada) ou o isolamento de clientes "
+                    "do roteador."
+                ),
+                "o_que_fazer": "Rode `celular.sem-fio` com `acao: \"explicar\"` para o passo a passo da rede.",
+            }
+        time.sleep(1)
