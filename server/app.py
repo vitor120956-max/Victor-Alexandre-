@@ -241,7 +241,7 @@ def _estacao_lifespan(runtime: EstacaoRuntime):
         thread.start()
         _avisar_versao_nova(parar)
 
-        # 0.99.9 — o JARVIS que procura o dono.
+        # 0.99.10 — o JARVIS que procura o dono.
         #
         # Até aqui, "aviso" era um `setInterval` no navegador: aba fechada, nada
         # acontece. Este laço vive no **servidor**, então o aviso das 7h sai com
@@ -259,6 +259,18 @@ def _estacao_lifespan(runtime: EstacaoRuntime):
 
         vigia_thread = threading.Thread(target=laco_do_vigia, daemon=True, name="jarvis-vigia")
         vigia_thread.start()
+
+        # 0.99.10 — a conexão que cai quando a tela apaga.
+        #
+        # O dono conectou e, ao apagar a tela, a conexão caiu. Não é defeito
+        # nosso: o `adbd` do Android encerra a sessão sem fio por economia. Mas
+        # reconectar só acontecia se ele pedisse — e ninguém devia descobrir a
+        # queda no momento em que precisa espelhar. Este laço olha a cada 30 s e
+        # religa sozinho. Fica quieto se nunca houve conexão: sem isso, quem
+        # nunca pareou veria erro de conexão sem ter pedido nada.
+        from . import sem_fio as sem_fio_mod  # noqa: PLC0415
+
+        sem_fio_mod._garantir_vigia_de_conexao()
         try:
             yield
         finally:
@@ -490,11 +502,23 @@ def create_app(
             response.headers["Cache-Control"] = "no-store"
         return response
 
+    @application.get("/api/celular/conexao")
+    def celular_conexao_estado() -> dict[str, Any]:
+        """Como está a conexão sem fio — e se ela caiu por causa da tela apagada.
+
+        0.99.10 — o dono apagou a tela (para parar o toque fantasma do próprio
+        aparelho) e a conexão caiu junto. O laço do servidor religa sozinho a
+        cada 30 s; esta rota só conta o que ele viu por último.
+        """
+        from . import sem_fio as sem_fio_mod  # noqa: PLC0415
+
+        return {"ok": True, **sem_fio_mod.conexao_guardada()}
+
     @application.get("/api/celular/pareamento")
     def celular_pareamento_estado() -> dict[str, Any]:
         """Como está o pareamento do QR — a tela pergunta e mostra.
 
-        0.99.9 — sem isto, a tela gerava o QR e ficava esperando o dono dizer
+        0.99.10 — sem isto, a tela gerava o QR e ficava esperando o dono dizer
         "pareou", enquanto o celular ficava em "Pareando dispositivo…". Agora o
         próprio servidor procura e esta rota conta o andamento.
         """

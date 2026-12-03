@@ -311,6 +311,7 @@ def _iniciar_vigia_de_pareamento() -> bool:
 # O laço que procura o pareamento sozinho. Um só, sempre.
 _TRAVA_DO_VIGIA = threading.Lock()
 _VIGIA_DE_PAREAMENTO: "threading.Thread | None" = None
+_VIGIA_DE_CONEXAO: "threading.Thread | None" = None
 
 
 def _arquivo_pendente() -> Path:
@@ -1366,3 +1367,152 @@ def vigiar_pareamento(
                 "o_que_fazer": "Rode `celular.sem-fio` com `acao: \"explicar\"` para o passo a passo da rede.",
             }
         time.sleep(1)
+
+
+# ---------------------------------------------------------------------------
+# A conexão que cai e se levanta sozinha (0.99.10)
+# ---------------------------------------------------------------------------
+#
+# O dono conectou (0.99.9 funcionou: `192.168.15.22:37753` e o mDNS, os dois
+# CONECTADO). Aí apagou a tela e a conexão caiu. Não é defeito do JARVIS: o
+# `adbd` do Android encerra a sessão sem fio quando a tela apaga, e o `DURACAO`
+# já dizia isso. O que **era** defeito: reconectar dependia de ele pedir
+# ("reconecta o celular") ou de abrir o espelhamento. Ninguém devia descobrir
+# que caiu só quando precisa.
+#
+# Aqui a mesma ideia do pareamento: se está conectado, alguém olha; se caiu,
+# alguém levanta — e o dono fica sabendo.
+
+# De quanto em quanto tempo olhar. Trinta segundos é curto o bastante para o
+# dono não perceber a queda e longo o bastante para não gastar `adb` à toa.
+INTERVALO_DA_VIGIA_DE_CONEXAO = 30
+
+# Quantas tentativas de religar antes de esperar a próxima rodada. A tela do
+# celular pode estar apagada e o Android recusar; insistir demais só polui.
+TENTATIVAS_DE_RELIGAR = 2
+
+
+def _marcar_conexao(estado_da_conexao: str, serial: str = "") -> None:
+    """Guarda o retrato da conexão, para a tela não precisar adivinhar."""
+    from . import dados  # noqa: PLC0415
+
+    caminho = dados.raiz() / "celular" / "conexao.json"
+    try:
+        caminho.parent.mkdir(parents=True, exist_ok=True)
+        caminho.write_text(
+            json.dumps(
+                {
+                    "estado": estado_da_conexao,
+                    "serial": serial,
+                    "quando": datetime.now().isoformat(timespec="seconds"),
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+
+
+def conexao_guardada() -> dict[str, Any]:
+    """O último retrato conhecido da conexão (o que a tela mostra)."""
+    from . import dados  # noqa: PLC0415
+
+    try:
+        dados_lidos = json.loads(
+            (dados.raiz() / "celular" / "conexao.json").read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError):
+        return {}
+    return dados_lidos if isinstance(dados_lidos, dict) else {}
+
+
+def religar_se_preciso(
+    *, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None
+) -> dict[str, Any]:
+    """Uma rodada: está conectado? Se caiu, tenta levantar de novo.
+
+    Nunca levanta — quem chama é laço de fundo e o `adb` pode travar.
+    """
+    try:
+        atual = estado(rodar=rodar)
+    except Exception as exc:  # noqa: BLE001 - laço de fundo não morre por sonda
+        return {"estado": "sem_resposta", "motivo": str(exc)}
+
+    em_rede = [
+        a for a in (atual.get("conectados") or [])
+        if _serial_de_rede(str(a.get("serial", ""))) and a.get("estado") == "device"
+    ]
+    if em_rede:
+        serial = str(em_rede[0].get("serial"))
+        _marcar_conexao("conectado", serial)
+        return {"estado": "conectado", "serial": serial}
+
+    # Não está. Vale tentar? Só se ele já esteve conectado alguma vez — senão a
+    # vigia ficaria tentando religar um aparelho que nunca foi pareado, e o dono
+    # veria erro de conexão sem nunca ter pedido nada.
+    guardada = conexao_guardada()
+    if not guardada.get("serial") and guardada.get("estado") != "conectado":
+        return {"estado": "nunca_conectou", "motivo": "Nada a religar: nunca esteve conectado."}
+
+    for tentativa in range(TENTATIVAS_DE_RELIGAR):
+        try:
+            descoberto = descobrir(rodar=rodar)
+        except Exception:  # noqa: BLE001
+            descoberto = {}
+        if descoberto.get("ok"):
+            serial = str(descoberto.get("serial") or "")
+            _marcar_conexao("reconectado", serial)
+            return {
+                "estado": "reconectado",
+                "serial": serial,
+                "tentativas": tentativa + 1,
+                "resumo": "A conexão tinha caído; eu reliaguei sozinho.",
+            }
+        if tentativa < TENTATIVAS_DE_RELIGAR - 1:
+            time.sleep(2)
+
+    _marcar_conexao("caida", str(guardada.get("serial") or ""))
+    return {
+        "estado": "caida",
+        "tentativas": TENTATIVAS_DE_RELIGAR,
+        "motivo": (
+            "A conexão caiu e não voltou. Quase sempre é a tela do celular apagada: "
+            "acenda a tela e eu tento de novo na próxima rodada. Se persistir, confira "
+            "se a Depuração sem fio continua ativa."
+        ),
+    }
+
+
+def vigiar_conexao(
+    *,
+    rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
+    intervalo: int = INTERVALO_DA_VIGIA_DE_CONEXAO,
+    parar: "threading.Event | None" = None,
+) -> None:
+    """O laço: olha de tempos em tempos e, se caiu, levanta. Roda para sempre."""
+    while True:
+        if parar is not None and parar.is_set():
+            return
+        try:
+            religar_se_preciso(rodar=rodar)
+        except Exception:  # noqa: BLE001 - o laço não pode morrer
+            pass
+        if parar is not None:
+            if parar.wait(intervalo):
+                return
+        else:
+            time.sleep(intervalo)
+
+
+def _garantir_vigia_de_conexao() -> bool:
+    """Sobe o laço da conexão — um só, sempre."""
+    global _VIGIA_DE_CONEXAO
+    with _TRAVA_DO_VIGIA:
+        if _VIGIA_DE_CONEXAO is not None and _VIGIA_DE_CONEXAO.is_alive():
+            return False
+        _VIGIA_DE_CONEXAO = threading.Thread(
+            target=vigiar_conexao, daemon=True, name="jarvis-conexao"
+        )
+        _VIGIA_DE_CONEXAO.start()
+        return True

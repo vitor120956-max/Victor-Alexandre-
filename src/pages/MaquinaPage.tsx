@@ -252,7 +252,7 @@ export function MaquinaPage() {
     setConectando(serial);
     setListaErro('');
     // O `confirmed` vai no **terceiro argumento**, não dentro dos parâmetros.
-    // 0.99.9 — estava dentro do objeto de parâmetros, o servidor nunca o lia, e
+    // 0.99.10 — estava dentro do objeto de parâmetros, o servidor nunca o lia, e
     // toda conexão era recusada com "Confirme a gravação antes de executar esta
     // skill": o dono clicava em Conectar e nada acontecia, duas versões seguidas.
     void executeSkill('celular.sem-fio', { acao: 'conectar', endereco: serial }, { confirmed: true })
@@ -282,6 +282,27 @@ export function MaquinaPage() {
       .catch((erro: unknown) => setListaErro(erro instanceof Error ? erro.message : 'Falha ao conectar.'))
       .finally(() => setConectando(''));
   }, [executeSkill, procurarAparelhos, pushToast]);
+
+  // A conexão também é perguntada: quem cai é o `adbd` do celular, não o JARVIS.
+  useEffect(() => {
+    let vivo = true;
+    const olhar = async () => {
+      try {
+        const resposta = await fetch('/api/celular/conexao');
+        if (!resposta.ok) return;
+        const dados = (await resposta.json()) as typeof conexao;
+        if (vivo) setConexao(dados);
+      } catch {
+        // Sem resposta: fica o que já sabia.
+      }
+    };
+    void olhar();
+    const relogio = window.setInterval(() => void olhar(), 15000);
+    return () => {
+      vivo = false;
+      window.clearInterval(relogio);
+    };
+  }, []);
 
   // Enquanto houver QR na tela, pergunta ao servidor como está o pareamento.
   useEffect(() => {
@@ -320,9 +341,12 @@ export function MaquinaPage() {
   }, [painel, backendOnline, procurarAparelhos]);
   const [qrErro, setQrErro] = useState('');
   const [qrBusy, setQrBusy] = useState(false);
-  // 0.99.9 — o andamento do pareamento, perguntado ao servidor. Antes a tela
+  // 0.99.10 — o andamento do pareamento, perguntado ao servidor. Antes a tela
   // gerava o QR e ficava esperando o dono dizer "pareou", enquanto o celular
   // ficava em "Pareando dispositivo…" e ninguém procurava nada.
+  // 0.99.10 — a conexão sem fio cai quando a tela do celular apaga. O servidor
+  // religa sozinho; a tela só conta isso, para o dono não achar que quebrou.
+  const [conexao, setConexao] = useState<{ estado?: string; serial?: string; quando?: string } | null>(null);
   const [pareando, setPareando] = useState<{ pendente?: boolean; estado?: string; segundos_restantes?: number; venceu?: boolean; motivo?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [erro, setErro] = useState('');
@@ -1097,6 +1121,20 @@ export function MaquinaPage() {
                 ))}
               </ul>
             </div>
+          )}
+
+          {conexao?.estado === 'caida' && (
+            <p className="maquina-alerta">
+              <AlertTriangle size={16} /> A conexão caiu — quase sempre porque a tela do celular apagou.
+              Estou tentando religar sozinho; se persistir, acenda a tela do aparelho.
+            </p>
+          )}
+          {conexao?.estado === 'reconectado' && (
+            <p className="maquina-pareando-ok">
+              <CheckCircle2 size={16} /> A conexão tinha caído e eu reliiguei sozinho
+              {conexao.quando ? ` (${new Date(conexao.quando).toLocaleTimeString('pt-BR')})` : ''} — não
+              precisou pedir.
+            </p>
           )}
 
           {listaResumo && !!aparelhos.length && (

@@ -4350,3 +4350,63 @@ caminho (firewall, rede de visitante, isolamento). O que o JARVIS garante agora
 é que ele **sabe disso em 90 s e diz o que conferir**, em vez de ficar calado.
 
 Suíte: **4616 passed** (6 falhas de ambiente).
+
+---
+
+## 0.99.10 — a conexão que cai, e o fantasma que não é nosso
+
+O dono conectou. Os prints provam: `192.168.15.22:37753` e
+`adb-RXCW400ZV3F-nuFml5._adb-tls-connect._tcp`, ambos **CONECTADO**, e o celular
+mostrando `pc@DESKTOP-CKOQTOI · Conectados no momento`. O pareamento automático
+da 0.99.9 fechou o passo 1 da missão.
+
+Aí vieram duas queixas, e elas não são a mesma coisa.
+
+### A conexão cai quando a tela apaga
+
+Isso não é defeito de software do PC: é o `adbd` do Android encerrando a sessão
+sem fio por economia de bateria. O próprio `DURACAO` (`sem_fio.py`) já dizia — a
+0.99.7 preferiu a verdade a prometer permanência. O defeito era outro:
+**reconectar dependia de o dono pedir**. Ele só descobria a queda no momento em
+que precisava espelhar, que é o pior momento possível.
+
+Agora existe o mesmo padrão do pareamento: `vigiar_conexao` roda no servidor
+(thread `jarvis-conexao`, ligada em `_estacao_lifespan`), olha a cada **30 s** e,
+se caiu, chama `descobrir()` até duas vezes para levantar de novo. O retrato vai
+para `celular/conexao.json` e aparece em `GET /api/celular/conexao`; a
+`MaquinaPage` mostra *"A conexão tinha caído e eu reliiguei sozinho"* em vez de
+deixar o dono achar que o programa quebrou.
+
+Duas regras de bom senso que valem mais que o código:
+
+- **Se está conectado, não mexe.** Reconectar o que já está de pé é como
+  reiniciar o roteador quando a internet funciona.
+- **Se nunca esteve conectado, fica quieto.** Sem essa trava, quem nunca pareou
+  veria "a conexão caiu" sem ter pedido conexão nenhuma — alarme falso é pior que
+  silêncio.
+
+Quando não volta, a resposta diz o que fazer: **acender a tela**. Se persistir,
+conferir se a Depuração sem fio continua ativa.
+
+### O toque fantasma não é do JARVIS
+
+O celular do dono dá toques sozinho, e só para quando ele apaga e acende a tela.
+A suspeita óbvia — alguém está injetando toque — foi verificada e descartada:
+não existe `input tap`, `input swipe` nem `motionevent` em nenhum módulo do
+servidor. E há teste cobrando isso (`test_o_jarvis_nao_injeta_toque_na_tela`),
+porque tocar na tela de alguém sem pedir é outra categoria de coisa — se um dia
+alguém adicionar, o teste cai.
+
+O que **é** fato e importa para o projeto: enquanto ele apagar a tela para parar
+o fantasma, a conexão vai cair toda vez. A reconexão automática não conserta o
+celular; ela faz o celular problemático deixar de interromper o trabalho.
+
+### O erro de processo desta versão
+
+O bump de versão usou `read_text`/`write_text` nos `.bat`. No Python, ler texto
+sem `newline=""` traduz CRLF → LF, e gravar mantém LF. Resultado: os três `.bat`
+viraram arquivos Unix, e três testes que exigem ASCII+CRLF caíram. Pegos na
+suíte, restaurados em binário. **Bump de arquivo Windows agora é feito em
+`read_bytes`/`write_bytes`, trocando só os bytes da versão.**
+
+Suíte: **4622 passed** (6 falhas de ambiente).

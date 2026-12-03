@@ -982,3 +982,111 @@ def test_o_vigia_desiste_dizendo_o_que_conferir(tmp_path):
     assert resultado["estado"] == "desistiu"
     assert "Firewall" in resultado["motivo"] or "isolamento" in resultado["motivo"]
     assert resultado.get("o_que_fazer")
+
+
+# ------------- a conexão que cai e se levanta sozinha (0.99.10)
+
+def _conectado(serial="192.168.15.22:37753"):
+    return {"ok": True, "conectados": [
+        {"serial": serial, "estado": "device", "como": "rede"},
+    ], "em_rede": [], "por_cabo": []}
+
+
+def test_conexao_de_pe_nao_e_religada(tmp_path):
+    """Está conectado: a única coisa certa a fazer é não mexer."""
+    from unittest import mock
+
+    with mock.patch.dict(os.environ, {"JARVIS_DADOS": str(tmp_path)}), \
+         mock.patch.object(sem_fio, "estado", lambda **k: _conectado()):
+        resultado = sem_fio.religar_se_preciso(rodar=lambda cmd: (0, "", ""))
+
+    assert resultado["estado"] == "conectado"
+    assert resultado["serial"] == "192.168.15.22:37753"
+
+
+def test_conexao_caida_e_reerguida_sozinha(tmp_path):
+    """O caso do dono: apagou a tela, a conexão caiu. Ele não pediu nada."""
+    from unittest import mock
+
+    caiu = {"ok": True, "conectados": [], "em_rede": [], "por_cabo": []}
+    sem_fio._marcar_conexao("conectado", "192.168.15.22:37753")
+
+    with mock.patch.dict(os.environ, {"JARVIS_DADOS": str(tmp_path)}), \
+         mock.patch.object(sem_fio, "estado", lambda **k: caiu), \
+         mock.patch.object(sem_fio, "descobrir",
+                           lambda **k: {"ok": True, "serial": "192.168.15.22:37753"}):
+        sem_fio._marcar_conexao("conectado", "192.168.15.22:37753")
+        resultado = sem_fio.religar_se_preciso(rodar=lambda cmd: (0, "", ""))
+
+    assert resultado["estado"] == "reconectado"
+    assert "sozinho" in resultado["resumo"]
+
+
+def test_nunca_conectado_nao_gera_erro_de_conexao(tmp_path):
+    """Quem nunca pareou não pode ver "a conexão caiu" do nada."""
+    from unittest import mock
+
+    vazio = {"ok": True, "conectados": [], "em_rede": [], "por_cabo": []}
+
+    with mock.patch.dict(os.environ, {"JARVIS_DADOS": str(tmp_path)}), \
+         mock.patch.object(sem_fio, "estado", lambda **k: vazio):
+        resultado = sem_fio.religar_se_preciso(rodar=lambda cmd: (0, "", ""))
+
+    assert resultado["estado"] == "nunca_conectou"
+
+
+def test_queda_que_nao_volta_aponta_a_tela(tmp_path):
+    """Se não religar, a resposta tem de dizer o que fazer — acender a tela."""
+    from unittest import mock
+
+    caiu = {"ok": True, "conectados": [], "em_rede": [], "por_cabo": []}
+
+    with mock.patch.dict(os.environ, {"JARVIS_DADOS": str(tmp_path)}), \
+         mock.patch.object(sem_fio, "estado", lambda **k: caiu), \
+         mock.patch.object(sem_fio, "descobrir", lambda **k: {"ok": False}), \
+         mock.patch.object(sem_fio.time, "sleep", lambda s: None):
+        sem_fio._marcar_conexao("conectado", "192.168.15.22:37753")
+        resultado = sem_fio.religar_se_preciso(rodar=lambda cmd: (0, "", ""))
+
+    assert resultado["estado"] == "caida"
+    assert "tela" in resultado["motivo"]
+
+
+def test_a_vigia_de_conexao_para_quando_mandam(tmp_path):
+    """Laço de fundo tem de saber morrer — senão o teste (e o app) não termina."""
+    import threading
+    from unittest import mock
+
+    parar = threading.Event()
+    rodadas = {"n": 0}
+
+    def uma_rodada(**kwargs):
+        rodadas["n"] += 1
+        parar.set()  # pede para parar já na primeira
+        return {"estado": "conectado"}
+
+    with mock.patch.dict(os.environ, {"JARVIS_DADOS": str(tmp_path)}), \
+         mock.patch.object(sem_fio, "religar_se_preciso", uma_rodada):
+        sem_fio.vigiar_conexao(rodar=lambda cmd: (0, "", ""), intervalo=1, parar=parar)
+
+    assert rodadas["n"] == 1
+
+
+def test_o_jarvis_nao_injeta_toque_na_tela():
+    """O toque fantasma não é nosso: nenhuma skill manda `input tap`.
+
+    Se algum dia alguém adicionar, este teste cai — e é bom que caia, porque
+    tocar na tela de alguém sem pedir é outra categoria de coisa.
+    """
+    import pathlib
+
+    fonte = pathlib.Path(sem_fio.__file__).parent
+    proibidos = ("input tap", "input swipe", "motionevent")
+    achados = []
+    for arquivo in fonte.glob("*.py"):
+        texto = arquivo.read_text(encoding="utf-8", errors="ignore")
+        for proibido in proibidos:
+            if proibido in texto:
+                achados.append(f"{arquivo.name}: {proibido}")
+
+    assert not achados, f"o JARVIS estaria tocando na tela: {achados}"
