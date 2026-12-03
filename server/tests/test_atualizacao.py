@@ -1227,3 +1227,87 @@ def test_auto_atualizar_desfaz_quando_a_arvore_nao_fecha(tmp_path, monkeypatch):
     assert resultado["desfeito"] is True
     assert "LeanError" in resultado["motivo"]
     assert "Voltei" in resultado["resumo"]
+
+
+# 0.99.13 — o manifesto em disco tem de descrever o repositório de verdade.
+#
+# Aconteceu: gerei o manifesto da 0.99.12 e **depois** editei docs/ARVORE.md e
+# docs/TESTES.md. O manifesto publicou o sha256 velho dos dois, o delta do dono
+# baixou 26 arquivos, 2 falharam a conferência e o atualizador caiu no zip
+# inteiro — 4,8 MB em vez de 200 KB, no PC dele, sem ninguém aqui saber.
+#
+# O `gerar-manifesto.py --conferir` já sabia responder isso. Faltava alguém
+# perguntar. Este teste é esse alguém.
+
+def test_o_manifesto_publicado_descreve_o_repositorio_de_verdade():
+    """Se sha no manifesto ≠ sha no arquivo, o delta do dono vai falhar."""
+    raiz = Path(__file__).resolve().parents[2]
+    caminho = raiz / atualizacao.NOME_MANIFESTO
+    publicado = json.loads(caminho.read_text(encoding="utf-8"))
+
+    divergentes: list[str] = []
+    for nome, meta in (publicado.get("arquivos") or {}).items():
+        arquivo = raiz / nome
+        if not arquivo.is_file():
+            divergentes.append(f"{nome} (não existe no repositório)")
+            continue
+        real = _sha(arquivo.read_bytes())
+        if real != meta.get("sha256"):
+            divergentes.append(f"{nome} (sha no manifesto não confere)")
+
+    assert not divergentes, (
+        "O manifest.json está velho — o delta de atualização do dono vai falhar e cair "
+        "no zip inteiro. Rode `python scripts/gerar-manifesto.py` DEPOIS de editar "
+        f"qualquer arquivo. Divergentes: {divergentes[:10]}"
+    )
+
+
+def test_o_manifesto_nao_publica_arquivo_que_o_projeto_nao_tem():
+    """Entrada no manifesto para arquivo inexistente quebra o preparo do delta."""
+    raiz = Path(__file__).resolve().parents[2]
+    publicado = json.loads((raiz / atualizacao.NOME_MANIFESTO).read_text(encoding="utf-8"))
+
+    fantasmas = [
+        nome for nome in (publicado.get("arquivos") or {})
+        if not (raiz / nome).is_file()
+    ]
+
+    assert not fantasmas, f"manifesto lista arquivos que não existem: {fantasmas[:10]}"
+
+
+# 0.99.13 — a cópia do zip não pode sobrescrever o que está rodando.
+#
+# No PC do dono apareceu, no meio da barra de progresso (24%, 178 de 739):
+#     Deseja finalizar o arquivo em lotes (S/N)?
+# É o cmd.exe reagindo ao `atualizar.bat` ser substituído **enquanto executa**.
+# Qualquer resposta é ruim: "S" mata a atualização, "N" deixa o .bat velho em
+# silêncio. O script já sabia — o comentário no `catch` dizia "o próprio .bat em
+# execução não pode ser sobrescrito" — mas tentava mesmo assim e deixava o
+# Windows perguntar. Regra nova: .bat e .ps1 não entram na cópia.
+
+def test_a_copia_do_zip_nao_toca_nos_scripts_que_estao_rodando():
+    raiz = Path(__file__).resolve().parents[2]
+    script = (raiz / "atualizar-baixar.ps1").read_text(encoding="utf-8")
+
+    assert "$porExtensao" in script, (
+        "o atualizar-baixar.ps1 voltou a copiar .bat/.ps1 por cima de si mesmo — "
+        "isso faz o Windows perguntar 'Deseja finalizar o arquivo em lotes (S/N)?' "
+        "no meio da atualização do dono"
+    )
+    assert ".bat" in script and ".ps1" in script
+    # O aviso tem de estar na tela: senão parece que a cópia falhou.
+    assert "proxima vez" in script
+
+
+def test_o_manifesto_e_conferido_antes_de_publicar():
+    """O gerador precisa saber reprovar a si mesmo, não só gravar.
+
+    `gerar-manifesto.py --conferir` já respondia "está velho". O que faltava era
+    alguém perguntar depois de editar arquivo — e no dia em que ninguém
+    perguntou, o dono pagou 4,8 MB em vez de 200 KB.
+    """
+    raiz = Path(__file__).resolve().parents[2]
+    gerador = (raiz / "scripts" / "gerar-manifesto.py").read_text(encoding="utf-8")
+
+    assert "--conferir" in gerador
+    assert "está velho" in gerador

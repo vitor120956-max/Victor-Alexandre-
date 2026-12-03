@@ -216,6 +216,16 @@ function Copiar {
 
     $ignorados = @('.env')
     $pastasIgnoradas = @('.venv', 'storage', 'node_modules', '.git')
+    # 0.99.13 -- os .bat e .ps1 NAO sao copiados enquanto rodam.
+    #
+    # Aconteceu no PC do dono: a copia passou por cima de `atualizar.bat`, que
+    # estava executando naquele instante. O cmd.exe percebe o arquivo mudar e
+    # abre o prompt "Deseja finalizar o arquivo em lotes (S/N)?" no meio da
+    # barra de progresso -- em 24%, 178 de 739. Qualquer resposta e ruim: "S" mata
+    # a atualizacao, "N" deixa o .bat velho e sem ninguem saber.
+    # Eles sao poucos e pequenos, e o proprio .bat ja se atualiza na proxima vez.
+    # O contrato da copia e "o que esta rodando nao e tocado" -- agora e verdade.
+    $porExtensao = @('.bat', '.ps1')
 
     $todos = @(
         Get-ChildItem -LiteralPath $De -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object {
@@ -223,6 +233,7 @@ function Copiar {
             $partes = $relativo.Split('\')
             if ($partes.Count -gt 1 -and ($pastasIgnoradas -contains $partes[0])) { return $false }
             if ($ignorados -contains $_.Name) { return $false }
+            if ($porExtensao -contains $_.Extension.ToLower()) { return $false }
             return $true
         }
     )
@@ -230,6 +241,7 @@ function Copiar {
     Escrever ''
     Escrever ('  Copiando {0} arquivo(s) para {1}' -f $todos.Count, $Para)
     Escrever '  Ficam intocados: .env, storage, .venv, node_modules e .git'
+    Escrever '  Scripts (.bat/.ps1) so na proxima vez: nao se sobrescreve o que esta rodando.'
     Escrever ''
 
     $relogio = [Diagnostics.Stopwatch]::StartNew()

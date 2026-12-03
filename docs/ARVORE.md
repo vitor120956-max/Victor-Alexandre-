@@ -4521,3 +4521,65 @@ tentar, em vez de deixar o dono bater na parede.
    aparelho → tocar no microfone e falar.
 
 Suíte: **4639 passed** (6 falhas de ambiente).
+
+---
+
+## 0.99.13 — o dono pagou 4,8 MB por dois erros meus
+
+O log chegou inteiro, e é o tipo de relato que vale mais que dez testes:
+
+```
+[delta] Baixei 26 e falharam 2: o palco não é confiável.
+        docs/ARVORE.md: sha256 não confere com o manifesto (e mais 1).
+[delta] Nao deu. Vou pelo zip inteiro...
+24%  178 de 739 arquivos  4:37   Deseja finalizar o arquivo em lotes (S/N)?
+```
+
+Duas falhas independentes. Nenhuma é do PC dele.
+
+### 1. O manifesto estava velho — porque eu o gerei cedo demais
+
+O `manifest.json` da 0.99.12 foi gerado **antes** de eu editar `docs/ARVORE.md` e
+`docs/TESTES.md`. Ele publicou o sha256 anterior dos dois arquivos. O delta baixou
+tudo, e esses dois não fecharam a conferência — corretamente, porque o hash é a
+prova e ele não batia.
+
+O `gerar-manifesto.py --conferir` **já respondia** exatamente essa pergunta
+(`manifest.json está velho: N arquivo(s) fora de sincronia`). O problema nunca foi
+falta de ferramenta: foi falta de alguém perguntar. Disciplina não é mecanismo.
+
+Agora `test_o_manifesto_publicado_descreve_o_repositorio_de_verdade` pergunta
+sozinho, na suíte: compara sha do manifesto com sha do disco e reprova. Nas duas
+horas seguintes ele reprovou **duas vezes** comigo — depois de eu editar o `.ps1`
+e depois do bump de versão. É a prova de que o buraco era real e que a proteção
+funciona.
+
+### 2. A cópia passou por cima do `.bat` que estava rodando
+
+`atualizar-baixar.ps1` copia 739 arquivos para `D:\JARVIS` — inclusive
+`atualizar.bat`, que é o arquivo **executando naquele instante**. O `cmd.exe` lê
+o `.bat` em pedaços e detecta a alteração; então abre:
+
+> Deseja finalizar o arquivo em lotes (S/N)?
+
+Qualquer resposta é ruim. `S` mata a atualização no meio. `N` mantém o `.bat`
+velho, em silêncio. E o dono fica olhando uma pergunta que ele não deveria estar
+vendo, com o progresso parado em 24%.
+
+O mais incômodo: o `catch` do próprio script já registrava
+*"o próprio .bat em execução não pode ser sobrescrito"* — mas o código tentava
+assim mesmo, tratava a falha como caso normal e deixava o Windows perguntar.
+Saber e não agir é a pior forma de saber.
+
+Agora `.bat` e `.ps1` **não entram na cópia** (`$porExtensao`), com uma linha na
+tela explicando que eles vão na próxima vez — para não parecer falha. São poucos,
+pequenos, e o `.bat` já se atualizava na próxima execução de qualquer forma.
+
+### O que isso ensina sobre o resto
+
+O contrato escrito no cabeçalho do script diz *"o que roda em memória não é tocado
+até você mandar"*. A cópia violava o contrato em silêncio. Dois testes agora
+cobram os dois lados: o manifesto tem de descrever o repositório, e a cópia não
+pode tocar no que está rodando.
+
+Suíte: **4642 passed** (6 falhas de ambiente).
