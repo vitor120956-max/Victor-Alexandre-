@@ -2450,6 +2450,18 @@ class CelularEspelharInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     gravar: bool = Field(default=False, title="Gravar a sessão", json_schema_extra={"description": "Salva um .mp4 da tela do celular na raiz de dados."})
     desligar_painel: bool = Field(default=False, title="Desligar o painel do celular", json_schema_extra={"description": "Apaga a tela do aparelho enquanto espelha. Cuidado: em Wi-Fi isso derruba a conexão (o adbd encerra a sessão) e a janela do scrcpy fecha junto. Só vale por cabo."})
+    som: str = Field(
+        default="celular",
+        title="Onde o som toca",
+        json_schema_extra={
+            "description": (
+                "`celular` (padrão) deixa o aparelho tocando — inclusive no **Bluetooth** — "
+                "e o PC mostra só a imagem. `pc` manda o áudio para o computador, mas o "
+                "scrcpy **muta o aparelho** para capturar: era por isso que o som sumia dos "
+                "dois lados."
+            )
+        },
+    )
     codec: str = Field(
         default="",
         title="Codec de vídeo",
@@ -5053,6 +5065,7 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
                 gravar=data.gravar,
                 desligar_painel=data.desligar_painel,
                 codec=data.codec,
+                som=data.som,
                 rodar=celular._rodar,  # noqa: SLF001
             )
         except celular.CelularError as exc:

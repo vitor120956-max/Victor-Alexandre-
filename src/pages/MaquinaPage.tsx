@@ -347,10 +347,10 @@ export function MaquinaPage() {
       .finally(() => setEspelhando(false));
   }, [executeSkill]);
 
-  const espelharTela = useCallback((codec?: string) => {
+  const espelharTela = useCallback((opcoes?: { codec?: string; som?: 'celular' | 'pc' }) => {
     setEspelhando(true);
     setEspelho(null);
-    void executeSkill('celular.espelhar', codec ? { codec } : {}, { confirmed: true })
+    void executeSkill('celular.espelhar', opcoes ?? {}, { confirmed: true })
       .then((resposta) => {
         if (!resposta.ok) {
           setEspelho({ ok: false, motivo: resposta.error?.message ?? 'Não consegui abrir o espelhamento.' });
@@ -1251,10 +1251,18 @@ export function MaquinaPage() {
                         <button
                           className="button"
                           disabled={espelhando}
-                          onClick={() => espelharTela('h265')}
+                          onClick={() => espelharTela({ codec: 'h265' })}
                           title="Janela preta? O encoder h264 da Samsung falha; h265 costuma resolver."
                         >
                           <Monitor size={15} /> Espelhar (h265)
+                        </button>
+                        <button
+                          className="button"
+                          disabled={espelhando}
+                          onClick={() => espelharTela({ codec: 'h265', som: 'pc' })}
+                          title="O padrão deixa o som no celular/Bluetooth. Este manda o áudio para o PC — e muta o aparelho."
+                        >
+                          <Volume2 size={15} /> Som no PC
                         </button>
                         <button
                           className="button"

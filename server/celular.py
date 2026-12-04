@@ -2208,6 +2208,12 @@ def _sem_fio_serial_de_rede(serial: str) -> bool:
 # consomem o mDNS, só `adb-<serial>-<sufixo>`.
 _CODECS_DE_VIDEO = {"h264", "h265", "av1", "vp8", "vp9"}
 
+# Onde o som toca enquanto espelha. `celular` é o padrão: o aparelho continua
+# tocando (e o Bluetooth continua valendo); `pc` traz o áudio para o computador
+# e deixa o aparelho mudo — que é o padrão do próprio scrcpy, e o motivo de o
+# dono ter ficado sem som dos dois lados.
+_SOM_DO_ESPELHO = {"celular", "pc"}
+
 _RE_MDNS_ADB = re.compile(r"^adb-\S*_adb-tls-connect\._tcp$|^adb-\w+-\w+$", re.IGNORECASE)
 
 
@@ -2226,6 +2232,7 @@ def espelhar(
     gravar: bool = False,
     desligar_painel: bool = False,
     codec: str = "",
+    som: str = "celular",
     rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
     abrir: Callable[[list[str]], Any] | None = None,
 ) -> dict[str, Any]:
@@ -2340,6 +2347,24 @@ def espelhar(
     # aparelho gerando fluxo corrompido (issue oficial #6469, com Samsung em
     # Android 15/16). O próprio mantenedor do scrcpy responde sempre a mesma
     # coisa: trocar o codec. Com h265, a Samsung desenha normalmente.
+    # 0.99.20 — o dono: "pode deixar o PC transmitir a imagem mas o som continua
+    # saindo do celular ou no bluetooth?"
+    #
+    # Pode, e é o certo. O padrão do scrcpy **não** é neutro: ele captura o áudio
+    # e, para isso, **desliga a reprodução no aparelho** (documentação:
+    # "output ... forwards the whole audio output, and disables playback on the
+    # device"). Era por isso que o som sumia dos dois lados: o celular ficava
+    # mudo porque o áudio foi capturado, e o PC podia não reproduzir.
+    #
+    # `--no-audio` significa "não capture áudio": o aparelho segue tocando
+    # normalmente, e o Bluetooth continua roteando como sempre. A imagem vem.
+    if som not in _SOM_DO_ESPELHO:
+        raise CelularError(
+            f"Som inválido: {som!r}. Use `celular` (o aparelho continua tocando, "
+            "inclusive no Bluetooth) ou `pc` (o áudio vem para o PC e o aparelho fica mudo)."
+        )
+    if som == "celular":
+        argumentos.append("--no-audio")
     if codec:
         # Lista fechada: isto vira argumento de linha de comando. Um `codec`
         # livre seria um jeito de passar flag arbitrária ao scrcpy.
@@ -2394,7 +2419,17 @@ def espelhar(
                 "desenvolvedor e no `celular.audio`. "
             )
             + (
-                "**Se a janela abrir preta**, repita o Espelhar mandando codec `h265`: "
+                (
+                    "O **som continua no celular** (e no Bluetooth, se você estiver com fone "
+                    "conectado) — o PC mostra só a imagem. Isso é de propósito: para mandar o "
+                    "áudio ao PC, o scrcpy **muta o aparelho**, e era por isso que você ficava "
+                    "sem som dos dois lados. Para ouvir no PC, peça \"espelha com o som no PC\". "
+                    if som == "celular"
+                    else "O áudio está indo para o **PC** e o aparelho está mudo enquanto "
+                    "espelha (é como o scrcpy funciona). Para ouvir no celular, use o modo "
+                    "padrão, que deixa o som no aparelho. "
+                )
+                + "**Se a janela abrir preta**, repita o Espelhar mandando codec `h265`: "
                 "é o encoder h264 da Samsung gerando fluxo corrompido (issue #6469 do "
                 "scrcpy, e a resposta oficial é trocar o codec). "
             )

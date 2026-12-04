@@ -1685,3 +1685,81 @@ def test_skill_com_score_alto_mas_sem_termo_forte_vai_para_o_modelo():
 
     assert diagnostico["caminho"] == "modelo"
     assert "termo forte" in diagnostico["resumo"]
+
+
+# ------------- onde o som toca (0.99.20)
+
+def _espelhar_com(som: str = "celular", codec: str = ""):
+    import os
+    from unittest import mock
+
+    from server import celular
+
+    with mock.patch.dict(os.environ, {"JARVIS_HOST_CELULAR": "1"}), \
+         mock.patch.object(celular, "ferramentas", lambda: {
+             "adb": "adb", "scrcpy": "scrcpy", "ligado": True,
+             "completo": True, "faltando": [], "pasta": "",
+         }), \
+         mock.patch.object(celular, "estado", lambda **k: {"aparelhos": [
+             {"serial": "192.168.15.22:33881", "estado": "device", "model": "SM_A346M"},
+         ]}), \
+         mock.patch.object(celular, "_manter_acordado_no_wifi", lambda *a, **k: {"ok": True}):
+        return celular.espelhar(
+            som=som, codec=codec, rodar=lambda a: (0, "", ""), abrir=lambda a: None
+        )
+
+
+def test_som_fica_no_celular_por_padrao():
+    """*"O PC transmite a imagem mas o som continua saindo do celular ou no bluetooth?"*
+
+    **Era o que faltava.** O padrão do scrcpy é capturar o áudio e, para isso,
+    **mutar o aparelho** ("output ... disables playback on the device"). Era por
+    isso que o dono ficava sem som dos dois lados. `--no-audio` diz "não capture":
+    o aparelho segue tocando, e o Bluetooth continua valendo.
+    """
+    resultado = _espelhar_com("celular")
+
+    assert "--no-audio" in resultado["comando"], (
+        "sem --no-audio o scrcpy captura o áudio e cala o celular"
+    )
+    assert "continua no celular" in resultado["resposta"]
+    assert "Bluetooth" in resultado["resposta"]
+
+
+def test_som_no_pc_nao_leva_a_flag_e_avisa_que_muta_o_aparelho():
+    resultado = _espelhar_com("pc")
+
+    assert "--no-audio" not in resultado["comando"]
+    assert "mudo" in resultado["resposta"].lower() or "PC" in resultado["resposta"]
+
+
+def test_som_invalido_nao_vira_argumento():
+    """`som` vira linha de comando: lista fechada, não texto livre."""
+    import os
+    from unittest import mock
+
+    import pytest
+
+    from server import celular
+
+    with mock.patch.dict(os.environ, {"JARVIS_HOST_CELULAR": "1"}), \
+         mock.patch.object(celular, "ferramentas", lambda: {
+             "adb": "adb", "scrcpy": "scrcpy", "ligado": True,
+             "completo": True, "faltando": [], "pasta": "",
+         }), \
+         mock.patch.object(celular, "estado", lambda **k: {"aparelhos": [
+             {"serial": "192.168.15.22:33881", "estado": "device", "model": "SM_A346M"},
+         ]}), \
+         mock.patch.object(celular, "_manter_acordado_no_wifi", lambda *a, **k: {"ok": True}):
+        with pytest.raises(celular.CelularError):
+            celular.espelhar(
+                som="celular --some-flag", rodar=lambda a: (0, "", ""), abrir=lambda a: None
+            )
+
+
+def test_som_no_celular_combina_com_h265():
+    """A tela preta (codec) e o som são problemas separados — as duas flags juntas."""
+    resultado = _espelhar_com("celular", codec="h265")
+
+    assert "--no-audio" in resultado["comando"]
+    assert "--video-codec h265" in resultado["comando"]

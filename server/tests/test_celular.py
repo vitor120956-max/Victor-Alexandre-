@@ -2209,7 +2209,7 @@ def test_o_handler_de_espelhar_mede_o_aparelho_e_escolhe_o_serial(monkeypatch, t
 
     original = celular.espelhar
 
-    def espelhar_espiao(*, gravar=False, desligar_painel=True, codec="", rodar=None, abrir=None):
+    def espelhar_espiao(*, gravar=False, desligar_painel=True, codec="", som="celular", rodar=None, abrir=None):
         vistos["rodar"] = rodar
         vistos["medindo"] = rodar is not None
         return {"comando": "scrcpy", "serial": "192.168.15.22:37887"}

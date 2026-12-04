@@ -4884,3 +4884,40 @@ Minha primeira versão dizia *"o problema foi o casamento"* para `me explica o q
 tinha lido o score e ignorado o `fortes`. Um dos testes novos guarda exatamente isso.
 
 Suíte: **4670 passed** (6 falhas de ambiente). Skills: 372.
+
+---
+
+## 0.99.20 — o som pode ficar no celular (e era isso que faltava)
+
+Pergunta do dono: *"pode deixar o PC transmitir a imagem mas o som continua saindo do celular ou
+no bluetooth se estiver conectado?"*
+
+**Pode — e era a causa do silêncio.**
+
+### O padrão do scrcpy não é neutro
+
+A documentação, para `--audio-source=output` (o padrão):
+
+> *"forwards the whole audio output, **and disables playback on the device**"*
+
+Ou seja: ao espelhar, o scrcpy **calava o celular** para capturar o áudio — e no PC o som podia
+não sair por outros motivos (encoder, permissão). Resultado: **mudo dos dois lados**, que é
+exatamente o que o dono relatou.
+
+### `--no-audio` é a resposta
+
+Significa "não capture áudio" (como `--no-video` significa "não capture vídeo"). O aparelho
+continua tocando normalmente e o **Bluetooth continua roteando como sempre**. A imagem vem
+igual.
+
+Agora é o **padrão**: `som="celular"` → `--no-audio`. Quem quiser o áudio no PC pede
+`som="pc"`, e a resposta avisa que o aparelho fica mudo enquanto espelha.
+
+### Por que isso não é gambiarra
+
+Capturar áudio e continuar tocando no aparelho **ao mesmo tempo** existe, mas exige
+`--audio-source=playback --audio-dup`, é **Android 13+**, e apps podem recusar a captura. Para o
+caso do dono — ver a tela sem perder o som do celular — `--no-audio` é o mecanismo certo, direto
+e suportado em qualquer versão.
+
+Suíte: **4674 passed** (6 falhas de ambiente).
