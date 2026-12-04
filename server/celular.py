@@ -1,0 +1,3010 @@
+"""Celular — operar o Android pelo PC, inclusive com a tela morta.
+
+O pedido: *“e se não conseguir criar um programa para o JARVIS fazer essa
+depuração mesmo sem nunca ter sido ligada?”* Vale separar o que é possível do que
+não é, porque prometer o impossível é o pior serviço que este projeto poderia
+prestar:
+
+- **Impossível, por desenho do Android:** ligar a Depuração USB e tocar em
+  “Permitir depuração USB?” sem uma pessoa na frente da tela. O sistema exige
+  consentimento local e assinatura RSA por computador. Nenhum programa no PC
+  contorna isso — nem este, nem os “unlock tools” que prometem milagre.
+- **Possível, e é o que este módulo faz:** tudo em volta. Achar e instalar
+  `adb` + `scrcpy` com hash, medir o estado do aparelho quando a depuração já
+  existe, espelhar a tela numa janela do Windows, puxar fotos e documentos sem
+  perder nada, e montar o plano exato — passo a passo, com os comandos — para o
+  caso em que a depuração **nunca** foi ligada.
+
+O caminho que funciona sem depuração nenhuma é o `scrcpy --otg`: o PC se passa
+por teclado e mouse USB e opera o aparelho às cegas. Este módulo entrega a
+sequência de teclas, o mapa do menu e as alternativas (TalkBack, tela de teste de
+bancada, TWRP quando o bootloader já está desbloqueado).
+
+Como todo o resto do projeto: nada roda sem a variável `JARVIS_HOST_CELULAR=1`,
+sem confirmação e — fora do modo dono — sem o token de host.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import zipfile
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable
+from urllib.request import Request, urlopen
+
+from . import dados
+
+AMBIENTE = "JARVIS_HOST_CELULAR"
+TIMEOUT = 45
+MAX_SAIDA = 4_000
+MAX_ZIP = 400 * 1024 * 1024
+
+# Fontes oficiais. O scrcpy muda de versão a cada release; o endereço do arquivo
+# é resolvido na hora pela API do GitHub, e não fixado aqui.
+URL_PLATFORM_TOOLS = "https://dl.google.com/android/repository/platform-tools-latest-windows.zip"
+API_SCRCPY = "https://api.github.com/repos/Genymobile/scrcpy/releases/latest"
+PAGINA_SCRCPY = "https://github.com/Genymobile/scrcpy/releases/latest"
+
+# Pastas do armazenamento compartilhado que o `adb pull` pode copiar. O que não
+# está aqui não é lido — nada de `/data`, nada de chave de app, nada de conta.
+PASTAS_PERMITIDAS = {
+    "dcim": "DCIM",
+    "camera": "DCIM/Camera",
+    "pictures": "Pictures",
+    "download": "Download",
+    "downloads": "Download",
+    "documents": "Documents",
+    "documentos": "Documents",
+    "movies": "Movies",
+    "music": "Music",
+    "whatsapp": "WhatsApp",
+    "telegram": "Telegram",
+}
+
+ADB_NOMES = ("adb.exe", "adb")
+SCRCPY_NOMES = ("scrcpy.exe", "scrcpy")
+
+
+class CelularError(RuntimeError):
+    """Erro de uso do módulo, sempre em português e sempre acionável."""
+
+
+def ligado() -> bool:
+    return os.environ.get(AMBIENTE, "0").strip() == "1"
+
+
+def _exigir_ligado() -> None:
+    if not ligado():
+        # 0.95.14 — o dono pediu zero trabalho manual: a saída é o arquivo de
+        # duplo clique, não uma variável para digitar antes de subir a API.
+        raise CelularError(
+            "Operar o celular está desligado. Abra **ligar-celular.bat** (duplo clique) "
+            "e depois **iniciar-jarvis.bat** — eles ligam o celular e a rede sozinhos. "
+            "Se você desligou de propósito, tire o `JARVIS_HOST_CELULAR=0` do `.env`."
+        )
+
+
+def pasta_ferramentas() -> Path:
+    return dados.raiz() / "ferramentas"
+
+
+def _achar(nomes: tuple[str, ...]) -> Path | None:
+    """Procura o executável no PATH e na pasta de ferramentas do projeto.
+
+    A busca fixa cobre o layout canônico (`ferramentas/adb/adb.exe`), mas o zip do
+    scrcpy extrai numa pasta com a versão no nome (`scrcpy-win64-v3.3.1/`). Por
+    isso existe o passo recursivo: sem ele, ter baixado direito não bastava.
+    """
+    for nome in nomes:
+        achado = shutil.which(nome)
+        if achado:
+            return Path(achado)
+    for nome in nomes:
+        for raiz in (pasta_ferramentas() / "platform-tools", pasta_ferramentas() / "scrcpy", pasta_ferramentas()):
+            candidato = raiz / nome
+            if candidato.is_file():
+                return candidato
+    base = pasta_ferramentas()
+    if not base.is_dir():
+        return None
+    for nome in nomes:
+        encontrados = sorted(
+            (caminho for caminho in base.rglob(nome) if caminho.is_file()),
+            key=lambda caminho: (len(caminho.parts), str(caminho)),
+        )
+        if encontrados:
+            return encontrados[0]
+    return None
+
+
+def ferramentas() -> dict[str, Any]:
+    """Onde estão `adb` e `scrcpy` — ou o que falta. Não executa nada."""
+    adb = _achar(ADB_NOMES)
+    scrcpy = _achar(SCRCPY_NOMES)
+    faltando = [nome for nome, achado in (("adb (platform-tools)", adb), ("scrcpy", scrcpy)) if not achado]
+    return {
+        "ligado": ligado(),
+        "variavel": AMBIENTE,
+        "pasta": str(pasta_ferramentas()),
+        "adb": str(adb) if adb else "",
+        "scrcpy": str(scrcpy) if scrcpy else "",
+        "completo": not faltando,
+        "faltando": faltando,
+        "nota": (
+            "As duas ferramentas estão instaladas." if not faltando
+            else "Peça `celular.preparar` para baixar e conferir as duas ferramentas."
+        ),
+    }
+
+
+def _rodar(argumentos: list[str], timeout: int = TIMEOUT) -> tuple[int, str, str]:
+    # No Windows, sem isto cada chamada do adb abre e fecha uma janela preta por
+    # cima da interface. CREATE_NO_WINDOW só existe lá.
+    extra: dict[str, Any] = {}
+    if os.name == "nt":
+        extra["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        concluido = subprocess.run(
+            argumentos,
+            shell=False,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            errors="replace",
+            **extra,
+        )
+    except FileNotFoundError as exc:
+        raise CelularError(f"O executável “{argumentos[0]}” não está instalado.") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise CelularError(
+            f"“{' '.join(argumentos)}” passou de {timeout}s e foi interrompido. "
+            "Na primeira vez o adb sobe um serviço próprio e o antivírus costuma "
+            "escaneá-lo; tente de novo. Se repetir, libere o adb no antivírus."
+        ) from exc
+    except OSError as exc:
+        raise CelularError(f"O sistema recusou rodar “{argumentos[0]}”: {exc}") from exc
+    return concluido.returncode, concluido.stdout or "", concluido.stderr or ""
+
+
+def _cortar(texto: str, limite: int = MAX_SAIDA) -> str:
+    limpo = (texto or "").strip()
+    return limpo if len(limpo) <= limite else limpo[:limite] + "\n… (saída cortada)"
+
+
+def parsear_dispositivos(saida: str) -> list[dict[str, str]]:
+    """Lê a tabela do `adb devices -l` — uma linha por aparelho conectado."""
+    aparelhos: list[dict[str, str]] = []
+    for linha in (saida or "").splitlines():
+        linha = linha.strip()
+        if not linha or linha.startswith("List of devices") or linha.startswith("*"):
+            continue
+        partes = linha.split()
+        if len(partes) < 2:
+            continue
+        serial, estado = partes[0], partes[1]
+        if estado not in {"device", "unauthorized", "offline", "recovery", "sideload", "bootloader", "no"}:
+            continue
+        item = {"serial": serial, "estado": estado}
+        for extra in partes[2:]:
+            if ":" in extra:
+                chave, valor = extra.split(":", 1)
+                if chave in {"model", "product", "device", "transport_id"}:
+                    item[chave] = valor
+        aparelhos.append(item)
+    return aparelhos
+
+
+# A sonda pergunta ao Windows o que está na USB e, principalmente, o InstanceId:
+# é lá que está o VID/PID. Sem isso, "USB Composite Device" — nome genérico do
+# driver que qualquer webcam, hub ou teclado usa — passava por celular, e o
+# plano mandava a pessoa ligar a Depuração USB de um aparelho que nem estava
+# conectado.
+VID_SAMSUNG = "04e8"
+# A sonda pergunta por USB, mas também por tudo que um celular vira no Windows:
+# "Portable Devices"/WPD (MTP), modem, Android USB, e — o mais revelador — o
+# dispositivo que a porta viu e o Windows não conseguiu identificar
+# ("Dispositivo USB desconhecido", VID_0000). Esse último é a assinatura de
+# cabo só-carga ou conector sem contato, e sem ele a resposta diria "não é o
+# celular" quando na verdade o celular está lá, mudo.
+#
+# A sétima coluna é o **modelo** (SM-A346B, SM-G610M): o Windows publica isso em
+# `DEVPKEY_Device_BusReportedDeviceDesc` e ele é a única coisa que separa um
+# Galaxy de outro quando o nome do driver é o genérico "USB Composite Device".
+# A consulta só é feita nos candidatos a aparelho — numa máquina de 4 GB cada
+# `Get-PnpDeviceProperty` custa uma ida ao registro.
+_SONDA_WINDOWS = (
+    "$d = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | "
+    "Where-Object { $_.Class -in @('USB','WPD','Portable Devices','AndroidUsbDeviceClass','Modem') "
+    "-or $_.FriendlyName -match 'SAMSUNG|Android|Galaxy|ADB|MTP|SM-|esconhecid|nknown|escritor|escriptor' "
+    "-or $_.InstanceId -match 'VID_04E8' }; "
+    "if ($d) { $d | ForEach-Object { "
+    "$m = ''; "
+    "if ($_.InstanceId -match 'VID_04E8' -or $_.FriendlyName -match 'SAMSUNG|Galaxy|SM-|MTP|Android') { "
+    "try { $p = Get-PnpDeviceProperty -InstanceId $_.InstanceId "
+    "-KeyName 'DEVPKEY_Device_BusReportedDeviceDesc' -ErrorAction SilentlyContinue; "
+    "if ($p -and $p.Data) { $m = [string]$p.Data } } catch { $m = '' } }; "
+    "\"$($_.Status)`t$($_.Class)`t$($_.FriendlyName)`t$($_.InstanceId)`t$($_.Manufacturer)`t$($_.Problem)`t$m\" } }"
+)
+
+# Nome que só existe em aparelho, não em driver genérico.
+# Nomes de aparelho em pt-BR e en-US: o Windows desta maquina fala portugues,
+# e um Galaxy bloqueado aparece como "Dispositivo MTP USB" / "Dispositivo
+# portatil" - sem VID, porque o WPD do Windows nao publica o fabricante.
+_RE_NOME_DE_APARELHO = re.compile(
+    r"SAMSUNG|Galaxy|Android|ADB|MTP|SM-\w|Dispositivo port\w*til|Portable Device|Telefone|Phone",
+    re.I,
+)
+
+
+def _vid(instance_id: str) -> str:
+    achado = re.search(r"VID_([0-9A-Fa-f]{4})", instance_id or "")
+    return achado.group(1).lower() if achado else ""
+
+
+_RE_MODELO = re.compile(r"^(SM-[A-Z0-9]{2,}|GT-[A-Z0-9]{2,}|SCH-[A-Z0-9]{2,}|SAMSUNG[- ]?[A-Z0-9]+)$", re.I)
+
+
+def _modelo_limpo(instance: str, modelo: str) -> str:
+    """Aceita o modelo só quando é de aparelho e combina com o VID da Samsung.
+
+    Em dispositivo de outro fabricante o mesmo campo traz o caminho interno do
+    Windows (algo como `\\Device\\USBPDO-3`), que não ajuda ninguém.
+    """
+    modelo = (modelo or "").strip()
+    if not modelo or modelo.startswith("\\"):
+        return ""
+    if not _RE_MODELO.match(modelo):
+        return ""
+    # Só vale em dispositivo com o VID da Samsung: um "SM-..." pendurado em
+    # aparelho de outra marca é ruído do registro, não modelo de celular.
+    if "vid_04e8" not in (instance or "").lower():
+        return ""
+    return modelo.upper()
+
+
+def _limpar_sonda(linhas: list[str]) -> list[dict[str, str]]:
+    """Lê a saída da sonda: status, classe, nome, InstanceId, fabricante e problema."""
+    achados: list[dict[str, str]] = []
+    for linha in linhas:
+        partes = (linha or "").rstrip("\r").split("\t")
+        if len(partes) < 3:
+            continue
+        nome = partes[2].strip()
+        if not nome:
+            continue
+        instance = partes[3].strip() if len(partes) > 3 else ""
+        fabricante = partes[4].strip() if len(partes) > 4 else ""
+        problema = partes[5].strip() if len(partes) > 5 else ""
+        # `DEVPKEY_Device_BusReportedDeviceDesc`: o modelo que o próprio aparelho
+        # informa ("SM-A346B", "SM-G610M"). Sem ele, todo Galaxy é "USB Composite
+        # Device" e não há como saber qual dos dois está na porta.
+        modelo = partes[6].strip() if len(partes) > 6 else ""
+        achados.append(
+            {
+                "status": partes[0].strip(),
+                "classe": partes[1].strip(),
+                "nome": nome,
+                "instance": instance,
+                "vid": _vid(instance),
+                "fabricante": fabricante,
+                "problema": "" if problema.upper() in {"CM_PROB_NONE", "NONE"} else problema,
+                "modelo": _modelo_limpo(instance, modelo),
+            }
+        )
+    vistos: set[str] = set()
+    unicos: list[dict[str, str]] = []
+    for item in achados:
+        chave = (item["instance"] or item["nome"]).lower()
+        if chave in vistos:
+            continue
+        vistos.add(chave)
+        unicos.append(item)
+    # 40 é teto de sanidade, não de exibição: a comparação entre duas checagens
+    # precisa da lista inteira (o chat mostra só os primeiros).
+    return unicos[:40]
+
+
+def e_aparelho(item: dict[str, str]) -> bool:
+    """É o celular — não um webcam, hub ou teclado usando o mesmo driver?
+
+    Samsung é identificada pelo VID (04E8), que vem do hardware e não depende de
+    nome de driver instalado. Nome com marca/modelo também vale; "USB Composite
+    Device" sozinho, não.
+    """
+    if item.get("vid") == VID_SAMSUNG:
+        return True
+    # `SWD\WPDBUSENUM\...`: o barramento WPD do Windows. E assim que um Android
+    # por MTP aparece - e o Windows mostra "desbloqueie o dispositivo para
+    # liberar os recursos" justamente por isso.
+    if str(item.get("instance") or "").upper().startswith("SWD"):
+        return True
+    if _RE_NOME_DE_APARELHO.search(item.get("nome") or ""):
+        return True
+    return "samsung" in (item.get("fabricante") or "").lower()
+
+
+def windows_ve(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> dict[str, Any]:
+    """O que o **Windows** vê na USB, sem passar pelo adb. Só leitura.
+
+    É a pergunta que decide o próximo passo quando o `adb devices` volta vazio:
+    - Windows vê o **celular** e ele está OK → cabo e porta estão bons; falta a
+      Depuração USB (com a tela morta, o problema é o consentimento);
+    - Windows vê o celular com problema (driver) → instalar o Samsung USB Driver;
+    - Windows só vê dispositivo USB genérico → o celular **não** está na porta;
+    - Windows não vê nada → cabo, porta ou aparelho desligado.
+    """
+    if os.name != "nt" or sys.platform != "win32":
+        return {
+            "consulta": False,
+            "motivo": "A sonda de USB só existe no Windows.",
+            "dispositivos": [],
+            "telefones": [],
+            "visivel": False,
+            "com_problema": False,
+        }
+    executar = rodar or _rodar
+    try:
+        codigo, saida, erro = executar(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", _SONDA_WINDOWS]
+        )
+    except CelularError:
+        return {
+            "consulta": False,
+            "motivo": "Não consegui consultar o Windows.",
+            "dispositivos": [],
+            "telefones": [],
+            "visivel": False,
+            "com_problema": False,
+        }
+    if codigo != 0 and not saida.strip():
+        return {
+            "consulta": False,
+            "motivo": _cortar(erro or "O PowerShell não respondeu."),
+            "dispositivos": [],
+            "telefones": [],
+            "visivel": False,
+            "com_problema": False,
+        }
+    achados = _limpar_sonda(saida.splitlines())
+    telefones = [item for item in achados if e_aparelho(item)]
+    com_problema = [item for item in telefones if item["status"] and item["status"].upper() != "OK"]
+    desconhecidos = [item for item in achados if item not in telefones and e_desconhecido(item)]
+    genericos = [item for item in achados if item not in telefones and item not in desconhecidos]
+    resultado = {
+        "consulta": True,
+        "dispositivos": achados,
+        "telefones": telefones,
+        "genericos": genericos,
+        "desconhecidos": desconhecidos,
+        "visivel": bool(telefones),
+        "com_problema": bool(com_problema),
+    }
+    resultado["resumo"] = _resumo_da_sonda(resultado)
+    return resultado
+
+
+def sem_driver_samsung(telefones: list[dict[str, str]]) -> bool:
+    """Aparelho da Samsung reconhecido pelo VID, mas com nome/driver genérico.
+
+    Quando o driver da Samsung não está instalado, o Windows chama o aparelho de
+    "USB Composite Device" ou "MTP" — mesmo com a Depuração USB ligada, o adb não
+    enxerga esse aparelho. Instalar o driver é o passo que destrava.
+    """
+    for item in telefones:
+        nome = (item.get("nome") or "").lower()
+        if item.get("vid") == VID_SAMSUNG and "samsung" not in nome:
+            return True
+    return False
+
+
+# "Dispositivo USB desconhecido (falha na solicitação do descritor do
+# dispositivo)" / "Unknown USB Device (Device Descriptor Request Failed)".
+_RE_DESCONHECIDO = re.compile(r"esconhecid|unknown|escritor|escriptor", re.I)
+
+
+def e_desconhecido(item: dict[str, str]) -> bool:
+    """A porta viu alguma coisa, mas o Windows não conseguiu perguntar o quê.
+
+    Esse item (VID_0000, sem nome de verdade) aparece quando o PC energiza o
+    aparelho e a conversa USB não acontece: cabo só de carga, conector com
+    poeira/oxidação ou porta fraca. Não é falta de driver nem de Depuração USB —
+    e é um diagnóstico diferente de "a porta está vazia".
+    """
+    return bool(_RE_DESCONHECIDO.search(item.get("nome") or ""))
+
+
+def _arquivo_da_sonda() -> Path:
+    """Onde fica a última lista de USB — na pasta de dados, não no repositório."""
+    return dados.raiz() / "celular" / "usb-ultima.json"
+
+
+def _chave(item: dict[str, str]) -> str:
+    return (item.get("instance") or item.get("nome") or "").strip().lower()
+
+
+def _ler_ultima_sonda() -> dict[str, Any] | None:
+    try:
+        anterior = json.loads(_arquivo_da_sonda().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return anterior if isinstance(anterior, dict) else None
+
+
+def _guardar_ultima_sonda(dispositivos: list[dict[str, str]]) -> None:
+    arquivo = _arquivo_da_sonda()
+    arquivo.parent.mkdir(parents=True, exist_ok=True)
+    arquivo.write_text(
+        json.dumps(
+            {"quando": datetime.now().isoformat(timespec="seconds"), "dispositivos": dispositivos},
+            ensure_ascii=False,
+            indent=1,
+        ),
+        encoding="utf-8",
+    )
+
+
+def _hora_curta(quando: str) -> str:
+    try:
+        return datetime.fromisoformat(str(quando)).strftime("%H:%M")
+    except (TypeError, ValueError):
+        return "?"
+
+
+def _nomes(itens: list[dict[str, str]], limite: int = 2) -> str:
+    return ", ".join(_descrever(item) for item in itens[:limite]) + (
+        f" e mais {len(itens) - limite}" if len(itens) > limite else ""
+    )
+
+
+def comparar_com_ultima(sonda: dict[str, Any]) -> dict[str, Any]:
+    """O teste conectar/desconectar, feito pelo JARVIS em vez de pela pessoa.
+
+    A sonda de agora é comparada com a da checagem anterior (guardada em
+    `storage/celular/usb-ultima.json`) e a lista atual substitui a antiga. Assim
+    "nada mudou" deixa de ser uma conclusão que a pessoa tira de olho: é uma
+    comparação de máquina — e ela vale para qualquer dispositivo, não só Samsung.
+    """
+    atual = sonda.get("dispositivos") or []
+    anterior = _ler_ultima_sonda()
+    _guardar_ultima_sonda(atual)
+    if anterior is None:
+        return {
+            "primeira": True,
+            "mudou": False,
+            "novos": [],
+            "saidos": [],
+            "quando": "",
+            "frase": "Guardei esta lista: na próxima checagem eu comparo sozinho e digo o que mudou.",
+        }
+    antes = {_chave(item): item for item in anterior.get("dispositivos") or [] if isinstance(item, dict)}
+    agora = {_chave(item): item for item in atual}
+    novos = [item for chave, item in agora.items() if chave not in antes]
+    saidos = [item for chave, item in antes.items() if chave not in agora]
+    quando = str(anterior.get("quando") or "")
+    hora = _hora_curta(quando)
+    if not novos and not saidos:
+        frase = (
+            f"Comparando com a checagem das {hora}: a lista está idêntica — a porta USB "
+            "não viu nada novo entre uma vez e outra."
+        )
+    else:
+        partes = []
+        if novos:
+            partes.append(f"entrou {_nomes(novos)}")
+        if saidos:
+            partes.append(f"saiu {_nomes(saidos)}")
+        frase = f"Comparando com a checagem das {hora}: " + "; ".join(partes) + "."
+        if any(e_desconhecido(item) for item in novos):
+            frase += (
+                " A porta viu algo, mas o Windows não identificou o que era: isso é cabo "
+                "(precisa ser de dados) ou conector, não driver."
+            )
+        elif any(e_aparelho(item) for item in novos):
+            frase += " O celular apareceu na USB agora — o próximo passo é driver/depuração."
+    return {
+        "primeira": False,
+        "mudou": bool(novos or saidos),
+        "novos": novos,
+        "saidos": saidos,
+        "quando": quando,
+        "frase": frase,
+    }
+
+
+# Códigos do Windows que valem tradução; o resto sai como veio.
+_PROBLEMAS = {
+    "CM_PROB_FAILED_START": "driver não iniciou",
+    "CM_PROB_FAILED_INSTALL": "driver não instalou",
+    "CM_PROB_FAILED_POST_START": "parou logo depois de iniciar",
+    "CM_PROB_DEVICE_DISABLED": "desativado",
+    "CM_PROB_DRIVER_FAILED_LOAD": "driver não carregou",
+}
+
+
+def _traduzir_problema(codigo: str) -> str:
+    return _PROBLEMAS.get((codigo or "").upper(), codigo)
+
+
+def _nome_curto(item: dict[str, str], limite: int = 44) -> str:
+    """Nome para caber numa linha de chat, sem cortar a parte que informa.
+
+    No desconhecido, o que interessa é "Dispositivo USB desconhecido"; o
+    "(Falha na solicitação do descritor…)" entre parênteses só ocupa espaço.
+    """
+    nome = (item.get("nome") or "").strip()
+    if e_desconhecido(item):
+        nome = (nome.split("(")[0] or nome).strip()
+    return nome[:limite]
+
+
+def _arquivo_de_vistos() -> Path:
+    """Quem já apareceu nesta máquina — a memória que prova "a porta funciona"."""
+    return dados.raiz() / "celular" / "aparelhos-vistos.json"
+
+
+def _ler_vistos() -> dict[str, Any]:
+    try:
+        dados_lidos = json.loads(_arquivo_de_vistos().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return dados_lidos if isinstance(dados_lidos, dict) else {}
+
+
+def registrar_aparelhos(telefones: list[dict[str, str]]) -> None:
+    """Guarda o que apareceu, para o próximo "nada aparece" não culpar o PC.
+
+    Quando o A34 entra e o J7 não, essa memória é o que permite dizer a verdade
+    em vez de repetir o teste: **esta porta já viu um Samsung**.
+    """
+    if not telefones:
+        return
+    vistos = _ler_vistos()
+    agora = datetime.now().isoformat(timespec="seconds")
+    mudou = False
+    for item in telefones:
+        chave = f"{item.get('vid') or '?'}|{item.get('modelo') or item.get('nome') or '?'}"
+        if chave in vistos and not item.get("modelo"):
+            continue
+        vistos[chave] = {
+            "vid": item.get("vid") or "",
+            "modelo": item.get("modelo") or "",
+            "nome": (item.get("nome") or "")[:64],
+            "quando": agora,
+        }
+        mudou = True
+    if not mudou:
+        return
+    arquivo = _arquivo_de_vistos()
+    arquivo.parent.mkdir(parents=True, exist_ok=True)
+    arquivo.write_text(json.dumps(vistos, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def aparelhos_ja_vistos() -> list[dict[str, str]]:
+    """Os aparelhos Samsung que já passaram por esta máquina, o mais recente antes."""
+    itens = [
+        item
+        for item in _ler_vistos().values()
+        if isinstance(item, dict) and item.get("vid") == VID_SAMSUNG
+    ]
+    itens.sort(key=lambda item: str(item.get("quando") or ""), reverse=True)
+    return itens
+
+
+def _frase_do_que_ja_passou() -> str:
+    vistos = aparelhos_ja_vistos()
+    if not vistos:
+        return ""
+    recente = vistos[0]
+    quem = recente.get("modelo") or recente.get("nome") or "um Samsung"
+    try:
+        quando = datetime.fromisoformat(str(recente.get("quando"))).strftime("%d/%m %H:%M")
+    except (TypeError, ValueError):
+        quando = "antes"
+    return (
+        f"Esta porta já viu um Samsung ({quem}, em {quando}): o PC, a porta e a "
+        "instalação do Windows estão provados bons. O que não aparece agora é o "
+        "aparelho que você plugou — cabo de dados ou o conector dele."
+    )
+
+
+def _descrever(item: dict[str, str]) -> str:
+    vid = ""
+    if item.get("vid") and item["vid"] != "0000":
+        vid = f" VID_{item['vid'].upper()}"
+    modelo = f" {item['modelo']}" if item.get("modelo") else ""
+    return f"{_nome_curto(item)}{modelo}{vid}"
+
+
+def _resumo_da_sonda(sonda: dict[str, Any]) -> str:
+    telefones = sonda.get("telefones") or []
+    genericos = sonda.get("genericos") or []
+    desconhecidos = sonda.get("desconhecidos") or []
+    if telefones:
+        nomes = ", ".join(_descrever(item) for item in telefones[:3])
+        if sonda.get("com_problema"):
+            return f"O Windows vê o celular, mas com problema de driver ({nomes})."
+        return f"O Windows vê o celular ({nomes})."
+    if desconhecidos:
+        nomes = _nomes(desconhecidos)
+        return (
+            "A porta USB viu um dispositivo que o Windows NÃO conseguiu identificar "
+            f"({nomes}). Isso é o que aparece quando o PC energiza o aparelho mas a "
+            "conversa não acontece: cabo só de carga, conector com poeira/oxidação ou "
+            "porta fraca — não é driver nem Depuração USB."
+        )
+    if genericos:
+        quantos = len(genericos)
+        exemplo = _descrever(genericos[0])
+        return (
+            f"O Windows vê {quantos} dispositivo(s) USB, mas nenhum parece ser o celular "
+            f"(ex.: {exemplo}, que não é Samsung)."
+        )
+    return "O Windows não vê nenhum aparelho na USB."
+
+
+def estado(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> dict[str, Any]:
+    """Mede o que o `adb` vê. Só leitura: nenhum comando muda o aparelho."""
+    info = ferramentas()
+    if not info["adb"]:
+        return {
+            "ferramentas": info,
+            "executado": False,
+            "motivo": "O `adb` não está instalado. Rode `celular.preparar` primeiro.",
+            "aparelhos": [],
+        }
+    if not ligado():
+        return {
+            "ferramentas": info,
+            "executado": False,
+            "motivo": f"{AMBIENTE} está desligado; não vou executar nada sem a variável.",
+            "aparelhos": [],
+        }
+    executar = rodar or _rodar
+    codigo, saida, erro = executar([info["adb"], "devices", "-l"])
+    if codigo != 0 and "server version" in f"{saida}{erro}".lower():
+        # Um adb de outra ferramenta já está na porta 5037. Derruba e sobe o nosso.
+        executar([info["adb"], "kill-server"])
+        codigo, saida, erro = executar([info["adb"], "devices", "-l"])
+    aparelhos = parsear_dispositivos(saida)
+    if codigo != 0 and not aparelhos:
+        return {
+            "ferramentas": info,
+            "executado": True,
+            "codigo": codigo,
+            "motivo": _cortar(erro or saida) or f"O adb terminou com código {codigo}.",
+            "aparelhos": [],
+        }
+    resultado = {
+        "ferramentas": info,
+        "executado": True,
+        "codigo": codigo,
+        "aparelhos": aparelhos,
+        "saida": _cortar(saida),
+        "situacao": situacao_de(aparelhos),
+    }
+    if not aparelhos:
+        # Sem aparelho no adb a pergunta seguinte é sempre a mesma: o Windows vê?
+        sonda = windows_ve(rodar=executar)
+        if sonda.get("consulta") and sonda.get("telefones"):
+            try:
+                registrar_aparelhos(sonda["telefones"])
+            except OSError:
+                pass
+        if sonda.get("consulta"):
+            # O teste conectar/desconectar sai pronto daqui: comparo com a
+            # checagem anterior em vez de pedir que a pessoa compare listas.
+            try:
+                sonda["comparacao"] = comparar_com_ultima(sonda)
+            except OSError:
+                sonda["comparacao"] = {}
+        resultado["windows"] = sonda
+    return resultado
+
+
+# ------------------------------------------------------------------ rede local
+#
+# A pergunta que motivou isto: *"ele está no Wi-Fi de casa, não dá para acessar
+# por aí?"* Não por adivinhação — por medição. O que a rede pode (e não pode) dar:
+#
+# - **Não substitui o cabo.** O Android não abre porta nenhuma por padrão. O
+#   `adb` por rede existe em duas formas: `adb tcpip 5555`, que precisa ser
+#   rodado **uma vez pelo cabo**, ou a "Depuração sem fio" do Android 11+ (com
+#   código de pareamento na tela). Sem uma das duas, não há o que conectar.
+# - **Dá o retrato:** se o aparelho está na rede, qual IP/MAC/nome ele tem e se
+#   alguma porta está aberta (a 5555 é o jackpot; 8080/9000 aparecem quando há
+#   app com servidor instalado).
+# - **Derrubar o Wi-Fi não dá acesso a nada.** Quando ele volta, reconecta ao
+#   roteador como antes; quem está na rede só vê tráfego, não o aparelho.
+#
+# Tudo aqui é leitura: um toque TCP em cada host para popular a tabela ARP, sem
+# enviar pacote de dados a ninguém e sem tentar login.
+
+PORTAS_DE_APARELHO = {
+    5555: "adb sem fio",
+    8022: "SSH de app (Termux)",
+    8080: "servidor HTTP de app",
+    8443: "servidor HTTPS de app",
+    9000: "servidor de app",
+    62078: "serviço de sincronização",
+}
+
+# Prefixos Samsung registrados no IEEE. Lista parcial: serve para marcar
+# "provavelmente Samsung", não para provar — o nome do host diz mais.
+_OUIS_SAMSUNG = frozenset(
+    {
+        "0012fb", "001632", "002119", "0021d1", "3423ba", "38aa3c", "503237",
+        "5c0a5b", "781fdb", "78abbb", "8c7712", "8c71f8", "a02195", "b479a7",
+        "c0bdd1", "c819f7", "d022be", "d857ef", "dc7144", "e8508b", "f409d8",
+        "f49f54",
+    }
+)
+
+
+def _ip_local() -> str:
+    """IP desta máquina na rede — sem enviar pacote (o UDP só resolve a rota)."""
+    sonda = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sonda.connect(("8.8.8.8", 80))
+        return str(sonda.getsockname()[0])
+    except OSError:
+        return ""
+    finally:
+        sonda.close()
+
+
+def _prefixo(ip: str) -> str:
+    partes = ip.split(".")
+    return ".".join(partes[:3]) if len(partes) == 4 else ""
+
+
+def _ler_arp(tabela: str) -> dict[str, str]:
+    """Lê `arp -a` (Windows e Linux) e devolve {ip: mac}."""
+    achados: dict[str, str] = {}
+    for linha in (tabela or "").splitlines():
+        mac = re.search(r"\b([0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5})\b", linha)
+        ip = re.search(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b", linha)
+        if not mac or not ip:
+            continue
+        achados[ip.group(1)] = mac.group(1).lower().replace("-", ":")
+    return achados
+
+
+def _endereco_de_dispositivo(ip: str, mac: str) -> bool:
+    """Broadcast, endereço de rede e multicast não são dispositivos.
+
+    A tabela ARP guarda a linha `192.168.15.255` (broadcast) e às vezes
+    `...0` da faixa — listar isso como "dispositivo que respondeu" só confunde
+    quem está contando o que tem em casa.
+    """
+    if ip.rsplit(".", 1)[-1] in {"0", "255"}:
+        return False
+    if (mac or "").lower() in {"ff:ff:ff:ff:ff:ff", "00:00:00:00:00:00"}:
+        return False
+    return ip.split(".", 1)[0] not in {"224", "239", "255"}
+
+
+def _nome_util(ip: str, nome: str) -> str:
+    """`gethostbyaddr` devolve o próprio IP quando não resolve — isso não é nome."""
+    nome = (nome or "").strip()
+    if not nome or nome == ip or re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", nome):
+        return ""
+    return nome
+
+
+def _fabricante_do_mac(mac: str) -> str:
+    prefixo = (mac or "").replace(":", "")[:6].lower()
+    return "prefixo Samsung" if prefixo in _OUIS_SAMSUNG else ""
+
+
+def _gethostbyaddr(ip: str) -> str:
+    try:
+        return socket.gethostbyaddr(ip)[0]
+    except (OSError, IndexError):
+        return ""
+
+
+def _tocar_hosts(prefixo: str, tempo: float = 0.2, limite: float = 8.0) -> None:
+    """Um connect TCP em cada IP: quem existe responde ARP e entra na tabela.
+
+    Não manda dado nenhum — a resposta não importa, só o fato de o host existir.
+    """
+    from concurrent.futures import ThreadPoolExecutor, wait  # noqa: PLC0415
+
+    def tocar(numero: int) -> None:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                s.settimeout(tempo)
+                s.connect_ex((f"{prefixo}.{numero}", 9))
+        except OSError:
+            pass
+
+    with ThreadPoolExecutor(max_workers=64) as pool:
+        futuros = [pool.submit(tocar, numero) for numero in range(1, 255)]
+        wait(futuros, timeout=limite)
+
+
+def _portas_abertas(hosts: list[str], tempo: float = 0.3) -> dict[str, list[int]]:
+    from concurrent.futures import ThreadPoolExecutor, wait  # noqa: PLC0415
+
+    resultado: dict[str, list[int]] = {ip: [] for ip in hosts}
+
+    def testar(ip: str, porta: int) -> None:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                s.settimeout(tempo)
+                if s.connect_ex((ip, porta)) == 0:
+                    resultado[ip].append(porta)
+        except OSError:
+            pass
+
+    with ThreadPoolExecutor(max_workers=64) as pool:
+        futuros = [pool.submit(testar, ip, porta) for ip in hosts for porta in PORTAS_DE_APARELHO]
+        wait(futuros, timeout=20.0)
+    return resultado
+
+
+def rede(
+    *,
+    rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
+    tocar: Callable[[str], None] | None = None,
+    ip_local: str = "",
+) -> dict[str, Any]:
+    """Retrato da rede local: o celular está nela? Alguma porta aberta? Só leitura."""
+    if not ligado():
+        return {
+            "executado": False,
+            "motivo": f"{AMBIENTE} está desligado, então nada foi executado.",
+            "hosts": [],
+        }
+    meu_ip = ip_local or _ip_local()
+    prefixo = _prefixo(meu_ip)
+    if not prefixo:
+        return {
+            "executado": False,
+            "motivo": "Este PC não está em rede (sem IP de rede local) — a varredura não tem o que ver.",
+            "hosts": [],
+        }
+    executar = rodar or _rodar
+    try:
+        if tocar:
+            tocar(prefixo)
+        else:
+            _tocar_hosts(prefixo)
+        codigo, saida, erro = executar(["arp", "-a"])
+    except (CelularError, OSError):
+        return {
+            "executado": False,
+            "motivo": "Não consegui ler a tabela ARP do sistema (comando arp -a).",
+            "hosts": [],
+        }
+    if codigo != 0 and not saida.strip():
+        return {
+            "executado": False,
+            "motivo": _cortar(erro or "O comando arp não respondeu."),
+            "hosts": [],
+        }
+    tabela = _ler_arp(saida)
+    enderecos = sorted(
+        (
+            ip
+            for ip in tabela
+            if _prefixo(ip) == prefixo and ip != meu_ip and _endereco_de_dispositivo(ip, tabela[ip])
+        ),
+        key=lambda ip: int(ip.split(".")[-1]),
+    )[:32]
+    portas = _portas_abertas(enderecos) if enderecos else {}
+    hosts = []
+    for ip in enderecos:
+        mac = tabela[ip]
+        abertas = sorted(portas.get(ip) or [])
+        hosts.append(
+            {
+                "ip": ip,
+                "mac": mac,
+                "nome": _nome_util(ip, _gethostbyaddr(ip)),
+                "fabricante": _fabricante_do_mac(mac),
+                "portas": abertas,
+                "servicos": [PORTAS_DE_APARELHO.get(porta, str(porta)) for porta in abertas],
+            }
+        )
+    return {
+        "executado": True,
+        "pc": meu_ip,
+        "rede": f"{prefixo}.0/24",
+        "hosts": hosts,
+        "com_adb": [host for host in hosts if 5555 in host["portas"]],
+    }
+
+
+# ------------------------------------------------- o que passou (histórico)
+#
+# A vigia olha a USB a cada 2 segundos. Um conector com solda trincada pode
+# apresentar o aparelho por menos que isso — e a janela diria "nada mudou" com
+# toda a honestidade. O log de eventos do Windows guarda esses instantes: aqui a
+# leitura é do canal System (não exige administrador) filtrado por PnP/USB.
+
+_EVENTOS_WINDOWS = (
+    "$desde = (Get-Date).AddMinutes(-{minutos}); "
+    "try { $e = @(Get-WinEvent -FilterHashtable @{{LogName='System'; StartTime=$desde}} -ErrorAction Stop) } "
+    "catch {{ $e = @() }}; "
+    "$e | Where-Object {{ $_.ProviderName -match 'PnP|USB|DriverFrameworks|Hub' }} | "
+    "ForEach-Object {{ \"$($_.TimeCreated.ToString('HH:mm:ss'))`t$($_.Id)`t$($_.ProviderName)`t"
+    "$($_.Message -replace '`r|`n', ' ')\" }}"
+)
+
+
+def _linha_de_evento(linha: str) -> dict[str, str] | None:
+    partes = (linha or "").rstrip("\r").split("\t")
+    if len(partes) < 3:
+        return None
+    hora, codigo, provedor = partes[0].strip(), partes[1].strip(), partes[2].strip()
+    mensagem = partes[3].strip() if len(partes) > 3 else ""
+    if not hora or not provedor:
+        return None
+    return {
+        "hora": hora,
+        "codigo": codigo,
+        "provedor": provedor,
+        "mensagem": mensagem[:240],
+    }
+
+
+def _menciona_aparelho(evento: dict[str, str]) -> bool:
+    texto = f"{evento.get('mensagem') or ''} {evento.get('provedor') or ''}".lower()
+    return any(marca in texto for marca in ("04e8", "samsung", "galaxy", "sm-", "android"))
+
+
+def eventos(*, minutos: int = 30, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> dict[str, Any]:
+    """O que o Windows registrou na USB no período — inclusive o que durou pouco."""
+    if not ligado():
+        return {"executado": False, "motivo": f"{AMBIENTE} está desligado, então nada foi executado.", "eventos": []}
+    if os.name != "nt" or sys.platform != "win32":
+        return {"executado": False, "motivo": "O histórico de eventos do Windows só existe no Windows.", "eventos": []}
+    minutos = max(1, min(int(minutos or 30), 1440))
+    executar = rodar or _rodar
+    try:
+        codigo, saida, erro = executar(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", _EVENTOS_WINDOWS.format(minutos=minutos)]
+        )
+    except CelularError:
+        return {"executado": False, "motivo": "Não consegui ler o histórico do Windows.", "eventos": []}
+    if codigo != 0 and not saida.strip():
+        return {
+            "executado": False,
+            "motivo": _cortar(erro or "O PowerShell não respondeu."),
+            "eventos": [],
+            "minutos": minutos,
+        }
+    lidos = [_linha_de_evento(linha) for linha in saida.splitlines()]
+    lista = [evento for evento in lidos if evento]
+    return {
+        "executado": True,
+        "minutos": minutos,
+        "eventos": lista[:60],
+        "total": len(lista),
+        "com_aparelho": [evento for evento in lista if _menciona_aparelho(evento)][:20],
+    }
+
+
+def resumo_de_eventos(medido: dict[str, Any]) -> dict[str, Any]:
+    """Traduz o histórico em resposta: o aparelho chegou a ser visto, mesmo rápido?"""
+    if not medido.get("executado"):
+        return {
+            "titulo": "Não deu para ler o histórico",
+            "resposta": str(medido.get("motivo") or "A leitura não rodou."),
+            "proximo_passo": "A vigia (vigiar-usb-atento.bat) continua sendo o teste ao vivo; o histórico é o que fica depois.",
+            "eventos": medido,
+        }
+    minutos = medido.get("minutos") or 30
+    eventos_lidos = medido.get("eventos") or []
+    com_aparelho = medido.get("com_aparelho") or []
+    linhas = [f"Últimos {minutos} min no log do Windows: {medido.get('total', 0)} evento(s) de USB/PnP."]
+    if eventos_lidos:
+        for evento in eventos_lidos[:10]:
+            linhas.append(f"• {evento['hora']} #{evento['codigo']} {evento['provedor']} — {evento['mensagem'][:140]}")
+        if len(eventos_lidos) > 10:
+            linhas.append(f"• … e mais {len(eventos_lidos) - 10}")
+    if com_aparelho:
+        titulo = "O Windows viu o aparelho — mesmo que por pouco tempo"
+        resposta = "\n\n".join(
+            linhas
+            + [
+                "Alguns eventos citam Samsung/VID_04E8/Android: o celular chegou a ser "
+                "apresentado ao Windows nesta janela. Se a vigia não o mostrou, ele durou "
+                "menos que o intervalo — sintoma clássico de conector com mau contato.",
+            ]
+        )
+        proximo_passo = (
+            "Rode `vigiar-usb-atento.bat` (modo evento: o Windows avisa no instante, 10 min) com o cabo "
+            "plugado e mexa o conector devagar: a janela pega a piscada."
+        )
+    elif eventos_lidos:
+        titulo = "Nenhum evento citando o celular"
+        resposta = "\n\n".join(
+            linhas
+            + [
+                "Os eventos acima são do PC (hub, controladora, driver). Nada citando "
+                "Samsung, VID_04E8 ou Android: nesta janela o aparelho não foi apresentado "
+                "ao Windows nenhuma vez, nem por um instante.",
+            ]
+        )
+        proximo_passo = (
+            "Isso reforça cabo ou conector: teste o mesmo cabo em outro aparelho de "
+            "entrada micro-USB. Se nada aparecer lá também, o cabo é de carga."
+        )
+    else:
+        titulo = "Nenhum evento de USB no período"
+        resposta = "\n\n".join(
+            linhas
+            + [
+                "Nem do PC: o log do Windows não registrou nada de USB nesse intervalo. "
+                "Isso é normal quando a porta não teve nenhuma mudança.",
+            ]
+        )
+        proximo_passo = (
+            "Plugue o celular com a vigia aberta e confira; depois rode este histórico de "
+            "novo — o que passar fica registrado mesmo com a janela fechada."
+        )
+    return {"titulo": titulo, "resposta": resposta, "proximo_passo": proximo_passo, "eventos": medido}
+
+
+def resumo_da_rede(medido: dict[str, Any]) -> dict[str, Any]:
+    """Traduz a varredura em resposta de chat — inclusive quando ela não serve."""
+    if not medido.get("executado"):
+        motivo = str(medido.get("motivo") or "A varredura não rodou.")
+        return {
+            "titulo": "Não deu para olhar a rede",
+            "resposta": motivo,
+            "proximo_passo": (
+                "Se o celular está no Wi-Fi, nada disso muda o diagnóstico do cabo: sem "
+                "Depuração USB ligada o Android não abre porta para o PC, e sem porta não "
+                "existe acesso por rede."
+            ),
+            "rede": medido,
+        }
+    hosts = medido.get("hosts") or []
+    com_adb = medido.get("com_adb") or []
+    linhas = [f"Rede local: {medido.get('rede')} — este PC é {medido.get('pc')}."]
+    if hosts:
+        linhas.append(f"{len(hosts)} dispositivo(s) responderam:")
+        for host in hosts[:12]:
+            nome = f" {host['nome']}" if host.get("nome") else ""
+            marca = f" [{host['fabricante']}]" if host.get("fabricante") else ""
+            if host["portas"]:
+                portas = ", ".join(f"{porta} ({servico})" for porta, servico in zip(host["portas"], host["servicos"]))
+            else:
+                portas = "nenhuma porta aberta"
+            # O MAC entra na linha: quando o nome não diz nada ("A34", vazio), é
+            # ele que permite reconhecer o aparelho.
+            mac = f" · {host['mac']}" if host.get("mac") else ""
+            linhas.append(f"• {host['ip']}{nome}{marca}{mac} — {portas}")
+        if len(hosts) > 12:
+            linhas.append(f"• … e mais {len(hosts) - 12}")
+    else:
+        linhas.append("Nenhum outro dispositivo respondeu na rede.")
+
+    if com_adb:
+        host = com_adb[0]
+        titulo = "Tem adb por rede: dá para conectar sem cabo"
+        resposta = "\n\n".join(
+            linhas
+            + [
+                f"O aparelho em {host['ip']} tem a porta 5555 aberta — é o adb sem fio. "
+                f"Com as ferramentas instaladas, `adb connect {host['ip']}:5555` conecta."
+            ]
+        )
+        proximo_passo = (
+            "Rode `celular.status` depois do connect: autorizado, o `celular.espelhar` "
+            "abre a tela numa janela do PC."
+        )
+    elif hosts:
+        titulo = "A rede não dá acesso ao celular"
+        resposta = "\n\n".join(
+            linhas
+            + [
+                "Nenhuma porta de aparelho aberta. O Android não abre nada por padrão: o adb "
+                "por rede só existe depois de `adb tcpip 5555` (que se roda uma vez **pelo "
+                "cabo**) ou da Depuração sem fio do Android 11+ (que pede código na tela).",
+                "Ou seja: o Wi-Fi mostra que o aparelho está vivo e qual é o IP dele, mas não "
+                "substitui o cabo. Derrubar o Wi-Fi para ele reconectar também não abre nada — "
+                "só faz o aparelho voltar para a mesma rede.",
+            ]
+        )
+        proximo_passo = (
+            "O caminho continua sendo a linha de dados: cabo de dados, porta traseira e "
+            "conector. Use `vigiar-usb-atento.bat` enquanto troca."
+        )
+    else:
+        titulo = "Ninguém respondeu na rede"
+        resposta = "\n\n".join(
+            linhas
+            + [
+                "Nenhum vizinho respondeu: este PC pode estar em outra rede (Wi-Fi de visitante, "
+                "4G, isolamento de clientes do roteador) ou o firewall bloqueia a varredura.",
+            ]
+        )
+        proximo_passo = (
+            "Confira se este PC e o celular estão no mesmo Wi-Fi de casa (mesmo nome de rede) "
+            "e rode de novo."
+        )
+    return {
+        "titulo": titulo,
+        "resposta": resposta,
+        "proximo_passo": proximo_passo,
+        "rede": medido,
+    }
+
+
+def situacao_de(aparelhos: list[dict[str, str]]) -> str:
+    if not aparelhos:
+        return "vazio"
+    # 0.95.14 — BUG: a assinatura era `list[dict[str, str]]` e o corpo fazia
+    # `item["estado"]`; com uma entrada `device` e outra `offline` (o mesmo
+    # aparelho conectado duas vezes pela rede) o correto é "autorizado". O que
+    # existia abaixo já fazia isso — o que faltava era o plano saber o mesmo.
+    if any(item["estado"] == "device" for item in aparelhos):
+        return "autorizado"
+    if any(item["estado"] == "unauthorized" for item in aparelhos):
+        return "nao-autorizado"
+    if any(item["estado"] == "recovery" for item in aparelhos):
+        return "recovery"
+    return "offline"
+
+
+# --- o plano -----------------------------------------------------------------
+
+def _linhas_da_usb(windows: dict[str, Any]) -> str:
+    """Lista o que a sonda viu, com VID — para a pessoa julgar, não adivinhar."""
+    itens = windows.get("dispositivos") or []
+    if not itens:
+        return ""
+    linhas = []
+    for item in itens[:5]:
+        if e_aparelho(item):
+            marca = "celular"
+        elif e_desconhecido(item):
+            marca = "não identificado"
+        else:
+            marca = "não é Samsung"
+        # VID_0000 é o "não consegui perguntar": mostrar como VID daria a
+        # impressão de que o Windows identificou o aparelho.
+        tem_vid = bool(item.get("vid")) and item["vid"] != "0000"
+        vid = f" VID_{item['vid'].upper()}" if tem_vid else " sem VID"
+        status = item.get("status") or "?"
+        problema = item.get("problema") or ""
+        if problema and status.upper() != "OK":
+            status = f"{status}: {_traduzir_problema(problema)}"
+        modelo = f" {item['modelo']}" if item.get("modelo") else ""
+        linhas.append(f"• {_nome_curto(item, 44)}{modelo}{vid} [{status}, {marca}]")
+    if len(itens) > 5:
+        linhas.append(f"• … e mais {len(itens) - 5}")
+    return "\n".join(linhas)
+
+
+def _linhas_dos_aparelhos(aparelhos: list[dict[str, str]]) -> list[str]:
+    linhas = []
+    for item in aparelhos:
+        modelo = item.get("model") or item.get("produto") or ""
+        detalhe = f" ({modelo})" if modelo else ""
+        traduzido = {
+            "device": "autorizado",
+            "unauthorized": "não autorizado neste PC",
+            "offline": "offline",
+            "recovery": "no recovery",
+            "sideload": "em sideload",
+            "bootloader": "no bootloader",
+        }.get(item["estado"], item["estado"])
+        linhas.append(f"• {item['serial']}{detalhe}: {traduzido}")
+    return linhas
+
+
+def resumo(medido: dict[str, Any]) -> dict[str, Any]:
+    """Traduz o que foi medido em uma resposta de chat — e o próximo passo.
+
+    `celular.status` olhava só a pasta das ferramentas: dizia "Tudo pronto" com
+    o celular desligado, sem cabo e sem depuração. Aqui a resposta parte do que
+    o adb e o Windows realmente viram, e o campo `resposta` já traz a ação
+    seguinte (cabo, driver, depuração ou espelhar).
+    """
+    info = medido.get("ferramentas") or {}
+    aparelhos = medido.get("aparelhos") or []
+    windows = medido.get("windows") or {}
+    # `estado()` só devolve `situacao` quando chegou a rodar o adb; os caminhos de
+    # recusa (sem ferramenta, trava desligada, adb quebrado) vêm com `motivo`.
+    if medido.get("situacao"):
+        situacao = medido["situacao"]
+    elif not info.get("completo"):
+        situacao = "sem-ferramentas"
+    elif medido.get("executado") and medido.get("motivo"):
+        situacao = "erro-adb"
+    elif not medido.get("executado"):
+        situacao = "desligado"
+    else:
+        situacao = "vazio"
+
+    ferramentas_txt = (
+        f"adb: {info.get('adb') or 'não encontrado'} · scrcpy: {info.get('scrcpy') or 'não encontrado'}"
+    )
+    linhas: list[str] = [ferramentas_txt]
+    if aparelhos:
+        linhas.append("Aparelhos no adb:\n" + "\n".join(_linhas_dos_aparelhos(aparelhos)))
+    if windows and windows.get("consulta"):
+        linhas.append("Windows na USB: " + str(windows.get("resumo") or "sem resposta"))
+        detalhe = _linhas_da_usb(windows)
+        if detalhe:
+            linhas.append(detalhe)
+        frase = (windows.get("comparacao") or {}).get("frase")
+        if frase:
+            linhas.append(str(frase))
+
+    if situacao == "sem-ferramentas":
+        acao = (
+            "Faltam as ferramentas. Rode `celular.preparar` para baixar adb e scrcpy "
+            "(com hash) — sem elas o JARVIS não fala com o aparelho."
+        )
+        titulo = "Faltam as ferramentas"
+    elif situacao == "desligado":
+        acao = (
+            f"{AMBIENTE} está desligado, então nada foi executado. "
+            "Rode `ligar-celular.bat` e reinicie a API."
+        )
+        titulo = "A camada do celular está desligada"
+    elif situacao == "erro-adb":
+        acao = (
+            "O adb rodou e terminou com erro: "
+            + (str(medido.get("motivo") or "sem detalhe").splitlines()[0][:240])
+            + ". Se falar de versão de servidor, feche outros programas que usam adb "
+            "(Android Studio, emuladores) e rode de novo."
+        )
+        titulo = "O adb falhou"
+    elif situacao == "autorizado":
+        serial = next((a["serial"] for a in aparelhos if a["estado"] == "device"), "")
+        acao = (
+            f"Pronto: {serial} autorizado. Próximo passo é `celular.espelhar` — a janela "
+            "do scrcpy abre no PC com a tela do aparelho. Para puxar arquivo, "
+            "`celular.puxar`."
+        )
+        titulo = "Aparelho pronto"
+    elif situacao == "nao-autorizado":
+        acao = (
+            "A Depuração USB está ligada, mas este PC ainda não foi autorizado. Falta o "
+            "toque em “Permitir depuração USB?” na tela do aparelho — nenhum programa "
+            "substitui esse toque. Com a tela quebrada, `celular.plano` traz o caminho de "
+            "autorizar às cegas por teclado USB."
+        )
+        titulo = "Depuração ligada, PC não autorizado"
+    elif situacao == "recovery":
+        acao = (
+            "O aparelho está no recovery — é a janela boa para resgatar arquivo antes de "
+            "qualquer flash: `celular.puxar` (no recovery o ADB costuma dispensar "
+            "autorização)."
+        )
+        titulo = "Aparelho no recovery"
+    elif situacao == "offline":
+        # 0.95.14 — a frase antiga mandava trocar o cabo sem saber por onde o
+        # aparelho está conectado. O dono viu isso num aparelho **por Wi-Fi**.
+        por_rede = [a for a in aparelhos if ":" in str(a.get("serial", ""))]
+        if por_rede:
+            acao = (
+                "O adb abriu a conexão de rede e ela caiu. Não é cabo: derrube as "
+                "conexões antigas (`celular.sem-fio` acao: \"desconectar\") e descubra "
+                "de novo (`acao: \"descobrir\"`)."
+            )
+        else:
+            acao = (
+                "O aparelho aparece como offline no cabo: quase sempre é o aviso "
+                "“Permitir depuração USB?” esperando na tela, ou o aparelho bloqueado. "
+                "Não é driver — confira a tela antes de trocar o cabo."
+            )
+        titulo = "Aparelho offline"
+    elif windows.get("com_problema") and windows.get("telefones"):
+        acao = (
+            "O Windows vê o celular, mas com problema de driver — enquanto ele estiver "
+            "com ⚠ no Gerenciador de Dispositivos o adb não enxerga nada. Instale o "
+            "Samsung USB Driver for Mobile Phones, reconecte o cabo e rode de novo."
+        )
+        titulo = "Nenhum aparelho no adb: falta driver"
+    elif windows.get("visivel") and sem_driver_samsung(windows.get("telefones") or []):
+        quem = next((item.get("modelo") for item in windows.get("telefones") or [] if item.get("modelo")), "")
+        acao = (
+            "O Windows reconhece a Samsung"
+            + (f" ({quem})" if quem else "")
+            + " pelo VID_04E8, com nome genérico de driver. MTP (copiar arquivo à mão) "
+            "funciona assim, mas o adb precisa de um driver para a interface ADB: ligue a "
+            "Depuração USB e rode `status do celular`; se o adb continuar sem ver o "
+            "aparelho, instale o Samsung USB Driver for Mobile Phones — é o passo que "
+            "publica essa interface no Windows."
+        )
+        titulo = "Celular reconhecido, mas sem o driver da Samsung"
+    elif windows.get("visivel"):
+        sem_vid = any(not item.get("vid") for item in windows.get("telefones") or [])
+        if sem_vid:
+            acao = (
+                "O Windows já vê o aparelho por MTP (é ele que mostra, na tela do "
+                "celular, “desbloqueie o dispositivo para liberar os recursos”). Ou "
+                "seja: cabo, conector e porta estão bons. O que falta é a Depuração "
+                "USB, e ela se liga dentro do Android — se o toque da tela não "
+                "responde (ou dá toque fantasma), o caminho é operar por mouse USB: "
+                "adaptador OTG + mouse no conector do aparelho. O mouse entra pelo "
+                "controlador USB do celular e não depende do digitalizador quebrado; "
+                "olhando a tela, dá para destravar e chegar em Opções do desenvolvedor. "
+                "Duas alternativas: `scrcpy --otg` (o PC se passa por mouse e teclado "
+                "sem depuração) e o desbloqueio remoto da conta Samsung (Find My "
+                "Mobile), já que o aparelho está no Wi-Fi. Depois de destravar, ligue "
+                "a Depuração USB e o espelhamento completo passa a funcionar."
+            )
+            titulo = "O celular está na porta: falta destravar e ligar a Depuração USB"
+        else:
+            acao = (
+                "O Windows vê o celular, mas o adb não: cabo e porta estão bons, e o que "
+                "falta é ligar a Depuração USB (ou o consentimento dele). Rode "
+                "`celular.plano` para o caminho sem tela."
+            )
+            titulo = "Nenhum aparelho no adb: falta a Depuração USB"
+    elif windows.get("desconhecidos"):
+        acao = (
+            "A porta USB viu um dispositivo que o Windows não conseguiu identificar — é a "
+            "assinatura de cabo só de carga, conector sujo/oxidado ou porta fraca: o PC "
+            "manda energia e a conversa não acontece. Troque o cabo por um de dados, use a "
+            "porta de trás do PC, limpe o conector do celular — e deixe `vigiar-usb-atento.bat` "
+            "aberto enquanto troca: ele apita no instante em que algo entrar. Driver e "
+            "Depuração USB não mudam nada enquanto isso não for resolvido."
+        )
+        titulo = "A porta viu algo que o Windows não identificou"
+    elif windows.get("genericos"):
+        comparacao = windows.get("comparacao") or {}
+        passado = _frase_do_que_ja_passou()
+        if comparacao and not comparacao.get("primeira") and not comparacao.get("mudou"):
+            acao = (
+                "A lista de USB é idêntica à da checagem anterior: nem com o cabo o Windows "
+                "viu algo novo, então o aparelho não chegou a ser visto — não é driver nem "
+                "Depuração USB. Teste físico, nesta ordem: cabo que transfira dados, porta "
+                "de trás do PC sem hub, e o conector do celular (poeira/oxidação). Para ver "
+                "o instante em que algo muda, abra `vigiar-usb-atento.bat` e deixe a janela "
+                "aberta trocando de cabo. Enquanto nada novo aparecer, ligar a Depuração USB não "
+                "mudaria nada."
+                + (f" {_frase_do_que_ja_passou()}" if _frase_do_que_ja_passou() else "")
+            )
+            if passado:
+                acao = f"{passado} {acao}"
+            titulo = "A USB não mudou nada entre as duas checagens"
+        else:
+            acao = (
+                "O Windows lista dispositivo(s) USB, mas nenhum é o celular (sem VID de "
+                "Samsung 04E8). Pluge o cabo no celular e rode `celular.status` de novo: eu "
+                "comparo com esta lista e digo exatamente o que entrou ou saiu — não precisa "
+                "anotar nada no olho."
+            )
+            if passado:
+                acao = f"{passado} {acao}"
+            titulo = "O que o Windows vê não é o celular"
+    elif windows.get("consulta"):
+        passado = _frase_do_que_ja_passou()
+        acao = (
+            "O Windows não vê nada na USB: aqui é cabo, porta, bateria ou a placa USB do "
+            "aparelho — antes de qualquer coisa de software. Troque o cabo, use a porta de "
+            "trás do PC, segure Power por 10 s e ligue de novo. Tela bloqueada não é causa: "
+            "o aparelho aparece na USB mesmo travado — o desbloqueio muda o acesso a "
+            "arquivo, não a presença na porta."
+        )
+        if passado:
+            acao = f"{passado} {acao}"
+        titulo = "Nenhum aparelho no adb — e o Windows também não vê"
+    else:
+        acao = (
+            "O adb não vê aparelho. Confira o cabo e rode `celular.plano` para o passo a "
+            "passo do seu caso."
+        )
+        titulo = "Nenhum aparelho no adb"
+
+    return {
+        "situacao": situacao,
+        "titulo": titulo,
+        "aparelhos": aparelhos,
+        "windows": windows,
+        "ferramentas": info,
+        "executado": bool(medido.get("executado")),
+        "motivo": medido.get("motivo", ""),
+        "proximo_passo": acao,
+        "resposta": "\n\n".join([*linhas, acao]),
+    }
+
+
+def _passo(titulo: str, comandos: list[str], nota: str) -> dict[str, Any]:
+    return {"titulo": titulo, "comandos": comandos, "nota": nota}
+
+
+def _plano_sem_ferramentas(info: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        _passo(
+            "1. Baixar adb e scrcpy",
+            ["celular.preparar"],
+            "Baixa o platform-tools (Google) e o scrcpy (GitHub) para "
+            f"{pasta_ferramentas()}, confere o SHA-256 de cada arquivo e não executa nada.",
+        ),
+        _passo(
+            "2. Se preferir na mão",
+            [
+                f"baixar {URL_PLATFORM_TOOLS}",
+                f"abrir {PAGINA_SCRCPY}",
+            ],
+            "Os mesmos arquivos oficiais. O scrcpy já vem com um adb próprio; o "
+            "platform-tools separado evita conflito de versão.",
+        ),
+        _passo(
+            "3. Voltar aqui",
+            ["celular.status"],
+            "Com as duas ferramentas no lugar, o plano passa a medir o aparelho.",
+        ),
+    ]
+
+
+def _plano_desligado() -> list[dict[str, Any]]:
+    return [
+        _passo(
+            "1. Ligar a permissão",
+            [f"definir {AMBIENTE}=1 no .env", "reiniciar a API"],
+            "Sem a variável o JARVIS não executa adb nenhum — é a mesma regra de "
+            "`JARVIS_HOST_PC`, `JARVIS_HOST_INSTALAR` e `JARVIS_HOST_REDE`.",
+        ),
+        _passo("2. Conferir", ["celular.status"], "Deve mostrar adb e scrcpy encontrados."),
+    ]
+
+
+def _plano_offline(medido: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Aparelho listado mas em `offline` — e a primeira pergunta é POR ONDE.
+
+    0.95.14 — antes, `offline` caía no plano de "nenhum aparelho aparece", que
+    manda trocar o cabo, testar a porta USB, tentar o modo Download e procurar
+    assistência técnica. O dono viu isso num aparelho conectado **por Wi-Fi**,
+    com a permissão já dada: diagnóstico certo para o problema errado, e o mais
+    caro dos erros — manda a pessoa gastar dinheiro à toa.
+    """
+    aparelhos = (medido or {}).get("aparelhos") or []
+    por_rede = [a for a in aparelhos if ":" in str(a.get("serial", ""))]
+    seriais = ", ".join(str(a.get("serial")) for a in aparelhos) or "nenhum"
+    if not aparelhos:
+        return [
+            _passo(
+                "1. Antes de trocar qualquer coisa: por onde ele está conectado?",
+                ["como está o sem fio", "descobre o celular de novo"],
+                "`offline` significa “o adb sabe que existe, mas a sessão caiu”. Se o "
+                "aparelho está por Wi-Fi, o cabo não tem nada a ver com o problema — "
+                "a saída é desconectar as conexões antigas e descobrir de novo.",
+            ),
+            _passo(
+                "2. Se for pelo cabo",
+                ["conferir na tela o aviso “Permitir depuração USB?”", "tirar e recolocar o cabo"],
+                "Com cabo, `offline` quase sempre é o aviso de autorização esperando na "
+                "tela, ou o aparelho bloqueado. Não é driver.",
+            ),
+        ]
+    if por_rede:
+        return [
+            _passo(
+                "1. Isto é conexão de rede, não cabo",
+                [f"conexões que o adb lista: {seriais}", "desconecta o celular do wifi", "descobre o celular de novo"],
+                "O aparelho está no Wi-Fi e o adb abriu a conexão, mas ela caiu (tela "
+                "apagada, economia de bateria, IP novo depois de religar o Wi-Fi). "
+                "Derrubar as conexões antigas e descobrir de novo resolve na maioria "
+                "das vezes — **sem cabo e sem reinstalar nada**.",
+            ),
+            _passo(
+                "2. Se continuar offline",
+                ["conferir na tela: Depuração sem fio → “Ativado”", "conferir se o Wi-Fi do celular está no mesmo roteador do PC"],
+                "Rede de visitante e isolamento de clientes do roteador derrubam a "
+                "conexão. O PC e o celular têm de estar na mesma rede.",
+            ),
+            _passo(
+                "3. O caminho que sempre funciona",
+                ["diga o IP e a porta que aparecem na tela, por exemplo: "
+                 "\"conecta no celular em 192.168.15.22:37887\""],
+                "Se o mDNS não estiver achando, o endereço está na tela do celular "
+                "(Depuração sem fio → Endereço IP e porta).",
+            ),
+        ]
+    return [
+        _passo(
+            "1. O cabo respondeu, mas o aparelho não autorizou a sessão",
+            ["tirar e recolocar o cabo", "conferir na tela do celular o aviso “Permitir depuração USB?”"],
+            "`offline` com cabo quase sempre é o aviso de autorização esperando na "
+            "tela, ou o aparelho bloqueado. Não é problema de driver.",
+        ),
+        _passo(
+            "2. Se voltar a aparecer vazio",
+            ["celular.plano"],
+            "Aí sim vale conferir cabo e porta — mas só depois desta medida.",
+        ),
+    ]
+
+
+def _plano_vazio(windows: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    if windows and windows.get("consulta"):
+        return _plano_vazio_com_sonda(windows)
+    return [
+        _passo(
+            "1. Testar com o cabo",
+            ["trocar o cabo (de preferência o original)", "conectar na porta USB de trás do PC"],
+            "`adb devices` vazio quase sempre é cabo, porta ou driver — não é o celular.",
+        ),
+        _passo(
+            "2. Ver se o Windows vê o aparelho",
+            ["Gerenciador de Dispositivos → Procurar “SAMSUNG Mobile” ou “MTP”"],
+            "Se aparecer MTP, a placa inicializa e o problema é só a depuração. "
+            "Se não aparecer nada, teste em outro PC antes de abrir o aparelho.",
+        ),
+        _passo(
+            "3. Tentar o modo Download (às cegas)",
+            [
+                "desligar o aparelho",
+                "segurar Volume − + Home + Power até vibrar",
+                "apertar Volume + uma vez",
+                "conferir no PC: adb devices  (no modo Download o Odin vê, o adb não)",
+            ],
+            "O modo Download existe sem tela e sem depuração. Ele sozinho não dá "
+            "acesso a arquivo nem permite flash: o Odin recusa com *BLOCKED BY FRP "
+            "LOCK* enquanto o Desbloqueio OEM não estiver ligado — e esse botão "
+            "fica atrás da tela.",
+        ),
+        _passo(
+            "4. Sem depuração nunca ligada: tela de teste",
+            ["assistência técnica com display de teste (5 minutos)"],
+            "Ligar uma vez `Depuração USB`, `Desativar tempo limite de autorização "
+            "do adb`, `Desbloqueio OEM` e marcar “sempre permitir este computador” "
+            "resolve o aparelho para sempre, mesmo que o painel seja descartado. "
+            "Costuma sair mais barato que comprar o módulo.",
+        ),
+        _passo(
+            "5. Navegar às cegas (paliativo)",
+            [
+                "scrcpy --otg",
+                "segurar Volume + e Volume − por 3 s para ligar o TalkBack",
+                "teclado USB por OTG para navegar ouvindo o foco",
+            ],
+            "O TalkBack fala o item focado, o que permite “ver” o menu sem ver. "
+            "Funciona, mas chegar em Configurações → Sobre → Número da compilação "
+            "7× sem imagem é lento e não é garantido em MIUI/One UI antigas.",
+        ),
+    ]
+
+
+def _plano_vazio_com_sonda(windows: dict[str, Any]) -> list[dict[str, Any]]:
+    """O mesmo plano, mas começando pelo que o Windows já respondeu."""
+    telefones = windows.get("telefones") or []
+    genericos = windows.get("genericos") or []
+    nomes = "; ".join(_descrever(item) for item in telefones[:3])
+
+    if windows.get("com_problema") and telefones:
+        primeiro = _passo(
+            "1. Driver, não depuração",
+            [
+                "Gerenciador de Dispositivos → procure o item com ⚠ amarelo",
+                "instalar o Samsung USB Driver for Mobile Phones (Windows)",
+                "reconectar o cabo e rodar celular.status de novo",
+            ],
+            f"O Windows vê o celular ({nomes}), mas com problema de driver. Enquanto "
+            "o driver não estiver certo, o adb não enxerga o aparelho — e nenhum "
+            "passo seguinte muda nada.",
+        )
+    elif telefones and sem_driver_samsung(telefones):
+        primeiro = _passo(
+            "1. Reconhecido pela Samsung — falta o driver",
+            [
+                "baixar o Samsung USB Driver for Mobile Phones (site da Samsung)",
+                "instalar, reiniciar o PC se ele pedir",
+                "reconectar o cabo e rodar celular.status de novo",
+            ],
+            f"O Windows vê um aparelho Samsung ({nomes}), mas com nome de driver "
+            "genérico. MTP funciona assim; o adb precisa de um driver para a "
+            "interface ADB. Ligue a Depuração USB e teste; se o adb continuar sem "
+            "ver, instale o Samsung USB Driver for Mobile Phones — ele publica "
+            "essa interface.",
+        )
+    elif telefones:
+        tem_wpd = any(not item.get("vid") for item in telefones)
+        primeiro = _passo(
+            "1. Cabo e porta estão bons — falta destravar",
+            [
+                "o Windows já vê o celular (MTP): não troque cabo",
+                "com o toque da tela morto, use o PC como teclado: teclado-pelo-pc.bat (scrcpy --otg, sem OTG nem mouse)",
+                "no celular: notificação USB → “Carregar este dispositivo”; no PC instale o driver libusb (Zadig) se ele pedir",
+                "digite o PIN com o teclado do PC e Enter; navegue com Tab/setas",
+                "Configurações → Sobre o telefone → Informações do software → 7 toques em Número da versão",
+                "Opções do desenvolvedor → ligar Depuração USB; depois: adb devices",
+            ] if tem_wpd else [
+                "o Windows já vê o celular — não troque cabo ainda",
+                "ligar a Depuração USB (ver o caminho sem tela abaixo)",
+                "conferir: adb devices",
+            ],
+            f"O Windows vê o celular ({nomes}). Ou seja: a placa e o cabo "
+            "funcionam, e o adb vazio significa que a Depuração USB nunca foi "
+            "ligada (ou foi desligada).",
+        )
+    elif windows.get("desconhecidos"):
+        nomes_desc = _nomes(windows["desconhecidos"])
+        primeiro = _passo(
+            "1. A porta viu algo, mas não conversou",
+            [
+                "trocar o cabo por um que transfira dados — cabo de carga pura não serve",
+                "usar a porta USB de trás do PC, direto na placa, sem hub nem extensão",
+                "passar a lanterna no conector do celular: poeira e oxidação tiram o contato dos dados",
+                "conferir se o celular está ligado (desligado, ele só carrega, não aparece)",
+                "abrir vigiar-usb-atento.bat e trocar de cabo com a janela aberta: o Windows avisa no instante",
+                "rodar celular.status com o cabo fora e de novo com ele: a comparação é automática",
+            ],
+            f"O Windows listou {nomes_desc}: um dispositivo que ele não conseguiu "
+            "identificar. Traduzindo: o PC mandou energia, mas a conversa USB não "
+            "aconteceu — a assinatura de cabo só de carga, conector sujo/oxidado ou "
+            "porta fraca. Driver e Depuração USB não mudam nada enquanto isso não "
+            "for resolvido.",
+        )
+    elif genericos:
+        comparacao = windows.get("comparacao") or {}
+        if comparacao and not comparacao.get("primeira") and not comparacao.get("mudou"):
+            hora = _hora_curta(comparacao.get("quando", ""))
+            primeiro = _passo(
+                f"1. A USB está idêntica à das {hora}",
+                [
+                    "abrir vigiar-usb-atento.bat e deixar a janela aberta (avisa no instante)",
+                    "plugar o cabo no celular e rodar celular.status",
+                    "tirar o cabo do celular e rodar celular.status de novo",
+                    "eu comparo as duas listas e digo exatamente o que entrou ou saiu",
+                    "o que já está na lista é do PC: hub, controladora, pendrive, teclado",
+                ],
+                "A lista de dispositivos USB não mudou nada entre as duas checagens "
+                "— nem com o cabo plugado o Windows viu algo novo. Isso descarta "
+                "driver e Depuração USB: o aparelho não chegou a ser visto. O "
+                "próximo teste é físico (cabo, porta, conector).",
+            )
+        else:
+            primeiro = _passo(
+                "1. O que o Windows vê não é o celular",
+                [
+                    "abrir vigiar-usb-atento.bat (evento do Windows: apita no instante, sem intervalo)",
+                    "plugar o cabo no celular e rodar celular.status",
+                    "tirar o cabo e rodar celular.status de novo — eu comparo as duas listas",
+                    "se nada mudar, o aparelho não está sendo visto (cabo, porta ou conector)",
+                    "se algo aparecer, o passo seguinte passa a ser driver ou Depuração USB",
+                ],
+                "O Windows lista dispositivo(s) USB genérico(s), sem VID de Samsung "
+                "(04E8) e sem nome de aparelho. Isso NÃO prova que o celular está na "
+                "porta: a comparação entre duas checagens é que prova. Enquanto o "
+                "celular não aparecer, ligar a Depuração USB não muda nada.",
+            )
+    else:
+        primeiro = _passo(
+            "1. Nada aparece na USB",
+            [
+                "usar o MESMO cabo em outro aparelho de entrada igual (outro micro-USB): se nada aparecer, o cabo é só de carga",
+                "trocar o cabo por um que transfira dados (o original da Samsung, se houver)",
+                "usar a porta USB de trás do PC, sem hub — e tirar da porta os outros dispositivos (leitor de cartão, hub)",
+                "se a vigia avisar 'ja entrou N vezes nesta sessao', é a porta/cabo oscilando: resolva isso antes de culpar o celular",
+                "abrir vigiar-usb-atento.bat e apertar/balançar o conector devagar, olhando a janela",
+                "segurar Power por 10 s e ligar de novo",
+            ],
+            "O Windows não vê aparelho nenhum. Aqui o problema é físico: cabo, "
+            "porta, bateria ou a placa USB do aparelho — antes de qualquer coisa "
+            "de software. Tela bloqueada NÃO explica: o aparelho aparece na USB "
+            "mesmo travado (o desbloqueio muda o acesso a arquivo, não a presença "
+            "na porta).",
+        )
+    # O passo 2 do plano genérico é justamente "abra o Gerenciador de Dispositivos
+    # e veja se o Windows enxerga" — já respondido pela sonda, sai do caminho.
+    resto = _plano_vazio()[2:]
+    for indice, passo in enumerate(resto, start=2):
+        passo["titulo"] = passo["titulo"].split(". ", 1)[-1]
+        passo["titulo"] = f"{indice}. {passo['titulo']}"
+    return [primeiro, *resto]
+
+
+def _plano_nao_autorizado() -> list[dict[str, Any]]:
+    return [
+        _passo(
+            "1. Entender o que falta",
+            ["adb devices  →  unauthorized"],
+            "A depuração já está ligada: falta só este computador ser autorizado. "
+            "E o Android só autoriza com um toque em “Permitir” — nenhum programa "
+            "no PC substitui esse toque. O resto do plano contorna a tela.",
+        ),
+        _passo(
+            "2. Autorizar às cegas com teclado USB",
+            [
+                "scrcpy --otg",
+                "digitar o PIN da tela de bloqueio e Enter",
+                "fechar a janela",
+                "scrcpy            (o popup “Permitir depuração USB?” aparece no celular)",
+                "scrcpy --otg      (foco no popup: Tab, Enter, Tab, Tab, Enter)",
+                "scrcpy",
+            ],
+            "Em alguns aparelhos o Enter é Espaço. Se o popup não aparecer, repita "
+            "a sequência: o diálogo só nasce quando o adb tenta conectar.",
+        ),
+        _passo(
+            "3. Não digitar PIN às cegas nunca mais",
+            ["adb shell locksettings clear --old 1234"],
+            "Troque 1234 pelo PIN atual. Depois disso o aparelho acorda sem senha, "
+            "e o `scrcpy` entra direto.",
+        ),
+        _passo(
+            "4. Fixar a autorização",
+            ["Opções do desenvolvedor → Desativar tempo limite de autorização do adb"],
+            "Sem isso o Android esquece este PC em 7 dias e você volta ao passo 2.",
+        ),
+        _passo(
+            "5. Se o `--otg` não abrir no Windows",
+            ["instalar o driver WinUSB/libusb pelo Zadig, apontando para o aparelho"],
+            "No Linux e no macOS o `--otg` funciona direto. No Windows ele é o modo "
+            "mais chato — mas é o único que não depende de depuração.",
+        ),
+    ]
+
+
+def _plano_autorizado(nome: str) -> list[dict[str, Any]]:
+    return [
+        _passo(
+            "1. Espelhar a tela no PC",
+            [f"scrcpy -s {nome}" if nome else "celular.espelhar"],
+            "A partir daqui a tela física é opcional: mouse vira toque e teclado "
+            "vira digitação. `celular.espelhar` faz exatamente isso.",
+        ),
+        _passo(
+            "2. Resgatar os arquivos antes de qualquer coisa",
+            ["celular.puxar"],
+            "Copia DCIM, Pictures, Download, Documents, WhatsApp e Telegram para "
+            f"{dados.raiz() / 'celular'}. Nada de /data, nada de chave de aplicativo.",
+        ),
+        _passo(
+            "3. Só então pensar em Linux",
+            ["celular.espelhar → Termux (F-Droid) → proot-distro install debian"],
+            "Com a tela no PC, o Termux pode ser instalado e operado normalmente; "
+            "é o caminho de risco zero antes de considerar Nura/LineageOS.",
+        ),
+    ]
+
+
+def plano(estado_atual: str = "auto", *, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> dict[str, Any]:
+    """Monta o caminho exato para o estado medido — sem executar nada além de `adb devices`."""
+    medido: dict[str, Any] | None = None
+    conhecidos = {"autorizado", "nao-autorizado", "vazio", "recovery", "offline"}
+    if estado_atual not in {"auto", ""}:
+        if estado_atual not in conhecidos:
+            raise CelularError(
+                "Estado desconhecido. Use auto, autorizado, nao-autorizado, vazio, recovery ou offline."
+            )
+        situacao = estado_atual
+    else:
+        medido = estado(rodar=rodar)
+        sem_ferramenta = not medido["ferramentas"]["completo"]
+        desligado_ou_sem_adb = not medido["executado"]
+        if sem_ferramenta:
+            situacao = "sem-ferramentas"
+        elif desligado_ou_sem_adb:
+            situacao = "desligado"
+        else:
+            situacao = medido.get("situacao", "vazio")
+
+    if situacao == "sem-ferramentas":
+        passos = _plano_sem_ferramentas(medido["ferramentas"] if medido else ferramentas())
+    elif situacao == "desligado":
+        passos = _plano_desligado()
+    elif situacao == "nao-autorizado":
+        passos = _plano_nao_autorizado()
+    elif situacao == "autorizado":
+        nome = ""
+        if medido:
+            nome = next((a["serial"] for a in medido["aparelhos"] if a["estado"] == "device"), "")
+        passos = _plano_autorizado(nome)
+    elif situacao == "offline":
+        passos = _plano_offline(medido)
+    elif situacao == "recovery":
+        passos = [
+            _passo(
+                "1. O aparelho está no recovery",
+                ["adb devices  →  recovery", "adb pull /sdcard D:\\resgate\\"],
+                "No recovery o ADB costuma dispensar autorização — é a janela boa "
+                "para resgatar arquivo antes de qualquer flash.",
+            ),
+            _passo("2. Depois", ["reiniciar o aparelho", "celular.plano"], "Recalcula o estado."),
+        ]
+    else:
+        passos = _plano_vazio((medido or {}).get("windows"))
+
+    titulos = {
+        "sem-ferramentas": "Faltam as ferramentas",
+        "desligado": "A permissão está desligada",
+        "vazio": "Nenhum aparelho aparece no adb",
+        "nao-autorizado": "Depuração ligada, PC não autorizado",
+        "autorizado": "Aparelho pronto",
+        "recovery": "Aparelho no recovery",
+        "offline": "Aparelho em estado offline",
+    }
+    linhas = [f"{titulos[situacao]}.", ""]
+    for passo in passos:
+        linhas.append(passo["titulo"])
+        for comando in passo["comandos"]:
+            linhas.append(f"    {comando}")
+        linhas.append(f"    {passo['nota']}")
+        linhas.append("")
+    linhas.append(
+        "O que nenhum programa faz: tocar em “Permitir depuração USB?”. Esse "
+        "consentimento é do Android, na tela. Todo o resto acima é automatizável."
+    )
+    return {
+        "situacao": situacao,
+        "titulo": titulos[situacao],
+        "passos": passos,
+        "total": len(passos),
+        "medido": medido,
+        "resposta": "\n".join(linhas).strip(),
+    }
+
+
+# --- ações -------------------------------------------------------------------
+
+# Atalhos de teclado que o Android entende por USB: o caminho para operar o
+# aparelho quando o toque da tela morreu (digitalizador quebrado, toque fantasma).
+ATALHOS_OTG = [
+    "Tab / Shift+Tab: anda de campo em campo (Configurações vira uma lista navegável)",
+    "Setas: move o foco; Enter: abre/confirma",
+    "Esc: volta (equivale ao botão Voltar)",
+    "Home do teclado = tela inicial; Ctrl+Home = recentes em várias versões",
+    "Digite o PIN com os números do teclado e Enter: destrava sem tocar na tela",
+]
+
+
+def acesso() -> dict[str, Any]:
+    """O mapa do acesso: o que cada caminho exige, e o que sobrou.
+
+    A pergunta que este texto responde é a única que importa agora: *por onde se
+    entra neste aparelho?* Não é retórica — sem entrada não há troca de sistema
+    operacional, não há reset, não há nada. E as duas entradas normais de um
+    Android estão as duas quebradas neste aparelho:
+
+    - **toque** (digitalizador): morto, com toque fantasma;
+    - **dados na USB** (pinos D+/D- do micro-USB): mortos — carrega, mas não
+      enumera em nenhum ângulo, com cabos que passam dados em outro aparelho.
+
+    Daí a conclusão que este módulo entrega sem rodeio: **trocar o sistema
+    operacional também passa pela porta USB**, porque no Samsung não existe
+    instalação por cartão SD — o recovery de fábrica só aceita pacote assinado
+    pela Samsung. Odin/Heimdall (download mode) e TWRP são todos pela porta.
+
+    A boa notícia, e ela é real: **uma** solda reabre tudo. Com dados na porta, o
+    `scrcpy` devolve teclado e mouse pelo cabo — a tela quebrada deixa de ser
+    bloqueio — e o mesmo cabo serve para o Odin. O digitalizador vira opcional.
+    """
+    atalho = "acesso-celular.bat"
+    raiz = Path(__file__).resolve().parents[1]
+    return {
+        "executado": False,
+        "atalho": atalho,
+        "arquivo_presente": (raiz / atalho).is_file(),
+        "a_pergunta": "por onde se entra neste aparelho?",
+        "entradas": [
+            {
+                "via": "toque na tela",
+                "estado": "quebrada",
+                "prova": "toque fantasma: a tela acende e desenha, mas o toque dispara sozinho",
+                "serve_para": "Configurações, recovery de fábrica, TWRP",
+            },
+            {
+                "via": "dados na porta micro-USB",
+                "estado": "quebrada",
+                "prova": "60 s de pressão e inclinação e nada apareceu no Windows; cabos que passam dados no A34",
+                "serve_para": "adb, scrcpy, MTP, Odin, Heimdall, TWRP por USB, troca de sistema",
+            },
+            {
+                "via": "cartão microSD",
+                "estado": "aberta, mas não serve para instalar sistema",
+                "prova": "o leitor de cartão funciona (o Windows já o lista)",
+                "serve_para": "tirar arquivos; o recovery de fábrica da Samsung só aceita OTA assinada pela Samsung, não ROM de terceiro",
+            },
+            {
+                "via": "Wi-Fi / nuvem",
+                "estado": "fechada por desenho",
+                "prova": "adb sem fio exige Depuração USB já ligada, ligada por toque; flash de sistema não existe por rede",
+                "serve_para": "backup que já estava configurado antes (Google Fotos, WhatsApp)",
+            },
+        ],
+        "conclusao": (
+            "Trocar o sistema operacional passa pela porta USB. Não existe instalação "
+            "por cartão SD no Samsung, e o download mode (Odin) só existe pela porta. "
+            "Com os dados mortos, nenhuma ROM entra — nem stock, nem LineageOS. "
+            "O bloqueio é físico, e a solução também."
+        ),
+        "uma_solda_reabre_tudo": (
+            "Consertar o conector micro-USB devolve dados. Com dados na porta, o scrcpy "
+            "devolve teclado e mouse pelo cabo — a tela quebrada deixa de ser bloqueio — "
+            "e o mesmo cabo serve para o Odin. O digitalizador vira opcional."
+        ),
+        "ordem_depois_do_conserto": [
+            "ligar o celular e plugar no PC (com um cabo que já passou dados)",
+            "sonda-otg.bat: tem de aparecer VID_04E8 (aí o conector voltou de verdade)",
+            "teclado-pelo-pc.bat (scrcpy --otg): o mouse e o teclado do PC passam a operar o celular, mesmo com o vidro morto",
+            "nas Configurações, ligar Opções do desenvolvedor → Desbloqueio OEM → Depuração USB",
+            "Odin no PC + TWRP no aparelho (download mode: Volume Baixo + Home + Power, depois Volume Cima)",
+            "no TWRP, sem toque: usar `adb sideload` pelo cabo para instalar a ROM",
+            "LineageOS 18.1 (Android 11) tem build para o on7xelte/G610F; postmarketOS está em testing",
+            "depois da ROM, celular.espelhar deixa a tela numa janela do Windows — o uso vira o de um computador pequeno",
+        ],
+        "o_que_isso_nao_resolve": [
+            "não existe DeX neste modelo: o DeX começa no Galaxy S8 e exige USB-C com vídeo",
+            "o J7 Prime não tem saída de vídeo: a Samsung confirma que MHL não é suportado, então adaptador micro-USB → HDMI não funciona",
+            "se depois da solda continuar sem enumerar, o problema é o controlador USB na placa: aí é bancada, mais caro que o conector",
+        ],
+        "para_o_tecnico": [
+            "peça: conector de carga micro-USB do Galaxy J7 Prime (SM-G610 / on7xelte), com solda em bancada",
+            "diga que CARREGA mas não passa dados — não aceite teste só com carregador",
+            "exija o teste com um PC: plugar, abrir o Gerenciador de Dispositivos e ver se aparece algo",
+            "se aparecer algo e o driver não instalar, o conector está bom — o resto é software e é comigo",
+        ],
+    }
+
+
+def formatar() -> dict[str, Any]:
+    """Zerar o aparelho pelos BOTOES — o único caminho que sobrou.
+
+    O digitalizador morreu (toque fantasma) e a porta micro-USB perdeu os pinos de
+    dados: sai de jogo tudo o que depende de toque (Configurações) e tudo o que
+    depende de USB (adb, scrcpy, MTP). Sobra o recovery de fábrica da Samsung, que
+    se opera com Volume e Power.
+
+    A armadilha que este texto existe para evitar é o **FRP**: depois do reset o
+    Android exige a mesma conta Google que estava no aparelho. Com a tela sem
+    toque não dá para abrir Configurações e ver *qual* conta é — então a primeira
+    pergunta é essa, e a resposta "não sei" interrompe o processo.
+
+    Nada é executado: quem aperta os botões é a mão de quem está na frente do
+    aparelho. O PC só guia.
+    """
+    atalho = "formatar-celular.bat"
+    raiz = Path(__file__).resolve().parents[1]
+    return {
+        "executado": False,
+        "destrutivo": True,
+        "atalho": atalho,
+        "arquivo_presente": (raiz / atalho).is_file(),
+        "a_pergunta_que_decide": (
+            "Você sabe o e-mail E a senha da conta Google que está nesse celular? "
+            "Se a resposta for não, NÃO zerar: o Android pede essa mesma conta depois "
+            "do reset (FRP) e o aparelho para na tela de conta — nem com a tela "
+            "consertada ele volta, e o que estava dentro já foi apagado."
+        ),
+        "checklist": [
+            "bateria com pelo menos meia carga",
+            "cartão microSD fora, se quiser guardar o que está nele",
+            "senha da conta Google anotada ou decorada",
+            "senha da conta Samsung, se havia uma no aparelho",
+            "aceitar que o que está dentro não volta",
+        ],
+        "passos": [
+            "desligar: segurar o botão de ligar por 10 segundos",
+            "com o aparelho desligado, segurar JUNTOS Volume Cima + Home + Power e soltar os três no logo SAMSUNG",
+            "no menu, Volume Baixo desce, Volume Cima sobe, Power confirma",
+            "escolher “wipe data/factory reset” e confirmar com Power",
+            "descer até “Yes -- delete all user data” e confirmar com Power",
+            "escolher “Reboot system now” e confirmar com Power",
+            "primeira ligação demora 5 a 15 minutos: não tirar a bateria",
+            "na tela de conta, entrar com a mesma conta Google (é o FRP)",
+        ],
+        "teclas": {
+            "volume_baixo": "desce a lista",
+            "volume_cima": "sobe a lista",
+            "power": "confirma o item destacado",
+        },
+        "se_nao_entrar": [
+            "segurar Volume Cima e Home primeiro e só então o Power, mantendo os três por uns 8 segundos",
+            "soltar no instante em que o logo aparece (segurar demais reinicia)",
+            "se aparecer “No command” com o robô deitado: segurar Power e tocar Volume Cima uma vez",
+            "se ligar normal, desligar e tentar de novo",
+            "se o botão de Volume Cima estiver ruim, aí também é assistência",
+        ],
+        "o_que_nao_resolve": [
+            "o toque da tela continua morto (digitalizador é peça)",
+            "os dados da porta USB continuam mortos (segue só carregando)",
+            "o aparelho continua sem receber teclado, mouse ou PC",
+            "para passar das telas de boas-vindas e de conta é preciso entrada — e as três formas de entrada estão fora do ar",
+        ],
+        "virar_pc": (
+            "Não existe neste modelo. O Samsung DeX começa no Galaxy S8 e exige USB-C "
+            "com saída de vídeo; o J7 Prime é micro-USB de 2016 e nunca teve DeX. "
+            "Qualquer “modo PC” em Android (Termux com área de trabalho, Sentio, "
+            "Taskbar) precisa de entrada — mouse, teclado ou toque — e as três estão "
+            "quebradas neste aparelho."
+        ),
+        "ordem_que_funciona": (
+            "consertar o toque primeiro. Com a tela respondendo, o celular volta a ser "
+            "útil e o reset pode ser feito em Configurações, vendo antes qual conta "
+            "Google está lá."
+        ),
+        "depois": (
+            "sem toque e sem dados na USB, zerar não devolve o aparelho ao uso: ele para "
+            "nas telas de boas-vindas. O reset serve para deixar o aparelho limpo para "
+            "venda, doação ou conserto — não para transformá-lo em PC."
+        ),
+    }
+
+
+def cartao() -> dict[str, Any]:
+    """As fotos saem pelo microSD quando o conector do celular morreu.
+
+    Quando o teste de pressão não vê nada em nenhum ângulo, os pinos de dados do
+    conector estão perdidos: não há driver, nem `scrcpy`, nem `adb` que resolvam.
+    O caminho que não custa nada é o cartão: ele sai do aparelho, entra no leitor
+    (o mesmo que o Windows já lista) e as fotos vêm para o PC.
+
+    O limite honesto: o que estava na memória interna do celular só sai com o
+    conector funcionando. Isso está escrito no texto devolvido.
+    """
+    atalho = "resgatar-cartao.bat"
+    raiz = Path(__file__).resolve().parents[1]
+    return {
+        "executado": False,
+        "entrada": "cartao microSD + leitor de cartao (o conector do celular nao e usado)",
+        "atalho": atalho,
+        "arquivo_presente": (raiz / atalho).is_file(),
+        "comando": atalho,
+        "passos": [
+            "desligar o celular e tirar o cartao microSD (bandeja com pino de ejetar ou na lateral)",
+            "encaixar o cartao no adaptador SD e por no leitor de cartao do PC",
+            "duplo clique em resgatar-cartao.bat: ele acha o disco, mostra quantos arquivos e quanto espaco, e so copia depois de confirmar",
+            "as fotos vao para storage\\celular\\cartao-DATA, com progresso na tela (arquivos, MB, velocidade, tempo que falta)",
+            "rodar de novo nao duplica nada: arquivo com mesmo nome e mesmo tamanho e pulado",
+        ],
+        "so_leitura": "o cartao nao e alterado: nada e apagado, movido ou renomeado nele",
+        "o_que_vem": [
+            "DCIM (fotos e videos da camera, quando a camera grava no cartao)",
+            "Pictures, Download, Movies, Music, Documents",
+            "WhatsApp (midia), e tambem Android\\media\\com.whatsapp",
+        ],
+        "limite": (
+            "foto que estava na memoria interna do celular, e nao no cartao, continua "
+            "la: essa so sai com o conector funcionando (solda) ou por backup em nuvem "
+            "que ja tenha sido feito (photos.google.com)."
+        ),
+        "depois": (
+            "se as fotos vierem, o objetivo de recuperar as imagens esta cumprido sem "
+            "conserto. Se a pessoa precisar do WhatsApp do aparelho, ainda depende do "
+            "conector: o cartao tem a midia, nao o banco de mensagens."
+        ),
+    }
+
+
+def otg(*, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> dict[str, Any]:
+    """O PC vira teclado e mouse do celular — sem OTG, sem mouse, sem comprar nada.
+
+    É a saída quando o toque da tela morreu: `scrcpy --otg` emula um teclado e um
+    mouse USB **pelo próprio cabo**. O Android vê um teclado físico e aceita
+    navegação por Tab/setas, então dá para destravar e ligar a Depuração USB sem
+    encostar no vidro.
+
+    O custo honesto: no Windows ele precisa do driver libusb (Zadig) na interface
+    do aparelho, porque o driver padrão do Windows não deixa o scrcpy falar HID.
+    Nada aqui executa — só mede o que existe e devolve o caminho.
+    """
+    info = ferramentas()
+    if not ligado():
+        return {
+            "executado": False,
+            "motivo": f"{AMBIENTE} está desligado, então nada foi executado.",
+            "passos": [],
+        }
+    if not info["scrcpy"]:
+        return {
+            "executado": True,
+            "disponivel": False,
+            "scrcpy": "",
+            "motivo": "O `scrcpy` não está instalado. Rode `celular.preparar` (baixa com hash).",
+            "passos": [],
+            "atalhos": ATALHOS_OTG,
+        }
+    caminho = Path(str(info["scrcpy"]))
+    pasta = caminho.parent
+    zadig = ""
+    for nome in ("zadig.exe", "zadig-2.8.exe", "zadig-2.9.exe"):
+        candidato = pasta / nome
+        if candidato.is_file():
+            zadig = str(candidato)
+            break
+    return {
+        "executado": True,
+        "disponivel": True,
+        "scrcpy": str(caminho),
+        "versao_pasta": pasta.name,
+        "zadig": zadig,
+        "comando": f'"{caminho}" --otg',
+        "atalho": "teclado-pelo-pc.bat",
+        "sonda": "sonda-otg.bat",
+        "teste_fisico": "teste-cabo.bat",
+        "teste_pressao": "vigiar-cabo.bat",
+        "passos": [
+            "NÃO é preciso mexer na tela do celular: quem solta o MTP é o driver do PC",
+            "duplo clique em sonda-otg.bat primeiro: ele lista o driver de cada nó USB e conta o que viu (código 0 = ok, 1 = falta driver, 2 = nada na USB, 3 = a consulta ao Windows falhou)",
+            "se a sonda não achar o aparelho, rode de novo e aceite o modo de espera: ela fica 30 s olhando enquanto você mexe no cabo",
+            "se a sonda nunca achar nada, o Zadig não resolve (ele só lista aparelho enumerado): rode teste-cabo.bat, que separa conector do celular, porta do PC e cabo, com pausa entre as tentativas",
+            "se nem o teste-cabo achar nada, rode vigiar-cabo.bat: 60 s de vigia por evento enquanto você pressiona e inclina o conector; se aparecer em algum ângulo é solda fria (dá para calçar e trabalhar), se nunca aparecer é pino quebrado",
+            "se a sonda disser que falta driver, instalar o libusb com o Zadig na interface do aparelho (uma vez; o .bat e a sonda explicam o clique a clique)",
+            "duplo clique em teclado-pelo-pc.bat (ele roda a sonda de novo e chama o scrcpy --otg)",
+            "a partir daí o mouse e o teclado do PC controlam o celular: dá para puxar a barra de notificações arrastando do topo",
+            "olhando a tela do celular, digitar o PIN com o teclado do PC e apertar Enter",
+            "navegar com Tab/setas até Configurações → Sobre o telefone → Informações do software",
+            "tocar 7 vezes em Número da versão (Enter 7 vezes no item)",
+            "voltar e abrir Opções do desenvolvedor → ligar Depuração USB",
+            "fechar a janela do scrcpy e rodar `status do celular`",
+        ],
+        "atalhos": ATALHOS_OTG,
+        "aviso": (
+            "No Windows, `ERROR: Could not find any USB device` NÃO é cabo nem celular: é "
+            "driver. O driver de MTP segura o aparelho e o libusb não consegue abrir. "
+            "Conserto com o Zadig: Options → List All Devices → escolher o aparelho "
+            "Samsung → driver WinUSB → Replace Driver. Plano B: Google USB Driver "
+            "(usb_driver_r13-windows.zip) instalado como “Android ADB Interface”, que "
+            "faz adb, scrcpy e scrcpy --otg funcionarem juntos."
+        ),
+        "desfazer": (
+            "Gerenciador de Dispositivos → clique direito no aparelho → Desinstalar "
+            "dispositivo → desconectar e reconectar o cabo: o Windows reinstala o MTP."
+        ),
+        "depois": (
+            "Com a Depuração USB ligada, `celular.espelhar` abre a tela numa janela do "
+            "Windows: aí o toque fantasma deixa de importar, porque quem manda é o PC."
+        ),
+    }
+
+
+def tela_ligada_do_celular(
+    serial: str, *, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None
+) -> bool | None:
+    """Pergunta ao Android se a tela está acesa. `None` quando não dá para saber.
+
+    0.99.15 — serve para a vigia do espelhamento: se a tela apagou (pelo botão
+    do aparelho, pela tela de bloqueio, ou pelo fantasma), a sessão sem fio cai
+    em seguida e a janela do `scrcpy` morre. Saber antes permite avisar em vez de
+    deixar o dono descobrir com a janela sumindo.
+
+    `dumpsys power` é leitura e não muda nada no aparelho.
+    """
+    try:
+        adb = _achar(ADB_NOMES) or "adb"
+    except Exception:  # noqa: BLE001
+        adb = "adb"
+    executor = rodar or (lambda argumentos: _rodar(argumentos))
+    try:
+        _codigo, saida, _erro = executor([str(adb), "-s", serial, "shell", "dumpsys", "power"])
+    except Exception:  # noqa: BLE001
+        return None
+    for linha in (saida or "").splitlines():
+        limpo = linha.strip()
+        # Android novo: `mWakefulness=Awake`; antigo: `mScreenOn=true`.
+        if limpo.startswith("mWakefulness="):
+            return limpo.split("=", 1)[1].strip().lower() == "awake"
+        if limpo.startswith("mScreenOn="):
+            return limpo.split("=", 1)[1].strip().lower() == "true"
+    return None
+
+
+def _sem_fio_serial_de_rede(serial: str) -> bool:
+    """`IP:porta` é conexão de rede direta — a preferida entre as duplicatas."""
+    from . import sem_fio  # noqa: PLC0415 - import tardio evita ciclo
+
+    return sem_fio._serial_de_rede(serial)
+
+
+# 0.99.18 — o serial que o **Android 11+** anuncia por mDNS não é `IP:porta`:
+# é `adb-RXCW400ZV3F-NuFml5._adb-tls-connect._tcp`. A 0.99.14 só reconhecia
+# `IP:porta`, então o espelhamento tratava esse aparelho como se estivesse
+# **no cabo**:
+#   - mandava `--stay-awake` (que só vale plugado, em TCP/IP não faz nada);
+#   - e a escolha entre duplicatas ignorava a conexão de rede de verdade.
+# O dono viu na tela: `scrcpy.exe -s adb-RXCW400ZV3F-NuFml5._adb-tls-connect._tcp
+# --stay-awake` — janela abrindo e sem imagem.
+# `adb-<serial>-<sufixo>._adb-tls-connect._tcp` — ou, em versões que já
+# consomem o mDNS, só `adb-<serial>-<sufixo>`.
+_CODECS_DE_VIDEO = {"h264", "h265", "av1", "vp8", "vp9"}
+
+# Onde o som toca enquanto espelha. `celular` é o padrão: o aparelho continua
+# tocando (e o Bluetooth continua valendo); `pc` traz o áudio para o computador
+# e deixa o aparelho mudo — que é o padrão do próprio scrcpy, e o motivo de o
+# dono ter ficado sem som dos dois lados.
+_SOM_DO_ESPELHO = {"celular", "pc"}
+
+_RE_MDNS_ADB = re.compile(r"^adb-\S*_adb-tls-connect\._tcp$|^adb-\w+-\w+$", re.IGNORECASE)
+
+
+def _serial_mdns(serial: str) -> bool:
+    """`adb-XXXX._adb-tls-connect._tcp` é rede — só não é `IP:porta`."""
+    return _RE_MDNS_ADB.match((serial or "").strip()) is not None
+
+
+def _por_rede(serial: str) -> bool:
+    """Rede de qualquer forma: `IP:porta` ou o serial anunciado por mDNS."""
+    return _sem_fio_serial_de_rede(serial) or _serial_mdns(serial)
+
+
+def espelhar(
+    *,
+    gravar: bool = False,
+    desligar_painel: bool = False,
+    codec: str = "",
+    som: str = "celular",
+    rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
+    abrir: Callable[[list[str]], Any] | None = None,
+) -> dict[str, Any]:
+    """Abre o aparelho numa janela do Windows — a tela física deixa de importar."""
+    _exigir_ligado()
+    info = ferramentas()
+    if not info["scrcpy"]:
+        raise CelularError("O `scrcpy` não está instalado. Rode `celular.preparar` ou `celular.plano`.")
+    # 0.95.14 — antes, o `scrcpy` era aberto e a resposta dizia "Abri o
+    # espelhamento" mesmo quando o processo morria no primeiro segundo. O dono
+    # viu a frase, não viu janela nenhuma, e o próximo comando respondeu
+    # "offline" — três pistas contraditórias para o mesmo aparelho.
+    # Sem `rodar` injetado não há medida: nesse caso (teste, ou chamada antiga)
+    # não se mede nada aqui — o scrcpy tem o próprio tratamento de erro.
+    medido = estado(rodar=rodar) if rodar is not None else {"aparelhos": None}
+    listados = medido.get("aparelhos")
+    # 0.95.17 — "como peço para conectar e ficar conectado?" Não existe "ficar":
+    # o modo rede cai quando o aparelho reinicia, troca de IP ou apaga a tela.
+    # O que dá para fazer é o JARVIS se reconectar **na hora de usar**, em vez de
+    # parar aqui e mandar o dono digitar comando. Uma tentativa, sem laço: se a
+    # rede não responde agora, insistir só faz ele esperar.
+    reconectou = False
+    if rodar is not None and listados is not None and not listados:
+        try:
+            from . import sem_fio as _sem_fio  # noqa: PLC0415
+
+            tentativa = _sem_fio.descobrir(rodar=rodar)
+        except Exception as exc:  # noqa: BLE001 - sonda não pode derrubar o pedido
+            tentativa = {"ok": False, "motivo": f"{type(exc).__name__}: {exc}"}
+        if tentativa.get("ok"):
+            reconectou = True
+            medido = estado(rodar=rodar)
+            listados = medido.get("aparelhos")
+        else:
+            motivo = str(tentativa.get("motivo") or "").strip()
+            raise CelularError(
+                "O celular não está conectado agora e eu tentei reconectar sozinho, sem "
+                "sucesso. Confira na tela do celular: Ajustes → Opções do desenvolvedor → "
+                "**Depuração por Wi-Fi** ligada, e o celular no mesmo Wi-Fi do PC."
+                + (f"\n\nO que o adb respondeu: {motivo}" if motivo else "")
+                + "\n\nSe preferir, peça \"como está o sem fio\" para eu mostrar o estado."
+            )
+    bons = [a for a in (listados or []) if a.get("estado") == "device"]
+    # O mesmo aparelho conectado duas vezes (descobrir duas vezes, porta nova)
+    # faz o scrcpy recusar com "more than one device" — e a janela não abre.
+    if len(bons) > 1:
+        # 0.99.14 — o dono viu isto e ficou sem espelhar: o MESMO aparelho
+        # conectado duas vezes (`192.168.15.22:35469` e
+        # `adb-RXCW400ZV3F-nuFml5._adb-tls-connect._tcp`). Recusar com "rode
+        # desconectar e descobrir" manda ele resolver o que o programa sabe
+        # resolver: o `model`/`device` do `adb devices -l` diz que é o mesmo
+        # aparelho, e entre as duas conexões uma é melhor.
+        assinatura = lambda a: str(a.get("model") or a.get("device") or "").strip()
+        marcas = {assinatura(a) for a in bons} - {""}
+        if len(marcas) == 1:
+            # Mesmo aparelho: preferir a de **rede por IP**, que sobrevive ao
+            # mDNS e é a que o `adb` usa por padrão. A do nome mDNS depende de
+            # resolução de nome e cai junto com o serviço.
+            escolhido = next(
+                (a for a in bons if _sem_fio_serial_de_rede(str(a.get("serial", "")))), bons[0]
+            )
+            bons = [escolhido]
+        else:
+            seriais = ", ".join(str(a.get("serial")) for a in bons)
+            raise CelularError(
+                f"Há mais de um aparelho conectado ({seriais}) e o scrcpy não escolhe "
+                "sozinho. Peça para conectar só um, ou rode `celular.sem-fio` acao: \"desconectar\" "
+                "e depois acao: \"descobrir\"."
+            )
+    if listados and not bons:
+        raise CelularError(
+            "O aparelho está listado mas não autorizou a sessão (offline). Rode "
+            "`celular.sem-fio` acao: \"desconectar\" e acao: \"descobrir\" — e confira "
+            "na tela do celular se a Depuração sem fio está ativa."
+        )
+    escolhido = str(bons[0]["serial"]) if bons else ""
+    # 0.99.18 — o dono viu `scrcpy.exe -s adb-RXCW400ZV3F-NuFml5._adb-tls-connect
+    # ._tcp` na tela: o JARVIS escolheu o serial **mDNS** quando havia também
+    # `192.168.15.22:33881` para o mesmo aparelho. O mDNS é o anúncio do Android
+    # 11+, e o `scrcpy` não lida bem com ele como alvo (`-s`) em toda versão —
+    # quando há `IP:porta` do MESMO aparelho, é ele que tem de ser usado.
+    if bons and _serial_mdns(escolhido):
+        for candidato in bons:
+            serial = str(candidato.get("serial", ""))
+            if _sem_fio_serial_de_rede(serial):
+                escolhido = serial
+                break
+    argumentos = [info["scrcpy"]]
+    if escolhido:
+        argumentos += ["-s", escolhido]
+    # 0.99.15 — o dono: "abriu mas apagou a tela do nada, e quando desbloqueei
+    # o celular ele fechou o espelhamento".
+    #
+    # A tela **não** apagou do nada: quem mandou apagar foi este código, com
+    # `--turn-screen-off`. E a documentação do scrcpy diz, para essa flag:
+    # "turn the screen off while mirroring" — é uma mudança no aparelho, feita
+    # de propósito. Num celular com toque fantasma, isso é o pior botão possível:
+    # apagar o painel era justamente o que o dono faz para o fantasma parar, e
+    # agora o programa fazia sozinho.
+    #
+    # Pior: apagar a tela derruba a sessão sem fio (`adbd` a encerra por
+    # economia), então o `scrcpy` perde a conexão e **fecha a janela** — que é o
+    # que ele viu ao desbloquear. O `--stay-awake` que tentamos na 0.95.18 não
+    # cobre isso: a própria documentação avisa que ele "has no effect if the
+    # device is not plugged in", e ele está em Wi-Fi.
+    #
+    # Resultado: o padrão agora é **não mexer no painel**, e `--stay-awake` só
+    # entra quando faz sentido (por cabo). Quem quiser a tela apagada pede.
+    if desligar_painel:
+        argumentos.append("--turn-screen-off")
+    # 0.99.18 — janela abre e fica **preta**: no scrcpy, é o encoder h264 do
+    # aparelho gerando fluxo corrompido (issue oficial #6469, com Samsung em
+    # Android 15/16). O próprio mantenedor do scrcpy responde sempre a mesma
+    # coisa: trocar o codec. Com h265, a Samsung desenha normalmente.
+    # 0.99.20 — o dono: "pode deixar o PC transmitir a imagem mas o som continua
+    # saindo do celular ou no bluetooth?"
+    #
+    # Pode, e é o certo. O padrão do scrcpy **não** é neutro: ele captura o áudio
+    # e, para isso, **desliga a reprodução no aparelho** (documentação:
+    # "output ... forwards the whole audio output, and disables playback on the
+    # device"). Era por isso que o som sumia dos dois lados: o celular ficava
+    # mudo porque o áudio foi capturado, e o PC podia não reproduzir.
+    #
+    # `--no-audio` significa "não capture áudio": o aparelho segue tocando
+    # normalmente, e o Bluetooth continua roteando como sempre. A imagem vem.
+    if som not in _SOM_DO_ESPELHO:
+        raise CelularError(
+            f"Som inválido: {som!r}. Use `celular` (o aparelho continua tocando, "
+            "inclusive no Bluetooth) ou `pc` (o áudio vem para o PC e o aparelho fica mudo)."
+        )
+    if som == "celular":
+        argumentos.append("--no-audio")
+    if codec:
+        # Lista fechada: isto vira argumento de linha de comando. Um `codec`
+        # livre seria um jeito de passar flag arbitrária ao scrcpy.
+        if codec not in _CODECS_DE_VIDEO:
+            raise CelularError(
+                f"Codec de vídeo inválido: {codec!r}. Use um de: "
+                + ", ".join(sorted(_CODECS_DE_VIDEO))
+            )
+        argumentos += ["--video-codec", codec]
+    por_cabo = bool(escolhido) and not _por_rede(escolhido)
+    if por_cabo:
+        argumentos.append("--stay-awake")
+    else:
+        # Em Wi-Fi o `--stay-awake` não faz nada (é o Android: só vale plugado).
+        # O que existe é o `--keep-active`, que sinaliza atividade de tempos em
+        # tempos — e a configuração do próprio aparelho, abaixo.
+        argumentos.append("--keep-active")
+        _manter_acordado_no_wifi(escolhido, rodar=rodar)
+    if gravar:
+        argumentos.append("--record")
+        argumentos.append(datetime.now().strftime("celular-%Y%m%d-%H%M%S.mp4"))
+    comando = " ".join(argumentos)
+    if abrir is not None:
+        try:
+            abrir(argumentos)
+        except OSError as exc:
+            raise CelularError(f"O scrcpy não abriu: {exc}") from exc
+    else:
+        try:
+            subprocess.Popen(argumentos, shell=False, close_fds=True)
+        except OSError as exc:
+            raise CelularError(f"O Windows recusou abrir o scrcpy: {exc}") from exc
+    return {
+        "comando": comando,
+        "serial": str(bons[0]["serial"]) if bons else "",
+        "gravando": gravar,
+        "aberto": True,
+        "reconectou": reconectou,
+        "resposta": (
+            ("A conexão tinha caído e eu reconectei sozinho. " if reconectou else "")
+            + f"Abri o espelhamento — `{comando}`. A janela do celular deve aparecer. "
+            # 0.99.18 — o dono: "não tá transmitindo as imagens e nem saindo som".
+            # São dois recursos separados no scrcpy: o **som** só existe a partir
+            # da 2.0 e depende de duas coisas no aparelho — `PLAYBACK_RECORD` do
+            # `audio` habilitado e o pacote `com.android.shell` autorizado — que
+            # os fabricantes às vezes deixam desligados. Sem isso, a imagem pode
+            # vir e o som não; e o contrário também.
+            + (
+                "Se a imagem vier mas **não sair som**, o áudio do scrcpy precisa de "
+                "duas coisas no aparelho (ele não avisa, só fica mudo): a captura de "
+                "áudio liberada e o shell autorizado. Confira em Opções do "
+                "desenvolvedor e no `celular.audio`. "
+            )
+            + (
+                (
+                    "O **som continua no celular** (e no Bluetooth, se você estiver com fone "
+                    "conectado) — o PC mostra só a imagem. Isso é de propósito: para mandar o "
+                    "áudio ao PC, o scrcpy **muta o aparelho**, e era por isso que você ficava "
+                    "sem som dos dois lados. Para ouvir no PC, peça \"espelha com o som no PC\". "
+                    if som == "celular"
+                    else "O áudio está indo para o **PC** e o aparelho está mudo enquanto "
+                    "espelha (é como o scrcpy funciona). Para ouvir no celular, use o modo "
+                    "padrão, que deixa o som no aparelho. "
+                )
+                + "**Se a janela abrir preta**, repita o Espelhar mandando codec `h265`: "
+                "é o encoder h264 da Samsung gerando fluxo corrompido (issue #6469 do "
+                "scrcpy, e a resposta oficial é trocar o codec). "
+            )
+            + (
+                "A tela do aparelho continua acesa: apagá-la derrubaria a conexão por Wi-Fi "
+                "e a janela fecharia junto."
+                if not desligar_painel
+                else "ATENÇÃO: você pediu para apagar a tela do aparelho. Em Wi-Fi isso derruba "
+                "a conexão e a janela fecha — se acontecer, é por isso."
+            )
+        ),
+    }
+
+
+def _manter_acordado_no_wifi(
+    serial: str, *, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None
+) -> dict[str, Any]:
+    """Liga "manter acordado enquanto carrega" no aparelho — vale em Wi-Fi.
+
+    0.99.15 — em Wi-Fi, nem `--stay-awake` do scrcpy nem a tela desligada por
+    nós funcionam: o `adbd` encerra a sessão sem fio quando o aparelho dorme.
+    O ajuste que existe é do próprio Android (`stay_on_while_plugged_in`), que
+    aceita carga sem fio no bitmask e **não exige root** — é o mesmo que o dono
+    ligaria em Opções do desenvolvedor → "Manter tela ativa".
+
+    Falha aqui não impede o espelhamento: é proteção extra, não requisito.
+    """
+    if not serial:
+        return {"ok": False, "motivo": "sem serial"}
+    try:
+        adb = _achar(ADB_NOMES)
+    except Exception:  # noqa: BLE001
+        return {"ok": False, "motivo": "sem adb"}
+    if not adb:
+        return {"ok": False, "motivo": "sem adb"}
+    executor = rodar or (lambda argumentos: _rodar(argumentos))
+    # 7 = AC | USB | sem fio. `stay_on_while_plugged_in` não reverte sozinho:
+    # fica até alguém desligar (ou o aparelho reiniciar). Por isso a tela também
+    # avisa que o ajuste foi feito — mudar o aparelho sem dizer é o que não se faz.
+    try:
+        codigo, _saida, erro = executor(
+            [str(adb), "-s", serial, "shell", "settings", "put", "global",
+             "stay_on_while_plugged_in", "7"]
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "motivo": str(exc)}
+    if codigo != 0:
+        return {"ok": False, "motivo": (erro or "").strip()[:160]}
+    return {
+        "ok": True,
+        "resumo": (
+            "Liguei \"manter acordado enquanto carrega\" no aparelho (sem fio incluído) — "
+            "é o que segura a conexão. Fica ligado até você desligar em Opções do "
+            "desenvolvedor."
+        ),
+    }
+
+
+def pastas_para_puxar(nomes: list[str] | None) -> list[str]:
+    """Traduz o que foi pedido para caminhos fixos do armazenamento compartilhado."""
+    pedidos = [n for n in (nomes or []) if (n or "").strip()] or ["DCIM", "Pictures", "Download", "Documents", "WhatsApp"]
+    escolhidas: list[str] = []
+    for bruto in pedidos:
+        chave = re.sub(r"[^a-z]", "", (bruto or "").lower()) or ""
+        if chave not in PASTAS_PERMITIDAS:
+            raise CelularError(
+                f"Não copio “{bruto}”. Aceito: " + ", ".join(sorted(PASTAS_PERMITIDAS)) + "."
+            )
+        caminho = PASTAS_PERMITIDAS[chave]
+        if caminho not in escolhidas:
+            escolhidas.append(caminho)
+    return escolhidas
+
+
+def puxar(
+    pastas: list[str] | None = None,
+    pasta_destino: str = "",
+    *,
+    rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
+) -> dict[str, Any]:
+    """`adb pull` das pastas de mídia — resgate de dados sem tocar em `/data`."""
+    _exigir_ligado()
+    info = ferramentas()
+    if not info["adb"]:
+        raise CelularError("O `adb` não está instalado. Rode `celular.preparar` primeiro.")
+    escolhidas = pastas_para_puxar(pastas)
+    if pasta_destino.strip():
+        destino = Path(pasta_destino).expanduser()
+        if not destino.is_absolute():
+            destino = dados.raiz() / destino
+    else:
+        destino = dados.raiz() / "celular" / datetime.now().strftime("%Y%m%d-%H%M%S")
+    try:
+        destino = destino.resolve()
+    except OSError as exc:
+        raise CelularError(f"Não consegui resolver o destino: {exc}") from exc
+    raiz = dados.raiz().resolve()
+    if raiz not in destino.parents and destino != raiz:
+        raise CelularError("O destino precisa ficar dentro da raiz de dados do JARVIS.")
+    executar = rodar or _rodar
+    itens: list[dict[str, Any]] = []
+    for pasta in escolhidas:
+        alvo = destino / pasta.replace("/", "-")
+        alvo.mkdir(parents=True, exist_ok=True)
+        codigo, saida, erro = executar([info["adb"], "pull", f"/sdcard/{pasta}", str(alvo)])
+        itens.append(
+            {
+                "pasta": pasta,
+                "destino": str(alvo),
+                "codigo": codigo,
+                "ok": codigo == 0,
+                "saida": _cortar(saida or erro, 600),
+            }
+        )
+    bons = [i for i in itens if i["ok"]]
+    return {
+        "destino": str(destino),
+        "total": len(itens),
+        "ok": len(bons),
+        "itens": itens,
+        "resposta": (
+            f"Copiei {len(bons)} de {len(itens)} pasta(s) para {destino}. "
+            "Se alguma falhou, o celular provavelmente não está autorizado — veja `celular.plano`."
+        ),
+    }
+
+
+def _extrair(zip_path: Path, destino: Path) -> int:
+    """Extrai um zip recusando caminho que escape da pasta (zip-slip) e teto de tamanho.
+
+    0.99.2 — `Permission denied` ao escrever `adb.exe` **não** é o Windows negando
+    permissão: no Windows, arquivo em uso devolve exatamente esse erro, e o
+    `adb.exe` fica em uso pelo servidor do adb (porta 5037) que uma tentativa
+    anterior deixou de pé. Havia um segundo caso, pior: tentativa interrompida
+    deixava um `adb.exe` **truncado**, e o `open("wb")` trunca de novo antes de
+    escrever — então a falha se repetia para sempre.
+
+    A correção tem três partes: escrever ao lado e **trocar** (arquivo travado
+    nunca fica pela metade), seguir com os outros arquivos mesmo se um falhar, e
+    se ainda houver travado explicar o que solta — nunca repetir o `Errno 13`
+    sem dizer como sair dele.
+    """
+    destino.mkdir(parents=True, exist_ok=True)
+    base = destino.resolve()
+    total = 0
+    travados: list[str] = []
+    with zipfile.ZipFile(zip_path) as pacote:
+        for info in pacote.infolist():
+            alvo = (base / info.filename).resolve()
+            if base != alvo and base not in alvo.parents:
+                raise CelularError(f"O zip tentou escrever fora da pasta ({info.filename}); recusado.")
+            total += max(info.file_size, 0)
+            if total > MAX_ZIP:
+                raise CelularError("O conteúdo do zip passa do teto de 400 MB; recusado.")
+            if info.is_dir():
+                alvo.mkdir(parents=True, exist_ok=True)
+                continue
+            alvo.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                _gravar_membro(pacote, info, alvo)
+            except PermissionError:
+                travados.append(str(alvo))
+    if travados:
+        raise CelularError(
+            "O Windows não deixa escrever nestes arquivos porque **estão em uso**: "
+            + ", ".join(travados[:4])
+            + ". O `adb.exe` fica em uso pelo servidor do adb (porta 5037). Feche o "
+            "JARVIS e qualquer janela do `adb`, rode `adb kill-server` num prompt e "
+            "peça `preparar celular` de novo — nada foi corrompido: a extração parou "
+            "em vez de deixar executável pela metade."
+        )
+    return total
+
+
+def _ja_instalado() -> dict[str, Any]:
+    """As ferramentas que já estão aqui respondem? Se sim, não há o que baixar.
+
+    Só considera pronto quando o `adb` **executa** (`version` responde 0) e o
+    `scrcpy` existe. Arquivo presente mas quebrado não conta: um `adb.exe`
+    truncado de tentativa interrompida existe e não funciona.
+    """
+    try:
+        atual = ferramentas()
+    except Exception:  # noqa: BLE001 - medir não pode impedir o download
+        return {"tudo": False}
+    adb = str(atual.get("adb") or "")
+    scrcpy = str(atual.get("scrcpy") or "")
+    if not adb or not scrcpy:
+        return {"tudo": False, "ferramentas": atual}
+    try:
+        codigo, saida, _erro = _rodar([adb, "version"], timeout=20)
+    except Exception:  # noqa: BLE001
+        return {"tudo": False, "ferramentas": atual}
+    if codigo != 0 or "android debug bridge" not in f"{saida}".lower():
+        return {"tudo": False, "ferramentas": atual}
+    primeira = next((ln for ln in (saida or "").splitlines() if "version" in ln.lower()), "").strip()
+    return {
+        "tudo": True,
+        "pasta": str(pasta_ferramentas()),
+        "baixados": [],
+        "ja_estava": True,
+        "ferramentas": atual,
+        "versao_adb": primeira[:120],
+        "resposta": (
+            f"As duas ferramentas já estavam instaladas e o `adb` responde ({primeira[:60]}). "
+            "Não baixei nada — nada foi tocado. Se quiser forçar a reinstalação, peça "
+            "`preparar celular` de novo depois de apagar a pasta `storage/ferramentas`."
+        ),
+    }
+
+
+def _soltar_adb_em_uso() -> None:
+    """Pede ao adb instalado que derrube o próprio servidor, liberando `adb.exe`.
+
+    Só age se já existe um `adb` extraído. Nunca levanta: não conseguir soltar é
+    informação, não motivo para abortar antes de tentar a extração.
+    """
+    try:
+        atual = ferramentas().get("adb") or ""
+    except Exception:  # noqa: BLE001
+        return
+    if not atual:
+        return
+    try:
+        _rodar([atual, "kill-server"], timeout=15)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _como_soltar(exc: Exception) -> str:
+    """Traduz `Errno 13` em instrução — repetir o erro não resolve nada.
+
+    O dono recebeu `[Errno 13] Permission denied: ...\adb.exe` e não tinha como
+    saber que o causador é o próprio adb rodando. Uma mensagem que só repete o
+    erro empurra o problema de volta para quem não tem a informação.
+    """
+    texto = str(exc)
+    if "Permission denied" not in texto and "WinError 5" not in texto:
+        return texto
+    return (
+        "O Windows recusou escrever no `adb.exe` porque o arquivo **está em uso**. "
+        "Não é falta de permissão na pasta: o servidor do adb (que roda na porta "
+        "5037) segura o próprio executável.\n\n"
+        "Para soltar, nesta ordem:\n"
+        "1. feche o JARVIS (o `parar-jarvis.bat` faz isso);\n"
+        "2. abra o Prompt e rode `adb kill-server` (se o `adb` não estiver no PATH, "
+        "use o caminho completo: `D:\\JARVIS\\storage\\ferramentas\\platform-tools\\adb.exe kill-server`);\n"
+        "3. peça **preparar celular** de novo.\n\n"
+        "O arquivo que já estava lá continua íntegro — a extração parou antes de "
+        "deixá-lo pela metade."
+    )
+
+
+def _gravar_membro(pacote: zipfile.ZipFile, info: zipfile.ZipInfo, alvo: Path) -> None:
+    """Escreve um membro do zip sem truncar o que já está lá.
+
+    Escreve ao lado, confere o tamanho e **troca** de uma vez: um arquivo travado
+    nunca fica pela metade, e um arquivo existente não é truncado antes de a
+    escrita nova estar pronta. Tentativa interrompida deixa o antigo intacto em
+    vez de um executável quebrado.
+    """
+    temporario = alvo.with_name(alvo.name + ".novo")
+    try:
+        with pacote.open(info) as origem, open(temporario, "wb") as saida:
+            shutil.copyfileobj(origem, saida)
+        if temporario.stat().st_size != max(info.file_size, 0):
+            raise CelularError(f"Extração incompleta em {alvo.name}: o tamanho não confere.")
+        os.replace(temporario, alvo)
+    finally:
+        try:
+            temporario.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def normalizar(nome: str, executaveis: tuple[str, ...]) -> Path | None:
+    """Renomeia a pasta extraída para `ferramentas/<nome>` quando o zip usa outro nome.
+
+    O zip oficial do scrcpy vem como `scrcpy-win64-v3.3.1/` e o do platform-tools
+    como `platform-tools/`. O primeiro caso precisa de ajuste para o caminho ficar
+    previsível e o `scrcpy.exe` ser achado sem busca recursiva.
+    """
+    base = pasta_ferramentas()
+    destino = base / nome
+    achado = _achar(executaveis)
+    if achado is None:
+        return None
+    if achado.parent.name == nome:
+        return destino
+
+    # procura a pasta que contém o executável e move para o nome canônico
+    origem = achado.parent
+    if destino.exists():
+        return destino
+    try:
+        origem.rename(destino)
+    except OSError:
+        return achado.parent
+    return destino
+
+
+def url_do_scrcpy(*, abrir: Callable[[str], Any] | None = None) -> dict[str, Any]:
+    """Resolve o endereço do zip do scrcpy para Windows na última release."""
+    if abrir is None:
+        def consultar(url: str) -> Any:
+            pedido = Request(url, headers={"User-Agent": "JARVIS/1.0", "Accept": "application/vnd.github+json"})
+            with urlopen(pedido, timeout=30) as resposta:
+                return json.loads(resposta.read().decode("utf-8", "replace"))
+
+        abrir = consultar
+    try:
+        dados_release = abrir(API_SCRCPY)
+    except Exception as exc:  # noqa: BLE001 - rede: qualquer falha vira instrução
+        raise CelularError(
+            f"Não consegui consultar a última versão do scrcpy ({type(exc).__name__}). "
+            f"Baixe na mão em {PAGINA_SCRCPY} e peça `sistema.baixar` com o link."
+        ) from exc
+    ativos = (dados_release or {}).get("assets") or []
+    for ativo in ativos:
+        nome = ativo.get("name") or ""
+        if re.match(r"^scrcpy-win(64|32)-.*\.zip$", nome):
+            return {"versao": (dados_release or {}).get("tag_name", ""), "nome": nome, "url": ativo.get("browser_download_url", "")}
+    raise CelularError(
+        "A release do scrcpy não trouxe zip para Windows. "
+        f"Veja {PAGINA_SCRCPY} e baixe na mão com `sistema.baixar`."
+    )
+
+
+def _dados_do_download(baixado: dict[str, Any]) -> dict[str, Any]:
+    """Acha o arquivo no que `sistema.baixar` devolve.
+
+    `sistema.baixar` é skill de análise: devolve o envelope (`analysis`, `rows`,
+    `metrics`, `findings`) e guarda o bônus em `download`. A 0.60.0 lia
+    `baixado["arquivo"]` direto e por isso nunca achava o zip — daí o
+    "não deixou arquivo utilizável" logo no primeiro download real.
+    """
+    interno = baixado.get("download")
+    if isinstance(interno, dict) and interno.get("arquivo"):
+        return interno
+    return baixado
+
+
+def preparar(
+    *,
+    baixar: Callable[..., dict[str, Any]] | None = None,
+    resolver_scrcpy: Callable[[], dict[str, Any]] | None = None,
+    autorizacao: str = "",
+) -> dict[str, Any]:
+    """Baixa platform-tools e scrcpy, confere o SHA-256 e extrai em `ferramentas/`.
+
+    0.99.2 — antes de baixar, **pergunta ao que já está no disco**. O dono viu
+    `Permission denied` ao escrever `adb.exe` que já existia: baixar 90 MB e
+    sobrescrever podia ser trabalho desnecessário — se o `adb` instalado responde
+    `version`, ele está bom e não precisa ser tocado. Rede lenta e arquivo travado
+    deixam de ser um problema quando não há nada a fazer.
+    """
+    _exigir_ligado()
+    pronto = _ja_instalado()
+    if pronto.get("tudo"):
+        return pronto
+    if baixar is None:
+        from . import sistema
+
+        def baixar(url: str, autorizacao: str = "") -> dict[str, Any]:  # type: ignore[misc]
+            return sistema.baixar(url=url, autorizacao=autorizacao)
+
+    resolver = resolver_scrcpy or url_do_scrcpy
+    remoto = resolver() or {}
+    destino = pasta_ferramentas()
+    resultado: dict[str, Any] = {"pasta": str(destino), "baixados": [], "scrcpy": remoto}
+    partes = [("platform-tools", URL_PLATFORM_TOOLS), ("scrcpy", remoto.get("url", ""))]
+    for nome, url in partes:
+        if not url:
+            raise CelularError(f"Não achei o endereço oficial do {nome}.")
+        baixado = baixar(url, autorizacao=autorizacao)
+        info = _dados_do_download(baixado if isinstance(baixado, dict) else {})
+        caminho = Path(str(info.get("arquivo") or ""))
+        if not caminho.is_file():
+            onde = f" ({caminho})" if str(caminho) not in {"", "."} else ""
+            raise CelularError(
+                f"O download de {nome} não deixou arquivo utilizável{onde}. "
+                "Confira a pasta storage/host-downloads: se ela estiver vazia, o "
+                "arquivo não chegou ao disco e o problema é a conexão."
+            )
+        # 0.99.2 — antes de extrair por cima, soltar o `adb.exe`: se o servidor do
+        # adb está de pé (porta 5037), ele é o dono do arquivo e o Windows recusa
+        # a escrita mesmo que a pasta seja dele. Isto é tentativa, não requisito:
+        # se não houver adb rodando, o `kill-server` simplesmente não responde.
+        if nome == "platform-tools":
+            _soltar_adb_em_uso()
+        try:
+            extraido = _extrair(caminho, destino)
+        except CelularError as exc:
+            raise CelularError(_como_soltar(exc)) from exc
+        # O zip já cumpriu o papel. Guardar 90 MB num pendrive de 4 GB só atrapalha
+        # o próximo download; a quarentena é do próprio JARVIS, não do usuário.
+        try:
+            caminho.unlink(missing_ok=True)
+        except OSError:
+            pass
+        pasta = normalizar(nome, ADB_NOMES if nome == "platform-tools" else SCRCPY_NOMES)
+        resultado["baixados"].append(
+            {
+                "ferramenta": nome,
+                "url": url,
+                "arquivo": str(caminho),
+                "sha256": info.get("sha256", ""),
+                "bytes": info.get("bytes", 0),
+                "extraido": extraido,
+                "pasta": str(pasta) if pasta else "",
+            }
+        )
+    final = ferramentas()
+    resultado["ferramentas"] = final
+    resultado["resposta"] = (
+        "Baixei e extraí as duas ferramentas em "
+        f"{destino}. adb: {final['adb'] or 'não achei'} · scrcpy: {final['scrcpy'] or 'não achei'}. "
+        "Nada foi executado — o primeiro uso é `celular.status`."
+    ) if final["completo"] else (
+        f"Baixei os arquivos em {destino}, mas não achei os executáveis. "
+        "Confira a pasta e me diga o que apareceu."
+    )
+    return resultado
+
+
+# --- audio e microfone do celular (0.99.16) ----------------------------------
+
+
+def audio_do_celular(
+    serial: str = "", *, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None
+) -> dict[str, Any]:
+    """Fotografa o caminho de áudio do Android. **Só leitura** — nada muda.
+
+    0.99.16 — o dono: chamada funciona, WhatsApp/Chrome não gravam. Isso tem uma
+    explicação concreta no Android, e ela aparece no `dumpsys`:
+
+    - chamada e gravação usam **perfis diferentes**: `MODE_IN_COMMUNICATION` (com o
+      cancelamento de eco do aparelho) contra `MODE_NORMAL`/`SOURCE_MIC`;
+    - o perfil de chamada pega o microfone principal; o de gravação pode ser
+      roteado para um **fone fantasma** (conector com fiapo, USB-C, Bluetooth) —
+      e aí o app grava silêncio de um microfone que não existe;
+    - apps de assistente de voz seguram o microfone em modo de comunicação.
+
+    O que o `dumpsys` mostra e o que significa:
+    - `mode:` diferente de `NORMAL` sem chamada em curso = alguém está com o áudio
+      em modo de chamada (efeito colateral clássico de assistente de voz);
+    - `Devices: ...` com `headset`/`usb`/`bluetooth` = o sistema acha que há fone;
+    - `mRingerMode`/`STREAM_MUSIC muted` = volume quebrado, outro problema.
+    """
+    try:
+        adb = _achar(ADB_NOMES) or "adb"
+    except Exception:  # noqa: BLE001
+        adb = "adb"
+    executor = rodar or (lambda argumentos: _rodar(argumentos))
+
+    return _audio_do_celular(serial, adb=str(adb), executor=executor)
+
+
+def _audio_do_celular(
+    serial: str, *, adb: str, executor: Callable[[list[str]], tuple[int, str, str]]
+) -> dict[str, Any]:
+    alvo = serial
+    if not alvo:
+        try:
+            aparelhos = estado(rodar=executor).get("aparelhos", [])
+        except Exception:  # noqa: BLE001
+            aparelhos = []
+        prontos = [a for a in aparelhos if a.get("estado") == "device"]
+        if not prontos:
+            return {"ok": False, "motivo": "Nenhum aparelho autorizado pelo adb."}
+        alvo = str(prontos[0].get("serial") or "")
+        # Por rede: `adb reverse`/`shell` funcionam, mas o serial precisa ser o IP.
+        if not alvo:
+            return {"ok": False, "motivo": "O aparelho não informou o serial."}
+
+    try:
+        codigo, saida, erro = executor(
+            [str(adb), "-s", alvo, "shell", "dumpsys", "audio"]
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "motivo": str(exc), "serial": alvo}
+    if codigo != 0:
+        return {
+            "ok": False,
+            "serial": alvo,
+            "motivo": (erro or "o dumpsys audio não respondeu").strip()[:200],
+        }
+
+    texto = saida or ""
+    modo = ""
+    dispositivos = ""
+    for linha in texto.splitlines():
+        limpo = linha.strip()
+        if limpo.startswith("mode:") and not modo:
+            modo = limpo.split(":", 1)[1].strip()
+        if limpo.startswith("Devices:") and not dispositivos:
+            dispositivos = limpo.split(":", 1)[1].strip()
+
+    saida_de_fone = _tem_saida_de_fone(dispositivos)
+    em_modo_de_chamada = bool(modo) and not modo.upper().startswith("NORMAL")
+
+    return {
+        "ok": True,
+        "serial": alvo,
+        "modo": modo,
+        "dispositivos": dispositivos,
+        "modo_de_chamada": em_modo_de_chamada,
+        "fone_conectado": saida_de_fone,
+        "leitura": texto[:6000],
+    }
+
+
+def _tem_saida_de_fone(dispositivos: str) -> bool:
+    """`Devices:` do `dumpsys audio` cita o que está ativo no aparelho."""
+    baixo = dispositivos.lower()
+    return any(
+        marca in baixo
+        for marca in ("headset", "headphone", "bluetooth", "usb_device", "usb_headset")
+    )
+
+
+def _interpretar_audio(dados: dict[str, Any]) -> dict[str, Any]:
+    """Transforma a leitura do `dumpsys` em algo que o dono entende — sem inventar."""
+    if not dados.get("ok"):
+        return {
+            "ok": False,
+            "resumo": (
+                "Não consegui ler o áudio do aparelho. Sem `adb` falando com ele, "
+                "não dá para dizer nada — e chutar aqui é o que faz o dono perder "
+                "tempo trocando app por app."
+            ),
+            "motivo": dados.get("motivo", ""),
+        }
+
+    achados: list[str] = []
+    passos: list[str] = []
+    modo = str(dados.get("modo") or "")
+    if dados.get("modo_de_chamada"):
+        achados.append(
+            f"O áudio está em **modo de chamada** (`{modo}`) sem chamada em curso."
+        )
+        passos.append(
+            "Feche o app de assistente de voz (Bixby, Google, JARVIS aberto na aba do "
+            "celular) — e ligue o Bluetooth de novo só depois do teste."
+        )
+    if dados.get("fone_conectado"):
+        achados.append(
+            f"O aparelho acha que há um **fone/áudio externo** ativo: `{dados.get('dispositivos')}`."
+        )
+        passos.append(
+            "Tire o fone do conector (e limpe a porta USB-C com uma luz e um palito "
+            "sem ponta). Com fiapo lá dentro, o Android manda a gravação para um "
+            "microfone que não existe — e a ligação continua, porque usa outro caminho."
+        )
+
+    if not achados:
+        achados.append(
+            "Do lado do sistema, o áudio está normal: **não há fone fantasma nem "
+            "modo de chamada preso**. O problema está dentro dos apps (permissão) "
+            "ou no microfone de gravação."
+        )
+        passos.append(
+            "Configurações → Privacidade → Gerenciador de permissões → Microfone: "
+            "confirme Chrome e WhatsApp em *Permitir*."
+        )
+        passos.append(
+            "Grave 5 segundos no **Gravador de Voz** da Samsung. Se sair mudo, é o "
+            "aparelho — não os apps."
+        )
+
+    return {
+        "ok": True,
+        "resumo": " ".join(achados),
+        "achados": achados,
+        "passos": passos,
+        "modo_de_chamada": bool(dados.get("modo_de_chamada")),
+        "fone_conectado": bool(dados.get("fone_conectado")),
+    }

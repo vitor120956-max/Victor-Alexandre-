@@ -1,0 +1,167 @@
+/* 0.99.8 — o panorama do dia e os avisos que o JARVIS tomou sozinho.
+   O dono pediu as duas coisas: "me avise sozinho" e "uma tela de panorama". */
+
+.panorama {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 22px;
+  max-width: 940px;
+}
+
+.panorama-topo {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.panorama-topo h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 6px;
+  font-size: 1.35em;
+}
+
+.panorama-topo p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.92em;
+  max-width: 60ch;
+}
+
+.panorama-erro {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-left: 3px solid #f87171;
+  background: rgba(248, 113, 113, 0.08);
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: #fca5a5;
+  font-size: 0.92em;
+}
+
+/* O aviso que ele tomou sozinho: é a parte que o dono pediu em primeiro lugar. */
+.panorama-avisos {
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  background: rgba(52, 211, 153, 0.06);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.panorama-avisos header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.panorama-avisos h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 1.02em;
+  color: #6ee7b7;
+}
+
+.panorama-avisos ul {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.panorama-avisos li {
+  border-left: 2px solid rgba(52, 211, 153, 0.4);
+  padding-left: 10px;
+}
+
+.panorama-avisos li.atrasado {
+  border-left-color: rgba(251, 191, 36, 0.6);
+}
+
+.panorama-avisos li p {
+  margin: 4px 0 0;
+  font-size: 0.88em;
+  color: var(--text-soft);
+  white-space: pre-line;
+}
+
+.panorama-resumo h2,
+.panorama-lista h2 {
+  margin: 0 0 10px;
+  font-size: 1.02em;
+}
+
+.panorama-frase {
+  margin: 0 0 12px;
+  color: var(--text-soft);
+  font-size: 0.95em;
+}
+
+.panorama-numeros {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.panorama-numeros .numero {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.86em;
+  color: var(--text-soft);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  padding: 4px 12px;
+}
+
+.panorama-numeros .numero.alerta {
+  border-color: rgba(251, 191, 36, 0.5);
+  color: #fbbf24;
+}
+
+.panorama-lista ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.panorama-lista li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-raised);
+}
+
+.panorama-lista li small {
+  color: var(--muted);
+  font-size: 0.82em;
+  white-space: nowrap;
+}
+
+.panorama-lista.atrasado li {
+  border-color: rgba(251, 191, 36, 0.35);
+  background: rgba(251, 191, 36, 0.05);
+}
+
+.panorama-vazio {
+  color: var(--muted);
+  font-size: 0.9em;
+  border-left: 3px solid var(--line-strong);
+  padding-left: 10px;
+}
