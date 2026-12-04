@@ -2196,10 +2196,36 @@ def _sem_fio_serial_de_rede(serial: str) -> bool:
     return sem_fio._serial_de_rede(serial)
 
 
+# 0.99.18 — o serial que o **Android 11+** anuncia por mDNS não é `IP:porta`:
+# é `adb-RXCW400ZV3F-NuFml5._adb-tls-connect._tcp`. A 0.99.14 só reconhecia
+# `IP:porta`, então o espelhamento tratava esse aparelho como se estivesse
+# **no cabo**:
+#   - mandava `--stay-awake` (que só vale plugado, em TCP/IP não faz nada);
+#   - e a escolha entre duplicatas ignorava a conexão de rede de verdade.
+# O dono viu na tela: `scrcpy.exe -s adb-RXCW400ZV3F-NuFml5._adb-tls-connect._tcp
+# --stay-awake` — janela abrindo e sem imagem.
+# `adb-<serial>-<sufixo>._adb-tls-connect._tcp` — ou, em versões que já
+# consomem o mDNS, só `adb-<serial>-<sufixo>`.
+_CODECS_DE_VIDEO = {"h264", "h265", "av1", "vp8", "vp9"}
+
+_RE_MDNS_ADB = re.compile(r"^adb-\S*_adb-tls-connect\._tcp$|^adb-\w+-\w+$", re.IGNORECASE)
+
+
+def _serial_mdns(serial: str) -> bool:
+    """`adb-XXXX._adb-tls-connect._tcp` é rede — só não é `IP:porta`."""
+    return _RE_MDNS_ADB.match((serial or "").strip()) is not None
+
+
+def _por_rede(serial: str) -> bool:
+    """Rede de qualquer forma: `IP:porta` ou o serial anunciado por mDNS."""
+    return _sem_fio_serial_de_rede(serial) or _serial_mdns(serial)
+
+
 def espelhar(
     *,
     gravar: bool = False,
     desligar_painel: bool = False,
+    codec: str = "",
     rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
     abrir: Callable[[list[str]], Any] | None = None,
 ) -> dict[str, Any]:
@@ -2275,9 +2301,21 @@ def espelhar(
             "`celular.sem-fio` acao: \"desconectar\" e acao: \"descobrir\" — e confira "
             "na tela do celular se a Depuração sem fio está ativa."
         )
+    escolhido = str(bons[0]["serial"]) if bons else ""
+    # 0.99.18 — o dono viu `scrcpy.exe -s adb-RXCW400ZV3F-NuFml5._adb-tls-connect
+    # ._tcp` na tela: o JARVIS escolheu o serial **mDNS** quando havia também
+    # `192.168.15.22:33881` para o mesmo aparelho. O mDNS é o anúncio do Android
+    # 11+, e o `scrcpy` não lida bem com ele como alvo (`-s`) em toda versão —
+    # quando há `IP:porta` do MESMO aparelho, é ele que tem de ser usado.
+    if bons and _serial_mdns(escolhido):
+        for candidato in bons:
+            serial = str(candidato.get("serial", ""))
+            if _sem_fio_serial_de_rede(serial):
+                escolhido = serial
+                break
     argumentos = [info["scrcpy"]]
-    if bons:
-        argumentos += ["-s", str(bons[0]["serial"])]
+    if escolhido:
+        argumentos += ["-s", escolhido]
     # 0.99.15 — o dono: "abriu mas apagou a tela do nada, e quando desbloqueei
     # o celular ele fechou o espelhamento".
     #
@@ -2298,7 +2336,20 @@ def espelhar(
     # entra quando faz sentido (por cabo). Quem quiser a tela apagada pede.
     if desligar_painel:
         argumentos.append("--turn-screen-off")
-    por_cabo = bool(bons) and not _sem_fio_serial_de_rede(str(bons[0].get("serial", "")))
+    # 0.99.18 — janela abre e fica **preta**: no scrcpy, é o encoder h264 do
+    # aparelho gerando fluxo corrompido (issue oficial #6469, com Samsung em
+    # Android 15/16). O próprio mantenedor do scrcpy responde sempre a mesma
+    # coisa: trocar o codec. Com h265, a Samsung desenha normalmente.
+    if codec:
+        # Lista fechada: isto vira argumento de linha de comando. Um `codec`
+        # livre seria um jeito de passar flag arbitrária ao scrcpy.
+        if codec not in _CODECS_DE_VIDEO:
+            raise CelularError(
+                f"Codec de vídeo inválido: {codec!r}. Use um de: "
+                + ", ".join(sorted(_CODECS_DE_VIDEO))
+            )
+        argumentos += ["--video-codec", codec]
+    por_cabo = bool(escolhido) and not _por_rede(escolhido)
     if por_cabo:
         argumentos.append("--stay-awake")
     else:
@@ -2306,7 +2357,7 @@ def espelhar(
         # O que existe é o `--keep-active`, que sinaliza atividade de tempos em
         # tempos — e a configuração do próprio aparelho, abaixo.
         argumentos.append("--keep-active")
-        _manter_acordado_no_wifi(str(bons[0].get("serial", "")) if bons else "", rodar=rodar)
+        _manter_acordado_no_wifi(escolhido, rodar=rodar)
     if gravar:
         argumentos.append("--record")
         argumentos.append(datetime.now().strftime("celular-%Y%m%d-%H%M%S.mp4"))
@@ -2330,6 +2381,23 @@ def espelhar(
         "resposta": (
             ("A conexão tinha caído e eu reconectei sozinho. " if reconectou else "")
             + f"Abri o espelhamento — `{comando}`. A janela do celular deve aparecer. "
+            # 0.99.18 — o dono: "não tá transmitindo as imagens e nem saindo som".
+            # São dois recursos separados no scrcpy: o **som** só existe a partir
+            # da 2.0 e depende de duas coisas no aparelho — `PLAYBACK_RECORD` do
+            # `audio` habilitado e o pacote `com.android.shell` autorizado — que
+            # os fabricantes às vezes deixam desligados. Sem isso, a imagem pode
+            # vir e o som não; e o contrário também.
+            + (
+                "Se a imagem vier mas **não sair som**, o áudio do scrcpy precisa de "
+                "duas coisas no aparelho (ele não avisa, só fica mudo): a captura de "
+                "áudio liberada e o shell autorizado. Confira em Opções do "
+                "desenvolvedor e no `celular.audio`. "
+            )
+            + (
+                "**Se a janela abrir preta**, repita o Espelhar mandando codec `h265`: "
+                "é o encoder h264 da Samsung gerando fluxo corrompido (issue #6469 do "
+                "scrcpy, e a resposta oficial é trocar o codec). "
+            )
             + (
                 "A tela do aparelho continua acesa: apagá-la derrubaria a conexão por Wi-Fi "
                 "e a janela fecharia junto."

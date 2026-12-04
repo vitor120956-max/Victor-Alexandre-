@@ -1523,3 +1523,102 @@ def test_audio_nao_roda_comando_que_muda_o_aparelho():
         assert "dumpsys" in junto, f"comando inesperado: {junto}"
         for proibido in proibidos:
             assert proibido not in junto, f"o diagnóstico tentou mudar o aparelho: {junto}"
+
+
+# ------------- mDNS e tela preta (0.99.18)
+
+def test_serial_mdns_conta_como_rede():
+    """O dono viu o JARVIS escolher o serial mDNS e mandar `--stay-awake`.
+
+    `adb-RXCW400ZV3F-NuFml5._adb-tls-connect._tcp` é rede (anúncio do Android
+    11+), só não é `IP:porta`. A 0.99.14 só reconhecia `IP:porta`, então o
+    espelhamento tratava o aparelho como se estivesse **no cabo**.
+    """
+    from server import celular
+
+    assert celular._por_rede("adb-RXCW400ZV3F-NuFml5._adb-tls-connect._tcp") is True
+    assert celular._por_rede("192.168.15.22:33881") is True
+    # Cabo de verdade continua sendo cabo.
+    assert celular._por_rede("RXCW400ZV3F") is False
+
+
+def test_espelhar_prefere_ip_a_mdns_quando_os_dois_existem():
+    """Havia `192.168.15.22:33881` E o mDNS do MESMO aparelho na lista."""
+    import os
+    from unittest import mock
+
+    from server import celular
+
+    abertos: list[list[str]] = []
+    with mock.patch.dict(os.environ, {"JARVIS_HOST_CELULAR": "1"}), \
+         mock.patch.object(celular, "ferramentas", lambda: {
+             "adb": "adb", "scrcpy": "scrcpy", "ligado": True,
+             "completo": True, "faltando": [], "pasta": "",
+         }), \
+         mock.patch.object(celular, "estado", lambda **k: {"aparelhos": [
+             {"serial": "adb-RXCW400ZV3F-NuFml5._adb-tls-connect._tcp",
+              "estado": "device", "model": "SM_A346M"},
+             {"serial": "192.168.15.22:33881", "estado": "device", "model": "SM_A346M"},
+         ]}), \
+         mock.patch.object(celular, "_manter_acordado_no_wifi", lambda *a, **k: {"ok": True}):
+        resultado = celular.espelhar(
+            rodar=lambda a: (0, "", ""), abrir=lambda a: abertos.append(a)
+        )
+
+    assert "adb-RXCW400ZV3F" not in resultado["comando"], (
+        "o scrcpy recebeu o serial mDNS mesmo havendo IP:porta do mesmo aparelho"
+    )
+    assert "192.168.15.22:33881" in resultado["comando"]
+    # E, sendo rede, não pode levar `--stay-awake`.
+    assert "--stay-awake" not in resultado["comando"]
+
+
+def test_codec_invalido_nao_vira_argumento_do_scrcpy():
+    """`codec` vira linha de comando: lista fechada, não texto livre."""
+    import os
+    from unittest import mock
+
+    import pytest
+
+    from server import celular
+
+    with mock.patch.dict(os.environ, {"JARVIS_HOST_CELULAR": "1"}), \
+         mock.patch.object(celular, "ferramentas", lambda: {
+             "adb": "adb", "scrcpy": "scrcpy", "ligado": True,
+             "completo": True, "faltando": [], "pasta": "",
+         }), \
+         mock.patch.object(celular, "estado", lambda **k: {"aparelhos": [
+             {"serial": "192.168.15.22:33881", "estado": "device", "model": "SM_A346M"},
+         ]}), \
+         mock.patch.object(celular, "_manter_acordado_no_wifi", lambda *a, **k: {"ok": True}):
+        with pytest.raises(celular.CelularError):
+            celular.espelhar(
+                codec="h264 --some-flag", rodar=lambda a: (0, "", ""), abrir=lambda a: None
+            )
+
+
+def test_codec_h265_resolve_tela_preta():
+    """Samsung com Android 15/16: h264 abre a janela **preta** (scrcpy #6469).
+
+    A resposta oficial do mantenedor é trocar o codec. Aqui o teste garante que
+    a flag chega ao comando — sem ela, o dono não tem como sair da tela preta.
+    """
+    import os
+    from unittest import mock
+
+    from server import celular
+
+    with mock.patch.dict(os.environ, {"JARVIS_HOST_CELULAR": "1"}), \
+         mock.patch.object(celular, "ferramentas", lambda: {
+             "adb": "adb", "scrcpy": "scrcpy", "ligado": True,
+             "completo": True, "faltando": [], "pasta": "",
+         }), \
+         mock.patch.object(celular, "estado", lambda **k: {"aparelhos": [
+             {"serial": "192.168.15.22:33881", "estado": "device", "model": "SM_A346M"},
+         ]}), \
+         mock.patch.object(celular, "_manter_acordado_no_wifi", lambda *a, **k: {"ok": True}):
+        resultado = celular.espelhar(
+            codec="h265", rodar=lambda a: (0, "", ""), abrir=lambda a: None
+        )
+
+    assert "--video-codec h265" in resultado["comando"]

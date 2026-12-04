@@ -4802,3 +4802,47 @@ app à toa.
   "29 leituras" (agora 31).
 
 Suíte: **4663 passed** (6 falhas de ambiente).
+
+---
+
+## 0.99.18 — imagem do dono: janela preta, sem som, e o diagnóstico que não aparecia
+
+A tela entregava tudo de uma vez: `SM-A346M` com janela **preta**, e na resposta do
+espelhamento o comando:
+
+```
+scrcpy.exe -s adb-RXCW400ZV3F-NuFml5._adb-tls-connect._tcp --stay-awake
+```
+
+### 1. O serial mDNS passou por "cabo"
+
+O Android 11+ anuncia o aparelho por mDNS com este nome, que **não é `IP:porta`**. A 0.99.14
+corrigiu a duplicata só para `IP:porta` — então este serial continuou sendo tratado como cabo:
+
+- ganhou `--stay-awake`, que em TCP/IP não faz nada;
+- e foi escolhido como alvo do `-s` mesmo havendo `192.168.15.22:33881` do **mesmo** aparelho.
+
+Correção: `_serial_mdns()` reconhece o formato, `_por_rede()` une os dois casos, e havendo
+`IP:porta` do mesmo aparelho ele é preferido.
+
+### 2. Tela preta é o encoder, não a rede
+
+Issue #6469 do scrcpy: Samsung em Android 15/16 com h264 abre a janela e não desenha. A
+resposta do próprio mantenedor é trocar o codec. Agora `codec` existe na skill (lista fechada —
+isto vira linha de comando) e há botão **Espelhar (h265)** na tela.
+
+### 3. Som: o scrcpy não avisa, ele fica mudo
+
+Áudio no scrcpy depende de o aparelho liberar a captura e autorizar o shell. Não há como o
+JARVIS *forçar* isso por `adb` — então a resposta diz o que conferir, em vez de prometer som.
+
+### 4. "rodar diagnostico" não achava o diagnóstico
+
+O pedido caía em `agencia.executar`, e o maestro recusou: *"não tenho procedimento para esse
+pedido"*. O procedimento `consertar-erro` aceita a palavra **"diagnostic"**, mas exige um erro
+colado junto — e "diagnóstico", sozinho, em português, quer dizer o diagnóstico do celular.
+
+Agora o pedido é reconhecido e encaminhado. E o diagnóstico **ganhou botão** em Máquina →
+Celular: ele só existia como skill, e o dono procurou na tela.
+
+Suíte: **4667 passed** (6 falhas de ambiente).

@@ -16,6 +16,7 @@ import {
   Undo2,
   Zap,
   Trash2,
+  Stethoscope,
   Usb,
   Volume2,
   Wrench,
@@ -300,6 +301,29 @@ export function MaquinaPage() {
       });
   }, [executeSkill]);
 
+  const rodarDiagnostico = useCallback(() => {
+    setDiagnostico(null);
+    void executeSkill('celular.diagnostico', {}, { confirmed: true })
+      .then((resposta) => {
+        const dados = (resposta.result ?? {}) as {
+          veredito?: string;
+          problemas?: { id?: string; titulo?: string; gravidade?: string; detalhe?: string }[];
+          temperatura?: string;
+          resumo?: string;
+          motivo?: string;
+        };
+        setDiagnostico({
+          veredito: dados.veredito ?? dados.resumo,
+          problemas: dados.problemas ?? [],
+          temperatura: dados.temperatura,
+          erro: dados.motivo,
+        });
+      })
+      .catch((erro: unknown) => {
+        setDiagnostico({ erro: erro instanceof Error ? erro.message : String(erro) });
+      });
+  }, [executeSkill]);
+
   const prepararCelular = useCallback(() => {
     setEspelhando(true);
     setEspelho({ ok: false, motivo: 'Baixando platform-tools e scrcpy (pode levar alguns minutos)…' });
@@ -323,10 +347,10 @@ export function MaquinaPage() {
       .finally(() => setEspelhando(false));
   }, [executeSkill]);
 
-  const espelharTela = useCallback(() => {
+  const espelharTela = useCallback((codec?: string) => {
     setEspelhando(true);
     setEspelho(null);
-    void executeSkill('celular.espelhar', {}, { confirmed: true })
+    void executeSkill('celular.espelhar', codec ? { codec } : {}, { confirmed: true })
       .then((resposta) => {
         if (!resposta.ok) {
           setEspelho({ ok: false, motivo: resposta.error?.message ?? 'Não consegui abrir o espelhamento.' });
@@ -433,6 +457,13 @@ export function MaquinaPage() {
   const [espelho, setEspelho] = useState<{ ok?: boolean; resumo?: string; resposta?: string; motivo?: string; o_que_fazer?: string; faltando?: string[] } | null>(null);
   /** 0.99.16 — diagnóstico de áudio: "ligação funciona, app não grava". */
   const [audioCelular, setAudioCelular] = useState<{ resumo?: string; passos?: string[]; erro?: string } | null>(null);
+  /** 0.99.18 — o dono procurou "rodar diagnóstico" na tela e não achou: só existia como skill. */
+  const [diagnostico, setDiagnostico] = useState<{
+    veredito?: string;
+    problemas?: { id?: string; titulo?: string; gravidade?: string; detalhe?: string }[];
+    temperatura?: string;
+    erro?: string;
+  } | null>(null);
   const [conexao, setConexao] = useState<{ estado?: string; serial?: string; quando?: string } | null>(null);
   const [pareando, setPareando] = useState<{ pendente?: boolean; estado?: string; segundos_restantes?: number; venceu?: boolean; motivo?: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1217,6 +1248,21 @@ export function MaquinaPage() {
                           <Volume2 size={15} /> Áudio do celular
                         </button>
                         <span className="aparelho-selo">conectado</span>
+                        <button
+                          className="button"
+                          disabled={espelhando}
+                          onClick={() => espelharTela('h265')}
+                          title="Janela preta? O encoder h264 da Samsung falha; h265 costuma resolver."
+                        >
+                          <Monitor size={15} /> Espelhar (h265)
+                        </button>
+                        <button
+                          className="button"
+                          onClick={() => rodarDiagnostico()}
+                          title="Travamento de tela, frame e calor: mede e diz a causa."
+                        >
+                          <Stethoscope size={15} /> Diagnóstico
+                        </button>
                       </>
                     ) : (
                       <button
@@ -1231,6 +1277,31 @@ export function MaquinaPage() {
                 );
               })}
             </ul>
+          )}
+
+          {!!diagnostico && (
+            <div className={diagnostico.erro ? 'maquina-alerta maquina-alerta-erro' : 'maquina-tunel'}>
+              {diagnostico.erro ? (
+                <p><AlertTriangle size={16} /> {diagnostico.erro}</p>
+              ) : (
+                <>
+                  <p><Stethoscope size={16} /> {diagnostico.veredito}</p>
+                  {!!diagnostico.temperatura && (
+                    <p className="maquina-tunel-dica">{diagnostico.temperatura}</p>
+                  )}
+                  {!!diagnostico.problemas?.length && (
+                    <ol className="maquina-tunel-passos">
+                      {diagnostico.problemas.map((problema) => (
+                        <li key={problema.id ?? problema.titulo}>
+                          <strong>{problema.titulo}</strong>
+                          {problema.detalhe ? ` — ${problema.detalhe}` : ''}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </>
+              )}
+            </div>
           )}
 
           {!!audioCelular && (

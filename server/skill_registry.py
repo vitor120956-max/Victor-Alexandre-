@@ -2449,6 +2449,18 @@ class CelularEspelharInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     gravar: bool = Field(default=False, title="Gravar a sessão", json_schema_extra={"description": "Salva um .mp4 da tela do celular na raiz de dados."})
     desligar_painel: bool = Field(default=False, title="Desligar o painel do celular", json_schema_extra={"description": "Apaga a tela do aparelho enquanto espelha. Cuidado: em Wi-Fi isso derruba a conexão (o adbd encerra a sessão) e a janela do scrcpy fecha junto. Só vale por cabo."})
+    codec: str = Field(
+        default="",
+        title="Codec de vídeo",
+        json_schema_extra={
+            "description": (
+                "Vazio usa o padrão do scrcpy (h264). Se a **janela abrir preta**, use "
+                "`h265`: no scrcpy, tela preta é encoder do aparelho gerando fluxo "
+                "corrompido, e a resposta oficial do mantenedor é trocar o codec "
+                "(issue #6469, com Samsung em Android 15/16)."
+            )
+        },
+    )
     autorizacao: str = Field(default="", max_length=200, title="Token de host")
 
 
@@ -5029,6 +5041,7 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
             return celular.espelhar(
                 gravar=data.gravar,
                 desligar_painel=data.desligar_painel,
+                codec=data.codec,
                 rodar=celular._rodar,  # noqa: SLF001
             )
         except celular.CelularError as exc:
@@ -6484,6 +6497,28 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
 
     def agencia_executar_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
         assert isinstance(data, AgenciaExecutarInput)
+        # 0.99.18 — o dono digitou **"rodar diagnostico"** e o maestro recusou:
+        # *"não tenho procedimento para esse pedido"*. O procedimento
+        # `consertar-erro` aceita a palavra "diagnostic", mas exige um erro
+        # colado junto — e "diagnóstico" sozinho, em português, quer dizer o
+        # diagnóstico do celular. Mandar para a skill certa é melhor que deixar
+        # o dono repetir a pergunta até acertar a palavra.
+        pedido = (data.pedido or "").strip().lower()
+        parece_diagnostico = pedido in {
+            "rodar diagnostico", "rodar diagnóstico", "diagnostico", "diagnóstico",
+            "diagnostico do celular", "diagnóstico do celular", "diagnostico do celular conectado",
+            "diagnóstico do celular conectado", "ver diagnostico", "ver diagnóstico",
+        } or ("diagnostic" in pedido and "celular" in pedido)
+        if parece_diagnostico:
+            from . import diagnostico_celular  # noqa: PLC0415 - import tardio
+
+            try:
+                return diagnostico_celular.diagnosticar()
+            except diagnostico_celular.DiagnosticoError as exc:
+                raise SkillError(
+                    f"{exc} Para o diagnóstico do celular, o `adb` precisa estar "
+                    "instalado e o aparelho autorizado (aba Máquina → “Preparar celular”)."
+                ) from exc
         try:
             return asyncio.run(
                 acoes_mod.executar_agente(
