@@ -1622,3 +1622,66 @@ def test_codec_h265_resolve_tela_preta():
         )
 
     assert "--video-codec h265" in resultado["comando"]
+
+
+# ------------- por que a IA não responde (0.99.19)
+
+def test_pergunta_livre_capturada_por_skill_nao_vira_resposta_da_ia():
+    """*"Por que a IA se recusa / não é coerente?"*
+
+    O chat tenta a skill **antes** do modelo (0.79.0). Com 372 skills, uma
+    pergunta de cultura geral casa com o vocabulário de alguma skill — e aí quem
+    responde não é a IA. É a incoerência que o dono viu.
+    """
+    from pathlib import Path
+
+    from server import agente_local
+    from server.skill_registry import build_registry
+
+    registry = build_registry(files_root=Path("."))
+    diagnostico = agente_local.por_que_a_ia_recusa(
+        "qual a capital da frança", entradas=agente_local.indexar(registry.list())
+    )
+
+    assert diagnostico["caminho"] in {"skill", "faltando"}, (
+        "a pergunta foi para o modelo; se fosse assim, a IA responderia e não "
+        "haveria incoerência a explicar"
+    )
+    assert "celular.acesso" in str(diagnostico.get("melhor"))
+
+
+def test_pergunta_sem_casamento_diz_que_o_problema_e_a_ia():
+    """Sem skill na frente, a culpa não é do casamento — e o texto tem de dizer isso."""
+    from pathlib import Path
+
+    from server import agente_local
+    from server.skill_registry import build_registry
+
+    registry = build_registry(files_root=Path("."))
+    diagnostico = agente_local.por_que_a_ia_recusa(
+        "como faço bolo de cenoura", entradas=agente_local.indexar(registry.list())
+    )
+
+    assert diagnostico["caminho"] == "modelo"
+    assert "modelo" in diagnostico["resumo"].lower()
+
+
+def test_skill_com_score_alto_mas_sem_termo_forte_vai_para_o_modelo():
+    """"me explica o que é o sol" dá 0,62 em `celular.sem-fio` — e não executa.
+
+    O score veio de coincidência de vocabulário, sem termo forte. Sem esse
+    detalhe, o diagnóstico diria "foi para a skill" e mandaria o dono pelo
+    caminho errado — foi assim que eu errei na primeira escrita.
+    """
+    from pathlib import Path
+
+    from server import agente_local
+    from server.skill_registry import build_registry
+
+    registry = build_registry(files_root=Path("."))
+    diagnostico = agente_local.por_que_a_ia_recusa(
+        "me explica o que é o sol", entradas=agente_local.indexar(registry.list())
+    )
+
+    assert diagnostico["caminho"] == "modelo"
+    assert "termo forte" in diagnostico["resumo"]

@@ -4975,6 +4975,131 @@ async def atender(
     return resultado
 
 
+def por_que_a_ia_recusa(
+    pergunta: str,
+    *,
+    entradas: Iterable[Entrada] | None = None,
+    estado_das_chaves: Callable[[], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Mostra **por que** uma pergunta livre não foi respondida pelo modelo.
+
+    0.99.19 — o dono: *"por que a IA do JARVIS se recusa a responder ou quando
+    eu pesquiso algo ele não é coerente?"*
+
+    A arquitetura do chat é: **primeiro a skill, depois o modelo** (0.79.0). Isso
+    protege contra o modelo inventar que executou algo — mas cria uma armadilha
+    medida nas 371 skills:
+
+    - `qual a capital da frança` casa com `celular.acesso` (score 0,44);
+    - `quem descobriu o brasil` casa com `celular.sem-fio` (0,44);
+    - `me explica o que é o sol` casa com `celular.sem-fio` (**0,62**).
+
+    Essas três ficam acima de `LIMIAR_SUGERIR` (0,25), e a terceira passa até de
+    `LIMIAR_EXECUTAR` (0,50) — mas com `fortes = 0`, não executa. Na faixa
+    `faltando` (0,25–0,50, `fortes > 0`, e 0,15 de vantagem) o agente responde
+    *"Encontrei a skill X, mas falta o campo Y"* — e **o modelo não é chamado**,
+    porque o front trata `faltando` com confiança ≥ 0,5 como resposta de skill.
+    É a "recusa" que o dono vê: uma pergunta de cultura geral recebe um pedido
+    de parâmetro de uma skill que não tem nada a ver.
+
+    Esta função não conserta a arquitetura: ela **mostra o caminho** que a
+    pergunta percorreu e o que fazer (reformular com "pesquise na web sobre…",
+    que é o caminho que funciona). Diagnóstico honesto é melhor que conselho
+    genérico.
+    """
+    texto = normalizar(pergunta or "")
+    saida: dict[str, Any] = {"ok": True, "pergunta": (pergunta or "").strip()}
+    if not texto:
+        saida["resumo"] = "Escreva a pergunta para eu mostrar o caminho que ela percorre."
+        return saida
+
+    if entradas is None:
+        saida["resumo"] = "Sem a lista de skills não dá para medir o casamento."
+        return saida
+
+    ranking = pesquisar(texto, entradas, LIMITE_CANDIDATOS)
+    caminho: str
+    achados: list[str] = []
+    if not ranking:
+        caminho = "modelo"
+        achados.append(
+            "Nenhuma skill casou com a pergunta — então ela vai direto para o modelo. "
+            "Se a resposta veio ruim ou vazia, o problema é a **IA**, não o casamento."
+        )
+    else:
+        top = ranking[0]
+        score = float(top["score"])
+        fortes = int(top["fortes"])
+        saida["melhor"] = {
+            "skill": top["entrada"].skill_id,
+            "nome": top["entrada"].nome,
+            "score": round(score, 3),
+            "fortes": fortes,
+        }
+        if score < LIMIAR_SUGERIR or fortes == 0:
+            caminho = "modelo"
+            motivo = (
+                f"score {score:.2f}, abaixo do mínimo de {LIMIAR_SUGERIR}"
+                if score < LIMIAR_SUGERIR
+                # 0.99.19 — "me explica o que é o sol" dá 0,62 em `celular.sem-fio`
+                # mas com **zero** termos fortes: a palavra casou por acaso no
+                # vocabulário da skill. Sem termo forte nenhum skill age, e a
+                # pergunta segue para o modelo — que é o certo.
+                else "nenhum termo forte de verdade, só coincidência de vocabulário"
+            )
+            achados.append(
+                f"A skill mais parecida é `{top['entrada'].skill_id}` (score {score:.2f}) — "
+                f"{motivo}. Então a pergunta vai para o modelo."
+            )
+        elif score >= LIMIAR_EXECUTAR:
+            caminho = "skill"
+            achados.append(
+                f"**A pergunta foi capturada por uma skill**: `{top['entrada'].skill_id}` "
+                f"(score {score:.2f}). Se isso não tem nada a ver com o que você perguntou, "
+                "é aí que a resposta fica incoerente: quem respondeu não foi a IA."
+            )
+        else:
+            caminho = "faltando"
+            achados.append(
+                f"**A pergunta caiu na faixa do meio**: `{top['entrada'].skill_id}` "
+                f"(score {score:.2f}). Aqui o agente pede um campo em vez de responder — "
+                "e, com confiança ≥ 0,50, o modelo **não é chamado**. É a recusa que você vê."
+            )
+
+    # O outro lado da recusa: a chave.
+    if estado_das_chaves is not None:
+        try:
+            saude = estado_das_chaves()
+        except Exception:  # noqa: BLE001
+            saude = {}
+        situacao = str(saude.get("situacao") or "")
+        if situacao in {"esgotada", "recusada", "sem-chave"}:
+            achados.append(
+                f"Além disso, as chaves da IA estão em **{situacao}** — "
+                + (saude.get("resumo") or "o modelo não consegue responder agora.")
+            )
+        elif saude.get("aviso"):
+            achados.append(str(saude["aviso"]))
+        if saude.get("resumo"):
+            saida["chaves"] = saude["resumo"]
+
+    saida["caminho"] = caminho
+    saida["achados"] = achados
+    if caminho in {"skill", "faltando"}:
+        saida["o_que_fazer"] = (
+            "Reformule como pergunta de conhecimento: comece com **“pesquise na web sobre…”** "
+            "ou **“o que você sabe sobre…”**. Esse caminho não passa pelo casamento de skill "
+            "e chega ao modelo."
+        )
+    else:
+        saida["o_que_fazer"] = (
+            "O casamento de skill não é o problema. Confira o estado da chave: se estiver "
+            "no limite, o aviso aparece no topo da tela."
+        )
+    saida["resumo"] = " ".join(achados)
+    return saida
+
+
 def ensinar_por_nome(pedido: str, alvo: str, raiz: Path, registry: Any, origem: str = "correcao") -> dict[str, Any]:
     """Aceita id, nome exato ou pedaço do nome e grava o apelido."""
     alvo = (alvo or "").strip()

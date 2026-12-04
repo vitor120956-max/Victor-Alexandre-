@@ -33,6 +33,7 @@ from . import casa as casa_mod
 from . import sistema as sistema_mod
 from . import acoes as acoes_mod
 from . import agenda as agenda_local
+from . import agente_local as agente_local_mod
 from . import conversa as conversa_mod
 from . import maestro
 from . import estudo as estudo_local
@@ -2993,6 +2994,16 @@ class AgenciaExecutarInput(BaseModel):
     pedido: str = Field(title="O que o agente deve fazer", min_length=3, max_length=400)
     autorizar: bool = Field(default=False, title="Autorizar os passos com efeito")
     limite_passos: int = Field(default=6, ge=1, le=10, alias="limitePassos", title="Teto de passos")
+
+
+class IaPorqueInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pergunta: str = Field(
+        title="A pergunta que não foi respondida",
+        min_length=2,
+        max_length=400,
+        json_schema_extra={"description": "Cole a frase que você digitou no chat."},
+    )
 
 
 class EstudioTokensInput(BaseModel):
@@ -6533,6 +6544,20 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         except maestro.MaestroError as exc:
             raise SkillError(str(exc)) from exc
 
+    def ia_porque_handler(data: BaseModel, _dry_run: bool) -> dict[str, Any]:
+        """0.99.19 — "por que a IA se recusa / não é coerente?".
+
+        Mostra o caminho que a pergunta percorreu: se foi capturada por uma skill,
+        se caiu na faixa do meio (onde o modelo **não** é chamado) ou se chegou ao
+        modelo — e, nesse caso, se a chave está no limite.
+        """
+        assert isinstance(data, IaPorqueInput)
+        return agente_local_mod.por_que_a_ia_recusa(
+            data.pergunta,
+            entradas=agente_local_mod.indexar(registry.list()),
+            estado_das_chaves=(ai_provider.status if ai_provider is not None else None),
+        )
+
     def acoes_estado_handler(_data: BaseModel, _dry_run: bool) -> dict[str, Any]:
         return {**acoes_mod.estado(), "conversoes": acoes_mod.conversoes_possiveis()}
 
@@ -6977,6 +7002,29 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
             celular_varredura_handler,
             timeout_seconds=300,
             keywords=("o que tem no celular", "o que tem dentro do celular", "tudo do celular", "varredura do celular", "passar o jarvis no celular"),
+        ),
+        SkillDefinition(
+            "ia.porque",
+            "Por que a IA não respondeu",
+            "Explica **o caminho que a sua pergunta percorreu** antes de virar resposta — o "
+            "diagnóstico de \"a IA se recusa\" e \"a resposta não é coerente\". O chat tenta a "
+            "skill **antes** do modelo (0.79.0, para o modelo não inventar que executou algo), "
+            "e isso cria três destinos: (1) a pergunta **casa com uma skill** e quem responde é "
+            "a skill, não a IA; (2) cai na **faixa do meio** (score entre 0,25 e 0,50), onde o "
+            "agente pede um campo em vez de responder e o modelo não é chamado — é a recusa que "
+            "parece sem motivo; (3) não casa com nada e vai para o modelo, onde a resposta pode "
+            "falhar por chave no limite. Mostra o score medido, a skill que capturou a pergunta "
+            "e o que digitar para chegar ao modelo (\"pesquise na web sobre…\"). Não conserta a "
+            "arquitetura: mede e mostra a saída honesta.",
+            "Sistema",
+            IaPorqueInput,
+            ia_porque_handler,
+            timeout_seconds=30,
+            keywords=(
+                "por que a ia", "porque a ia", "ia nao responde", "ia não responde",
+                "ia se recusa", "recusa a responder", "resposta incoerente", "nao e coerente",
+                "não é coerente", "ia ruim", "ia errada", "porque nao responde",
+            ),
         ),
         SkillDefinition(
             "celular.diagnostico",

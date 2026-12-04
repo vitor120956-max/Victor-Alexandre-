@@ -4846,3 +4846,41 @@ Agora o pedido é reconhecido e encaminhado. E o diagnóstico **ganhou botão** 
 Celular: ele só existia como skill, e o dono procurou na tela.
 
 Suíte: **4667 passed** (6 falhas de ambiente).
+
+---
+
+## 0.99.19 — "por que a IA se recusa e não é coerente?"
+
+### A arquitetura, que explica as duas queixas de uma vez
+
+Desde a 0.79.0 o chat faz **skill primeiro, modelo depois**. O motivo é bom: o modelo não pode
+inventar que executou algo. Mas isso cria uma armadilha que cresce com o número de skills.
+
+Medido com as **372** skills reais:
+
+| Pergunta | Skill mais parecida | Score | Fortes |
+|---|---|---|---|
+| `qual a capital da frança` | `celular.acesso` | 0,33 | 1 |
+| `quem descobriu o brasil` | `celular.sem-fio` | 0,44 | 1 |
+| `me explica o que é o sol` | `celular.sem-fio` | 0,62 | **0** |
+
+### Os três destinos
+
+- **`score ≥ 0,50` e ≥ 1 termo forte** → executa a skill. Quem responde **não é a IA**.
+- **`0,25 ≤ score < 0,50`**, com 0,15 de vantagem sobre a segunda → o agente responde
+  *"Encontrei a skill X, mas falta o campo Y"*. E o front trata `faltando` com confiança
+  ≥ 0,5 como resposta de skill: **o modelo nunca é chamado.** É a recusa sem motivo aparente.
+- **sem casamento, ou `fortes == 0`** → vai para o modelo, que pode falhar por chave no limite.
+
+### A skill `ia.porque`
+
+Ela **não conserta a arquitetura** — mede o caminho e mostra a saída: reformular com
+*"pesquise na web sobre…"* contorna o casamento e chega ao modelo.
+
+### O erro que eu cometi no meio
+
+Minha primeira versão dizia *"o problema foi o casamento"* para `me explica o que é o sol`
+(score 0,62). Errado: sem termo forte nenhum skill age, e a pergunta segue para o modelo. Eu
+tinha lido o score e ignorado o `fortes`. Um dos testes novos guarda exatamente isso.
+
+Suíte: **4670 passed** (6 falhas de ambiente). Skills: 372.

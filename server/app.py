@@ -241,7 +241,7 @@ def _estacao_lifespan(runtime: EstacaoRuntime):
         thread.start()
         _avisar_versao_nova(parar)
 
-        # 0.99.18 — o JARVIS que procura o dono.
+        # 0.99.19 — o JARVIS que procura o dono.
         #
         # Até aqui, "aviso" era um `setInterval` no navegador: aba fechada, nada
         # acontece. Este laço vive no **servidor**, então o aviso das 7h sai com
@@ -260,7 +260,7 @@ def _estacao_lifespan(runtime: EstacaoRuntime):
         vigia_thread = threading.Thread(target=laco_do_vigia, daemon=True, name="jarvis-vigia")
         vigia_thread.start()
 
-        # 0.99.18 — a conexão que cai quando a tela apaga.
+        # 0.99.19 — a conexão que cai quando a tela apaga.
         #
         # O dono conectou e, ao apagar a tela, a conexão caiu. Não é defeito
         # nosso: o `adbd` do Android encerra a sessão sem fio por economia. Mas
@@ -506,7 +506,7 @@ def create_app(
     def celular_conexao_estado() -> dict[str, Any]:
         """Como está a conexão sem fio — e se ela caiu por causa da tela apagada.
 
-        0.99.18 — o dono apagou a tela (para parar o toque fantasma do próprio
+        0.99.19 — o dono apagou a tela (para parar o toque fantasma do próprio
         aparelho) e a conexão caiu junto. O laço do servidor religa sozinho a
         cada 30 s; esta rota só conta o que ele viu por último.
         """
@@ -518,7 +518,7 @@ def create_app(
     def celular_pareamento_estado() -> dict[str, Any]:
         """Como está o pareamento do QR — a tela pergunta e mostra.
 
-        0.99.18 — sem isto, a tela gerava o QR e ficava esperando o dono dizer
+        0.99.19 — sem isto, a tela gerava o QR e ficava esperando o dono dizer
         "pareou", enquanto o celular ficava em "Pareando dispositivo…". Agora o
         próprio servidor procura e esta rota conta o andamento.
         """
