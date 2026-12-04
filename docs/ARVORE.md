@@ -4753,3 +4753,52 @@ caminho alternativo (gravar com `getUserMedia` e transcrever no servidor) existe
 entrada de áudio estar certa** — que é exatamente o que a skill mede.
 
 Suíte: **4656 passed** (6 falhas de ambiente). Skill count 371.
+
+---
+
+## 0.99.17 — "jogando, do nada a tela dá umas paradas por alguns segundos"
+
+Pergunta feita **antes** de atualizar: *o JARVIS consegue arrumar o travamento de frame?*
+
+### O que já existia (e eu tinha esquecido)
+
+`celular.diagnostico` já lê `gfxinfo` — quadros travados por app, com corte em 10% e 25% — e já
+lia temperatura do `/sys/class/thermal`. Ou seja: a maior parte disso estava pronta desde a 0.92.4.
+
+### O que faltava para o caso dele
+
+| O sintoma | O que mede | Por que |
+|---|---|---|
+| Lentidão **contínua** no rolar | `gfxinfo` (jank) | já existia |
+| Parada **repentina e temporária** | `dumpsys display` (taxa) | taxa caindo 120→60→30 Hz |
+| "uns segundos e volta" com aparelho quente | `dumpsys thermalservice` | throttling explícito |
+
+A diferença importa: jank é quadro que passou de 16 ms — dá sensação de lentidão. A parada de
+alguns segundos que **volta sozinha** tem outra assinatura: o Sistema mudou a taxa de
+atualização ou se limitou por calor. São medidas diferentes porque são defeitos diferentes.
+
+### A causa que faltava na matriz
+
+`CAUSAS` já tinha calor, app travado (ANR), memória e armazenamento. Faltava **`jogo-pesado`**:
+o jogo pedindo mais do que a CPU/GPU entregam. Com os sintomas relatados, a fila subia app
+travado na frente e mandava o dono limpar cache de um jogo que não tem defeito nenhum.
+
+Agora, com `tela-prende` + `frame-lento` + `esquenta`, a fila abre em **"o jogo exige mais do
+que o aparelho entrega"** — e o teste de cada causa é honesto: *"baixe a qualidade gráfica um
+nível e jogue o mesmo trecho; se a parada sumir, era carga"*.
+
+### O limite, dito na cara
+
+Isto **mede**, não conserta. Nenhuma skill faz um A34 renderizar como um topo de linha, e
+desligar o throttling exige root — e não é recomendado. O que o JARVIS faz é dizer se a parada
+vem do calor, da taxa de atualização ou do próprio jogo, para o dono parar de trocar app por
+app à toa.
+
+### Testes que pegaram o que eu esqueci
+
+- `test_plano_acao.py` recusou os dois ids novos até entrarem em `IDS_DO_SCANNER` — o mesmo
+  tipo de guarda que eu elogiei na 0.99.15, funcionando contra mim.
+- `test_varredura.py` recusou as leituras novas sem saída de exemplo, e recusou o número fixo
+  "29 leituras" (agora 31).
+
+Suíte: **4663 passed** (6 falhas de ambiente).

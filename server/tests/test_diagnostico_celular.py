@@ -1367,3 +1367,95 @@ def test_sonda_de_rede_que_explode_nao_derruba_o_scanner(monkeypatch):
 
     monkeypatch.setattr(anatomia, "por_rede", explodir)
     assert dc.explicar_sumico_do_aparelho() == ""
+
+
+# --- 0.99.17: a parada de alguns segundos em jogo ---------------------------
+
+
+def _problemas_com(saidas_extra: dict[str, str]) -> list[dict]:
+    """Roda o relatório com as saídas do `adb` que interessam ao teste."""
+    from server import diagnostico_celular as D
+
+    return D.analisar({"saidas": saidas_extra, "falhas": []}).get("problemas", [])
+
+def test_taxa_de_tela_e_lida_do_dumpsys():
+    """A parada em jogo pode ser o sistema baixando a taxa de atualização."""
+    from server import diagnostico_celular as D
+
+    lido = D.ler_taxa_de_atualizacao(
+        "mActiveModeId=1\nmDefaultModeId=2\n  supported modes: 120.0 fps, 60.0 fps\n"
+    )
+
+    assert lido["modo_ativo"] == "1"
+    assert lido["modo_padrao"] == "2"
+    assert lido["taxa_maxima"] == 120
+
+
+def test_throttling_por_calor_e_lido():
+    from server import diagnostico_celular as D
+
+    assert D.ler_termal_service("THROTTLING_SEVERE")["nivel"] == "severo"
+    assert D.ler_termal_service("THROTTLING_LIGHT")["nivel"] == "leve"
+    assert D.ler_termal_service("")["nivel"] == ""
+
+
+def test_diagnostico_acusa_taxa_reduzida_quando_o_modo_muda():
+    """*"Jogando, do nada a tela dá umas paradas por alguns segundos."*
+
+    Não é o app: o Android troca a taxa de atualização sozinho (economia ou
+    calor). O achado existe para o dono parar de culpar o jogo.
+    """
+    from server import diagnostico_celular as D
+
+    problemas = _problemas_com({"dumpsys display": "mActiveModeId=1\nmDefaultModeId=2"})
+    titulos = [p["id"] for p in problemas]
+
+    assert "taxa-de-tela-reduzida" in titulos
+
+
+def test_diagnostico_acusa_throttling_severo():
+    from server import diagnostico_celular as D
+
+    problemas = _problemas_com({"dumpsys thermalservice": "mStatus=2 THROTTLING_SEVERE"})
+
+    assert any(p["id"] == "throttling-por-calor" for p in problemas)
+
+
+def test_diagnostico_nao_acusa_calor_quando_o_aparelho_esta_calmo():
+    """Aparelho calmo não pode render um alarme de calor — seria mentira."""
+    from server import diagnostico_celular as D
+
+    problemas = _problemas_com({
+        "dumpsys display": "mActiveModeId=2\nmDefaultModeId=2",
+        "dumpsys thermalservice": "mStatus=0 THROTTLING_NONE",
+    })
+    titulos = [p["id"] for p in problemas]
+
+    assert "throttling-por-calor" not in titulos
+    assert "taxa-de-tela-reduzida" not in titulos
+
+
+def test_o_novo_comando_e_so_leitura():
+    """A auditoria do módulo roda na importação; aqui ela é conferida de novo."""
+    from server import diagnostico_celular as D
+
+    for comando in D.COMANDOS:
+        junto = " ".join(comando)
+        if "dumpsys" in junto:
+            assert "clear" not in junto and "set" not in junto, junto
+
+
+def test_o_jogo_sobe_na_fila_quando_o_dono_diz_que_e_jogando():
+    """*"To jogando, do nada a tela dá umas paradas por alguns segundos."*
+
+    Calor e app travado já estavam na matriz; o jogo não. Sem ele, a fila
+    culpava o app ou a memória e o dono ia limpar cache de um jogo que só está
+    pedindo mais do que o aparelho entrega.
+    """
+    from server import diagnostico_celular as D
+
+    relatorio = D.analisar({"saidas": {}, "falhas": []})
+    fila = D.cruzar(relatorio, ["tela-prende", "frame-lento", "esquenta"])["fila"]
+
+    assert fila[0]["id"] == "jogo-pesado", f"a fila começou em {fila[0]['titulo']}"
+    assert "mesmo trecho" in " ".join(fila[0]["teste"])

@@ -114,6 +114,14 @@ COMANDOS: tuple[tuple[str, ...], ...] = (
     ("shell", "dumpsys", "window", "displays"),
     ("shell", "logcat", "-b", "system", "-d", "-t", "400"),
     ("shell", "dumpsys", "gfxinfo"),
+    # 0.99.17 — "jogando, do nada a tela dá umas paradas por alguns segundos".
+    # `gfxinfo` só conta quadros travados desde o último reinício; ele não vê a
+    # **taxa de atualização** cair, que é o que o A34 faz quando esquenta ou
+    # quando o modo de economia entra no meio do jogo. O `display` publica isso.
+    ("shell", "dumpsys", "display"),
+    # Descarga e temperatura são a causa mais comum de "parada de alguns
+    # segundos": com o aparelho quente, o Android baixa a frequência da CPU/GPU.
+    ("shell", "dumpsys", "thermalservice"),
 )
 
 _PALAVRAS_PROIBIDAS = {
@@ -645,6 +653,65 @@ def ler_gfxinfo(texto: str) -> dict[str, Any]:
     return pior
 
 
+def ler_taxa_de_atualizacao(texto: str) -> dict[str, Any]:
+    """Taxa de atualização da tela, e se o sistema baixou a taxa.
+
+    0.99.17 — o sintoma do dono é *"jogando, do nada a tela dá umas paradas por
+    alguns segundos"*. Quadro travado (o `gfxinfo`) explica lentidão **contínua**;
+    a parada **repentina e temporária** tem outra assinatura: o sistema muda a
+    taxa de atualização no meio do uso — 120→60 Hz, ou 60→30 Hz quando entra em
+    economia de energia ou quando o aparelho esquenta.
+
+    `mActiveModeId`/`mDefaultModeId` dão o modo atual e o de fábrica; a diferença
+    é o que o próprio Android decidiu mudar.
+    """
+    dados: dict[str, Any] = {}
+    for linha in (texto or "").splitlines():
+        limpo = linha.strip()
+        for chave, nome in (
+            ("mActiveModeId", "modo_ativo"),
+            ("mDefaultModeId", "modo_padrao"),
+            ("mActiveColorMode", "cor_ativa"),
+            ("mUserPreferredModeId", "modo_preferido"),
+        ):
+            if limpo.startswith(f"{chave}=") or limpo.startswith(f"{chave}:"):
+                dados[nome] = limpo.split("=" if "=" in limpo else ":", 1)[1].strip()
+    # `mDisplayMode` (Android antigo) traz "1920x1080, 60.00 fps".
+    achado = re.search(r"mActiveModeId=\s*(\d+)", texto or "")
+    if achado and "modo_ativo" not in dados:
+        dados["modo_ativo"] = achado.group(1)
+    taxas = re.findall(r"(\d{2,3})\.0*\s*fps", texto or "")
+    if taxas:
+        # O maior valor anunciado é o teto do painel (o A34 é 120 Hz).
+        dados["taxa_maxima"] = max(int(t) for t in taxas)
+    return dados
+
+
+def ler_termal_service(texto: str) -> dict[str, Any]:
+    """O que o sistema fez por causa do calor: *throttling* explícito.
+
+    Se o Android já registrou `THROTTLING_SEVERE`/`LIGHT`, a "parada de alguns
+    segundos" deixa de ser mistério: o aparelho está se segurando para não
+    esquentar mais. Não é app, não é o JARVIS.
+    """
+    baixo = (texto or "").lower()
+    nivel = ""
+    for marca, rotulo in (
+        ("throttling_severe", "severo"),
+        ("throttling_moderate", "moderado"),
+        ("throttling_light", "leve"),
+        ("throttling_none", "nenhum"),
+    ):
+        if marca in baixo:
+            nivel = rotulo
+            break
+    status = re.findall(r"mStatus=(\d+)", texto or "")
+    return {
+        "nivel": nivel,
+        "status": status[0] if status else "",
+    }
+
+
 def _dias_desde(data_iso: str, agora: datetime) -> int | None:
     texto = (data_iso or "").strip()
     if not re.match(r"^\d{4}-\d{2}-\d{2}$", texto):
@@ -736,6 +803,14 @@ def analisar(
     anrs = ler_anr(saidas.get("logcat -b system -d -t 400", ""))
     gfx = ler_gfxinfo(saidas.get("dumpsys gfxinfo", ""))
     janela = ler_janela_em_foco(saidas.get("dumpsys window displays", ""))
+    # 0.99.17 — parada curta e temporária ("uns segundos") em jogo: taxa de
+    # atualização mudando no meio do uso e/ou throttling por calor.
+    taxa_tela = ler_taxa_de_atualizacao(
+        next((v for k, v in saidas.items() if k.startswith("dumpsys display")), "")
+    )
+    termal = ler_termal_service(
+        next((v for k, v in saidas.items() if k.startswith("dumpsys thermalservice")), "")
+    )
     entrada = ler_input_dumpsys(saidas.get("dumpsys input", ""))
     root = (saidas.get("which su", "") or "").strip()
     # 0.95.14 — “sem resposta” é o que um `which` **bem-sucedido** devolve quando o
@@ -1128,6 +1203,46 @@ def analisar(
             "O número é do período que o Android guardou desde o último reinício; não mede "
             "o que aconteceu antes disso.",
         ))
+    if (
+        taxa_tela.get("modo_ativo")
+        and taxa_tela.get("modo_padrao")
+        and taxa_tela["modo_ativo"] != taxa_tela["modo_padrao"]
+    ):
+        problemas.append(_problema(
+            "taxa-de-tela-reduzida",
+            "media",
+            "A tela está no modo reduzido, não no de fábrica",
+            f"Modo ativo {taxa_tela['modo_ativo']}, de fábrica {taxa_tela['modo_padrao']}."
+            + (f" O painel anuncia até {taxa_tela['taxa_maxima']} Hz." if taxa_tela.get("taxa_maxima") else ""),
+            "O Android troca a taxa de atualização sozinho para economizar bateria ou quando o "
+            "aparelho esquenta. Num jogo, a troca aparece como uma parada de alguns segundos — e "
+            "depois volta, o que faz parecer coisa de momento.",
+            [
+                "Ajustes → Bateria → Modo de energia: tire do modo de economia (ele reduz a taxa).",
+                "Desligue a limitação de taxa em Jogos → Game Booster → Otimização antes de jogar.",
+                "Se só acontece com o aparelho quente, o caminho é esfriar — a parada é o sistema "
+                "se protegendo, não um defeito.",
+            ],
+            "A leitura mostra o estado de agora; a troca pode ter acontecido durante o jogo.",
+        ))
+    if termal.get("nivel") in {"severo", "moderado"}:
+        problemas.append(_problema(
+            "throttling-por-calor",
+            "alta" if termal["nivel"] == "severo" else "media",
+            "O sistema já está se segurando por calor",
+            f"O Android registrou limitacao por temperatura: {termal['nivel']}.",
+            "Com o aparelho quente, o Android baixa a frequência da CPU e da GPU de propósito. "
+            "Em jogo isso vira parada de alguns segundos seguida de volta — exatamente o "
+            "\"do nada\" que não é do nada: é o sistema reagindo ao calor.",
+            [
+                "Tire a capa e deixe o aparelho longe do sol por 10 minutos antes de jogar.",
+                "Não deixe carregando enquanto joga: carregar e jogar ao mesmo tempo é a maior "
+                "fonte de calor.",
+                "Em Ajustes → Bateria → Uso por app, veja quem consumiu enquanto a tela estava apagada.",
+            ],
+            "A limitação protege o aparelho; desligá-la à força não existe sem root — e não é "
+            "recomendado.",
+        ))
     if sensores and max(s["c"] for s in sensores) >= 70:
         # Já existe o achado “aquecendo”; aqui a ligação com o sintoma, porque é
         # ela que explica “do nada”. Só entra quando o aparelho está quente.
@@ -1326,6 +1441,26 @@ CAUSAS: tuple[dict[str, Any], ...] = (
             "Veja Ajustes → Bateria → uso por app enquanto a tela está apagada.",
         ],
         "vira": "ajuste de uso (capa, sol, carga) ou assistência se esquenta parado.",
+    },
+    {
+        "id": "jogo-pesado",
+        "titulo": "O jogo exige mais do que o aparelho entrega",
+        "forca": 3,
+        "evidencias": {"tela-prende": 2, "frame-lento": 3, "esquenta": 2},
+        "porque": (
+            "A parada curta e a volta são a assinatura de carga: o jogo pede mais do que a CPU "
+            "e a GPU dão, o sistema reduz a taxa para não perder quadros, e em segundos se "
+            "recupera. É o padrão de \"do nada\" — não tem app travado nem toque envolvido. "
+            "Acontece no mesmo ponto do jogo de propósito: é onde a cena pesa."
+        ),
+        "teste": [
+            "Anote se a parada acontece sempre no mesmo trecho do jogo — se sim, é carga, e o "
+            "aparelho está no limite para esse jogo.",
+            "Baixe a qualidade gráfica do jogo um nível e jogue o mesmo trecho: se a parada "
+            "sumir, era carga.",
+            "Jogue 15 minutos sem capa, fora do carregador, e compare com carregando e de capa.",
+        ],
+        "vira": "ajuste gráfico no próprio jogo; não há conserto que faça um A34 renderizar como um topo de linha.",
     },
     {
         "id": "memoria",

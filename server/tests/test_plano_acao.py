@@ -42,6 +42,10 @@ IDS_DO_SCANNER = {
     "build-de-teste",
     "root",
     "toque-fantasma",
+    # 0.99.17 — "jogando, do nada a tela dá umas paradas por alguns segundos":
+    # taxa de atualização reduzida e throttling por calor.
+    "taxa-de-tela-reduzida",
+    "throttling-por-calor",
 }
 
 

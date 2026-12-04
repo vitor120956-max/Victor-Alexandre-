@@ -160,6 +160,10 @@ def saidas() -> dict[str, str]:
         "dumpsys window displays": "mCurrentFocus=Window{abc u0 com.whatsapp/com.whatsapp.Main}\n",
         "logcat -b system -d -t 400": "",
         "dumpsys gfxinfo": "",
+        # 0.99.17 — as duas leituras novas: taxa de atualização da tela e o que o
+        # sistema fez por calor. Ambas só leem.
+        "dumpsys display": "",
+        "dumpsys thermalservice": "",
         # --- o que a varredura lê
         "ls -la /": LS_RAIZ,
         "ls -la /storage/emulated/0": LS_SD,
@@ -301,7 +305,10 @@ def test_falha_parcial_nao_derruba_o_relatorio():
     relatorio = vd.montar(incompleto)
     assert "Permission denied" in " ".join(relatorio["limitacoes"])
     assert relatorio["secoes"], "o relatório saiu mesmo com uma leitura faltando"
-    assert "de 29 leituras" in relatorio["veredito"]
+    # O número acompanha a lista de `COMANDOS` — 0.99.17 acrescentou duas leituras
+    # (`display` e `thermalservice`). Cravar "29" fazia o teste reprovar por uma
+    # leitura nova, não por um defeito.
+    assert "de 31 leituras" in relatorio["veredito"]
 
 
 def test_varredura_desligada_explica_a_variavel(monkeypatch):
