@@ -18,6 +18,7 @@ import { EstudioPage } from './pages/EstudioPage';
 import { TastePage } from './pages/TastePage';
 import { EstudoPage } from './pages/EstudoPage';
 import { MaquinaPage } from './pages/MaquinaPage';
+import GestosPage from './pages/GestosPage';
 import { PanoramaPage } from './pages/PanoramaPage';
 import { DiagramPage } from './pages/DiagramPage';
 import { CuradoriaPage } from './pages/CuradoriaPage';
@@ -65,6 +66,7 @@ export default function App() {
         <Route path="direcao" element={<TastePage />} />
         <Route path="estudo" element={<EstudoPage />} />
         <Route path="maquina" element={<MaquinaPage />} />
+        <Route path="gestos" element={<GestosPage />} />
         <Route path="panorama" element={<PanoramaPage />} />
         <Route path="diagramas" element={<DiagramPage />} />
         <Route path="curadoria" element={<CuradoriaPage />} />

@@ -12,7 +12,7 @@ REM Celular ligado (0.95.14): sem isto, "descobre o celular na rede" respondia
 REM "esta desligado" e mandava o dono digitar `set` no prompt. O padrao e
 REM ligado; para desligar, JARVIS_HOST_CELULAR=0 no .env.
 if not exist ".env" if not defined JARVIS_HOST_CELULAR set JARVIS_HOST_CELULAR=1
-REM PC ligado (0.99.20): sem isto, pedir pelo celular "abre o bloco de notas" respondia
+REM PC ligado (0.99.21): sem isto, pedir pelo celular "abre o bloco de notas" respondia
 REM "a camada do PC esta desligada". O dono pediu confianca na rede de casa: quem
 REM alcanca a API na mesma rede pode abrir programa, com confirmacao em cada pedido.
 REM Para desligar, JARVIS_HOST_PC=0 no .env.
@@ -139,7 +139,7 @@ echo         O endereco para abrir no CELULAR aparece aqui embaixo (o IP do PC).
 echo.
 start "" /min powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "for($i=0;$i -lt 120;$i++){ try { $r=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8000/api/health' -TimeoutSec 2; if($r.StatusCode -eq 200){ Start-Process 'http://127.0.0.1:8000'; break } } catch {}; Start-Sleep -Milliseconds 500 }"
 
-REM 0.99.20 - escuta na rede: o dono usa o JARVIS pelo celular (o PC nao tem
+REM 0.99.21 - escuta na rede: o dono usa o JARVIS pelo celular (o PC nao tem
 REM microfone). Em 127.0.0.1 o telefone nao consegue abrir a pagina.
 ".venv\Scripts\python.exe" iniciar.py --host 0.0.0.0
 set CODIGO=%errorlevel%

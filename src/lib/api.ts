@@ -1015,6 +1015,22 @@ export async function removerFalhaAgente(falhaId: string): Promise<void> {
   await apiFetch<{ ok: boolean }>(`/api/agente/fila/${encodeURIComponent(falhaId)}`, { method: 'DELETE' });
 }
 
+/**
+ * Manda o gesto reconhecido para o servidor apertar a tecla.
+ *
+ * 0.99.21 — a câmera e o MediaPipe rodam no navegador; o `apiFetch` é privado
+ * deste arquivo, então a chamada nasce aqui em vez de na página.
+ */
+export async function enviarGesto(
+  gesto: string,
+  confianca: number,
+): Promise<{ ok: boolean; result?: { executou?: boolean; acao?: string; motivo?: string } }> {
+  return apiFetch('/api/gestos', {
+    method: 'POST',
+    body: JSON.stringify({ gesto, confianca }),
+  });
+}
+
 export async function requestAIChat(input: {
   message: string;
   history: Array<{ role: 'user' | 'jarvis'; content: string }>;

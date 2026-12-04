@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import atualizacao as atualizacao_local
 from . import interface_web
+from . import gestos as gestos_mod
 from . import modelos as modelos_mod
 from . import provedores as provedores_mod
 from . import conectores as conectores_mod
@@ -241,7 +242,7 @@ def _estacao_lifespan(runtime: EstacaoRuntime):
         thread.start()
         _avisar_versao_nova(parar)
 
-        # 0.99.20 — o JARVIS que procura o dono.
+        # 0.99.21 — o JARVIS que procura o dono.
         #
         # Até aqui, "aviso" era um `setInterval` no navegador: aba fechada, nada
         # acontece. Este laço vive no **servidor**, então o aviso das 7h sai com
@@ -260,7 +261,7 @@ def _estacao_lifespan(runtime: EstacaoRuntime):
         vigia_thread = threading.Thread(target=laco_do_vigia, daemon=True, name="jarvis-vigia")
         vigia_thread.start()
 
-        # 0.99.20 — a conexão que cai quando a tela apaga.
+        # 0.99.21 — a conexão que cai quando a tela apaga.
         #
         # O dono conectou e, ao apagar a tela, a conexão caiu. Não é defeito
         # nosso: o `adbd` do Android encerra a sessão sem fio por economia. Mas
@@ -506,7 +507,7 @@ def create_app(
     def celular_conexao_estado() -> dict[str, Any]:
         """Como está a conexão sem fio — e se ela caiu por causa da tela apagada.
 
-        0.99.20 — o dono apagou a tela (para parar o toque fantasma do próprio
+        0.99.21 — o dono apagou a tela (para parar o toque fantasma do próprio
         aparelho) e a conexão caiu junto. O laço do servidor religa sozinho a
         cada 30 s; esta rota só conta o que ele viu por último.
         """
@@ -518,7 +519,7 @@ def create_app(
     def celular_pareamento_estado() -> dict[str, Any]:
         """Como está o pareamento do QR — a tela pergunta e mostra.
 
-        0.99.20 — sem isto, a tela gerava o QR e ficava esperando o dono dizer
+        0.99.21 — sem isto, a tela gerava o QR e ficava esperando o dono dizer
         "pareou", enquanto o celular ficava em "Pareando dispositivo…". Agora o
         próprio servidor procura e esta rota conta o andamento.
         """
@@ -1617,6 +1618,33 @@ def create_app(
         if hasattr(provider, "recarregar"):
             provider.recarregar()  # type: ignore[attr-defined]
         return {"ok": True, "result": resultado, "status": provider.status(), "estado": modelos_mod.estado()}
+
+    @application.post("/api/gestos")
+    def gestos_rota(payload: dict[str, Any]) -> Any:
+        """Recebe o gesto **já reconhecido** pelo navegador e aperta a tecla.
+
+        0.99.21 — o dono pediu câmera + gestos. A câmera fica no navegador porque
+        uma página não pode apertar tecla no Windows; quem aperta é este servidor.
+        A decisão de executar (confiança, intervalo, ligado) é do módulo `gestos`,
+        que é testado sem câmera e sem Windows.
+        """
+        try:
+            resultado = gestos_mod.interpretar(
+                str(payload.get("gesto") or ""),
+                float(payload.get("confianca") or 0.0),
+                executar=gestos_mod.tecla_no_windows,
+            )
+        except gestos_mod.GestosError as exc:
+            return JSONResponse(
+                status_code=400,
+                content={"ok": False, "error": {"code": "GESTO_RECUSADO", "message": str(exc)}},
+            )
+        except (TypeError, ValueError) as exc:
+            return JSONResponse(
+                status_code=400,
+                content={"ok": False, "error": {"code": "GESTO_INVALIDO", "message": str(exc)}},
+            )
+        return {"ok": True, "result": resultado}
 
     @application.post("/api/ai/chat")
     async def ai_chat(payload: AIRequest) -> dict[str, Any]:

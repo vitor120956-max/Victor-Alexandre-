@@ -1066,3 +1066,72 @@
   font-size: 0.86em;
   line-height: 1.6;
 }
+
+/* --- gestos da mão (0.99.21) ---------------------------------------------- */
+
+.gestos-palco {
+  position: relative;
+  width: min(640px, 100%);
+  aspect-ratio: 4 / 3;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #0b0f0e;
+  border: 1px solid rgba(139, 211, 165, 0.25);
+}
+
+.gestos-video,
+.gestos-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1); /* espelho: mexer a mão à direita move à direita na tela */
+}
+
+.gestos-canvas {
+  pointer-events: none;
+}
+
+.gestos-vazio {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #8ba39a;
+  text-align: center;
+  padding: 24px;
+}
+
+.gestos-painel {
+  display: flex;
+  gap: 24px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+.gestos-painel > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gestos-rotulo {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #8ba39a;
+}
+
+.gestos-dica {
+  font-size: 0.85rem;
+  color: #8ba39a;
+}
+
+.gestos-ajuda {
+  margin-top: 20px;
+  max-width: 640px;
+}

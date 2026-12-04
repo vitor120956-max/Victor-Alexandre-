@@ -34,6 +34,7 @@ from . import sistema as sistema_mod
 from . import acoes as acoes_mod
 from . import agenda as agenda_local
 from . import agente_local as agente_local_mod
+from . import gestos as gestos_mod
 from . import conversa as conversa_mod
 from . import maestro
 from . import estudo as estudo_local
@@ -3006,6 +3007,23 @@ class AgenciaExecutarInput(BaseModel):
     pedido: str = Field(title="O que o agente deve fazer", min_length=3, max_length=400)
     autorizar: bool = Field(default=False, title="Autorizar os passos com efeito")
     limite_passos: int = Field(default=6, ge=1, le=10, alias="limitePassos", title="Teto de passos")
+
+
+class GestosInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    acao: str = Field(
+        default="estado",
+        title="O que fazer",
+        json_schema_extra={
+            "description": (
+                "`estado` (retrato e se está ligado), `ligar`, `desligar`, "
+                "`configurar` (com `gesto` e `que_acao`). Ligar exige pedido explícito: "
+                "a câmera não abre sozinha."
+            )
+        },
+    )
+    gesto: str = Field(default="", max_length=40, title="Gesto")
+    que_acao: str = Field(default="", max_length=40, title="Ação do gesto", alias="queAcao")
 
 
 class IaPorqueInput(BaseModel):
@@ -6557,6 +6575,38 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         except maestro.MaestroError as exc:
             raise SkillError(str(exc)) from exc
 
+    def gestos_handler(data: BaseModel, _dry_run: bool) -> dict[str, Any]:
+        """0.99.21 — gestos de mão controlam teclas, com trava de segurança.
+
+        O dono pediu câmera + gestos. O dono **também** escolheu a opção com
+        trava, e o motivo está no histórico dele: toque fantasma. Um gesto que
+        dispara sozinho é a mesma família de defeito.
+        """
+        assert isinstance(data, GestosInput)
+        acao = (data.acao or "estado").strip().lower()
+        try:
+            if acao == "preparar":
+                modelo = gestos_mod.preparar_modelo(baixar=not _dry_run)
+                return {**modelo, "resumo": modelo.get("resumo", "")}
+            if acao in {"ligar", "desligar"}:
+                retrato = gestos_mod.ligar(ligado=acao == "ligar")
+                retrato["resumo"] = (
+                    "Gestos ligados. A câmera fica aberta até você desligar — e desliga "
+                    f"sozinha depois de {int(gestos_mod.SEGUNDOS_SEM_GESTO)} s sem gesto."
+                    if acao == "ligar"
+                    else "Gestos desligados. A câmera é liberada agora e nada mais é lido."
+                )
+                return retrato
+            if acao == "configurar":
+                retrato = gestos_mod.configurar(gesto=data.gesto, que_acao=data.que_acao)
+                retrato["resumo"] = f"Gesto ajustado: “{data.gesto}” → {data.que_acao or 'desligado'}."
+                return retrato
+            retrato = gestos_mod.estado()
+            retrato["resumo"] = str(retrato.get("aviso") or "")
+            return retrato
+        except gestos_mod.GestosError as exc:
+            raise SkillError(str(exc)) from exc
+
     def ia_porque_handler(data: BaseModel, _dry_run: bool) -> dict[str, Any]:
         """0.99.19 — "por que a IA se recusa / não é coerente?".
 
@@ -7015,6 +7065,33 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
             celular_varredura_handler,
             timeout_seconds=300,
             keywords=("o que tem no celular", "o que tem dentro do celular", "tudo do celular", "varredura do celular", "passar o jarvis no celular"),
+        ),
+        SkillDefinition(
+            "gestos.mao",
+            "Controlar o PC com gestos da mão",
+            "Liga e desliga o controle por gestos e mostra a situação. A **câmera é lida pelo "
+            "navegador** (MediaPipe HandLandmarker, no próprio aparelho — o vídeo não sobe para "
+            "lugar nenhum); o navegador manda o gesto já reconhecido e o servidor aperta a "
+            "tecla no Windows. Gestos: palma aberta = tocar/pausar; dois dedos em pé = próxima "
+            "faixa; mão aberta ou dois dedos subindo/descendo = rolar e volume; joinha = "
+            "curtir (DESLIGADO por padrão: curte para outra pessoa quando erra). "
+            "**Trava de segurança** porque o aparelho do dono tem toque fantasma: não liga "
+            "sozinho, exige pedido explícito, ignora gesto com confiança abaixo de 72%, "
+            "respeita 0,4 s entre repetições e desliga sozinho depois de 2 min sem gesto. "
+            "A câmera do navegador exige `https://` ou `localhost` — pelo túnel funciona, por "
+            "`http://192.168.x.x` não (mesmo motivo do microfone).",
+            "Máquina",
+            GestosInput,
+            gestos_handler,
+            side_effects=True,
+            dry_run_supported=True,
+            requires_confirmation=True,
+            timeout_seconds=30,
+            keywords=(
+                "gesto", "gestos", "com a mao", "com a mão", "movimento da mao",
+                "movimento da mão", "camera", "câmera", "webcam", "controlar com a mao",
+                "controlar com a mão", "levantar a mao", "levantar a mão",
+            ),
         ),
         SkillDefinition(
             "ia.porque",

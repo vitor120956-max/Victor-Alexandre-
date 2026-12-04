@@ -4921,3 +4921,57 @@ caso do dono — ver a tela sem perder o som do celular — `--no-audio` é o me
 e suportado em qualquer versão.
 
 Suíte: **4674 passed** (6 falhas de ambiente).
+
+---
+
+## 0.99.21 — gestos da mão controlam o PC (com trava)
+
+Pedido: *"quero que o JARVIS tenha acesso à câmera para ver o movimento que eu fizer com a mão,
+aí ele arrasta a tela para cima ou para baixo, curte um vídeo, abre ou fecha com algum
+movimento."*
+
+### A divisão que o navegador **obriga**
+
+Uma página não pode apertar tecla no Windows. Então:
+
+```
+câmera → MediaPipe HandLandmarker (no aparelho) → nome do gesto → servidor → keybd_event
+```
+
+O vídeo **não sobe** para lugar nenhum: só o nome do gesto e a confiança. Isso não é
+economia de banda, é privacidade — a câmera fica no aparelho do dono.
+
+### A trava (escolha explícita do dono)
+
+O A34 dele tem **toque fantasma**. Um sistema que reage a gesto é, na prática, mais uma
+fonte de movimento involuntário. Então:
+
+- **não liga sozinho** — `ligar()` explícito, e o servidor recusa sem ele;
+- **confiança mínima 72%** — gesto duvidoso não vira tecla;
+- **0,4 s entre repetições** — sem isso, mão parada dispara dezenas de teclas;
+- **desliga em 2 min sem gesto** — câmera esquecida é privacidade e bateria;
+- **ação em lista fechada** — o nome vem do navegador, não pode ser texto livre.
+
+### Curtir está desligado
+
+Errar "curtir" **publica para outra pessoa**. Fica fora do padrão e exige pedido explícito.
+Ninguém deveria descobrir isso depois.
+
+### Dois defeitos que os testes acharam
+
+1. **Polegar dobrado era lido como esticado** — o punho fechado virava "joinha". Corrigido
+   exigindo que o polegar esteja longe do indicador e do pulso.
+2. **A forma parada vencia o movimento.** A checagem de "palma aberta" vinha antes da de
+   velocidade, então a mesma mão que sobe era sempre "palma" e **"mão subindo" nunca
+   aconteceria** — a ideia inteira do dono não funcionaria. Movimento agora vem primeiro.
+
+O segundo só apareceu porque o teste comparava dois quadros. Nenhuma revisão de leitura teria
+pegado.
+
+### O modelo não vai no Git
+
+`hand_landmarker.task` tem ~7 MB e é binário. O download é feito **no PC do dono**
+(`gestos.preparar_modelo`), com recusa explícita quando o arquivo baixado é pequeno demais —
+rede que devolve página de erro não pode virar "modelo pronto".
+
+Suíte: **4689 passed** (6 falhas de ambiente). Front: 259 testes.
