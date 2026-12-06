@@ -1,5 +1,6 @@
 import { ArrowRight, Calculator, CheckSquare2, Clock3, Code2, FileText, Gauge, Globe2, Mic2, Shuffle, Sparkles } from 'lucide-react';
 import { ChatPanel } from '../components/ChatPanel';
+import { IABadge } from '../components/IABadge';
 import { useApp } from '../context/AppContext';
 
 const examples = [
@@ -21,6 +22,9 @@ export function ChatPage() {
         <div><span className="eyebrow">CANAL DIRETO</span><h1>Conversa com o JARVIS<span>.</span></h1><p>Texto, voz e comandos locais no mesmo fluxo.</p></div>
         <span className="local-badge"><i /> {backendOnline && aiStatus.configured && preferences.aiEnabled ? 'IA EXTERNA + SKILLS' : 'SKILLS LOCAIS + PYTHON'}</span>
       </header>
+      {/* 0.99.24 — o dono perguntou se estava usando chave e não tinha certeza.
+          A resposta não pode depender de ele digitar "testar ia". */}
+      {backendOnline && <IABadge status={aiStatus} habilitada={preferences.aiEnabled} />}
       <div className="chat-page-layout">
         <ChatPanel full />
         <aside className="chat-aside">

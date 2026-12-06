@@ -500,14 +500,20 @@ def test_acha_scrcpy_em_pasta_com_versao_no_nome(raiz):
     assert C.ferramentas()["scrcpy"] != ""
 
 
-def test_achar_prefere_o_caminho_canonico(raiz):
+def test_achar_prefere_a_pasta_com_versao_a_canonica(raiz):
+    """0.99.24 — inverteu de propósito: a versão decide, não o nome da pasta.
+
+    Antes esta mesma situação devolvia `scrcpy/` só por ser o caminho canônico.
+    Com o dono no Android 16 isso significava rodar a 3.3.1 para sempre, mesmo
+    depois de a 5.0.1 estar no disco.
+    """
     canonica = raiz / "ferramentas" / "scrcpy"
     canonica.mkdir(parents=True)
     (canonica / "scrcpy.exe").write_bytes(b"x")
     versao = raiz / "ferramentas" / "scrcpy-win64-v9"
     versao.mkdir()
     (versao / "scrcpy.exe").write_bytes(b"x")
-    assert C._achar(C.SCRCPY_NOMES).parent.name == "scrcpy"
+    assert C._achar(C.SCRCPY_NOMES).parent.name == "scrcpy-win64-v9"
 
 
 def test_normalizar_renomeia_a_pasta_para_o_nome_canonico(raiz):
@@ -2726,3 +2732,70 @@ def test_achar_escolhe_a_versao_mais_nova_do_scrcpy(monkeypatch, tmp_path):
 
     achado = celular._achar(("scrcpy.exe",))
     assert "v5.0.1" in str(achado), achado
+
+
+def test_pasta_plana_do_scrcpy_e_substituida_pela_versao_nova(monkeypatch, tmp_path):
+    """O layout real do dono, lido da tela: `ferramentas/scrcpy/scrcpy.exe`.
+
+    Sem pasta de versão no caminho. O zip novo extrai em
+    `scrcpy-win64-v5.0.1/` **ao lado**, e `normalizar` devolvia o `destino`
+    porque ele já existia — o 5.0.1 nunca entrava em uso. O dono atualizaria,
+    leria "atualizado" na tela e continuaria na 3.3.1, com a janela preta.
+    """
+    from server import celular
+
+    monkeypatch.setattr(celular.shutil, "which", lambda nome: None)
+    monkeypatch.setattr(celular, "pasta_ferramentas", lambda: tmp_path)
+    plana = tmp_path / "scrcpy"
+    plana.mkdir()
+    (plana / "scrcpy.exe").write_bytes(b"3.3.1")
+
+    celular.normalizar("scrcpy", ("scrcpy.exe",))
+    assert (plana / "scrcpy.exe").read_bytes() == b"3.3.1", "sem versão nova, nada muda"
+
+    nova = tmp_path / "scrcpy-win64-v5.0.1"
+    nova.mkdir()
+    (nova / "scrcpy.exe").write_bytes(b"5.0.1")
+
+    destino = celular.normalizar("scrcpy", ("scrcpy.exe",))
+    assert destino == plana
+    assert (plana / "scrcpy.exe").read_bytes() == b"5.0.1", "a plana velha continuou em uso"
+    assert not nova.exists(), "a pasta extraída devia ter sido movida"
+    assert celular._achar(("scrcpy.exe",)) == plana / "scrcpy.exe"
+
+
+def test_achar_prefere_versao_medida_a_pasta_plana(monkeypatch, tmp_path):
+    """Pasta plana é mais curta — ganhava por tamanho de caminho, não por versão."""
+    from server import celular
+
+    monkeypatch.setattr(celular.shutil, "which", lambda nome: None)
+    monkeypatch.setattr(celular, "pasta_ferramentas", lambda: tmp_path)
+    plana = tmp_path / "scrcpy"
+    plana.mkdir()
+    (plana / "scrcpy.exe").write_bytes(b"MZ")
+    nova = tmp_path / "scrcpy-win64-v5.0.1"
+    nova.mkdir()
+    (nova / "scrcpy.exe").write_bytes(b"MZ")
+
+    assert "v5.0.1" in str(celular._achar(("scrcpy.exe",)))
+
+
+def test_layout_plano_sem_versao_no_nome_ainda_e_medido_pelo_version(monkeypatch, tmp_path):
+    """O caminho do dono: `storage\\ferramentas\\scrcpy\\scrcpy.exe`, sem `vX.Y.Z`.
+
+    A pasta não diz a versão, então ela tem de vir do `--version`. Se não vier,
+    o JARVIS não pode fingir que sabe — e por isso o teste também confere que
+    um scrcpy que não abre devolve `None` (e não uma versão inventada).
+    """
+    from server import celular
+
+    caminho = str(tmp_path / "ferramentas" / "scrcpy" / "scrcpy.exe")
+    lida = celular.versao_do_scrcpy(
+        caminho, rodar=lambda a: (0, "scrcpy 3.3.1 <https://github.com/Genymobile/scrcpy>", "")
+    )
+    assert lida == (3, 3, 1)
+
+    quebrado = celular.versao_do_scrcpy(caminho, rodar=lambda a: (1, "", "não abre"))
+    assert quebrado is None, "versão não medida não pode virar número"
+
+    assert celular._versao_pelo_nome(caminho) is None, "pasta plana não tem versão no nome"

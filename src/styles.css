@@ -1317,3 +1317,16 @@ kbd { display: inline-flex; align-items: center; gap: 2px; padding: 3px 5px; bor
 .tokens-lista small { display: block; font-size: .7rem; color: var(--text-dim); margin-top: 3px; line-height: 1.45; }
 .tokens-acoes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .tokens-colar { margin-top: 8px; padding: 9px; border: 1px solid rgba(var(--accent-rgb), .35); border-radius: 10px; }
+
+/* 0.99.24 — selo de IA no chat: "com quem eu estou falando".
+   O dono usou o JARVIS por semanas sem saber se havia chave. */
+.ia-badge { display: flex; align-items: center; gap: 9px; margin: 0 0 12px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-size: 11px; line-height: 1.45; }
+.ia-badge > svg { flex: 0 0 auto; }
+.ia-badge div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ia-badge strong { color: var(--text); font-size: 11.5px; font-weight: 600; }
+.ia-badge small { color: var(--muted); font-size: 10px; }
+.ia-badge-modelo { font-family: var(--mono); font-size: 10.5px; color: var(--accent); }
+.ia-badge-ok { border-color: rgba(var(--accent-rgb), .28); background: rgba(var(--accent-rgb), .05); }
+.ia-badge-ok > svg { color: var(--accent); }
+.ia-badge-sem-chave > svg, .ia-badge-desligada > svg { color: #e0a53a; }
+.ia-badge-desligada { border-color: rgba(224, 165, 58, .3); }

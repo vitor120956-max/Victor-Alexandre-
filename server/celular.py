@@ -105,26 +105,42 @@ def _achar(nomes: tuple[str, ...]) -> Path | None:
         achado = shutil.which(nome)
         if achado:
             return Path(achado)
+    base = pasta_ferramentas()
+    # 0.99.24 — os caminhos fixos entram na mesma disputa que os recursivos.
+    # Antes eles devolviam na hora, então `ferramentas/scrcpy/scrcpy.exe` (pasta
+    # plana e antiga) vencia qualquer `scrcpy-win64-v5.0.1/` ao lado só por ser
+    # encontrado primeiro — e o dono atualizava sem trocar de versão.
+    fixos: list[Path] = []
     for nome in nomes:
-        for raiz in (pasta_ferramentas() / "platform-tools", pasta_ferramentas() / "scrcpy", pasta_ferramentas()):
+        for raiz in (base / "platform-tools", base / "scrcpy", base):
             candidato = raiz / nome
             if candidato.is_file():
-                return candidato
-    base = pasta_ferramentas()
+                fixos.append(candidato)
     if not base.is_dir():
-        return None
+        return fixos[0] if fixos else None
     for nome in nomes:
-        encontrados = [caminho for caminho in base.rglob(nome) if caminho.is_file()]
+        encontrados = fixos + [caminho for caminho in base.rglob(nome) if caminho.is_file()]
+        encontrados = list(dict.fromkeys(encontrados))
         if not encontrados:
             continue
-        # 0.99.23 — **a versão decide**, não o alfabeto. Depois de atualizar o
+        # 0.99.24 — **a versão decide**, não o alfabeto. Depois de atualizar o
         # scrcpy ficam duas pastas (`...v3.3.1` e `...v5.0.1`) e "3" vem antes de
         # "5": escolher a primeira deixaria a versão velha em uso para sempre, e
         # o dono veria a janela preta mesmo depois de atualizar.
+        #
+        # A versão vem **do nome da pasta**, não de executar `--version`: este
+        # caminho roda em toda leitura de status, e medir por execução custaria
+        # segundos por clique.
+        #
+        # Pasta **plana** (`ferramentas/scrcpy/scrcpy.exe`, o layout do dono)
+        # vale menos que qualquer versão medida. Sem isso, o `.../scrcpy/`
+        # antigo ganhava por ser mais curto e a atualização não mudava nada em
+        # uso — o dono atualizava, lia "atualizado" e continuava na 3.3.1.
         encontrados.sort(
             key=lambda caminho: (
                 len(caminho.parts),
-                tuple(-parte for parte in (versao_do_scrcpy(str(caminho)) or (0, 0, 0))),
+                0 if _versao_pelo_nome(str(caminho)) else 1,
+                tuple(-parte for parte in (_versao_pelo_nome(str(caminho)) or (0, 0, 0))),
                 str(caminho),
             )
         )
@@ -137,7 +153,7 @@ def ferramentas() -> dict[str, Any]:
     adb = _achar(ADB_NOMES)
     scrcpy = _achar(SCRCPY_NOMES)
     faltando = [nome for nome, achado in (("adb (platform-tools)", adb), ("scrcpy", scrcpy)) if not achado]
-    # 0.99.23 — a versão do scrcpy aparece na tela. Sem ela, "instalado" e
+    # 0.99.24 — a versão do scrcpy aparece na tela. Sem ela, "instalado" e
     # "instalado e funcionando no Android 16" eram a mesma frase.
     versao = versao_do_scrcpy(str(scrcpy)) if scrcpy else None
     velho = bool(versao) and versao < _SCRCPY_MINIMO_ANDROID_16
@@ -2232,10 +2248,23 @@ _CODECS_DE_VIDEO = {"h264", "h265", "av1", "vp8", "vp9"}
 # dono ter ficado sem som dos dois lados.
 _SOM_DO_ESPELHO = {"celular", "pc"}
 
-# 0.99.23 — Android 16 só é suportado a partir do scrcpy 3.3.3/3.3.4 (a 3.3.1
+# 0.99.24 — Android 16 só é suportado a partir do scrcpy 3.3.3/3.3.4 (a 3.3.1
 # tem problema de `DisplayManager`). O A34 do dono está no Android 16 e o PC
 # tinha a 3.3.1: janela preta sem nenhuma mensagem.
 _SCRCPY_MINIMO_ANDROID_16 = (3, 3, 4)
+
+
+def _versao_pelo_nome(caminho: str) -> tuple[int, int, int] | None:
+    """Versão só pelo nome da pasta (`scrcpy-win64-v3.3.1`) — **sem executar nada**.
+
+    Existe porque `_achar` roda em toda leitura de status, e rodar `--version`
+    ali custaria segundos por clique. Instalação plana (`.../scrcpy/scrcpy.exe`)
+    devolve `None`: o nome não tem versão.
+    """
+    from pathlib import PureWindowsPath  # noqa: PLC0415
+
+    achado = re.search(r"v?(\d+)\.(\d+)\.(\d+)", PureWindowsPath(caminho).parent.name)
+    return tuple(int(grupo) for grupo in achado.groups()) if achado else None  # type: ignore[return-value]
 
 
 def versao_do_scrcpy(caminho: str, *, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> tuple[int, int, int] | None:
@@ -2248,11 +2277,9 @@ def versao_do_scrcpy(caminho: str, *, rodar: Callable[[list[str]], tuple[int, st
     # entende `\\` e devolveria o NOME DO ARQUIVO como pasta — o `test_celular`
     # roda em Linux e o `espelhar` roda em Windows, e a versão tem de ser lida
     # nos dois.
-    from pathlib import PureWindowsPath  # noqa: PLC0415
-
-    achado = re.search(r"v?(\d+)\.(\d+)\.(\d+)", PureWindowsPath(caminho).parent.name)
-    if achado:
-        return tuple(int(grupo) for grupo in achado.groups())  # type: ignore[return-value]
+    versao = _versao_pelo_nome(caminho)
+    if versao:
+        return versao
     executor = rodar or (lambda argumentos: _rodar(argumentos))
     try:
         _codigo, saida, _erro = executor([caminho, "--version"])
@@ -2422,7 +2449,7 @@ def espelhar(
     # Android 15/16). O próprio mantenedor do scrcpy responde sempre a mesma
     # coisa: trocar o codec. Com h265, a Samsung desenha normalmente.
     #
-    # 0.99.23 — então h265 é o **padrão**. Antes, o dono tinha dois botões e o
+    # 0.99.24 — então h265 é o **padrão**. Antes, o dono tinha dois botões e o
     # primeiro ("Espelhar") levava o codec ruim: ele clicaria no que parece o
     # normal e concluiria que nada foi consertado. Botão cujo resultado depende
     # de o dono lembrar de escolher o outro botão é armadilha.
@@ -2453,7 +2480,7 @@ def espelhar(
                 + ", ".join(sorted(_CODECS_DE_VIDEO))
             )
         argumentos += ["--video-codec", codec]
-    # 0.99.23 — versão de scrcpy x Android 16. A 3.3.1 tem problema de
+    # 0.99.24 — versão de scrcpy x Android 16. A 3.3.1 tem problema de
     # `DisplayManager` no Android 16: a janela abre e fica preta, sem erro.
     # Avisar antes evita o dono concluir que nada foi consertado.
     aviso_de_versao = ""
@@ -2740,7 +2767,7 @@ def _ja_instalado() -> dict[str, Any]:
     if codigo != 0 or "android debug bridge" not in f"{saida}".lower():
         return {"tudo": False, "ferramentas": atual}
     primeira = next((ln for ln in (saida or "").splitlines() if "version" in ln.lower()), "").strip()
-    # 0.99.23 — existir não é estar bom: a 3.3.1 no Android 16 abre janela preta.
+    # 0.99.24 — existir não é estar bom: a 3.3.1 no Android 16 abre janela preta.
     # Sem medir a versão, `preparar` respondia "já estava tudo instalado" e o dono
     # nunca conseguia atualizar a ferramenta que causa o problema.
     versao_scrcpy = versao_do_scrcpy(scrcpy)
@@ -2836,28 +2863,49 @@ def _gravar_membro(pacote: zipfile.ZipFile, info: zipfile.ZipInfo, alvo: Path) -
 
 
 def normalizar(nome: str, executaveis: tuple[str, ...]) -> Path | None:
-    """Renomeia a pasta extraída para `ferramentas/<nome>` quando o zip usa outro nome.
+    """Deixa a ferramenta em `ferramentas/<nome>`, trocando a versão velha se preciso.
 
-    O zip oficial do scrcpy vem como `scrcpy-win64-v3.3.1/` e o do platform-tools
+    O zip oficial do scrcpy vem como `scrcpy-win64-v5.0.1/` e o do platform-tools
     como `platform-tools/`. O primeiro caso precisa de ajuste para o caminho ficar
     previsível e o `scrcpy.exe` ser achado sem busca recursiva.
+
+    0.99.24 — a parte que faltava: o dono tem `ferramentas/scrcpy/scrcpy.exe`
+    **já criado** (pasta plana, 3.3.1). A versão antiga deste código, ao ver que
+    o destino existia, devolvia o destino sem fazer nada — o `v5.0.1` recém
+    extraído ficava ao lado, sem entrar em uso. Agora a pasta com versão
+    **toma o lugar** da plana: a plana vira `.antigo`, a nova entra, e a
+    `.antigo` é apagada. `os.replace` não sobrescreve diretório, então mover
+    para o lado antes é obrigatório.
     """
     base = pasta_ferramentas()
     destino = base / nome
     achado = _achar(executaveis)
     if achado is None:
         return None
-    if achado.parent.name == nome:
+    origem = achado.parent
+    if origem.resolve() == destino.resolve():
         return destino
 
-    # procura a pasta que contém o executável e move para o nome canônico
-    origem = achado.parent
-    if destino.exists():
+    nova_versionada = _versao_pelo_nome(str(achado))
+    if destino.exists() and not nova_versionada:
+        # Nada de novo para entrar: o que está no caminho canônico fica.
         return destino
+
+    guardada = destino.with_name(destino.name + ".antigo")
     try:
+        if destino.exists():
+            if guardada.exists():
+                shutil.rmtree(guardada, ignore_errors=True)
+            destino.rename(guardada)
         origem.rename(destino)
     except OSError:
+        # Não deu para trocar (arquivo em uso, por exemplo): fica onde está e o
+        # `_achar` continua achando — melhor uma versão velha funcionando que
+        # nenhuma apontada.
+        if guardada.exists() and not destino.exists():
+            guardada.rename(destino)
         return achado.parent
+    shutil.rmtree(guardada, ignore_errors=True)
     return destino
 
 
@@ -2944,7 +2992,7 @@ def preparar(
     pronto = _ja_instalado()
     if pronto.get("tudo"):
         return pronto
-    # 0.99.23 — scrcpy antigo: baixa **só** ele. O `adb` já responde, então
+    # 0.99.24 — scrcpy antigo: baixa **só** ele. O `adb` já responde, então
     # baixar 90 MB de platform-tools de novo seria desperdício num pendrive.
     so_o_scrcpy = bool(pronto.get("so_o_scrcpy"))
     if baixar is None:
@@ -3006,7 +3054,7 @@ def preparar(
         _apagar_scrcpy_antigo(str(final.get("scrcpy") or ""))
         final = ferramentas()
     resultado["ferramentas"] = final
-    # 0.99.23 — quando o motivo do download foi o scrcpy velho, dizer a versão
+    # 0.99.24 — quando o motivo do download foi o scrcpy velho, dizer a versão
     # que ficou no disco: é a única prova de que a janela preta foi resolvida.
     nova = versao_do_scrcpy(str(final.get("scrcpy") or ""))
     if so_o_scrcpy and nova:

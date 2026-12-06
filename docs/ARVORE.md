@@ -5023,3 +5023,59 @@ o que faltava era **chegar lá**.
 
 Recusar só vale com **certeza**: se a versão não pôde ser lida ou o Android não respondeu, o
 espelhamento abre normalmente e o aviso vira texto. Medir mal não pode impedir de usar.
+
+## 0.99.24 — a atualização que não entrava, e o selo que faltava
+
+Duas coisas no mesmo dia, tiradas de **duas imagens da tela do dono**.
+
+### 1. O caminho da tela denunciou o layout
+
+O print mostrava o comando:
+
+```
+D:\JARVIS\storage\ferramentas\scrcpy\scrcpy.exe -s ... --video-codec h265
+```
+
+Repare: **`ferramentas\scrcpy\scrcpy.exe`** — pasta plana, sem `vX.Y.Z` no nome. Os testes
+cobriam o layout `scrcpy/scrcpy-win64-v3.3.1/`, que é o que o zip cria. Não é o que está no
+PC dele.
+
+Com esse layout, `normalizar()`:
+
+1. achava o executável;
+2. via que o nome da pasta **já era** `scrcpy`;
+3. devolvia o destino — **sem fazer nada**.
+
+A versão nova era extraída em `scrcpy-win64-v5.0.1/`, ao lado, e nunca entrava em uso. O dono
+clicaria em "preparar celular", leria *"atualizei para 5.0.1"* e continuaria rodando a 3.3.1.
+**Pior que não atualizar é dizer que atualizou.**
+
+Agora a pasta versionada **toma o lugar** da plana: a plana vira `.antigo`, a nova entra, e a
+`.antigo` é apagada. `os.replace` não sobrescreve diretório — mover para o lado é obrigatório,
+não estilo.
+
+Junto com isso, `_achar()` deixou de devolver o caminho fixo antes de comparar: ele entrava na
+mesma disputa e ganhava por ser mais curto. **A versão decide**, sempre.
+
+E um detalhe do layout plano: a versão **não está no nome**. Ela só sai do `--version`, que
+roda uma vez no `preparar` e no aviso — nunca no `_achar`, que roda a cada leitura de status.
+
+### 2. "Acho que é com chave, nem eu tenho certeza"
+
+Depois de semanas de uso, o dono não sabia se falava com um modelo ou com o entendimento local
+por expressão regular. A informação existia em três lugares (selo no topo, tela de
+Configurações, comando "testar ia") e em nenhum onde a dúvida nasce.
+
+`IABadge` põe a resposta no topo do chat, em português:
+
+- com chave: **"Conversando com `deepseek/…:free` — via OpenRouter"**;
+- sem chave: **"Sem chave: eu respondo sozinho"**;
+- desligada pelo dono: diz **desligada**, que é diferente de não ter chave.
+
+A regra é **não adivinhar**: sem `configured`, ele nunca mostra um nome de modelo.
+
+### O que este dia ensinou
+
+As duas correções vieram de **olhar a tela**, não de ler o código. O texto do erro estava
+certo, os testes passavam, e mesmo assim o dono não tinha o que ele precisava: saber em que
+estado o próprio assistente estava.
