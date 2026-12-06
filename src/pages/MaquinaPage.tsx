@@ -347,7 +347,7 @@ export function MaquinaPage() {
       .finally(() => setEspelhando(false));
   }, [executeSkill]);
 
-  const espelharTela = useCallback((opcoes?: { codec?: string; som?: 'celular' | 'pc' }) => {
+  const espelharTela = useCallback((opcoes?: { som?: 'celular' | 'pc' }) => {
     setEspelhando(true);
     setEspelho(null);
     void executeSkill('celular.espelhar', opcoes ?? {}, { confirmed: true })
@@ -1237,6 +1237,7 @@ export function MaquinaPage() {
                           className="button button-primary aparelho-conectar"
                           disabled={espelhando}
                           onClick={() => espelharTela()}
+                          title="Imagem no PC e som no celular (inclusive Bluetooth). Já usa h265 — o h264 do Samsung deixa a janela preta."
                         >
                           <Monitor size={15} /> {espelhando ? 'Abrindo…' : 'Espelhar'}
                         </button>
@@ -1251,15 +1252,7 @@ export function MaquinaPage() {
                         <button
                           className="button"
                           disabled={espelhando}
-                          onClick={() => espelharTela({ codec: 'h265' })}
-                          title="Janela preta? O encoder h264 da Samsung falha; h265 costuma resolver."
-                        >
-                          <Monitor size={15} /> Espelhar (h265)
-                        </button>
-                        <button
-                          className="button"
-                          disabled={espelhando}
-                          onClick={() => espelharTela({ codec: 'h265', som: 'pc' })}
+                          onClick={() => espelharTela({ som: 'pc' })}
                           title="O padrão deixa o som no celular/Bluetooth. Este manda o áudio para o PC — e muta o aparelho."
                         >
                           <Volume2 size={15} /> Som no PC

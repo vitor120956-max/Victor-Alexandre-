@@ -2231,7 +2231,7 @@ def espelhar(
     *,
     gravar: bool = False,
     desligar_painel: bool = False,
-    codec: str = "",
+    codec: str = "h265",
     som: str = "celular",
     rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
     abrir: Callable[[list[str]], Any] | None = None,
@@ -2347,6 +2347,11 @@ def espelhar(
     # aparelho gerando fluxo corrompido (issue oficial #6469, com Samsung em
     # Android 15/16). O próprio mantenedor do scrcpy responde sempre a mesma
     # coisa: trocar o codec. Com h265, a Samsung desenha normalmente.
+    #
+    # 0.99.22 — então h265 é o **padrão**. Antes, o dono tinha dois botões e o
+    # primeiro ("Espelhar") levava o codec ruim: ele clicaria no que parece o
+    # normal e concluiria que nada foi consertado. Botão cujo resultado depende
+    # de o dono lembrar de escolher o outro botão é armadilha.
     # 0.99.20 — o dono: "pode deixar o PC transmitir a imagem mas o som continua
     # saindo do celular ou no bluetooth?"
     #
