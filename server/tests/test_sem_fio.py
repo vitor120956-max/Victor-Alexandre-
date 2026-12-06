@@ -1763,3 +1763,87 @@ def test_som_no_celular_combina_com_h265():
 
     assert "--no-audio" in resultado["comando"]
     assert "--video-codec h265" in resultado["comando"]
+
+
+def test_a_skill_espelhar_manda_h265_de_verdade():
+    """O dono viu na tela: `--no-audio --keep-active`, **sem h265**, janela preta.
+
+    O `h265` estava como padrão em `celular.espelhar()`, mas o **modelo da skill**
+    tinha `default=""` — e o valor do modelo chega sempre preenchido, então ele
+    sobrescrevia a função. Testar a função não pegaria isso: o caminho é
+    skill → handler → `espelhar()`. Este teste vai pelo caminho inteiro.
+    """
+    import asyncio
+    import os
+    from pathlib import Path
+    from unittest import mock
+
+    from server import celular
+    from server.skill_registry import build_registry
+
+    registry = build_registry(files_root=Path("."))
+    abertos: list[list[str]] = []
+    with mock.patch.dict(os.environ, {"JARVIS_HOST_CELULAR": "1"}), \
+         mock.patch.object(celular, "ferramentas", lambda: {
+             "adb": "adb", "scrcpy": "scrcpy", "ligado": True,
+             "completo": True, "faltando": [], "pasta": "",
+         }), \
+         mock.patch.object(celular, "estado", lambda **k: {"aparelhos": [
+             {"serial": "192.168.15.22:36907", "estado": "device", "model": "SM_A346M"},
+         ]}), \
+         mock.patch.object(celular, "_manter_acordado_no_wifi", lambda *a, **k: {"ok": True}), \
+         mock.patch.object(celular, "_ler_propriedades_do_aparelho", lambda *a, **k: {
+             "ro.build.version.release": "16"
+         }), \
+         mock.patch.object(celular.subprocess, "Popen", lambda a, **k: abertos.append(a)):
+        asyncio.run(registry.execute("celular.espelhar", {}, False))
+
+    # a leitura da versão do scrcpy roda `--version` antes; o espelho é o outro
+    de_verdade = [a for a in abertos if "--version" not in a]
+    comando = " ".join(de_verdade[0]) if de_verdade else ""
+    assert "--video-codec h265" in comando, (
+        f"a skill abriu o scrcpy sem h265 — a janela vem preta no Samsung: {comando}"
+    )
+    assert "--no-audio" in comando, "o som tem de continuar no celular"
+    assert "--turn-screen-off" not in comando
+
+
+def test_scrcpy_velho_com_android_16_nao_abre_janela_preta():
+    """O dono, duas vezes: "a tela ainda segue preta".
+
+    Causa: scrcpy 3.3.1 + Android 16. Abrir a janela de novo só repete o
+    problema — a resposta certa é **não abrir** e dizer o que atualizar, porque
+    a tela preta não oferece nada para clicar.
+    """
+    import asyncio
+    import os
+    from pathlib import Path
+    from unittest import mock
+
+    from server import celular
+    from server.skill_registry import build_registry
+
+    registry = build_registry(files_root=Path("."))
+    abertos: list[list[str]] = []
+    with mock.patch.dict(os.environ, {"JARVIS_HOST_CELULAR": "1"}), \
+         mock.patch.object(celular, "ferramentas", lambda: {
+             "adb": "adb", "ligado": True, "completo": True, "faltando": [], "pasta": "",
+             "scrcpy": r"D:\JARVIS\ferramentas\scrcpy\scrcpy-win64-v3.3.1\scrcpy.exe",
+         }), \
+         mock.patch.object(celular, "estado", lambda **k: {"aparelhos": [
+             {"serial": "192.168.15.22:36907", "estado": "device", "model": "SM_A346M"},
+         ]}), \
+         mock.patch.object(celular, "_manter_acordado_no_wifi", lambda *a, **k: {"ok": True}), \
+         mock.patch.object(celular, "_ler_propriedades_do_aparelho", lambda *a, **k: {
+             "ro.build.version.release": "16"
+         }), \
+         mock.patch.object(celular.subprocess, "Popen", lambda a, **k: abertos.append(a)):
+        feito = asyncio.run(registry.execute("celular.espelhar", {}, False))
+
+    resultado = getattr(feito, "result", feito)
+    assert isinstance(resultado, dict), type(resultado)
+    assert resultado["ok"] is False, "não podia abrir sabendo que vem preta"
+    assert resultado["precisa_atualizar_o_scrcpy"] is True
+    assert abertos == [], f"abriu o scrcpy mesmo assim: {abertos}"
+    assert "3.3.1" in resultado["motivo"] and "Android 16" in resultado["motivo"]
+    assert "preparar o celular" in resultado["o_que_fazer"]

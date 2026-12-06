@@ -2600,3 +2600,129 @@ def test_sem_scrcpy_nao_considera_pronto(monkeypatch):
     monkeypatch.setattr(celular, "ferramentas", lambda: {"adb": "C:\\adb.exe", "scrcpy": ""})
     monkeypatch.setattr(celular, "_rodar", lambda argumentos, timeout=30: (0, "Android Debug Bridge version", ""))
     assert celular._ja_instalado().get("tudo") is not True
+
+def test_versao_do_scrcpy_le_a_pasta_do_windows():
+    """`D:\\...\\scrcpy-win64-v3.3.1\\scrcpy.exe` → (3, 3, 1).
+
+    O caminho é do Windows mesmo quando o teste roda em Linux — por isso
+    `PureWindowsPath`. Com `Path` simples a versão saía `None` e o aviso de
+    tela preta nunca aparecia.
+    """
+    from server import celular
+
+    assert celular.versao_do_scrcpy(r"D:\JARVIS\ferramentas\scrcpy\scrcpy-win64-v3.3.1\scrcpy.exe") == (3, 3, 1)
+    assert celular.versao_do_scrcpy(r"C:\x\scrcpy-win64-v5.0.1\scrcpy.exe") == (5, 0, 1)
+
+
+def test_android_16_com_scrcpy_velho_avisa_na_tela():
+    """Android 16 + scrcpy 3.3.1 = janela preta. O dono precisa saber o motivo."""
+    from server import celular
+
+    props = {"ro.build.version.release": "16"}
+    assert celular._android_16_ou_mais(props) is True
+    assert celular._android_16_ou_mais({"ro.build.version.release": "15"}) is False
+    assert celular._SCRCPY_MINIMO_ANDROID_16 == (3, 3, 4)
+
+
+def test_preparar_atualiza_o_scrcpy_velho_sem_baixar_o_adb(monkeypatch, tmp_path):
+    """O caso do dono: scrcpy 3.3.1 instalado, Android 16, janela preta.
+
+    `_ja_instalado` dizia "tudo pronto" só porque o `scrcpy.exe` existia. O dono
+    pedia "preparar celular", recebia "já estavam instaladas" e a tela continuava
+    preta para sempre. Agora a versão é medida: velha → baixa só o scrcpy.
+    """
+    from server import celular
+
+    monkeypatch.setenv("JARVIS_HOST_CELULAR", "1")
+    monkeypatch.setattr(
+        celular, "ferramentas",
+        lambda: {
+            "adb": r"D:\JARVIS\ferramentas\platform-tools\adb.exe",
+            "scrcpy": r"D:\JARVIS\ferramentas\scrcpy\scrcpy-win64-v3.3.1\scrcpy.exe",
+        },
+    )
+    monkeypatch.setattr(
+        celular, "_rodar",
+        lambda argumentos, timeout=30: (0, "Android Debug Bridge version 1.0.41", ""),
+    )
+
+    assert celular._ja_instalado().get("tudo") is not True, "scrcpy 3.3.1 não é 'pronto'"
+
+    zip_do_scrcpy = tmp_path / "scrcpy-win64-v5.0.1.zip"
+    zip_do_scrcpy.write_bytes(b"PK\x03\x04")
+    pedidos: list[str] = []
+
+    def baixar(url: str, autorizacao: str = "") -> dict:
+        pedidos.append(url)
+        # devolve o zip do scrcpy, nunca o do platform-tools
+        return {"download": {"arquivo": str(zip_do_scrcpy)}}
+
+    def extrair(caminho, destino):
+        # simula a extração: o executável novo aparece com a pasta certa
+        nova = destino / "scrcpy" / "scrcpy-win64-v5.0.1"
+        nova.mkdir(parents=True, exist_ok=True)
+        (nova / "scrcpy.exe").write_bytes(b"MZ")
+        return str(nova)
+
+    # O "disco" só troca de versão depois que a extração roda: antes disso o
+    # `preparar` tem de ver a 3.3.1 e decidir baixar.
+    instalado = {"scrcpy": r"D:\JARVIS\ferramentas\scrcpy\scrcpy-win64-v3.3.1\scrcpy.exe"}
+
+    def extrair_de_verdade(caminho, destino):
+        instalado["scrcpy"] = str(extrair(caminho, destino)) + r"\scrcpy.exe"
+        return destino
+
+    monkeypatch.setattr(celular, "_extrair", extrair_de_verdade)
+    monkeypatch.setattr(celular, "normalizar", lambda nome, executaveis: None)
+    monkeypatch.setattr(
+        celular, "ferramentas",
+        lambda: {
+            "adb": r"D:\JARVIS\ferramentas\platform-tools\adb.exe",
+            "scrcpy": instalado["scrcpy"],
+            "completo": True, "faltando": [], "ligado": True, "pasta": str(tmp_path),
+        },
+    )
+
+    resultado = celular.preparar(
+        baixar=baixar,
+        resolver_scrcpy=lambda: {"url": "https://exemplo/scrcpy.zip", "nome": "scrcpy-win64-v5.0.1.zip"},
+    )
+
+    assert len(pedidos) == 1, f"baixou coisas demais: {pedidos}"
+    assert "scrcpy" in pedidos[0]
+    assert "5.0.1" in resultado["resposta"], resultado["resposta"]
+
+
+def test_atualizar_apaga_a_pasta_velha_do_scrcpy(monkeypatch, tmp_path):
+    """Duas pastas de scrcpy = 25 MB no pendrive e o risco de rodar a velha.
+
+    A pasta nova **nunca** pode ser apagada; a velha some.
+    """
+    from server import celular
+
+    monkeypatch.setattr(celular, "pasta_ferramentas", lambda: tmp_path)
+    raiz = tmp_path / "scrcpy"
+    for versao in ("3.3.1", "5.0.1"):
+        pasta = raiz / f"scrcpy-win64-v{versao}"
+        pasta.mkdir(parents=True)
+        (pasta / "scrcpy.exe").write_bytes(b"MZ")
+
+    celular._apagar_scrcpy_antigo(str(raiz / "scrcpy-win64-v5.0.1" / "scrcpy.exe"))
+
+    sobrou = sorted(p.name for p in raiz.iterdir())
+    assert sobrou == ["scrcpy-win64-v5.0.1"], sobrou
+
+
+def test_achar_escolhe_a_versao_mais_nova_do_scrcpy(monkeypatch, tmp_path):
+    """`v3.3.1` vem antes de `v5.0.1` no alfabeto — e isso manteria a janela preta."""
+    from server import celular
+
+    monkeypatch.setattr(celular, "pasta_ferramentas", lambda: tmp_path)
+    monkeypatch.setattr(celular.shutil, "which", lambda nome: None)
+    for versao in ("3.3.1", "5.0.1"):
+        pasta = tmp_path / "scrcpy" / f"scrcpy-win64-v{versao}"
+        pasta.mkdir(parents=True)
+        (pasta / "scrcpy.exe").write_bytes(b"MZ")
+
+    achado = celular._achar(("scrcpy.exe",))
+    assert "v5.0.1" in str(achado), achado

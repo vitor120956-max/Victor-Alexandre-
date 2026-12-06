@@ -114,12 +114,21 @@ def _achar(nomes: tuple[str, ...]) -> Path | None:
     if not base.is_dir():
         return None
     for nome in nomes:
-        encontrados = sorted(
-            (caminho for caminho in base.rglob(nome) if caminho.is_file()),
-            key=lambda caminho: (len(caminho.parts), str(caminho)),
+        encontrados = [caminho for caminho in base.rglob(nome) if caminho.is_file()]
+        if not encontrados:
+            continue
+        # 0.99.23 — **a versão decide**, não o alfabeto. Depois de atualizar o
+        # scrcpy ficam duas pastas (`...v3.3.1` e `...v5.0.1`) e "3" vem antes de
+        # "5": escolher a primeira deixaria a versão velha em uso para sempre, e
+        # o dono veria a janela preta mesmo depois de atualizar.
+        encontrados.sort(
+            key=lambda caminho: (
+                len(caminho.parts),
+                tuple(-parte for parte in (versao_do_scrcpy(str(caminho)) or (0, 0, 0))),
+                str(caminho),
+            )
         )
-        if encontrados:
-            return encontrados[0]
+        return encontrados[0]
     return None
 
 
@@ -128,15 +137,24 @@ def ferramentas() -> dict[str, Any]:
     adb = _achar(ADB_NOMES)
     scrcpy = _achar(SCRCPY_NOMES)
     faltando = [nome for nome, achado in (("adb (platform-tools)", adb), ("scrcpy", scrcpy)) if not achado]
+    # 0.99.23 — a versão do scrcpy aparece na tela. Sem ela, "instalado" e
+    # "instalado e funcionando no Android 16" eram a mesma frase.
+    versao = versao_do_scrcpy(str(scrcpy)) if scrcpy else None
+    velho = bool(versao) and versao < _SCRCPY_MINIMO_ANDROID_16
     return {
         "ligado": ligado(),
         "variavel": AMBIENTE,
         "pasta": str(pasta_ferramentas()),
         "adb": str(adb) if adb else "",
         "scrcpy": str(scrcpy) if scrcpy else "",
+        "versao_scrcpy": ".".join(map(str, versao)) if versao else "",
+        "scrcpy_suporta_android_16": (not velho) if versao else None,
         "completo": not faltando,
         "faltando": faltando,
         "nota": (
+            (f"Scrcpy {'.'.join(map(str, versao))} é antigo para o Android 16: "
+             "a janela abre preta. Peça `celular.preparar` — baixa só o scrcpy.")
+            if velho else
             "As duas ferramentas estão instaladas." if not faltando
             else "Peça `celular.preparar` para baixar e conferir as duas ferramentas."
         ),
@@ -2214,6 +2232,62 @@ _CODECS_DE_VIDEO = {"h264", "h265", "av1", "vp8", "vp9"}
 # dono ter ficado sem som dos dois lados.
 _SOM_DO_ESPELHO = {"celular", "pc"}
 
+# 0.99.23 — Android 16 só é suportado a partir do scrcpy 3.3.3/3.3.4 (a 3.3.1
+# tem problema de `DisplayManager`). O A34 do dono está no Android 16 e o PC
+# tinha a 3.3.1: janela preta sem nenhuma mensagem.
+_SCRCPY_MINIMO_ANDROID_16 = (3, 3, 4)
+
+
+def versao_do_scrcpy(caminho: str, *, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> tuple[int, int, int] | None:
+    """Lê a versão do `scrcpy` pela pasta (`scrcpy-win64-v3.3.1`) ou pelo `--version`.
+
+    Serve para avisar antes: versão velha + Android 16 = janela preta sem erro
+    nenhum na tela. O dono não tem como adivinhar isso.
+    """
+    # `PureWindowsPath` porque o caminho é do Windows: `Path` do Linux não
+    # entende `\\` e devolveria o NOME DO ARQUIVO como pasta — o `test_celular`
+    # roda em Linux e o `espelhar` roda em Windows, e a versão tem de ser lida
+    # nos dois.
+    from pathlib import PureWindowsPath  # noqa: PLC0415
+
+    achado = re.search(r"v?(\d+)\.(\d+)\.(\d+)", PureWindowsPath(caminho).parent.name)
+    if achado:
+        return tuple(int(grupo) for grupo in achado.groups())  # type: ignore[return-value]
+    executor = rodar or (lambda argumentos: _rodar(argumentos))
+    try:
+        _codigo, saida, _erro = executor([caminho, "--version"])
+    except Exception:  # noqa: BLE001
+        return None
+    # Exige a palavra `scrcpy`: o scrcpy imprime "scrcpy 3.3.1 <https://...>",
+    # e um regex solto casaria o "Version 35.0.2" de qualquer outra saída.
+    achado = re.search(r"scrcpy\s+v?(\d+)\.(\d+)\.(\d+)", saida or "", re.IGNORECASE)
+    return tuple(int(grupo) for grupo in achado.groups()) if achado else None  # type: ignore[return-value]
+
+
+def _ler_propriedades_do_aparelho(
+    serial: str, *, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None
+) -> dict[str, str]:
+    """Lê `getprop` do aparelho (só leitura). Vazio quando não dá para medir."""
+    try:
+        adb = _achar(ADB_NOMES) or "adb"
+    except Exception:  # noqa: BLE001
+        return {}
+    executor = rodar or (lambda argumentos: _rodar(argumentos))
+    try:
+        _codigo, saida, _erro = executor(
+            [str(adb), "-s", serial, "shell", "getprop", "ro.build.version.release"]
+        )
+    except Exception:  # noqa: BLE001
+        return {}
+    return {"ro.build.version.release": (saida or "").strip()}
+
+
+def _android_16_ou_mais(props: dict[str, str]) -> bool:
+    """`ro.build.version.release` vem "16" no A34 do dono."""
+    bruto = (props.get("ro.build.version.release") or "").strip()
+    achado = re.match(r"(\d+)", bruto)
+    return bool(achado) and int(achado.group(1)) >= 16
+
 _RE_MDNS_ADB = re.compile(r"^adb-\S*_adb-tls-connect\._tcp$|^adb-\w+-\w+$", re.IGNORECASE)
 
 
@@ -2348,7 +2422,7 @@ def espelhar(
     # Android 15/16). O próprio mantenedor do scrcpy responde sempre a mesma
     # coisa: trocar o codec. Com h265, a Samsung desenha normalmente.
     #
-    # 0.99.22 — então h265 é o **padrão**. Antes, o dono tinha dois botões e o
+    # 0.99.23 — então h265 é o **padrão**. Antes, o dono tinha dois botões e o
     # primeiro ("Espelhar") levava o codec ruim: ele clicaria no que parece o
     # normal e concluiria que nada foi consertado. Botão cujo resultado depende
     # de o dono lembrar de escolher o outro botão é armadilha.
@@ -2379,6 +2453,41 @@ def espelhar(
                 + ", ".join(sorted(_CODECS_DE_VIDEO))
             )
         argumentos += ["--video-codec", codec]
+    # 0.99.23 — versão de scrcpy x Android 16. A 3.3.1 tem problema de
+    # `DisplayManager` no Android 16: a janela abre e fica preta, sem erro.
+    # Avisar antes evita o dono concluir que nada foi consertado.
+    aviso_de_versao = ""
+    versao = versao_do_scrcpy(str(info["scrcpy"]), rodar=rodar)
+    if versao and versao < _SCRCPY_MINIMO_ANDROID_16:
+        try:
+            props = _ler_propriedades_do_aparelho(escolhido, rodar=rodar)
+        except Exception:  # noqa: BLE001
+            props = {}
+        if _android_16_ou_mais(props):
+            aviso_de_versao = (
+                f"ATENÇÃO: o `scrcpy` instalado é {'.'.join(map(str, versao))} e o seu aparelho "
+                "está no Android 16. Nessa combinação a janela abre **preta** (problema do "
+                "`DisplayManager` corrigido na 3.3.4). Peça “preparar celular” para baixar a "
+                "versão atual — é o que resolve."
+            )
+    if aviso_de_versao:
+        # Só quando as duas coisas foram **medidas**: versão do scrcpy lida do
+        # disco e Android lido do aparelho. Nesse caso a janela preta é certa, e
+        # abri-la seria repetir o problema que o dono já viu duas vezes.
+        # Devolver `ok: False` (em vez de abrir) é o que faz o botão de atualizar
+        # aparecer na tela — abrir uma janela preta não dá o que clicar.
+        return {
+            "ok": False,
+            "motivo": aviso_de_versao,
+            "o_que_fazer": (
+                "Clique em **preparar o celular**: eu baixo só o scrcpy novo (o adb "
+                "fica como está) e depois é só espelhar de novo."
+            ),
+            "precisa_atualizar_o_scrcpy": True,
+            "comando": " ".join(argumentos),
+            "serial": str(bons[0]["serial"]) if bons else "",
+            "aberto": False,
+        }
     por_cabo = bool(escolhido) and not _por_rede(escolhido)
     if por_cabo:
         argumentos.append("--stay-awake")
@@ -2417,6 +2526,7 @@ def espelhar(
             # `audio` habilitado e o pacote `com.android.shell` autorizado — que
             # os fabricantes às vezes deixam desligados. Sem isso, a imagem pode
             # vir e o som não; e o contrário também.
+            + ((aviso_de_versao + " ") if aviso_de_versao else "")
             + (
                 "Se a imagem vier mas **não sair som**, o áudio do scrcpy precisa de "
                 "duas coisas no aparelho (ele não avisa, só fica mudo): a captura de "
@@ -2434,9 +2544,8 @@ def espelhar(
                     "espelha (é como o scrcpy funciona). Para ouvir no celular, use o modo "
                     "padrão, que deixa o som no aparelho. "
                 )
-                + "**Se a janela abrir preta**, repita o Espelhar mandando codec `h265`: "
-                "é o encoder h264 da Samsung gerando fluxo corrompido (issue #6469 do "
-                "scrcpy, e a resposta oficial é trocar o codec). "
+                + "**Se a janela abrir preta**, me diga: nas versões antigas do `scrcpy` "
+                "é o Android 16 (o codec `h265` já vai por padrão, então não é isso). "
             )
             + (
                 "A tela do aparelho continua acesa: apagá-la derrubaria a conexão por Wi-Fi "
@@ -2631,8 +2740,24 @@ def _ja_instalado() -> dict[str, Any]:
     if codigo != 0 or "android debug bridge" not in f"{saida}".lower():
         return {"tudo": False, "ferramentas": atual}
     primeira = next((ln for ln in (saida or "").splitlines() if "version" in ln.lower()), "").strip()
+    # 0.99.23 — existir não é estar bom: a 3.3.1 no Android 16 abre janela preta.
+    # Sem medir a versão, `preparar` respondia "já estava tudo instalado" e o dono
+    # nunca conseguia atualizar a ferramenta que causa o problema.
+    versao_scrcpy = versao_do_scrcpy(scrcpy)
+    # Versão desconhecida **não** vira download: pasta com nome fora do padrão
+    # não é prova de que a ferramenta está velha. Só a versão medida e antiga
+    # justifica baixar de novo.
+    scrcpy_bom = versao_scrcpy is None or versao_scrcpy >= _SCRCPY_MINIMO_ANDROID_16
+    if not scrcpy_bom:
+        return {
+            "tudo": False,
+            "so_o_scrcpy": True,
+            "versao_scrcpy": versao_scrcpy,
+            "ferramentas": atual,
+        }
     return {
         "tudo": True,
+        "versao_scrcpy": versao_scrcpy,
         "pasta": str(pasta_ferramentas()),
         "baixados": [],
         "ja_estava": True,
@@ -2777,6 +2902,30 @@ def _dados_do_download(baixado: dict[str, Any]) -> dict[str, Any]:
     return baixado
 
 
+def _apagar_scrcpy_antigo(novo: str) -> None:
+    """Remove as pastas de scrcpy que não são a versão nova.
+
+    Atualizar sem apagar deixa 25 MB da versão velha no pendrive do dono — e,
+    pior, duas pastas com o mesmo `scrcpy.exe`. Isto é limpeza: qualquer falha
+    (arquivo em uso, permissão) é ignorada, e a pasta nova nunca é tocada.
+    """
+    if not novo:
+        return
+    try:
+        manter = Path(novo).parent.resolve()
+        raiz = pasta_ferramentas() / "scrcpy"
+        if not raiz.is_dir():
+            return
+        for pasta in raiz.iterdir():
+            if not pasta.is_dir() or pasta.resolve() == manter:
+                continue
+            if versao_do_scrcpy(str(pasta / "scrcpy.exe")) is None:
+                continue
+            shutil.rmtree(pasta, ignore_errors=True)
+    except Exception:  # noqa: BLE001 - limpeza nunca derruba a atualização
+        pass
+
+
 def preparar(
     *,
     baixar: Callable[..., dict[str, Any]] | None = None,
@@ -2795,6 +2944,9 @@ def preparar(
     pronto = _ja_instalado()
     if pronto.get("tudo"):
         return pronto
+    # 0.99.23 — scrcpy antigo: baixa **só** ele. O `adb` já responde, então
+    # baixar 90 MB de platform-tools de novo seria desperdício num pendrive.
+    so_o_scrcpy = bool(pronto.get("so_o_scrcpy"))
     if baixar is None:
         from . import sistema
 
@@ -2806,6 +2958,8 @@ def preparar(
     destino = pasta_ferramentas()
     resultado: dict[str, Any] = {"pasta": str(destino), "baixados": [], "scrcpy": remoto}
     partes = [("platform-tools", URL_PLATFORM_TOOLS), ("scrcpy", remoto.get("url", ""))]
+    if so_o_scrcpy:
+        partes = [("scrcpy", remoto.get("url", ""))]
     for nome, url in partes:
         if not url:
             raise CelularError(f"Não achei o endereço oficial do {nome}.")
@@ -2848,7 +3002,20 @@ def preparar(
             }
         )
     final = ferramentas()
+    if so_o_scrcpy:
+        _apagar_scrcpy_antigo(str(final.get("scrcpy") or ""))
+        final = ferramentas()
     resultado["ferramentas"] = final
+    # 0.99.23 — quando o motivo do download foi o scrcpy velho, dizer a versão
+    # que ficou no disco: é a única prova de que a janela preta foi resolvida.
+    nova = versao_do_scrcpy(str(final.get("scrcpy") or ""))
+    if so_o_scrcpy and nova:
+        resultado["resposta"] = (
+            "Atualizei o `scrcpy` para "
+            f"{'.'.join(map(str, nova))} em {destino} (o `adb` foi deixado como estava). "
+            "É essa versão que suporta o Android 16 — agora `espelhar` deve mostrar imagem."
+        )
+        return resultado
     resultado["resposta"] = (
         "Baixei e extraí as duas ferramentas em "
         f"{destino}. adb: {final['adb'] or 'não achei'} · scrcpy: {final['scrcpy'] or 'não achei'}. "

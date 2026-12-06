@@ -326,7 +326,7 @@ export function MaquinaPage() {
 
   const prepararCelular = useCallback(() => {
     setEspelhando(true);
-    setEspelho({ ok: false, motivo: 'Baixando platform-tools e scrcpy (pode levar alguns minutos)…' });
+    setEspelho({ ok: false, motivo: 'Conferindo as ferramentas e baixando o que falta (pode levar alguns minutos)…' });
     void executeSkill('celular.preparar', {}, { confirmed: true })
       .then((resposta) => {
         if (!resposta.ok) {
@@ -335,9 +335,15 @@ export function MaquinaPage() {
         }
         const dados = (resposta.result ?? {}) as Record<string, unknown>;
         const completo = Boolean(dados.completo);
+        // 0.99.23 — quem sabe o que foi baixado é o servidor: quando o motivo era
+        // scrcpy velho ele baixa **só** o scrcpy e devolve a versão nova. Repetir
+        // "platform-tools e scrcpy" aqui diria que baixou coisa que não baixou.
+        const recado = String(dados.resposta ?? '').trim();
         setEspelho({
           ok: completo,
-          resposta: completo ? 'Ferramentas prontas. Clique em Espelhar de novo.' : undefined,
+          resposta: completo
+            ? recado || 'Ferramentas prontas. Clique em Espelhar de novo.'
+            : undefined,
           motivo: completo ? undefined : String(dados.nota ?? 'Ainda falta alguma ferramenta.'),
         });
       })
@@ -1330,7 +1336,12 @@ export function MaquinaPage() {
                 <p>
                   <AlertTriangle size={16} /> {espelho.motivo}
                   {espelho.o_que_fazer ? <> {espelho.o_que_fazer}</> : null}
-                  {/(scrcpy|adb|platform-tools).*(não está instalado|nao esta instalado)/i.test(String(espelho.motivo ?? '')) && (
+                  {/* 0.99.23 — o caso do dono não era "falta instalar": era scrcpy
+                      3.3.1 instalado, que no Android 16 abre a janela preta. O botão
+                      de preparar tem de aparecer também quando a ferramenta é antiga,
+                      senão ele lê o aviso e não tem o que clicar. */}
+                  {(/(scrcpy|adb|platform-tools).*(não está instalado|nao esta instalado)/i.test(String(espelho.motivo ?? ''))
+                    || /scrcpy.*(antigo|atualiz)/i.test(`${espelho.motivo ?? ''} ${espelho.resposta ?? ''}`)) && (
                     <> Posso baixar e conferir as duas ferramentas por você — clique em{' '}
                       <button className="maquina-link" disabled={espelhando} onClick={prepararCelular}>
                         preparar o celular

@@ -4975,3 +4975,51 @@ pegado.
 rede que devolve página de erro não pode virar "modelo pronto".
 
 Suíte: **4689 passed** (6 falhas de ambiente). Front: 259 testes.
+
+## 0.99.22 — h265 no caminho inteiro
+
+O dono abriu o espelhamento e viu na tela o comando que o JARVIS tinha rodado:
+`--no-audio --keep-active`, **sem** `--video-codec`. A janela veio preta.
+
+O `h265` já era o padrão de `celular.espelhar()`. Mas quem manda no valor é o **modelo da
+skill**: `EspelharInput.codec` tinha `default=""`, e o modelo chega sempre preenchido — o
+vazio sobrescrevia o padrão da função.
+
+A lição não é sobre codec, é sobre **onde testar**: verificar a função não pegaria. O teste
+tem de ir pelo caminho real, `skill → handler → linhas de comando do scrcpy`, e conferir o
+que o `Popen` recebeu.
+
+## 0.99.23 — a tela preta era a versão
+
+Depois do h265 o dono respondeu: *"o som continuou saindo no cll mas a tela ainda segue
+preta"*. O som resolveu; a imagem não. Então não era codec.
+
+O A34 dele está no **Android 16**. O PC tinha **scrcpy 3.3.1**. No Android 16 o
+`DisplayManager` mudou e a versão antiga abre a janela preta **sem nenhuma mensagem de
+erro** — o mínimo é 3.3.4, e a atual é a 5.0.1. O código já sabia baixar a última release;
+o que faltava era **chegar lá**.
+
+### Três portas fechadas no caminho da atualização
+
+1. **`_ja_instalado()` só perguntava se o arquivo existia.** Com a 3.3.1 no disco, "preparar
+   celular" respondia *"as duas ferramentas já estavam instaladas, não baixei nada"*. O dono
+   pedia, recebia "tudo pronto" e a tela continuava preta — sem nada para clicar.
+2. **`_achar()` escolhia por ordem alfabética.** Depois de atualizar ficam duas pastas,
+   `scrcpy-win64-v3.3.1` e `...v5.0.1`, e `"3"` vem antes de `"5"`. O dono teria atualizado,
+   visto "atualizado" na tela e continuado na versão velha. Agora **a versão decide**.
+3. **`versao_do_scrcpy()` devolvia `None`.** O caminho é do Windows (`D:\...\v3.3.1\`), e
+   `Path` do Linux — onde os testes rodam — não entende `\`: `parent` virava o nome do
+   arquivo. Com `PureWindowsPath` a versão é lida nos dois sistemas.
+
+### O que a tela faz agora
+
+- "preparar celular" **baixa só o scrcpy** quando o problema é a versão (o `adb` já responde;
+  90 MB a menos num pendrive de 4 GB), mostra a versão que ficou e **apaga a pasta velha**.
+- `espelhar` **recusa abrir** quando tem certeza das duas medidas (versão lida do disco e
+  Android lido do aparelho): a janela preta é certa e não oferece nada para clicar. A resposta
+  vem com `ok: false` e o botão de atualizar ao lado do aviso.
+- A versão e `scrcpy_suporta_android_16` aparecem em `celular.ferramentas`, que é o que a
+  página Máquina lê.
+
+Recusar só vale com **certeza**: se a versão não pôde ser lida ou o Android não respondeu, o
+espelhamento abre normalmente e o aviso vira texto. Medir mal não pode impedir de usar.

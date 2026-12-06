@@ -2464,7 +2464,11 @@ class CelularEspelharInput(BaseModel):
         },
     )
     codec: str = Field(
-        default="",
+        # 0.99.23 — era `""`, e isso **sobrescrevia** o `h265` padrão de
+        # `celular.espelhar()`: o dono viu `--no-audio --keep-active` sem
+        # `--video-codec h265` na tela, com a janela preta de novo. O valor do
+        # modelo chega sempre preenchido, então o default da função nunca valia.
+        default="h265",
         title="Codec de vídeo",
         json_schema_extra={
             "description": (
