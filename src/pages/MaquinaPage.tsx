@@ -221,6 +221,14 @@ export function MaquinaPage() {
   const [listaBusy, setListaBusy] = useState(false);
   const [listaErro, setListaErro] = useState('');
   const [listaResumo, setListaResumo] = useState('');
+  /** 0.99.25 — a versão do scrcpy tem de estar na TELA, não só na resposta.
+   *  O dono chegou a perguntar "então atualizou?" — se o número não aparece,
+   *  ele não tem como saber, e a resposta vira confiança em mim. */
+  const [ferramentasCelular, setFerramentasCelular] = useState<{
+    versao_scrcpy?: string;
+    scrcpy_suporta_android_16?: boolean | null;
+    nota?: string;
+  } | null>(null);
   const [conectando, setConectando] = useState('');
   const [qr, setQr] = useState<{ imagem: string; passos: string; aviso: string; texto: string } | null>(null);
 
@@ -247,6 +255,14 @@ export function MaquinaPage() {
       })
       .catch((erro: unknown) => setListaErro(erro instanceof Error ? erro.message : 'Falha ao listar.'))
       .finally(() => setListaBusy(false));
+    // A versão do scrcpy vem de `celular.status`, que já lê o disco: nenhuma
+    // execução extra e nenhuma janela. É a informação que faltava na tela.
+    void executeSkill('celular.status', {}, { confirmed: true })
+      .then((resposta) => {
+        const dados = (resposta.result ?? {}) as { ferramentas?: typeof ferramentasCelular };
+        if (dados.ferramentas) setFerramentasCelular(dados.ferramentas);
+      })
+      .catch(() => undefined);
   }, [executeSkill]);
 
   // O clique no aparelho: é o `conectar` com o `serial` que o próprio `adb`
@@ -460,7 +476,19 @@ export function MaquinaPage() {
   // 0.99.16 — a tela dizia "pode espelhar a tela" e não tinha como espelhar:
   // o dono teria de adivinhar que existia uma skill para digitar no chat.
   const [espelhando, setEspelhando] = useState(false);
-  const [espelho, setEspelho] = useState<{ ok?: boolean; resumo?: string; resposta?: string; motivo?: string; o_que_fazer?: string; faltando?: string[] } | null>(null);
+  const [espelho, setEspelho] = useState<{
+    ok?: boolean;
+    resumo?: string;
+    resposta?: string;
+    motivo?: string;
+    o_que_fazer?: string;
+    faltando?: string[];
+    /** 0.99.25 — vem do servidor: `espelhar` recusou porque o scrcpy é velho.
+     *  Não inferir isso do texto do erro: a regex não casava e o botão de
+     *  atualizar não aparecia na tela do dono. */
+    precisa_atualizar_o_scrcpy?: boolean;
+    versao_scrcpy?: string;
+  } | null>(null);
   /** 0.99.16 — diagnóstico de áudio: "ligação funciona, app não grava". */
   const [audioCelular, setAudioCelular] = useState<{ resumo?: string; passos?: string[]; erro?: string } | null>(null);
   /** 0.99.18 — o dono procurou "rodar diagnóstico" na tela e não achou: só existia como skill. */
@@ -1340,8 +1368,9 @@ export function MaquinaPage() {
                       3.3.1 instalado, que no Android 16 abre a janela preta. O botão
                       de preparar tem de aparecer também quando a ferramenta é antiga,
                       senão ele lê o aviso e não tem o que clicar. */}
-                  {(/(scrcpy|adb|platform-tools).*(não está instalado|nao esta instalado)/i.test(String(espelho.motivo ?? ''))
-                    || /scrcpy.*(antigo|atualiz)/i.test(`${espelho.motivo ?? ''} ${espelho.resposta ?? ''}`)) && (
+                  {(espelho.precisa_atualizar_o_scrcpy === true
+                    || /(scrcpy|adb|platform-tools).*(não está instalado|nao esta instalado)/i.test(String(espelho.motivo ?? ''))
+                    || /scrcpy.*(antigo|atualiz|não consegui medir)/i.test(`${espelho.motivo ?? ''} ${espelho.resposta ?? ''}`)) && (
                     <> Posso baixar e conferir as duas ferramentas por você — clique em{' '}
                       <button className="maquina-link" disabled={espelhando} onClick={prepararCelular}>
                         preparar o celular
@@ -1389,6 +1418,25 @@ export function MaquinaPage() {
                 ))}
               </ul>
             </div>
+          )}
+
+          {/* 0.99.25 — a versão do scrcpy na tela. O dono perguntou "então
+              atualizou?" porque o número nunca aparecia em lugar nenhum, e sem
+              ele a resposta era confiar na minha palavra. */}
+          {!!ferramentasCelular?.versao_scrcpy && (
+            <p className={ferramentasCelular.scrcpy_suporta_android_16 === false ? 'maquina-alerta' : 'maquina-aparelhos-resumo'}>
+              {ferramentasCelular.scrcpy_suporta_android_16 === false && <AlertTriangle size={16} />}
+              scrcpy {ferramentasCelular.versao_scrcpy}
+              {ferramentasCelular.scrcpy_suporta_android_16 === false ? (
+                <> — antigo para o Android 16, a janela abre preta.{' '}
+                  <button className="maquina-link" disabled={espelhando} onClick={prepararCelular}>
+                    atualizar o scrcpy
+                  </button>
+                </>
+              ) : (
+                <> — versão que suporta o Android 16.</>
+              )}
+            </p>
           )}
 
           {conexao?.estado === 'caida' && (

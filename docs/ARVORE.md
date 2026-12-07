@@ -5079,3 +5079,43 @@ A regra é **não adivinhar**: sem `configured`, ele nunca mostra um nome de mod
 As duas correções vieram de **olhar a tela**, não de ler o código. O texto do erro estava
 certo, os testes passavam, e mesmo assim o dono não tinha o que ele precisava: saber em que
 estado o próprio assistente estava.
+
+## 0.99.25 — o rename que apagou a medida
+
+Três prints do dono, na mesma noite. O do meio era a janela `SM-A346M` **preta** outra vez —
+e o da direita mostrava o texto do JARVIS dizendo *"Abri o espelhamento"*. Ele **abriu**.
+
+A pergunta certa não era "por que ainda está preto": era **por que o JARVIS abriu**, já que a
+0.99.23 tinha ensinado ele a recusar sabendo que viria preto.
+
+### O ciclo, passo a passo
+
+1. a 0.99.24 passou a trocar a pasta plana pela versionada — correto;
+2. mas `normalizar()` **renomeava** `scrcpy-win64-v5.0.1/` para `scrcpy/`, "para o caminho
+   ficar previsível";
+3. a versão **só existia no nome da pasta**. Renomeada, restou uma medida: executar
+   `--version`;
+4. quando o `--version` não responde (antivírus, DLL, saída diferente), a versão vira `None`;
+5. o código fazia `bool(versao) and versao < minimo` — com `None`, a expressão é `False`,
+   ou seja: **"não sei a versão" passou a significar "está boa"**;
+6. resultado: janela preta, com o texto na tela dizendo que tinha dado certo.
+
+A 0.99.24 consertou a troca de pasta e, no mesmo movimento, **destruiu a medida que
+funcionava sem executar nada**. Duas correções, um defeito novo.
+
+### O que ficou valendo
+
+- **pasta com versão no nome não é renomeada.** O `_achar` já sabe achar nas duas formas; o
+  nome canônico não valia o preço.
+- **"não sei" não é "está boa".** Sem versão medida, `espelhar` recusa — com texto honesto:
+  *"não consegui medir a versão"*, sem afirmar que é a 3.3.1, porque isso também seria inventar.
+- **`preparar` não diz "atualizei" sem medir** o que ficou no disco. Se não mediu, diz que não
+  mediu e pede o que olhar.
+- **a versão aparece na tela** da página Máquina: `scrcpy 3.3.1 — antigo para o Android 16`,
+  com o botão de atualizar ao lado. O dono não deveria descobrir a versão perguntando para mim.
+
+### A lição que se repetiu
+
+Nas três noites seguidas, o defeito nasceu de **uma correção anterior**. Não de código ruim:
+de corrigir olhando só o sintoma que o dono relatou. O teste que faltava não era do scrcpy —
+era do **estado** entre duas correções: *"depois de atualizar, a versão continua sabível?"*

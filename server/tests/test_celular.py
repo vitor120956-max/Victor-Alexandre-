@@ -516,16 +516,23 @@ def test_achar_prefere_a_pasta_com_versao_a_canonica(raiz):
     assert C._achar(C.SCRCPY_NOMES).parent.name == "scrcpy-win64-v9"
 
 
-def test_normalizar_renomeia_a_pasta_para_o_nome_canonico(raiz):
+def test_normalizar_nao_renomeia_pasta_que_ja_tem_versao(raiz):
+    """0.99.25 — inverteu de propósito: o nome com versão **é a medida**.
+
+    0.99.24 renomeava `scrcpy-win64-v3.3.1/` para `scrcpy/`. A informação da
+    versão sumia do caminho e a única medida passava a ser executar
+    `--version`; quando ele não respondia, a janela abria preta. Renomear foi
+    o que criou o problema — agora a pasta fica onde está, com os arquivos dela.
+    """
     versionada = raiz / "ferramentas" / "scrcpy-win64-v3.3.1"
     versionada.mkdir(parents=True)
     (versionada / "scrcpy.exe").write_bytes(b"x")
     (versionada / "aviso.txt").write_text("junto", encoding="utf-8")
     pasta = C.normalizar("scrcpy", C.SCRCPY_NOMES)
-    assert pasta == raiz / "ferramentas" / "scrcpy"
+    assert pasta == versionada
     assert (pasta / "scrcpy.exe").is_file()
     assert (pasta / "aviso.txt").is_file()
-    assert not versionada.exists()
+    assert not (raiz / "ferramentas" / "scrcpy").exists()
 
 
 def test_normalizar_nao_mexe_quando_ja_esta_certo(raiz):
@@ -2758,10 +2765,12 @@ def test_pasta_plana_do_scrcpy_e_substituida_pela_versao_nova(monkeypatch, tmp_p
     (nova / "scrcpy.exe").write_bytes(b"5.0.1")
 
     destino = celular.normalizar("scrcpy", ("scrcpy.exe",))
-    assert destino == plana
-    assert (plana / "scrcpy.exe").read_bytes() == b"5.0.1", "a plana velha continuou em uso"
-    assert not nova.exists(), "a pasta extraída devia ter sido movida"
-    assert celular._achar(("scrcpy.exe",)) == plana / "scrcpy.exe"
+    # 0.99.25 — o destino passa a ser a pasta **com versão no nome**: renomear
+    # para `scrcpy/` apagava a única medida que não dependia de executar nada.
+    assert destino == nova, destino
+    assert (nova / "scrcpy.exe").read_bytes() == b"5.0.1", "a plana velha continuou em uso"
+    assert not plana.exists(), "a pasta plana velha devia ter saído do caminho"
+    assert celular._achar(("scrcpy.exe",)) == nova / "scrcpy.exe"
 
 
 def test_achar_prefere_versao_medida_a_pasta_plana(monkeypatch, tmp_path):
@@ -2799,3 +2808,90 @@ def test_layout_plano_sem_versao_no_nome_ainda_e_medido_pelo_version(monkeypatch
     assert quebrado is None, "versão não medida não pode virar número"
 
     assert celular._versao_pelo_nome(caminho) is None, "pasta plana não tem versão no nome"
+
+
+def test_preparar_nao_apaga_a_versao_do_nome_da_pasta(monkeypatch, tmp_path):
+    """O ciclo que deixou a janela preta na tela do dono (0.99.25).
+
+    1. `scrcpy-win64-v3.3.1/` → `preparar` renomeia para `scrcpy/` (nome canônico);
+    2. a versão **some do caminho** e só existe se o `--version` responder;
+    3. o `--version` não respondeu → versão `None` → o código tratava como boa;
+    4. `espelhar` abria e a janela vinha preta — de novo, depois de "atualizado".
+
+    O nome canônico só serve para achar o executável. Ele não pode custar a
+    única medida que funcionava sem executar nada.
+    """
+    from server import celular
+
+    monkeypatch.setattr(celular.shutil, "which", lambda nome: None)
+    monkeypatch.setattr(celular, "pasta_ferramentas", lambda: tmp_path)
+    versionada = tmp_path / "scrcpy-win64-v3.3.1"
+    versionada.mkdir()
+    (versionada / "scrcpy.exe").write_bytes(b"MZ")
+
+    destino = celular.normalizar("scrcpy", ("scrcpy.exe",))
+
+    assert destino is not None
+    assert "v3.3.1" in destino.name, f"a versão sumiu do caminho: {destino}"
+    assert celular._versao_pelo_nome(str(destino / "scrcpy.exe")) == (3, 3, 1)
+    assert not (tmp_path / "scrcpy").exists()
+
+
+def test_espelhar_recusa_quando_nao_consegue_medir_a_versao(monkeypatch, tmp_path):
+    monkeypatch.setenv("JARVIS_HOST_CELULAR", "1")
+    """Não saber a versão não é o mesmo que saber que ela está boa.
+
+    O dono viu a janela preta **depois** de atualizar justamente porque "não sei"
+    caía no caminho de "pode abrir". No Android 16 a aposta custa uma tela preta.
+    """
+    from server import celular
+
+    monkeypatch.setattr(celular, "ferramentas", lambda: {
+        "scrcpy": str(tmp_path / "scrcpy" / "scrcpy.exe"),
+        "adb": "adb", "completo": True, "faltando": [], "ligado": True, "pasta": str(tmp_path),
+    })
+    monkeypatch.setattr(celular, "estado", lambda **k: {"aparelhos": [
+        {"serial": "192.168.15.22:36907", "estado": "device", "model": "SM_A346M"},
+    ]})
+    monkeypatch.setattr(celular, "_manter_acordado_no_wifi", lambda *a, **k: {"ok": True})
+    monkeypatch.setattr(celular, "versao_do_scrcpy", lambda *a, **k: None)
+    monkeypatch.setattr(celular, "_ler_propriedades_do_aparelho", lambda *a, **k: {
+        "ro.build.version.release": "16"
+    })
+    abertos: list[list[str]] = []
+    monkeypatch.setattr(celular.subprocess, "Popen", lambda a, **k: abertos.append(a))
+
+    resultado = celular.espelhar(rodar=lambda a: (0, "", ""))
+
+    assert resultado["ok"] is False
+    assert resultado["precisa_atualizar_o_scrcpy"] is True
+    assert abertos == [], "abriu a janela sem saber a versão"
+    assert "não consegui medir" in resultado["motivo"].lower()
+
+
+def test_espelhar_abre_normal_quando_a_versao_medida_e_boa(monkeypatch, tmp_path):
+    monkeypatch.setenv("JARVIS_HOST_CELULAR", "1")
+    """A recusa tem de ser estreita: versão boa e Android 16 abre normalmente."""
+    from server import celular
+
+    monkeypatch.setattr(celular, "ferramentas", lambda: {
+        "scrcpy": str(tmp_path / "scrcpy" / "scrcpy.exe"),
+        "adb": "adb", "completo": True, "faltando": [], "ligado": True, "pasta": str(tmp_path),
+    })
+    monkeypatch.setattr(celular, "estado", lambda **k: {"aparelhos": [
+        {"serial": "192.168.15.22:36907", "estado": "device", "model": "SM_A346M"},
+    ]})
+    monkeypatch.setattr(celular, "_manter_acordado_no_wifi", lambda *a, **k: {"ok": True})
+    monkeypatch.setattr(celular, "versao_do_scrcpy", lambda *a, **k: (5, 0, 1))
+    monkeypatch.setattr(celular, "_ler_propriedades_do_aparelho", lambda *a, **k: {
+        "ro.build.version.release": "16"
+    })
+    abertos: list[list[str]] = []
+    monkeypatch.setattr(celular.subprocess, "Popen", lambda a, **k: abertos.append(a))
+
+    resultado = celular.espelhar(rodar=lambda a: (0, "", ""))
+
+    # A resposta de sucesso não traz "ok": o critério é a janela ter sido aberta.
+    assert resultado.get("ok") is not False, resultado.get("motivo")
+    assert resultado.get("aberto") is True
+    assert len(abertos) == 1

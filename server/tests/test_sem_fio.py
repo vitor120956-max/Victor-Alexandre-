@@ -1783,6 +1783,9 @@ def test_a_skill_espelhar_manda_h265_de_verdade():
 
     registry = build_registry(files_root=Path("."))
     abertos: list[list[str]] = []
+    # 0.99.25 — a versão tem de estar MEDIDA para o espelhamento abrir: "não
+    # consegui medir" agora também recusa (era o furo que deixava a janela preta
+    # aparecer). Aqui simulamos um scrcpy em dia, e o que se testa é o `h265`.
     with mock.patch.dict(os.environ, {"JARVIS_HOST_CELULAR": "1"}), \
          mock.patch.object(celular, "ferramentas", lambda: {
              "adb": "adb", "scrcpy": "scrcpy", "ligado": True,
@@ -1795,6 +1798,7 @@ def test_a_skill_espelhar_manda_h265_de_verdade():
          mock.patch.object(celular, "_ler_propriedades_do_aparelho", lambda *a, **k: {
              "ro.build.version.release": "16"
          }), \
+         mock.patch.object(celular, "versao_do_scrcpy", lambda *a, **k: (5, 0, 1)), \
          mock.patch.object(celular.subprocess, "Popen", lambda a, **k: abertos.append(a)):
         asyncio.run(registry.execute("celular.espelhar", {}, False))
 
