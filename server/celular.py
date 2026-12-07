@@ -2481,6 +2481,24 @@ _MEMORIA_PARA_MODO_LEVE_GB = 4.5
 _MODO_LEVE = {"max_size": 1024, "max_fps": 30, "bitrate": "4M"}
 _MODOS_DO_ESPELHO = {"auto", "rapido", "qualidade"}
 
+# 0.101.0 — a tela do aparelho na vertical ou na horizontal, e o teclado de
+# jogos. O scrcpy **não** tem opção de linha de comando para girar a tela do
+# aparelho (só o atalho `MOD+r`, que o dono teria de lembrar): quem gira é o
+# Android, por `cmd window user-rotation lock 0|1` (existe do Android 12 em
+# diante) ou, em aparelho antigo, pelo par `accelerometer_rotation` +
+# `user_rotation`. É a mesma coisa que o atalho faz — o menu só não obriga a
+# decorar atalho.
+_ORIENTACOES = {"auto", "vertical", "horizontal"}
+# `user_rotation` do Android: 0 = retrato, 1 = paisagem (90° no sentido horário).
+_GIRO_POR_ORIENTACAO = {"vertical": 0, "horizontal": 1}
+_NOME_POR_GIRO = {0: "vertical", 1: "horizontal", 2: "invertida", 3: "horizontal-270"}
+
+# Teclado do espelho. `jogos` liga `--keyboard=uhid`: o aparelho passa a ver um
+# teclado **físico** de verdade (funciona por Wi-Fi, ao contrário do `aoa`), que
+# é o que os jogos que aceitam teclado esperam. O padrão (`sdk`) serve para
+# digitar. Mapeamento de tecla → toque na tela é outra coisa: o scrcpy não faz.
+_TECLADOS_DO_ESPELHO = {"padrao", "jogos"}
+
 _MARCAS_DE_QUADRO_FALHO = (
     "frame update failed",
     "could not import dmabuf",
@@ -2647,56 +2665,16 @@ def _ler_a_saida(
     return "\n".join(linhas), morreu
 
 
-def espelhar(
-    *,
-    gravar: bool = False,
-    desligar_painel: bool = False,
-    codec: str = "h265",
-    som: str = "celular",
-    modo: str = "auto",
-    memoria_total: float | None = None,
-    rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
-    abrir: Callable[[list[str]], Any] | None = None,
-) -> dict[str, Any]:
-    """Abre o aparelho numa janela do Windows — a tela física deixa de importar."""
-    _exigir_ligado()
-    info = ferramentas()
-    if not info["scrcpy"]:
-        raise CelularError("O `scrcpy` não está instalado. Rode `celular.preparar` ou `celular.plano`.")
-    # 0.95.14 — antes, o `scrcpy` era aberto e a resposta dizia "Abri o
-    # espelhamento" mesmo quando o processo morria no primeiro segundo. O dono
-    # viu a frase, não viu janela nenhuma, e o próximo comando respondeu
-    # "offline" — três pistas contraditórias para o mesmo aparelho.
-    # Sem `rodar` injetado não há medida: nesse caso (teste, ou chamada antiga)
-    # não se mede nada aqui — o scrcpy tem o próprio tratamento de erro.
-    medido = estado(rodar=rodar) if rodar is not None else {"aparelhos": None}
-    listados = medido.get("aparelhos")
-    # 0.95.17 — "como peço para conectar e ficar conectado?" Não existe "ficar":
-    # o modo rede cai quando o aparelho reinicia, troca de IP ou apaga a tela.
-    # O que dá para fazer é o JARVIS se reconectar **na hora de usar**, em vez de
-    # parar aqui e mandar o dono digitar comando. Uma tentativa, sem laço: se a
-    # rede não responde agora, insistir só faz ele esperar.
-    reconectou = False
-    if rodar is not None and listados is not None and not listados:
-        try:
-            from . import sem_fio as _sem_fio  # noqa: PLC0415
+def _aparelhos_prontos(
+    listados: list[dict[str, str]] | None,
+) -> tuple[list[dict[str, str]], str]:
+    """Os aparelhos autorizados e o serial que o scrcpy (e o adb) deve usar.
 
-            tentativa = _sem_fio.descobrir(rodar=rodar)
-        except Exception as exc:  # noqa: BLE001 - sonda não pode derrubar o pedido
-            tentativa = {"ok": False, "motivo": f"{type(exc).__name__}: {exc}"}
-        if tentativa.get("ok"):
-            reconectou = True
-            medido = estado(rodar=rodar)
-            listados = medido.get("aparelhos")
-        else:
-            motivo = str(tentativa.get("motivo") or "").strip()
-            raise CelularError(
-                "O celular não está conectado agora e eu tentei reconectar sozinho, sem "
-                "sucesso. Confira na tela do celular: Ajustes → Opções do desenvolvedor → "
-                "**Depuração por Wi-Fi** ligada, e o celular no mesmo Wi-Fi do PC."
-                + (f"\n\nO que o adb respondeu: {motivo}" if motivo else "")
-                + "\n\nSe preferir, peça \"como está o sem fio\" para eu mostrar o estado."
-            )
+    0.101.0 — era um bloco dentro de `espelhar`. Virou função porque o menu de
+    orientação precisa escolher **o mesmo** aparelho que o espelho usa: dois
+    critérios diferentes para "qual celular" fariam o menu girar a tela de um e
+    o espelho abrir o outro.
+    """
     bons = [a for a in (listados or []) if a.get("estado") == "device"]
     # O mesmo aparelho conectado duas vezes (descobrir duas vezes, porta nova)
     # faz o scrcpy recusar com "more than one device" — e a janela não abre.
@@ -2742,6 +2720,226 @@ def espelhar(
             if _sem_fio_serial_de_rede(serial):
                 escolhido = serial
                 break
+    return bons, escolhido
+
+
+def _adb_do_celular() -> str:
+    info = ferramentas()
+    return str(info.get("adb") or "adb")
+
+
+def _ultimo_token(texto: str) -> str:
+    """O último token de uma saída de comando — o valor, quando há aviso antes."""
+    tokens = (texto or "").split()
+    return tokens[-1] if tokens else ""
+
+
+def _ler_giro_do_aparelho(
+    serial: str, adb: str, executar: Callable[[list[str]], tuple[int, str, str]]
+) -> dict[str, Any]:
+    """O que o aparelho diz sobre a rotação — a leitura é a prova, não a saída
+    do comando que escrevemos.
+
+    `settings get` devolve `null` quando o valor nunca foi definido; nesse caso
+    a resposta honesta é "não sei", nunca "está na vertical".
+    """
+    try:
+        _c, saida_auto, _e = executar(
+            [adb, "-s", serial, "shell", "settings", "get", "system", "accelerometer_rotation"]
+        )
+        _c, saida_giro, _e = executar(
+            [adb, "-s", serial, "shell", "settings", "get", "system", "user_rotation"]
+        )
+    except CelularError:
+        return {"modo": "desconhecida", "auto": "", "giro": ""}
+    # O `settings get` devolve só o valor, mas alguns aparelhos escrevem uma
+    # linha de aviso antes ("Warning: ..."): o valor é o **último** token, não
+    # a saída inteira. Ler a linha crua como valor fazia toda leitura virar
+    # "desconhecida" — e o menu diria que o aparelho não confirmou o que ele
+    # acabou de fazer.
+    auto = _ultimo_token(saida_auto)
+    giro = _ultimo_token(saida_giro)
+    if auto not in {"0", "1"} or giro not in {"0", "1", "2", "3"}:
+        return {"modo": "desconhecida", "auto": auto, "giro": giro}
+    if auto == "1":
+        return {"modo": "auto", "auto": auto, "giro": giro}
+    return {"modo": _NOME_POR_GIRO[int(giro)], "auto": auto, "giro": giro}
+
+
+def orientar(
+    modo: str,
+    *,
+    serial: str = "",
+    rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
+) -> dict[str, Any]:
+    """Deixa a tela do aparelho na vertical, na horizontal ou automática.
+
+    É a tela **do celular** que gira, não só a imagem no PC: o `--orientation`
+    do scrcpy apenas deita a imagem (o conteúdo fica de lado, o que não serve
+    para jogar). Aqui o Android gira o visor de verdade, e a janela do espelho
+    acompanha — inclusive com o espelho já aberto.
+
+    O que não muda: app que só funciona em uma posição (jogo travado em
+    retrato, por exemplo) aparece deitado dentro da tela girada. Não é erro.
+    """
+    _exigir_ligado()
+    alvo = (modo or "").strip().lower()
+    if alvo not in _ORIENTACOES:
+        raise CelularError(
+            f"Orientação inválida: {modo!r}. Use `auto` (a tela gira sozinha, como "
+            "no celular), `vertical` ou `horizontal`."
+        )
+    info = ferramentas()
+    if not info.get("adb"):
+        raise CelularError("O `adb` não está instalado. Rode `celular.preparar` primeiro.")
+    executar = rodar or _rodar
+    if not serial:
+        medido = estado(rodar=rodar)
+        _bons, serial = _aparelhos_prontos(medido.get("aparelhos"))
+    if not serial:
+        raise CelularError(
+            "Nenhum celular conectado. Conecte o aparelho (cabo ou Depuração por "
+            "Wi-Fi) e tente de novo."
+        )
+    adb = _adb_do_celular()
+
+    if alvo == "auto":
+        moderno = ["shell", "cmd", "window", "user-rotation", "free"]
+    else:
+        moderno = [
+            "shell", "cmd", "window", "user-rotation", "lock",
+            str(_GIRO_POR_ORIENTACAO[alvo]),
+        ]
+    codigo, saida, erro = executar([adb, "-s", serial, *moderno])
+    texto = f"{saida}{erro}".strip()
+    # Android anterior ao 12 não conhece `cmd window user-rotation`; o aparelho
+    # responde "Unknown command" e o caminho é o par de ajustes de sistema.
+    usou_ajustes = codigo != 0 or "unknown command" in texto.lower()
+    if usou_ajustes:
+        pares = (
+            [("accelerometer_rotation", "1")]
+            if alvo == "auto"
+            else [
+                ("accelerometer_rotation", "0"),
+                ("user_rotation", str(_GIRO_POR_ORIENTACAO[alvo])),
+            ]
+        )
+        for chave, valor in pares:
+            codigo, saida, erro = executar(
+                [adb, "-s", serial, "shell", "settings", "put", "system", chave, valor]
+            )
+            if codigo != 0:
+                raise CelularError(
+                    "O aparelho recusou mudar a rotação: "
+                    + (f"{saida}{erro}".strip() or f"código {codigo}")
+                    + ". A tela do celular continua como está."
+                )
+
+    lido = _ler_giro_do_aparelho(serial, adb, executar)
+    confirmado = lido["modo"] == alvo
+    nome = {"auto": "automática", "vertical": "na vertical", "horizontal": "na horizontal"}[alvo]
+    if confirmado:
+        frase = (
+            f"A tela do celular está **{nome}** — o aparelho confirmou, e a janela do "
+            "espelho acompanha (se estiver aberta, ela gira sozinha). "
+            + (
+                "Para voltar ao normal, escolha **Automática**."
+                if alvo != "auto"
+                else "O celular volta a girar sozinho quando você mexer nele."
+            )
+        )
+    else:
+        frase = (
+            f"Pedi para deixar a tela **{nome}**, mas o aparelho não confirmou "
+            f"(ele responde: {lido['modo']}). Tente de novo; se o app aberto só "
+            "funciona em uma posição, ele aparece deitado — não é erro."
+        )
+    return {
+        "ok": True,
+        "modo": alvo,
+        "confirmado": confirmado,
+        "serial": serial,
+        "comando": " ".join([adb, "-s", serial, *moderno]),
+        "leitura": lido,
+        "resposta": frase,
+    }
+
+
+def opcoes_do_espelho(
+    *,
+    medido: dict[str, Any] | None = None,
+    rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
+) -> dict[str, Any]:
+    """O que está escolhido para o espelho: a orientação (lida do aparelho) e o
+    teclado (o que ficou lembrado). Só leitura — nada é alterado."""
+    orientacao = "desconhecida"
+    try:
+        info = ferramentas()
+        if info.get("adb") and ligado():
+            if medido is None:
+                medido = estado(rodar=rodar)
+            _bons, serial = _aparelhos_prontos(medido.get("aparelhos"))
+            if serial:
+                orientacao = _ler_giro_do_aparelho(
+                    serial, _adb_do_celular(), rodar or _rodar
+                )["modo"]
+    except Exception:  # noqa: BLE001 - opção é conveniência; o status não pode cair
+        orientacao = "desconhecida"
+    return {"orientacao": orientacao, "teclado": _ler_teclado_lembrado()}
+
+
+def espelhar(
+    *,
+    gravar: bool = False,
+    desligar_painel: bool = False,
+    codec: str = "h265",
+    som: str = "celular",
+    modo: str = "auto",
+    memoria_total: float | None = None,
+    teclado: str | None = None,
+    rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
+    abrir: Callable[[list[str]], Any] | None = None,
+) -> dict[str, Any]:
+    """Abre o aparelho numa janela do Windows — a tela física deixa de importar."""
+    _exigir_ligado()
+    info = ferramentas()
+    if not info["scrcpy"]:
+        raise CelularError("O `scrcpy` não está instalado. Rode `celular.preparar` ou `celular.plano`.")
+    # 0.95.14 — antes, o `scrcpy` era aberto e a resposta dizia "Abri o
+    # espelhamento" mesmo quando o processo morria no primeiro segundo. O dono
+    # viu a frase, não viu janela nenhuma, e o próximo comando respondeu
+    # "offline" — três pistas contraditórias para o mesmo aparelho.
+    # Sem `rodar` injetado não há medida: nesse caso (teste, ou chamada antiga)
+    # não se mede nada aqui — o scrcpy tem o próprio tratamento de erro.
+    medido = estado(rodar=rodar) if rodar is not None else {"aparelhos": None}
+    listados = medido.get("aparelhos")
+    # 0.95.17 — "como peço para conectar e ficar conectado?" Não existe "ficar":
+    # o modo rede cai quando o aparelho reinicia, troca de IP ou apaga a tela.
+    # O que dá para fazer é o JARVIS se reconectar **na hora de usar**, em vez de
+    # parar aqui e mandar o dono digitar comando. Uma tentativa, sem laço: se a
+    # rede não responde agora, insistir só faz ele esperar.
+    reconectou = False
+    if rodar is not None and listados is not None and not listados:
+        try:
+            from . import sem_fio as _sem_fio  # noqa: PLC0415
+
+            tentativa = _sem_fio.descobrir(rodar=rodar)
+        except Exception as exc:  # noqa: BLE001 - sonda não pode derrubar o pedido
+            tentativa = {"ok": False, "motivo": f"{type(exc).__name__}: {exc}"}
+        if tentativa.get("ok"):
+            reconectou = True
+            medido = estado(rodar=rodar)
+            listados = medido.get("aparelhos")
+        else:
+            motivo = str(tentativa.get("motivo") or "").strip()
+            raise CelularError(
+                "O celular não está conectado agora e eu tentei reconectar sozinho, sem "
+                "sucesso. Confira na tela do celular: Ajustes → Opções do desenvolvedor → "
+                "**Depuração por Wi-Fi** ligada, e o celular no mesmo Wi-Fi do PC."
+                + (f"\n\nO que o adb respondeu: {motivo}" if motivo else "")
+                + "\n\nSe preferir, peça \"como está o sem fio\" para eu mostrar o estado."
+            )
+    bons, escolhido = _aparelhos_prontos(listados)
     argumentos = [info["scrcpy"]]
     if escolhido:
         argumentos += ["-s", escolhido]
@@ -2890,6 +3088,20 @@ def espelhar(
     if gravar:
         argumentos.append("--record")
         argumentos.append(datetime.now().strftime("celular-%Y%m%d-%H%M%S.mp4"))
+    # 0.101.0 — o teclado. `None` (ou vazio) é "o que ficou lembrado"; escolher
+    # de novo passa a ser o lembrado. `jogos` faz o aparelho ver um teclado
+    # físico de verdade (`--keyboard=uhid`), que é o que os jogos que aceitam
+    # teclado esperam — e funciona por Wi-Fi.
+    teclado_escolhido = (teclado or "").strip().lower() or _ler_teclado_lembrado()
+    if teclado_escolhido not in _TECLADOS_DO_ESPELHO:
+        raise CelularError(
+            f"Teclado inválido: {teclado!r}. Use `padrao` (digitar) ou `jogos` "
+            "(o celular passa a ver um teclado físico)."
+        )
+    if (teclado or "").strip():
+        _lembrar_teclado(teclado_escolhido)
+    if teclado_escolhido == "jogos":
+        argumentos.append("--keyboard=uhid")
     # 0.100.0 — modo rápido: menos pixels e menos quadros por segundo quando
     # este PC decodifica por software. A decisão é tomada **antes** de abrir: o
     # scrcpy não muda de resolução com a janela no ar, e cada reabertura
@@ -2999,6 +3211,7 @@ def espelhar(
         "renderizador": renderizador,
         "modo": decisao_de_modo["modo"],
         "motivo_do_modo": decisao_de_modo["motivo"],
+        "teclado": teclado_escolhido,
         "saida": _cortar(saida_do_scrcpy) if saida_do_scrcpy else "",
         "reconectou": reconectou,
         "resposta": (
@@ -3039,6 +3252,13 @@ def espelhar(
             + (
                 "Você está por **Wi-Fi**: com o cabo USB o atraso cai mais ainda. "
                 if not por_cabo
+                else ""
+            )
+            + (
+                "Abri com o **teclado de jogos**: o celular passa a ver um teclado físico "
+                "de verdade. Na **primeira vez**, aperte **Alt+K** na janela do celular e "
+                "confirme o layout (Português) — sem isso as teclas podem sair trocadas. "
+                if teclado_escolhido == "jogos"
                 else ""
             )
             + ((aviso_de_versao + " ") if aviso_de_versao else "")
@@ -3154,6 +3374,33 @@ def _lembrar_renderizador(scrcpy: str, nome: str) -> None:
         arquivo.write_text(json.dumps(salvo, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     except OSError:
         # Sem disco, a memória do processo ainda vale para esta sessão.
+        pass
+
+
+def _ler_teclado_lembrado() -> str:
+    """O teclado escolhido para o espelho — `padrao` quando nunca foi escolhido."""
+    try:
+        salvo = json.loads(_arquivo_do_renderizador().read_text(encoding="utf-8"))
+        valor = str((salvo.get("opcoes") or {}).get("teclado") or "")
+    except Exception:  # noqa: BLE001 - arquivo ausente/corrompido é o padrão
+        return "padrao"
+    return valor if valor in _TECLADOS_DO_ESPELHO else "padrao"
+
+
+def _lembrar_teclado(nome: str) -> None:
+    """Guarda o teclado escolhido — para o próximo espelho abrir com ele."""
+    if nome not in _TECLADOS_DO_ESPELHO:
+        return
+    arquivo = _arquivo_do_renderizador()
+    try:
+        salvo = json.loads(arquivo.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        salvo = {}
+    salvo.setdefault("opcoes", {})["teclado"] = nome
+    try:
+        arquivo.parent.mkdir(parents=True, exist_ok=True)
+        arquivo.write_text(json.dumps(salvo, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    except OSError:
         pass
 
 

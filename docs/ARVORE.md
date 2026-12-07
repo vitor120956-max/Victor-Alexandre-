@@ -5496,3 +5496,57 @@ corretora com API, chave e dinheiro em risco, e a decisão de arriscar dinheiro
 não é de um programa. O que paga primeiro é publicar com constância (conteúdo) e
 decidir com preço na mão (trading) — e as duas coisas já funcionam hoje sem
 instalar nada.
+
+## 0.101.0 — a tela na vertical ou na horizontal, e o teclado que os jogos veem
+
+O dono, com o espelho funcionando:
+
+> **agr ta funcionando bem mas para melhorar crie um menu para poder deixar a
+> tela na vertical ou na horizontal e tambem vou querer mapear o teclado no
+> celular para poder jogar**
+
+Duas coisas, e a segunda tem duas metades — uma que o scrcpy faz e outra que
+ele **não** faz.
+
+### A tela que gira é a do aparelho
+
+O scrcpy tem `--orientation=90`, mas ele gira só a **imagem no PC**: o conteúdo
+fica de lado. Para jogar, isso não serve. O que o dono pediu é o Android
+girando o visor de verdade — que é o que o atalho `Alt+R` do scrcpy faz, e que
+não tem opção de linha de comando.
+
+O menu faz o mesmo, sem o dono decorar atalho:
+
+```
+cmd window user-rotation lock 0     # vertical
+cmd window user-rotation lock 1     # horizontal
+cmd window user-rotation free       # automática
+```
+
+`cmd window user-rotation` só existe do Android 12 em diante; em aparelho
+antigo o caminho é o par `accelerometer_rotation` + `user_rotation`.
+
+E a prova é a **leitura de volta**, não o código de saída do adb: um comando que
+"passa" e não gira existe, e responder "pronto" nesse caso seria mentira. O
+`settings get` devolve o valor como último token — alguns aparelhos escrevem
+uma linha de aviso antes, e ler a linha crua como valor fazia toda leitura
+virar "desconhecida".
+
+### O teclado de jogos é o `uhid` — e só isso
+
+`--keyboard=uhid` faz o aparelho ver um teclado **físico** de verdade (funciona
+por Wi-Fi, ao contrário do `aoa`), que é o que os jogos que aceitam teclado
+esperam. A escolha fica lembrada, como o renderizador e a aceleração.
+
+**Mapear tecla → ponto da tela o scrcpy não faz.** Não é falta de esforço: o
+scrcpy é um espelho, não um emulador. A ferramenta que faz isso é o QtScrcpy
+(Apache-2.0, com editor visual de mapeamento), que é **outro programa**, com a
+própria janela. O teste `test_o_espelho_nao_promete_mapeamento_de_teclas`
+existe para a resposta do JARVIS não deixar isso no ar.
+
+### A lição
+
+O pedido tinha duas partes com naturezas diferentes: uma que cabia em uma
+função, outra que cabia em uma frase honesta. Entregar a segunda como se fosse a
+primeira — "mapeamento de teclas" no menu, sem mapeamento nenhum — faria o dono
+abrir um jogo, apertar uma tecla e concluir que o JARVIS está quebrado.

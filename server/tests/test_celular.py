@@ -2225,11 +2225,12 @@ def test_o_handler_de_espelhar_mede_o_aparelho_e_escolhe_o_serial(monkeypatch, t
 
     def espelhar_espiao(
         *, gravar=False, desligar_painel=True, codec="", som="celular",
-        modo="auto", memoria_total=None, rodar=None, abrir=None,
+        modo="auto", memoria_total=None, teclado=None, rodar=None, abrir=None,
     ):
         vistos["rodar"] = rodar
         vistos["medindo"] = rodar is not None
         vistos["modo"] = modo
+        vistos["teclado"] = teclado
         return {"comando": "scrcpy", "serial": "192.168.15.22:37887"}
 
     monkeypatch.setattr(celular, "espelhar", espelhar_espiao)
@@ -2245,6 +2246,9 @@ def test_o_handler_de_espelhar_mede_o_aparelho_e_escolhe_o_serial(monkeypatch, t
     )
     assert vistos["modo"] == "auto", (
         "sem pedir nada, o handler tem de deixar o JARVIS escolher o modo da imagem"
+    )
+    assert vistos["teclado"] is None, (
+        "sem pedir nada, o teclado é o que ficou lembrado — não o padrão"
     )
     assert vistos["medindo"], (
         "o handler chamou espelhar() sem como medir: sem medição não há `-s`, e o "

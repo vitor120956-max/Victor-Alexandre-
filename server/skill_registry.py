@@ -2518,6 +2518,18 @@ class CelularEspelharInput(BaseModel):
             )
         },
     )
+    teclado: Literal["", "padrao", "jogos"] = Field(
+        default="",
+        title="Teclado",
+        json_schema_extra={
+            "description": (
+                "`jogos`: o celular passa a ver um teclado físico de verdade "
+                "(`--keyboard=uhid`), que é o que os jogos que aceitam teclado "
+                "esperam; funciona por Wi-Fi. `padrao`: para digitar. Vazio: o "
+                "que ficou escolhido da última vez."
+            )
+        },
+    )
     modo: Literal["auto", "rapido", "qualidade"] = Field(
         default="auto",
         title="Modo da imagem",
@@ -2531,6 +2543,20 @@ class CelularEspelharInput(BaseModel):
         },
     )
     autorizacao: str = Field(default="", max_length=200, title="Token de host")
+
+
+class CelularOrientacaoInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    modo: Literal["auto", "vertical", "horizontal"] = Field(
+        default="auto",
+        title="Orientação da tela",
+        json_schema_extra={
+            "description": (
+                "`vertical`, `horizontal` (a tela do celular gira de verdade e a "
+                "janela do espelho acompanha) ou `auto` (volta a girar sozinha)."
+            )
+        },
+    )
 
 
 class CelularPrepararInput(BaseModel):
@@ -5058,6 +5084,18 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         except pc.PcError as exc:
             raise SkillError(str(exc)) from exc
 
+    def celular_orientacao_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, CelularOrientacaoInput)
+        if dry_run:
+            return {
+                "giraria": data.modo,
+                "nota": "Simulação: a tela do celular não foi alterada.",
+            }
+        try:
+            return celular.orientar(data.modo, rodar=celular._rodar)  # noqa: SLF001
+        except celular.CelularError as exc:
+            raise SkillError(str(exc)) from exc
+
     def celular_status_handler(_data: BaseModel, _dry_run: bool) -> dict[str, Any]:
         # Antes da 0.74.0 isto só olhava a pasta das ferramentas e respondia
         # "Tudo pronto" com o celular sem cabo. Agora mede de verdade.
@@ -5075,7 +5113,9 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
             medido = celular.estado()
         except celular.CelularError as exc:
             raise SkillError(str(exc)) from exc
-        return celular.resumo(medido)
+        # 0.101.0 — o menu da tela (vertical/horizontal e teclado) mostra o que
+        # está escolhido; a orientação é lida do aparelho, o teclado é o lembrado.
+        return {**celular.resumo(medido), "opcoes": celular.opcoes_do_espelho(medido=medido, rodar=celular._rodar)}  # noqa: SLF001
 
     def celular_otg_handler(_data: BaseModel, _dry_run: bool) -> dict[str, Any]:
         # O PC como teclado e mouse do celular: sem OTG, sem mouse, sem comprar
@@ -5151,6 +5191,7 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
                 codec=data.codec,
                 som=data.som,
                 modo=data.modo,
+                teclado=data.teclado or None,
                 rodar=celular._rodar,  # noqa: SLF001
             )
         except celular.CelularError as exc:
@@ -7082,6 +7123,25 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         SkillDefinition("pc.abrir-programa", "Abrir programa no PC", "Abre um programa da lista fechada, sem argumento e sem caminho livre. Exige `JARVIS_HOST_PC=1` e confirmação; no Linux/macOS a skill recusa e explica.", "PC", PcProgramaInput, pc_abrir_programa_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=20),
         SkillDefinition("pc.abrir-arquivo", "Abrir arquivo no PC", "Abre um documento com o programa padrão do Windows, só dentro de storage/, Downloads, Documentos, Desktop ou OneDrive, e só de formato de leitura — `.exe`, `.bat`, `.ps1` e `.lnk` são recusados.", "PC", PcArquivoInput, pc_abrir_arquivo_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=20),
         SkillDefinition("pc.comando", "Comando pronto do PC", "Roda um comando de leitura da lista fechada (ipconfig, systeminfo, tasklist, ver, query user, disco, data, boot) e devolve a saída. O comando é escolhido por nome — não existe linha livre para injetar nada.", "PC", PcComandoInput, pc_comando_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=60),
+        SkillDefinition(
+            "celular.orientacao",
+            "Tela do celular: vertical ou horizontal",
+            "Gira a **tela do aparelho** de verdade (`cmd window user-rotation lock 0|1`, "
+            "com o par `accelerometer_rotation`/`user_rotation` em Android antigo) e a janela "
+            "do espelho acompanha — inclusive com o espelho já aberto. `auto` devolve a "
+            "rotação automática do celular. É o mesmo que o atalho `Alt+R` do scrcpy faz, sem "
+            "precisar decorar atalho. Não é o `--orientation` do scrcpy, que só deita a "
+            "imagem no PC e deixa o conteúdo de lado. App que só funciona em uma posição "
+            "(jogo travado em retrato) aparece deitado dentro da tela girada: não é erro.",
+            "Celular",
+            CelularOrientacaoInput,
+            celular_orientacao_handler,
+            side_effects=True,
+            dry_run_supported=True,
+            requires_confirmation=True,
+            timeout_seconds=60,
+            keywords=("girar a tela", "girar tela", "tela na vertical", "tela na horizontal", "vertical", "horizontal", "orientacao", "orientação", "deitar a tela", "tela deitada", "tela em pe"),
+        ),
         SkillDefinition("celular.status", "Estado do celular", "Mede o aparelho de verdade: roda `adb devices -l` (só leitura), diz se está autorizado, com depuração desligada ou sem cabo, e consulta a USB do Windows quando o adb não vê nada. Traz também onde estão `adb` e `scrcpy`. Nada é alterado no aparelho.", "Celular", EmptyInput, celular_status_handler, timeout_seconds=90,
                         keywords=("como ta o celular", "como esta o celular", "ta ligado o celular", "celular ta ligado", "que celular e esse", "qual o celular", "celular conectado", "status do celular")),
         SkillDefinition("celular.otg", "PC como teclado e mouse do celular (sem OTG)", "Para quando o toque da tela morreu: o PC envia teclas e cliques pelo cabo USB com `scrcpy --otg`, e voce opera o Android sem encostar no vidro. Nao precisa de adaptador OTG nem de mouse. Traz os passos (destravar digitando o PIN, 7 toques em Numero da versao, ligar a Depuracao USB), os atalhos que o Android entende (Tab, setas, Enter, Esc) e o aviso do driver libusb no Windows. So leitura: nada e executado.", "Celular", EmptyInput, celular_otg_handler, timeout_seconds=30),

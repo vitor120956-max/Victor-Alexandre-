@@ -1135,3 +1135,31 @@
   margin-top: 20px;
   max-width: 640px;
 }
+
+/* 0.101.0 — o menu do espelho: tela vertical/horizontal e teclado de jogos. */
+.maquina-aparelhos .aparelho {
+  flex-wrap: wrap;
+}
+
+.maquina-aparelhos .aparelho-opcoes {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-strong);
+}
+
+.maquina-aparelhos .aparelho-opcoes .field {
+  flex: 1 1 180px;
+  max-width: 280px;
+}
+
+.maquina-aparelhos .aparelho-opcoes-dica {
+  flex: 1 0 100%;
+  margin: 0;
+  font-size: 0.8em;
+  line-height: 1.5;
+  color: var(--muted);
+}

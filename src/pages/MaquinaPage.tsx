@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Ban,
@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import type { SkillExecution } from '../lib/api';
 import { useApp } from '../context/AppContext';
+import { lerOpcoesDoEspelho, type Orientacao, type Teclado } from '../lib/opcoesEspelho';
 import '../maquina.css';
 
 type Veredito = 'essencial' | 'driver' | 'sobra' | 'cuidado' | 'proprio';
@@ -269,6 +270,12 @@ export function MaquinaPage() {
       .then((resposta) => {
         const dados = (resposta.result ?? {}) as { ferramentas?: typeof ferramentasCelular };
         if (dados.ferramentas) setFerramentasCelular(dados.ferramentas);
+        // 0.101.0 — a orientação é a verdade do aparelho e pode mudar sozinha
+        // (o dono gira o celular na mão); o teclado só é lido enquanto ele não
+        // escolheu na tela.
+        const opcoes = lerOpcoesDoEspelho(dados);
+        if (opcoes.orientacao) setOrientacao(opcoes.orientacao);
+        if (opcoes.teclado && !tecladoEscolhidoNaTela.current) setTeclado(opcoes.teclado);
       })
       .catch(() => undefined);
   }, [executeSkill]);
@@ -377,10 +384,42 @@ export function MaquinaPage() {
       .finally(() => setEspelhando(false));
   }, [executeSkill]);
 
+  // 0.101.0 — o menu do espelho. A tela do celular gira na hora (mesmo com o
+  // espelho aberto); o teclado vale a partir do próximo Espelhar.
+  const [menuEspelho, setMenuEspelho] = useState(false);
+  const [orientacao, setOrientacao] = useState<Orientacao>('auto');
+  const [teclado, setTeclado] = useState<Teclado>('padrao');
+  const [girando, setGirando] = useState(false);
+  /** O teclado é o do dono a partir do momento em que ele mexe no menu: o
+   *  status (que chega a cada 2 s) não pode desfazer a escolha. */
+  const tecladoEscolhidoNaTela = useRef(false);
+
+  const girarTela = useCallback((modo: Orientacao) => {
+    setGirando(true);
+    void executeSkill('celular.orientacao', { modo }, { confirmed: true })
+      .then((resposta) => {
+        if (!resposta.ok) {
+          pushToast('Tela do celular', resposta.error?.message ?? 'Não consegui girar a tela.', 'warning');
+          return;
+        }
+        const dados = (resposta.result ?? {}) as { confirmado?: boolean; resposta?: string };
+        setOrientacao(modo);
+        pushToast(
+          'Tela do celular',
+          String(dados.resposta ?? 'Tela alterada.'),
+          dados.confirmado === false ? 'warning' : 'success',
+        );
+      })
+      .catch((erro: unknown) =>
+        pushToast('Tela do celular', erro instanceof Error ? erro.message : 'Falha ao girar a tela.', 'warning'),
+      )
+      .finally(() => setGirando(false));
+  }, [executeSkill, pushToast]);
+
   const espelharTela = useCallback((opcoes?: { som?: 'celular' | 'pc' }) => {
     setEspelhando(true);
     setEspelho(null);
-    void executeSkill('celular.espelhar', opcoes ?? {}, { confirmed: true })
+    void executeSkill('celular.espelhar', { ...(opcoes ?? {}), teclado }, { confirmed: true })
       .then((resposta) => {
         if (!resposta.ok) {
           setEspelho({ ok: false, motivo: resposta.error?.message ?? 'Não consegui abrir o espelhamento.' });
@@ -395,7 +434,7 @@ export function MaquinaPage() {
         setEspelho({ ok: false, motivo: erro instanceof Error ? erro.message : 'Falha ao espelhar.' }),
       )
       .finally(() => setEspelhando(false));
-  }, [executeSkill, pushToast]);
+  }, [executeSkill, pushToast, teclado]);
 
   const abrirNoCelular = useCallback(() => {
     setTunelBusy(true);
@@ -1313,6 +1352,14 @@ export function MaquinaPage() {
                         >
                           <Stethoscope size={15} /> Diagnóstico
                         </button>
+                        <button
+                          className="button"
+                          onClick={() => setMenuEspelho((aberto) => !aberto)}
+                          aria-expanded={menuEspelho}
+                          title="Tela na vertical ou na horizontal, e teclado para jogar."
+                        >
+                          <ChevronDown size={15} /> Opções
+                        </button>
                       </>
                     ) : (
                       <button
@@ -1322,6 +1369,41 @@ export function MaquinaPage() {
                       >
                         {conectando === aparelho.serial ? 'Conectando…' : 'Conectar'}
                       </button>
+                    )}
+                    {pronto && menuEspelho && (
+                      <div className="aparelho-opcoes">
+                        <label className="field">
+                          <span>Tela do celular</span>
+                          <select
+                            value={orientacao}
+                            disabled={girando}
+                            onChange={(event) => girarTela(event.target.value as Orientacao)}
+                          >
+                            <option value="auto">Automática (segue o celular)</option>
+                            <option value="vertical">Vertical</option>
+                            <option value="horizontal">Horizontal</option>
+                          </select>
+                        </label>
+                        <label className="field">
+                          <span>Teclado</span>
+                          <select
+                            value={teclado}
+                            onChange={(event) => {
+                              tecladoEscolhidoNaTela.current = true;
+                              setTeclado(event.target.value as Teclado);
+                            }}
+                          >
+                            <option value="padrao">Padrão (digitar)</option>
+                            <option value="jogos">Físico (jogos)</option>
+                          </select>
+                        </label>
+                        <p className="aparelho-opcoes-dica">
+                          A tela muda na hora, mesmo com o espelho aberto. O teclado vale a partir do
+                          próximo Espelhar.
+                          {teclado === 'jogos' &&
+                            ' Na primeira vez, aperte Alt+K na janela do celular para conferir o layout.'}
+                        </p>
+                      </div>
                     )}
                   </li>
                 );
