@@ -29,6 +29,7 @@ from .agency import (
 from . import mercado as mercado_mod
 from . import compatibilidade as compatibilidade_mod
 from . import ferramentas_fora as fora_mod
+from . import mapeamento as mapeamento_mod
 from . import sem_fio as sem_fio_mod
 from . import casa as casa_mod
 from . import sistema as sistema_mod
@@ -2559,6 +2560,21 @@ class CelularOrientacaoInput(BaseModel):
     )
 
 
+class CelularMapeamentoInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    acao: Literal["testar", "explicar"] = Field(
+        default="explicar",
+        title="Ação",
+        json_schema_extra={
+            "description": (
+                "`testar`: sobe a conexão que injeta toque no aparelho e dá **um toque "
+                "no meio da tela** — é o tijolo do mapeamento de teclas. `explicar`: o "
+                "que o mapeamento é, o que já existe e o que falta."
+            )
+        },
+    )
+
+
 class CelularPrepararInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     autorizacao: str = Field(default="", max_length=200, title="Token de host")
@@ -5084,6 +5100,20 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         except pc.PcError as exc:
             raise SkillError(str(exc)) from exc
 
+    def celular_mapeamento_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, CelularMapeamentoInput)
+        if data.acao == "explicar":
+            return mapeamento_mod.explicar()
+        if dry_run:
+            return {
+                "tocaria": "um toque no meio da tela do celular",
+                "nota": "Simulação: nada foi enviado ao aparelho.",
+            }
+        try:
+            return mapeamento_mod.testar(rodar=celular._rodar)  # noqa: SLF001
+        except mapeamento_mod.MapeamentoError as exc:
+            raise SkillError(str(exc)) from exc
+
     def celular_orientacao_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
         assert isinstance(data, CelularOrientacaoInput)
         if dry_run:
@@ -7141,6 +7171,26 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
             requires_confirmation=True,
             timeout_seconds=60,
             keywords=("girar a tela", "girar tela", "tela na vertical", "tela na horizontal", "vertical", "horizontal", "orientacao", "orientação", "deitar a tela", "tela deitada", "tela em pe"),
+        ),
+        SkillDefinition(
+            "celular.mapeamento",
+            "Mapeamento de teclas (teste do toque)",
+            "O primeiro tijolo do mapeamento de teclas para jogar: abre uma segunda "
+            "conexão de controle com o `scrcpy-server` do aparelho (`video=false`, só "
+            "controle) e **injeta um toque** no meio da tela, conferindo se o servidor "
+            "continua de pé. É o que o scrcpy faz com o clique do mouse, só que por "
+            "conexão própria. **Não** é o mapeamento pronto: ler as teclas do PC e o mapa "
+            "de cada jogo vêm depois que este teste passar no aparelho. O formato do toque "
+            "foi conferido na fonte do scrcpy 5.0.1; em outra versão, ele recusa em vez "
+            "de adivinhar. `explicar` não toca em nada.",
+            "Celular",
+            CelularMapeamentoInput,
+            celular_mapeamento_handler,
+            side_effects=True,
+            dry_run_supported=True,
+            requires_confirmation=True,
+            timeout_seconds=90,
+            keywords=("mapear o teclado", "mapeamento de teclas", "mapear teclas", "jogar com teclado", "teclado no jogo", "testar mapeamento", "call of duty", "need for speed", "forza", "jogo de luta"),
         ),
         SkillDefinition("celular.status", "Estado do celular", "Mede o aparelho de verdade: roda `adb devices -l` (só leitura), diz se está autorizado, com depuração desligada ou sem cabo, e consulta a USB do Windows quando o adb não vê nada. Traz também onde estão `adb` e `scrcpy`. Nada é alterado no aparelho.", "Celular", EmptyInput, celular_status_handler, timeout_seconds=90,
                         keywords=("como ta o celular", "como esta o celular", "ta ligado o celular", "celular ta ligado", "que celular e esse", "qual o celular", "celular conectado", "status do celular")),

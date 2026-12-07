@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Cpu,
+  Gamepad2,
   HardDriveDownload,
   ListTree,
   Monitor,
@@ -27,6 +28,9 @@ import { lerOpcoesDoEspelho, type Orientacao, type Teclado } from '../lib/opcoes
 import '../maquina.css';
 
 type Veredito = 'essencial' | 'driver' | 'sobra' | 'cuidado' | 'proprio';
+
+/** 0.102.0 — um passo do relatório do teste do toque. */
+type PassoDoTeste = { nome: string; ok: boolean; detalhe: string; ms: number };
 
 type Linha = {
   nome: string;
@@ -415,6 +419,46 @@ export function MaquinaPage() {
       )
       .finally(() => setGirando(false));
   }, [executeSkill, pushToast]);
+
+  // 0.102.0 — o primeiro tijolo do mapeamento de teclas. O botão não promete o
+  // mapeamento pronto: ele roda o teste do toque e mostra o relatório inteiro,
+  // para o dono me mandar a tela se algo parar.
+  const [testandoMapa, setTestandoMapa] = useState(false);
+  const [mapa, setMapa] = useState<{ ok: boolean; resposta: string; passos: PassoDoTeste[] } | null>(null);
+
+  const testarMapeamento = useCallback(() => {
+    setTestandoMapa(true);
+    setMapa(null);
+    void executeSkill('celular.mapeamento', { acao: 'testar' }, { confirmed: true })
+      .then((resposta) => {
+        if (!resposta.ok) {
+          setMapa({
+            ok: false,
+            resposta: resposta.error?.message ?? 'Não consegui rodar o teste do toque.',
+            passos: [],
+          });
+          return;
+        }
+        const dados = (resposta.result ?? {}) as {
+          ok?: boolean;
+          resposta?: string;
+          passos?: PassoDoTeste[];
+        };
+        setMapa({
+          ok: dados.ok !== false,
+          resposta: String(dados.resposta ?? '').replace(/\*\*/g, ''),
+          passos: dados.passos ?? [],
+        });
+      })
+      .catch((erro: unknown) =>
+        setMapa({
+          ok: false,
+          resposta: erro instanceof Error ? erro.message : 'Falha no teste do toque.',
+          passos: [],
+        }),
+      )
+      .finally(() => setTestandoMapa(false));
+  }, [executeSkill]);
 
   const espelharTela = useCallback((opcoes?: { som?: 'celular' | 'pc' }) => {
     setEspelhando(true);
@@ -1403,6 +1447,42 @@ export function MaquinaPage() {
                           {teclado === 'jogos' &&
                             ' Na primeira vez, aperte Alt+K na janela do celular para conferir o layout.'}
                         </p>
+                        <div className="aparelho-opcoes-mapa">
+                          <button
+                            className="button"
+                            onClick={() => testarMapeamento()}
+                            disabled={testandoMapa}
+                            title="Faz um arrasto no meio da tela do celular e mostra o que aconteceu."
+                          >
+                            <Gamepad2 size={15} /> {testandoMapa ? 'Testando o toque…' : 'Testar o toque'}
+                          </button>
+                          <p className="aparelho-opcoes-dica">
+                            Para jogar com o teclado, o JARVIS precisa transformar tecla em toque na
+                            tela — o scrcpy não faz isso. Este é o primeiro teste: com a tela do
+                            celular ligada, ele faz um arrasto no meio da tela e você vê uma
+                            bolinha branca. Ainda não é o mapeamento pronto.
+                          </p>
+                          {mapa && (
+                            <div
+                              className={
+                                mapa.ok ? 'aparelho-mapa-resultado ok' : 'aparelho-mapa-resultado falhou'
+                              }
+                            >
+                              <p>{mapa.resposta}</p>
+                              {!!mapa.passos.length && (
+                                <ol>
+                                  {mapa.passos.map((passo) => (
+                                    <li key={passo.nome} className={passo.ok ? 'ok' : 'falhou'}>
+                                      {passo.ok ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}
+                                      <span>{passo.nome}</span>
+                                      <small>{passo.detalhe}</small>
+                                    </li>
+                                  ))}
+                                </ol>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     )}
                   </li>

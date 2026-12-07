@@ -5550,3 +5550,92 @@ O pedido tinha duas partes com naturezas diferentes: uma que cabia em uma
 função, outra que cabia em uma frase honesta. Entregar a segunda como se fosse a
 primeira — "mapeamento de teclas" no menu, sem mapeamento nenhum — faria o dono
 abrir um jogo, apertar uma tecla e concluir que o JARVIS está quebrado.
+
+## 0.102.0 — o primeiro tijolo do mapeamento de teclas
+
+O dono, depois do menu da 0.101.0:
+
+> **Um call of duty mobile um forza um need for speed e por ai vai ou jogos de
+> luta**
+
+Os quatro são jogos de **toque**. O `--keyboard=uhid` da 0.101.0 entrega um
+teclado físico de verdade, e nenhum deles sabe o que fazer com um: o boneco só
+anda com o dedo no vidro. O que falta é traduzir tecla em toque — e isso o
+scrcpy não faz, porque ele é um espelho e não um emulador.
+
+O que cabe aqui é o **primeiro tijolo**, e é de propósito que ele é pequeno: a
+parte que não dá para testar sem o aparelho do dono.
+
+### A conexão que toca
+
+O scrcpy já sabe injetar toque — é assim que o clique do mouse vira toque. Ele
+faz isso por uma conexão de controle com o `scrcpy-server` rodando no aparelho.
+O JARVIS abre uma **segunda** conexão dessas, só de controle:
+
+```
+adb shell CLASSPATH=/data/local/tmp/scrcpy-server-jarvis-mapa.jar app_process / \
+    com.genymobile.scrcpy.Server 5.0.1 scid=<hex> tunnel_forward=true \
+    video=false audio=false control=true send_device_meta=false \
+    send_dummy_byte=false clipboard_autosync=false cleanup=false power_on=false
+adb forward tcp:0 localabstract:scrcpy_<hex>
+```
+
+O `video=false` é o que deixa a segunda conexão barata: sem vídeo, o servidor
+usa a coordenada **crua** (não há transformação de imagem para desfazer) e o
+aparelho não gasta nada decodificando. O jar tem nome próprio para o servidor
+não tocar no `scrcpy-server.jar` do espelho principal, e `cleanup=false` para
+ele não mexer em ajuste que não foi ele quem mudou.
+
+A mensagem de toque tem **32 bytes**, e o formato foi lido na fonte do scrcpy
+5.0.1 nas duas pontas (`app/src/control_msg.c` e
+`server/.../ControlMessageReader.java`):
+
+```
+1 byte  tipo (2 = INJECT_TOUCH_EVENT)     1 byte  ação (0 descer, 1 soltar, 2 mover)
+8 bytes id do ponteiro                    4 bytes x        4 bytes y
+2 bytes largura da tela                   2 bytes altura da tela
+2 bytes pressão (0xffff = 1,0)            4 bytes botão da ação   4 bytes botões
+```
+
+Os ids 100..109 são os dedos do JARVIS: o scrcpy reserva -1 para o mouse e -2/-3
+para os dedos dele. São até 10, e o servidor transforma o segundo dedo em
+`ACTION_POINTER_DOWN` sozinho.
+
+### O que só a fonte pegou
+
+Três coisas que nenhum teste com dublê alcança, porque o dublê não é o aparelho:
+
+- **O nome do socket.** `DesktopConnection.java` diz
+  `SOCKET_NAME_PREFIX = "scrcpy"` + `"_%08x"`. A primeira versão do código usava
+  `scpy_` — sem o "rc". No aparelho real o túnel apontaria para um socket que
+  não existe, e o teste pararia em "o servidor não atendeu". Hoje há um teste
+  que fixa o nome.
+- **A rotação.** O `user_rotation` sozinho mente: com a rotação automática
+  ligada ele guarda o último valor travado, e o aparelho deitado na mesa
+  responderia "0". A verdade é o `cur=` do `dumpsys window displays`, que já vem
+  na rotação de agora; o `user_rotation` ficou como fallback.
+- **A bolinha do toque.** O `--show-touches` do scrcpy só age pelo `CleanUp`,
+  que só roda com `cleanup=true` — e aí o servidor mexe em mais coisa. O JARVIS
+  liga o `show_touches` por conta própria e **restaura** como estava.
+
+### O que o dono vê
+
+No painel **Opções** do cartão do celular, o botão **Testar o toque**: com a
+tela do aparelho acesa, o JARVIS faz um arrasto curto no meio da tela e a
+bolinha branca aparece e desliza. O relatório mostra cada passo, e é esse
+relatório que ele manda se algo parar. Com a tela apagada o teste **para antes**
+de subir o servidor: o toque até entraria, mas não daria para ver — e um
+"passou" que o dono não viu não vale.
+
+### O que ainda não existe
+
+Ler as teclas do PC sem atrapalhar o resto do teclado, e o mapa de botões de
+cada jogo — que depende de onde os botões estão na tela do celular dele. A
+`explicar()` da skill `celular.mapeamento` diz isso em vez de prometer, do
+mesmo jeito que a 0.101.0 não prometeu pelo espelho.
+
+`test_mapeamento.py` (**41**): os 32 bytes, a ordem dos passos, o túnel no
+socket certo, dois dedos ao mesmo tempo, o dedo solto antes de fechar, a
+bolinha restaurada, a tela girada, a tela apagada, a versão de scrcpy não
+conferida, e o relatório que diz onde parou. Skill nova: `celular.mapeamento`
+(**379** no total).
