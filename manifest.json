@@ -1,6 +1,6 @@
 {
  "versao": "0.102.0",
- "gerado": "2026-12-07T15:17:02+00:00",
+ "gerado": "2026-12-07T15:31:00+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -1711,8 +1711,8 @@
    "bytes": 32518
   },
   "server/mapeamento.py": {
-   "sha256": "fe7902691b5b8e5f7d3ab00fdd61df50f7aa3230561a5d236a33f721c325f200",
-   "bytes": 32245
+   "sha256": "2f4b3e7570941d447847805aabc6586e5bef2c4e893e430369f66fc9162d8d6b",
+   "bytes": 32333
   },
   "server/marketing.py": {
    "sha256": "ab329faf6c82cee99408d699cb0e6a8a226da0a959e47b7074b78546e895121f",
@@ -1831,8 +1831,8 @@
    "bytes": 132523
   },
   "server/skill_registry.py": {
-   "sha256": "9d275c9076cf756cb112f52ef55170dbe83c71a8001c05cf5ca0c138b8e4da7f",
-   "bytes": 531909
+   "sha256": "d4fd49aa8c12a17074c4f7bd9a787c3bd7ea923237f47650f6b3e095b84793a0",
+   "bytes": 532089
   },
   "server/studio.py": {
    "sha256": "1c47d5f64e331a0ffc48ac6c4e23056436cad141508ff3454e035355f435bd7e",

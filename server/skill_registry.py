@@ -2567,8 +2567,9 @@ class CelularMapeamentoInput(BaseModel):
         title="Ação",
         json_schema_extra={
             "description": (
-                "`testar`: sobe a conexão que injeta toque no aparelho e dá **um toque "
-                "no meio da tela** — é o tijolo do mapeamento de teclas. `explicar`: o "
+                "`testar`: sobe a conexão que injeta toque no aparelho e dá **um arrasto "
+                "curto no meio da tela**, com a bolinha branca do toque visível — é o tijolo do "
+                "mapeamento de teclas. `explicar`: o "
                 "que o mapeamento é, o que já existe e o que falta."
             )
         },
@@ -5106,7 +5107,7 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
             return mapeamento_mod.explicar()
         if dry_run:
             return {
-                "tocaria": "um toque no meio da tela do celular",
+                "tocaria": "um arrasto curto no meio da tela do celular, com a bolinha do toque",
                 "nota": "Simulação: nada foi enviado ao aparelho.",
             }
         try:
@@ -7177,7 +7178,8 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
             "Mapeamento de teclas (teste do toque)",
             "O primeiro tijolo do mapeamento de teclas para jogar: abre uma segunda "
             "conexão de controle com o `scrcpy-server` do aparelho (`video=false`, só "
-            "controle) e **injeta um toque** no meio da tela, conferindo se o servidor "
+            "controle) e **injeta um arrasto curto** no meio da tela (com a bolinha branca do "
+            "toque, que é restaurada depois), conferindo se o servidor "
             "continua de pé. É o que o scrcpy faz com o clique do mouse, só que por "
             "conexão própria. **Não** é o mapeamento pronto: ler as teclas do PC e o mapa "
             "de cada jogo vêm depois que este teste passar no aparelho. O formato do toque "

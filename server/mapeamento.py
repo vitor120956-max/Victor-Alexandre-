@@ -6,7 +6,7 @@ com o teclado do PC. Todos são jogos de **toque**: o teclado físico que o
 toque — e isso o scrcpy não faz (ele é um espelho, não um emulador).
 
 Este módulo é só o **primeiro tijolo**, e é de propósito que ele é pequeno: a
-conexão que injeta toques no aparelho, com um teste de um toque. O resto (ler
+conexão que injeta toques no aparelho, com um teste de um arrasto curto. O resto (ler
 as teclas do PC, o mapa de cada jogo) só entra depois que este tijolo for
 provado no aparelho do dono — porque é a única parte que não dá para testar
 daqui.
@@ -19,7 +19,8 @@ O que o JARVIS faz é abrir uma **segunda** conexão dessas, só de controle:
 
     adb shell CLASSPATH=... app_process / com.genymobile.scrcpy.Server 5.0.1 \\
         scid=<hex> tunnel_forward=true video=false audio=false control=true ...
-    adb forward tcp:0 localabstract:scpy_<hex>
+    adb forward tcp:0 localabstract:scrcpy_<hex>
+    # o nome do socket é `scrcpy_` + scid em 8 hex: `DesktopConnection.java`
 
 O `video=false` é o que deixa a segunda conexão barata: sem vídeo e sem áudio,
 o servidor usa as coordenadas **cruas** (não há transformação de imagem para
