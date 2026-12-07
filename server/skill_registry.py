@@ -26,6 +26,7 @@ from .agency import (
     default_permissions,
     verify_watchdog,
 )
+from . import mercado as mercado_mod
 from . import compatibilidade as compatibilidade_mod
 from . import ferramentas_fora as fora_mod
 from . import sem_fio as sem_fio_mod
@@ -390,6 +391,36 @@ class EstacaoMemoriaInput(BaseModel):
 
 class EmptyInput(BaseModel):
     pass
+
+
+class MercadoCotacaoInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ticker: str = Field(
+        title="Código da ação",
+        min_length=2,
+        max_length=12,
+        json_schema_extra={"description": "`PETR4`, `VALE3`, `ITUB4`, `MGLU3` respondem sem chave. Outros códigos pedem `BRAPI_TOKEN` no `.env` (grátis em brapi.dev)."},
+    )
+
+
+class MercadoCambioInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    moeda: str = Field(
+        default="dolar",
+        title="Moeda",
+        max_length=20,
+        json_schema_extra={"description": "`dolar`, `euro` ou `bitcoin`. Sem chave nenhuma."},
+    )
+
+
+class MercadoCarteiraInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tickers: str = Field(
+        title="Ações (separadas por vírgula)",
+        min_length=2,
+        max_length=200,
+        json_schema_extra={"description": "Até 12 códigos, ex.: `PETR4, VALE3, ITUB4`."},
+    )
 
 
 class PlanningCreateInput(BaseModel):
@@ -1385,7 +1416,15 @@ class SistemaFerramentaExternaInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     nome: str = Field(
         default="", max_length=60, title="Ferramenta",
-        json_schema_extra={"description": "mickey, artex, artex global ou devcomputaria. Vazio lista todas."},
+        json_schema_extra={"description": "mickey, artex, freqtrade, postiz, n8n, peakcut, riskfolio… Vazio lista todas."},
+    )
+    area: str = Field(
+        default="", max_length=20, title="Área",
+        json_schema_extra={"description": "`trading`, `conteudo`, `automacao` ou `ia`. Filtra a lista."},
+    )
+    plano: bool = Field(
+        default=False, title="Plano do dinheiro",
+        json_schema_extra={"description": "Em vez de ficha, devolve a lista inteira na ordem em que vale começar — e o que já funciona hoje sem instalar nada."},
     )
     modo: Literal["lite", "full", "ultra"] = Field(default="full", title="Nível")
     autorizacao: str = Field(default="", max_length=200, title="Token de host")
@@ -2476,6 +2515,18 @@ class CelularEspelharInput(BaseModel):
                 "`h265`: no scrcpy, tela preta é encoder do aparelho gerando fluxo "
                 "corrompido, e a resposta oficial do mantenedor é trocar o codec "
                 "(issue #6469, com Samsung em Android 15/16)."
+            )
+        },
+    )
+    modo: Literal["auto", "rapido", "qualidade"] = Field(
+        default="auto",
+        title="Modo da imagem",
+        json_schema_extra={
+            "description": (
+                "`auto` (padrão): o JARVIS escolhe pelo que este PC já mostrou. "
+                "`rapido`: imagem menor e 30 quadros por segundo, para cortar o "
+                "atraso em PC que decodifica por software. `qualidade`: tela "
+                "inteira, sem redução."
             )
         },
     )
@@ -5086,6 +5137,7 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
             return {
                 "abriria": "scrcpy",
                 "gravaria": data.gravar,
+                "modo": data.modo,
                 "nota": "Simulação: nenhuma janela foi aberta e nenhum comando rodou.",
             }
         try:
@@ -5098,6 +5150,7 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
                 desligar_painel=data.desligar_painel,
                 codec=data.codec,
                 som=data.som,
+                modo=data.modo,
                 rodar=celular._rodar,  # noqa: SLF001
             )
         except celular.CelularError as exc:
@@ -5244,6 +5297,40 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
             )
         except catalogo.CatalogoError as exc:
             raise SkillError(str(exc)) from exc
+
+    def mercado_cotacao_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, MercadoCotacaoInput)
+        if dry_run:
+            return {
+                "laria": f"https://brapi.dev/api/quote/{data.ticker}",
+                "nota": "Simulação: nenhuma chamada de rede foi feita.",
+            }
+        try:
+            return mercado_mod.cotacao(data.ticker)
+        except mercado_mod.MercadoError as exc:
+            raise SkillError(str(exc)) from exc
+
+    def mercado_cambio_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, MercadoCambioInput)
+        if dry_run:
+            return {"laria": f"câmbio de {data.moeda}", "nota": "Simulação: nada foi consultado."}
+        try:
+            return mercado_mod.cambio(data.moeda)
+        except mercado_mod.MercadoError as exc:
+            raise SkillError(str(exc)) from exc
+
+    def mercado_carteira_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, MercadoCarteiraInput)
+        pedidos = [parte.strip() for parte in data.tickers.replace(";", ",").split(",") if parte.strip()]
+        if dry_run:
+            return {"leria": pedidos, "nota": "Simulação: nenhuma cotação foi buscada."}
+        try:
+            return mercado_mod.carteira(pedidos)
+        except mercado_mod.MercadoError as exc:
+            raise SkillError(str(exc)) from exc
+
+    def mercado_token_handler(_data: BaseModel, _dry_run: bool) -> dict[str, Any]:
+        return mercado_mod.sem_token()
 
     def correio_gmail_handler(data: BaseModel, _dry_run: bool) -> dict[str, Any]:
         assert isinstance(data, CorreioGmailInput)
@@ -5572,6 +5659,15 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
     def sistema_ferramenta_externa_handler(data: BaseModel, _dry_run: bool) -> dict[str, Any]:
         assert isinstance(data, SistemaFerramentaExternaInput)
         try:
+            # 0.100.0 — o dono mandou uma lista de 9 repositórios de trading e
+            # conteúdo e disse "quero o JARVIS fazendo isso por mim". A pergunta
+            # dele não é "o que existe": é **qual deles eu instalo primeiro**. Com
+            # `plano=true` a resposta é a ordem do esforço, começando pelo que já
+            # está pronto e não custa nada.
+            if data.plano:
+                return fora_mod.plano_do_dinheiro()
+            if data.area.strip():
+                return {"area": data.area.strip(), "ferramentas": fora_mod.por_area(data.area)}
             if data.nome.strip():
                 return fora_mod.avaliar(data.nome)
             return {"ferramentas": fora_mod.listar()}
@@ -6908,7 +7004,8 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         SkillDefinition("sistema.instalar", "Plano de instalação", "Monta o comando exato do instalador, declara o risco e devolve o token de uso único; aceita msi, msix, deb, rpm, exe, AppImage, pip e npm, e só arquivo da quarentena.", "Sistema", SistemaInstalarInput, sistema_instalar_handler, timeout_seconds=30),
         SkillDefinition("sistema.driver-celular", "Instalar o driver do celular (sem baixar à mão)", "Baixa e instala o **Samsung USB Driver** — o passo que faz o `adb` enxergar o aparelho quando o Windows só monta o MTP (a pasta do celular aparece no Explorer e `adb devices` fica vazio). Instala **no PC**, não no celular: nenhum app é instalado no aparelho. Sem `confirmado`, devolve só o plano com a URL oficial, o tamanho e o que muda. Exige `JARVIS_HOST_REDE=1` para baixar e `JARVIS_HOST_INSTALAR=1` para instalar; o arquivo vai para a quarentena e a assinatura é conferida antes de rodar.", "Sistema", SistemaDriverCelularInput, sistema_driver_celular_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=660, keywords=("driver samsung", "instalar driver", "usb driver", "adb nao ve", "celular nao aparece")),
         SkillDefinition("sistema.compatibilidade", "Roda em qual sistema?", "Diz, para Lindows, Parrot, TempleOS, Astra Linux, Red Star OS, Whonix, NeoKylin e \"Windows Gaming Edition\", se o JARVIS instala ali e **o que quebra** — com o passo a passo real (apt/dnf) para os que rodam. Mede a máquina atual — `/etc/os-release`, Python, `pip`, `adb`, `git`, `ffmpeg` — em vez de supor. Para TempleOS, Lindows, Red Star e a \"Gaming Edition\" a resposta é a recusa com o motivo técnico, nunca um comando inventado. Não instala nada: devolve o plano.", "Sistema", SistemaCompatibilidadeInput, sistema_compatibilidade_handler, timeout_seconds=30, keywords=("lindows", "parrot", "templeos", "astra", "red star", "whonix", "neokylin", "gaming edition", "outro sistema", "distro")),
-        SkillDefinition("sistema.ferramenta-externa", "Programas de fora (Mickey, ARTEX)", "Ficha de programas de terceiros que o dono mandou: **Mickey** (teclado e mouse compartilhados entre PCs, Rust, GPL-3.0), **ARTEX**, **ARTEX Global** e a cópia do DevComputaria (plataforma autônoma de pentest, Go, AGPL-3.0). Diz o que é, o que exige, **se roda nesta máquina** e por quê — inclusive quando a resposta é não: o ARTEX precisa de Docker, e o Docker Desktop não instala em Windows anterior ao build 19044. Ferramenta ofensiva: só em alvo próprio ou autorizado. Não instala nada.", "Sistema", SistemaFerramentaExternaInput, sistema_ferramenta_externa_handler, timeout_seconds=30, keywords=("mickey", "artex", "hypedeveloper", "jiwoochris", "devcomputaria", "teclado compartilhado", "pentest")),
+        SkillDefinition("sistema.ferramenta-externa", "Programas de fora (e o que presta para ganhar dinheiro)", "Ficha de programas de terceiros que o dono mandou: **Mickey** (teclado e mouse compartilhados entre PCs, Rust, GPL-3.0), **ARTEX**, **ARTEX Global** e a cópia do DevComputaria (plataforma autônoma de pentest, Go, AGPL-3.0). Diz o que é, o que exige, **se roda nesta máquina** e por quê — inclusive quando a resposta é não: o ARTEX precisa de Docker, e o Docker Desktop não instala em Windows anterior ao build 19044. Ferramenta ofensiva: só em alvo próprio ou autorizado. "
+            "Inclui também a lista de **trading, conteúdo e automação** de 23/10 (Freqtrade, StockSharp, Howtrader, MoneyPrinterTurbo, PeakCut, Postiz, n8n, Riskfolio-Lib, skills de day trade), com o veredito desta máquina e o que fazer primeiro. Com `plano=true`, devolve a ordem em que o esforço paga — começando pelo que já funciona sem instalar nada. Não instala nada.", "Sistema", SistemaFerramentaExternaInput, sistema_ferramenta_externa_handler, timeout_seconds=30, keywords=("mickey", "artex", "hypedeveloper", "jiwoochris", "devcomputaria", "teclado compartilhado", "pentest", "freqtrade", "trading", "bot", "cripto", "postiz", "n8n", "moneyprinter", "peakcut", "riskfolio")),
         SkillDefinition("sistema.desinstalar", "Plano de desinstalação", "Monta o comando de remoção por gerenciador (`dpkg:`, `rpm:`, `pip:`, `npm:`, `msi:{GUID}`) ou por um `.msi` da quarentena, com risco declarado e token de uso único.", "Sistema", SistemaDesinstalarInput, sistema_desinstalar_handler, timeout_seconds=30),
         SkillDefinition("sistema.executar", "Execução do plano", "Executa o plano confirmado depois de `JARVIS_HOST_INSTALAR=1` e do token de uso único, e devolve código de saída e mensagens do instalador.", "Sistema", SistemaExecutarInput, sistema_executar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=300),
         SkillDefinition("distilar.persona", "Perfil gerado por IA", "Pede o rascunho ao provedor externo configurado no .env, monta o SKILL.md com front matter determinístico e submete o texto ao lastro e ao gate de qualidade. Exporta o material para o provedor e consome tokens: exige confirmação.", "Pessoa", DistilarPersonaInput, distilar_persona_handler, side_effects=True, requires_confirmation=True, timeout_seconds=180),
@@ -7157,6 +7254,52 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         SkillDefinition("catalogo.carregar", "Carregar catálogo de skills", "Lê a planilha CSV de habilidades de terceiros (`skill`, `repo_url`, `vendor`, `category`), tira duplicata e guarda em `storage/catalogo.json` com resumo por categoria e fornecedor. Só grava o índice — não baixa habilidade nenhuma.", "Catálogo", CatalogoCarregarInput, catalogo_carregar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=60),
         SkillDefinition("catalogo.listar", "Listar catálogo", "Filtra o catálogo carregado por fornecedor, categoria, palavra ou faixa de rank. Só lê o índice local.", "Catálogo", CatalogoListarInput, catalogo_listar_handler, timeout_seconds=15),
         SkillDefinition("catalogo.importar", "Importar do catálogo", "Escolhe linhas do catálogo e traz o `SKILL.md` de cada uma, achando o caminho pela árvore do repositório. Até 10 por chamada (limite do GitHub sem token: 60 pedidos/hora); o que falhar volta com o motivo.", "Catálogo", CatalogoImportarInput, catalogo_importar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=600),
+        SkillDefinition(
+            "mercado.cotacao",
+            "Quanto está a ação agora",
+            "Lê a cotação de agora de uma ação da B3 pela brapi.dev: preço, variação do dia, "
+            "mínima/máxima e a hora do pregão, em horário de Brasília. `PETR4`, `MGLU3`, "
+            "`VALE3` e `ITUB4` funcionam **sem chave**; os outros pedem `BRAPI_TOKEN` (grátis, "
+            "15 000 chamadas por mês). Diz também o atraso do plano grátis (~30 min) para "
+            "ninguém operar achando que está vendo o segundo. Só leitura: não opera, não "
+            "conecta em corretora, não promete resultado.",
+            "Mercado",
+            MercadoCotacaoInput,
+            mercado_cotacao_handler,
+            timeout_seconds=30,
+        ),
+        SkillDefinition(
+            "mercado.cambio",
+            "Quanto está o dólar (e o euro, e o bitcoin)",
+            "Câmbio em reais pela AwesomeAPI (fonte: Banco Central), sem chave e sem cadastro. "
+            "Aceita `dolar`, `euro` e `bitcoin`. Devolve o valor, a variação do dia e a hora da "
+            "atualização. Só leitura.",
+            "Mercado",
+            MercadoCambioInput,
+            mercado_cambio_handler,
+            timeout_seconds=20,
+        ),
+        SkillDefinition(
+            "mercado.carteira",
+            "Como estão as minhas ações hoje",
+            "Cota até 12 papéis de uma vez e resume quem subiu e quem caiu, dizendo o que não "
+            "conseguiu e por quê. Usa a mesma fonte da cotação avulsa (brapi.dev), com o mesmo "
+            "aviso de atraso. Não guarda carteira, não calcula lucro, não opera.",
+            "Mercado",
+            MercadoCarteiraInput,
+            mercado_carteira_handler,
+            timeout_seconds=90,
+        ),
+        SkillDefinition(
+            "mercado.token",
+            "O que dá para consultar sem criar conta",
+            "Diz quais códigos respondem sem chave, como obter a chave grátis da brapi e o que "
+            "já funciona hoje (dólar, euro, bitcoin). Nada é consultado na rede.",
+            "Mercado",
+            EmptyInput,
+            mercado_token_handler,
+            timeout_seconds=5,
+        ),
         SkillDefinition("correio.gmail-busca", "Busca pronta no Gmail", "Monta o link de uma busca do Gmail já filtrada (faturas, intimações, governo, segurança ou não lidos importantes). O filtro roda no seu navegador logado — nada é lido pelo JARVIS e nenhuma chave é pedida.", "Correio", CorreioGmailInput, correio_gmail_handler, timeout_seconds=10),
         SkillDefinition("correio.arquivos", "Correio exportado", "Lista os `.eml` e `.mbox` disponíveis em `storage/correio` (ou na pasta downloads) — o que você exportou do Gmail. Só lê nome, formato e tamanho.", "Correio", CorreioPastaInput, correio_arquivos_handler, timeout_seconds=15),
         SkillDefinition("correio.triar", "Triar e-mail por importância", "Lê os e-mails exportados e classifica por regra determinística: intimação/processo, fatura/boleto (com vencimento), governo, segurança, pessoal e newsletter. Ordena por prioridade. Não conecta no Gmail.", "Correio", CorreioTriarInput, correio_triar_handler, timeout_seconds=60),

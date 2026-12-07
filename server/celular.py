@@ -2444,6 +2444,43 @@ def _por_rede(serial: str) -> bool:
 # em vez de deixar o dono com uma janela preta e uma mensagem dizendo que deu
 # tudo certo.
 _RENDERIZADORES: tuple[str, ...] = ("opengl", "software")
+# 0.100.0 — o atraso da imagem.
+#
+# O dono: "o celular responde rápido mas o PC demora para mostrar a imagem".
+# A imagem apareceu (0.99.30); o que sobra é o atraso — e ele tem causa medida,
+# não é mistério. O console do PC dele diz:
+#
+#   INFO: D3D11VA not available: the renderer is not Direct3D 11
+#   INFO: Interop: software
+#   INFO: Video decoding: software
+#
+# Sem aceleração de vídeo, o PC decodifica e desenha cada quadro no processador.
+# O aparelho manda a tela inteira (o A34 dele é 1080×2340) a até 120 quadros por
+# segundo; o processador não acompanha, os quadros ficam na fila e a imagem
+# chega atrasada. A documentação do scrcpy é direta: "menos pixels = menos carga
+# para a CPU e, portanto, menos atraso".
+#
+# O que o JARVIS faz: quando **sabe** que este PC decodifica por software, abre
+# no modo rápido — lado maior de 1024, 30 quadros por segundo, 4 Mbps. É a mesma
+# tela com menos trabalho para o PC. Quem quiser a tela inteira pede
+# "espelha em qualidade total".
+_MARCAS_DE_DECODIFICACAO_POR_SOFTWARE = (
+    "video decoding: software",
+    "interop: software",
+    "d3d11va not available",
+    "renderer: software",
+    "software decoding",
+)
+
+# Acima disso o PC tem folga para decodificar por software sem atraso. 4,5 GB
+# separa "4 GB" (o PC do dono reporta 3,7 GB) de "6 GB ou mais". É só a pista
+# para o **primeiro** espelhamento: depois, o que vale é o que o console do
+# scrcpy respondeu.
+_MEMORIA_PARA_MODO_LEVE_GB = 4.5
+
+_MODO_LEVE = {"max_size": 1024, "max_fps": 30, "bitrate": "4M"}
+_MODOS_DO_ESPELHO = {"auto", "rapido", "qualidade"}
+
 _MARCAS_DE_QUADRO_FALHO = (
     "frame update failed",
     "could not import dmabuf",
@@ -2521,7 +2558,7 @@ def _reabrir_com_outro_renderizador(
             )
         except OSError:
             continue
-        texto, _morreu = _ler_a_saida(processo, segundos=3.0)
+        texto, _morreu = _ler_a_saida(processo)
         if _saida_indica_quadro_falho(texto):
             try:
                 processo.kill()
@@ -2537,20 +2574,41 @@ def _reabrir_com_outro_renderizador(
     return {"aberto": False, "saida": saida}
 
 
+# Quanto tempo observar a saída do scrcpy antes de responder.
+#
+# 0.100.0 — a espera deixou de ser cega **para a falha**. Antes eram 3 s fixos:
+# quando o renderizador não desenha, o dono ficava 3 s olhando uma janela preta
+# para cada tentativa. Agora a leitura para assim que a falha está **provada**
+# (a marca repetida, a mesma regra de 2× da 0.99.30) e o próximo renderizador
+# abre em seguida.
+#
+# Para o **sucesso** a espera continua cheia, de propósito. O scrcpy imprime
+# `Renderer:` e `Texture:` *antes* de tentar desenhar o primeiro quadro: sair
+# cedo ao ver essas linhas declararia "desenhou" numa janela que ia ficar preta
+# — exatamente o defeito que a 0.99.30 corrigiu. Na dúvida, espera.
+_ESPERA_MAXIMA = 3.0
+
+
 def _ler_a_saida(
-    processo: Any, segundos: float = 4.0, parar: Any = None
+    processo: Any,
+    segundos: float = _ESPERA_MAXIMA,
+    parar: Any = None,
 ) -> tuple[str, bool]:
-    """Lê a saída do scrcpy por alguns segundos, sem travar o pedido.
+    """Lê a saída do scrcpy **até saber o que precisa**, sem travar o pedido.
 
     A leitura acontece numa thread: `readline()` **bloqueia** até chegar linha
     ou o processo fechar, e um prazo verificado só entre linhas não vale de
     nada se o scrcpy abrir a janela e ficar calado (foi o que aconteceu no
-    primeiro teste: 3 s viraram 30). Com a thread, o prazo é do pedido — a
-    leitura pode continuar sozinha e ninguém espera por ela.
+    primeiro teste: 3 s viraram 30). Com a thread, o prazo é do pedido.
 
     Devolve `(texto, terminou)`.
+
+    0.100.0 — sai assim que a falha está provada, em vez de esperar o prazo
+    inteiro. No sucesso, espera o prazo: ver `Renderer:` não é prova de que
+    desenhou.
     """
     import threading  # noqa: PLC0415
+    import time  # noqa: PLC0415
 
     linhas: list[str] = []
     fluxo = getattr(processo, "stdout", None)
@@ -2568,7 +2626,23 @@ def _ler_a_saida(
 
     leitor = threading.Thread(target=ler, daemon=True)
     leitor.start()
-    leitor.join(max(0.0, segundos))
+
+    inicio = time.monotonic()
+    while True:
+        if time.monotonic() - inicio >= max(0.0, segundos):
+            break
+        # O fluxo acabou (processo morreu ou fechou o stdout): não há mais linha
+        # para vir. Com o scrcpy de verdade o pipe fica aberto enquanto ele roda,
+        # então isto só dispara quando ele já terminou.
+        if not leitor.is_alive():
+            break
+        # Falha **provada**: esperar mais não muda a decisão — o próximo
+        # renderizador é a resposta, e cada segundo aqui é um segundo de janela
+        # preta na frente do dono.
+        if linhas and _saida_indica_quadro_falho("\n".join(linhas)):
+            break
+        time.sleep(0.05)
+
     morreu = getattr(processo, "poll", lambda: None)() is not None
     return "\n".join(linhas), morreu
 
@@ -2579,6 +2653,8 @@ def espelhar(
     desligar_painel: bool = False,
     codec: str = "h265",
     som: str = "celular",
+    modo: str = "auto",
+    memoria_total: float | None = None,
     rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
     abrir: Callable[[list[str]], Any] | None = None,
 ) -> dict[str, Any]:
@@ -2814,6 +2890,17 @@ def espelhar(
     if gravar:
         argumentos.append("--record")
         argumentos.append(datetime.now().strftime("celular-%Y%m%d-%H%M%S.mp4"))
+    # 0.100.0 — modo rápido: menos pixels e menos quadros por segundo quando
+    # este PC decodifica por software. A decisão é tomada **antes** de abrir: o
+    # scrcpy não muda de resolução com a janela no ar, e cada reabertura
+    # custaria ao dono ver a janela fechar e voltar.
+    decisao_de_modo = _decidir_modo_do_espelho(
+        modo, str(info["scrcpy"]), memoria_total=memoria_total
+    )
+    if decisao_de_modo["modo"] == "leve":
+        argumentos.append(f"--max-size={_MODO_LEVE['max_size']}")
+        argumentos.append(f"--max-fps={_MODO_LEVE['max_fps']}")
+        argumentos.append(f"--video-bit-rate={_MODO_LEVE['bitrate']}")
     # 0.99.30 — se este PC já mostrou qual renderizador desenha, abre **direto**
     # com ele. Sem isto, cada clique repetia o teatro: 3 s de janela preta,
     # matar, reabrir. Descobrir uma vez; depois, acertar de primeira.
@@ -2852,7 +2939,7 @@ def espelhar(
             # A janela preta do dono aparecia depois de o scrcpy *dizer* que não
             # conseguia desenhar. Ler 3 s é barato e dá a diferença entre
             # "abri" e "abri e não tem imagem".
-            saida_do_scrcpy, morreu = _ler_a_saida(processo, segundos=3.0)
+            saida_do_scrcpy, morreu = _ler_a_saida(processo)
             if _saida_indica_quadro_falho(saida_do_scrcpy):
                 if lembrado:
                     # O que desenhava antes não desenha mais: procurar de novo.
@@ -2899,12 +2986,19 @@ def espelhar(
             elif lembrado:
                 # Abriu direto com o que já sabia e nada reclamou: é ele.
                 renderizador = lembrado
+    # 0.100.0 — o console acabou de dizer se este PC decodifica por software.
+    # Guardar aqui é o que faz o **próximo** clique já abrir no modo certo, sem
+    # o dono pedir nada.
+    if saida_do_scrcpy:
+        _aprender_do_console(str(info["scrcpy"]), saida_do_scrcpy)
     return {
         "comando": comando,
         "serial": str(bons[0]["serial"]) if bons else "",
         "gravando": gravar,
         "aberto": True,
         "renderizador": renderizador,
+        "modo": decisao_de_modo["modo"],
+        "motivo_do_modo": decisao_de_modo["motivo"],
         "saida": _cortar(saida_do_scrcpy) if saida_do_scrcpy else "",
         "reconectou": reconectou,
         "resposta": (
@@ -2928,6 +3022,25 @@ def espelhar(
             # `audio` habilitado e o pacote `com.android.shell` autorizado — que
             # os fabricantes às vezes deixam desligados. Sem isso, a imagem pode
             # vir e o som não; e o contrário também.
+            + (
+                (
+                    "Abri no **modo rápido** (imagem menor, 30 quadros por segundo), "
+                    "como você pediu. "
+                    if modo == "rapido"
+                    else "Abri no **modo rápido** (imagem menor, 30 quadros por segundo) "
+                    "porque "
+                    + decisao_de_modo["motivo"]
+                    + ": sem isso os quadros ficam na fila e a imagem chega atrasada. "
+                )
+                + "Para a tela inteira, peça \"espelha em qualidade total\". "
+                if decisao_de_modo["modo"] == "leve"
+                else ""
+            )
+            + (
+                "Você está por **Wi-Fi**: com o cabo USB o atraso cai mais ainda. "
+                if not por_cabo
+                else ""
+            )
             + ((aviso_de_versao + " ") if aviso_de_versao else "")
             + (
                 "Se a imagem vier mas **não sair som**, o áudio do scrcpy precisa de "
@@ -2974,6 +3087,10 @@ def espelhar(
 # scrcpy (outra instalação pode se comportar diferente) e fica em `storage/`,
 # ao lado do resto dos dados do JARVIS.
 _RENDERIZADOR_BOM: dict[str, str] = {}
+
+# 0.100.0 — o que já se sabe sobre a aceleração de vídeo deste PC. `None`
+# nunca entra aqui: "não sei" é a ausência da chave.
+_SEM_ACELERACAO: dict[str, bool] = {}
 
 
 def _arquivo_do_renderizador() -> Path:
@@ -3038,6 +3155,130 @@ def _lembrar_renderizador(scrcpy: str, nome: str) -> None:
     except OSError:
         # Sem disco, a memória do processo ainda vale para esta sessão.
         pass
+
+
+def _saida_indica_decodificacao_por_software(texto: str) -> bool:
+    """O console do scrcpy disse que o PC está decodificando sem aceleração."""
+    baixo = (texto or "").lower()
+    return any(marca in baixo for marca in _MARCAS_DE_DECODIFICACAO_POR_SOFTWARE)
+
+
+def _memoria_total_do_pc() -> float | None:
+    """Memória física total em GB — `None` quando não dá para medir.
+
+    Só no Windows, onde o `GlobalMemoryStatusEx` existe. É a pista do primeiro
+    espelhamento; depois dela, o console do scrcpy manda.
+    """
+    import ctypes  # noqa: PLC0415
+
+    class _Status(ctypes.Structure):
+        _fields_ = [
+            ("dwLength", ctypes.c_ulong),
+            ("dwMemoryLoad", ctypes.c_ulong),
+            ("ullTotalPhys", ctypes.c_ulonglong),
+            ("ullAvailPhys", ctypes.c_ulonglong),
+            ("ullTotalPageFile", ctypes.c_ulonglong),
+            ("ullAvailPageFile", ctypes.c_ulonglong),
+            ("ullTotalVirtual", ctypes.c_ulonglong),
+            ("ullAvailVirtual", ctypes.c_ulonglong),
+            ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+        ]
+
+    status = _Status()
+    status.dwLength = ctypes.sizeof(_Status)
+    try:
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):  # type: ignore[attr-defined]
+            return None
+    except (AttributeError, OSError):
+        return None
+    return float(status.ullTotalPhys) / (1024**3)
+
+
+def _ler_sem_aceleracao(scrcpy: str) -> bool | None:
+    """`True` = este PC decodifica por software; `False` = tem aceleração;
+    `None` = ainda não se sabe."""
+    chave = str(scrcpy)
+    if chave in _SEM_ACELERACAO:
+        return _SEM_ACELERACAO[chave]
+    try:
+        salvo = json.loads(_arquivo_do_renderizador().read_text(encoding="utf-8"))
+        valor = (salvo.get("sem_aceleracao") or {}).get(chave)
+    except Exception:  # noqa: BLE001 - arquivo ausente/corrompido é "não sei"
+        return None
+    if isinstance(valor, bool):
+        _SEM_ACELERACAO[chave] = valor
+        return valor
+    return None
+
+
+def _lembrar_sem_aceleracao(scrcpy: str, valor: bool) -> None:
+    """Guarda o que o console do scrcpy revelou sobre a aceleração deste PC."""
+    chave = str(scrcpy)
+    _SEM_ACELERACAO[chave] = bool(valor)
+    arquivo = _arquivo_do_renderizador()
+    try:
+        salvo = json.loads(arquivo.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        salvo = {}
+    salvo.setdefault("sem_aceleracao", {})[chave] = bool(valor)
+    try:
+        arquivo.parent.mkdir(parents=True, exist_ok=True)
+        arquivo.write_text(json.dumps(salvo, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _aprender_do_console(scrcpy: str, saida: str) -> None:
+    """O que o console do scrcpy diz sobre decodificação vira memória.
+
+    Só se aprende com **prova**: uma linha dizendo "software" é prova de que
+    não há aceleração; a ausência dela não prova que há. Por isso o `False` só
+    é gravado quando o console nomeia a aceleração (D3D11VA) sem a ressalva de
+    "not available" — nunca por silêncio.
+    """
+    baixo = (saida or "").lower()
+    if _saida_indica_decodificacao_por_software(baixo):
+        _lembrar_sem_aceleracao(scrcpy, True)
+    elif "d3d11va" in baixo and "d3d11va not available" not in baixo:
+        _lembrar_sem_aceleracao(scrcpy, False)
+
+
+def _decidir_modo_do_espelho(
+    modo: str, scrcpy: str, *, memoria_total: float | None = None
+) -> dict[str, Any]:
+    """`leve` (imagem menor, 30 qps) ou `normal` (tela inteira) — e por quê.
+
+    A ordem é a da evidência: o que o dono pediu manda; depois o que este PC já
+    mostrou; por fim, a memória total, que é só uma pista para o primeiro
+    espelhamento.
+    """
+    if modo not in _MODOS_DO_ESPELHO:
+        raise CelularError(
+            f"Modo inválido: {modo!r}. Use `auto` (eu escolho pelo PC), `rapido` "
+            "(imagem menor, menos atraso) ou `qualidade` (tela inteira)."
+        )
+    if modo == "rapido":
+        return {"modo": "leve", "motivo": "você pediu o modo rápido"}
+    if modo == "qualidade":
+        return {"modo": "normal", "motivo": "você pediu a tela inteira"}
+    evidencia = _ler_sem_aceleracao(scrcpy)
+    if evidencia is True:
+        return {
+            "modo": "leve",
+            "motivo": "este PC decodifica o vídeo por software (sem aceleração de vídeo)",
+        }
+    if evidencia is False:
+        return {"modo": "normal", "motivo": ""}
+    if memoria_total is None:
+        memoria_total = _memoria_total_do_pc()
+    if memoria_total is not None and memoria_total <= _MEMORIA_PARA_MODO_LEVE_GB:
+        return {
+            "modo": "leve",
+            "motivo": (
+                "este PC tem " + f"{memoria_total:.1f}".replace(".", ",") + " GB de memória"
+            ),
+        }
+    return {"modo": "normal", "motivo": ""}
 
 
 def _manter_acordado_no_wifi(

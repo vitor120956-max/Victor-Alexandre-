@@ -30,6 +30,9 @@ def _memoria_do_celular_isolada(tmp_path, monkeypatch):
         from server import celular  # noqa: PLC0415
 
         monkeypatch.setattr(celular, "_RENDERIZADOR_BOM", {})
+        # 0.100.0 — a memória de aceleração de vídeo também não pode vazar de um
+        # teste para o outro: ela decide o modo do espelho.
+        monkeypatch.setattr(celular, "_SEM_ACELERACAO", {})
     except Exception:  # noqa: BLE001 - módulo ausente não pode derrubar a suíte
         pass
     yield

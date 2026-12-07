@@ -11,9 +11,11 @@ import pytest
 from server import ferramentas_fora as f
 
 
-def test_os_quatro_pedidos_estao_na_lista():
+def test_os_quatro_pedidos_originais_continuam_na_lista():
+    # 0.100.0 — a lista cresceu (trading, conteúdo, automação). O que este teste
+    # protege continua sendo o mesmo: as quatro fichas originais não somem.
     ids = {item["id"] for item in f.listar()}
-    assert ids == {"mickey", "artex", "artex-global", "artex-devcomputaria"}
+    assert {"mickey", "artex", "artex-global", "artex-devcomputaria"} <= ids
 
 
 def test_mickey_diz_que_precisa_de_dois_pcs():
@@ -137,3 +139,156 @@ def test_scanner_ferramentas_e_uma(capsys):
     ficha = capsys.readouterr().out
     assert "Roda neste PC?" in ficha
     assert "Docker" in ficha
+
+
+# ── A lista de 23/10: trading, conteúdo e automação ─────────────────────────
+#
+# O dono mandou 9 repositórios (Freqtrade, StockSharp, Howtrader, Riskfolio-Lib,
+# MoneyPrinterTurbo, PeakCut, Postiz, n8n, skills de day trade) com um pedido:
+# *“quero o JARVIS fazendo isso por mim”*, para **ganhar dinheiro**.
+#
+# A resposta que ele precisa não é "o repositório é famoso" — é **esta máquina
+# roda isto, e isso paga o esforço?** Estes testes prendem o veredito para ele
+# não virar opinião que muda de humor: quando a resposta é "não roda aqui", o
+# motivo tem de estar escrito, com a medida que o sustenta.
+
+def test_as_nove_da_lista_estao_catalogadas():
+    from server import ferramentas_fora as fora
+
+    ids = {f["id"] for f in fora.FERRAMENTAS}
+    for esperado in ("freqtrade", "stocksharp", "howtrader", "riskfolio",
+                     "moneyprinterturbo", "peakcut", "postiz", "n8n", "traderskill"):
+        assert esperado in ids, f"{esperado} sumiu da lista"
+
+
+def test_a_lista_antiga_nao_foi_quebrada_pela_nova():
+    """As fichas do Mickey e do ARTEX não têm os campos novos e não podem quebrar."""
+    from server import ferramentas_fora as fora
+
+    mickey = fora.avaliar("mickey")
+    assert mickey["roda_aqui"] is True
+    assert mickey["o_que_faz"], "a ficha antiga perdeu o 'o que faz'"
+    assert mickey["por_que_instalar"]
+
+
+def test_o_docker_continua_decidindo_o_artex():
+    from server import ferramentas_fora as fora
+
+    artex = fora.avaliar("artex")
+    assert "Docker" in artex["veredito"] or "docker" in artex["veredito"].lower()
+
+
+@pytest.mark.parametrize("nome", ["postiz", "stocksharp"])
+def test_o_que_nao_roda_aqui_diz_por_que_e_o_que_fazer(nome):
+    """“Não roda” sem motivo e sem alternativa é o mesmo que dizer nada.
+
+    O dono já foi mandado bater em porta fechada uma vez (Docker no Windows
+    build 14393). O veredito tem de vir com a razão medida e com o caminho.
+    """
+    from server import ferramentas_fora as fora
+
+    ficha = fora.avaliar(nome)
+    assert ficha["roda_aqui"] is False
+    assert len(ficha["veredito"]) > 60, "veredito curto demais para ser explicação"
+    assert ficha["comecar_por"], "não diz por onde começar"
+    assert ficha["alternativas"], "não oferece caminho nenhum"
+
+
+def test_o_n8n_roda_mas_o_gatilho_nao_vive_num_pc_que_desliga():
+    """O n8n não precisa de Docker — dizer isso seria erro de fato.
+
+    Ele roda por `npx`. O que falta é **alguém ouvindo 24 h**: no PC do dono,
+    fluxo de gatilho só existe com a máquina ligada. Montar e rodar na mão
+    funciona; é a diferença entre "não roda" e "não fica de pé sozinho".
+    """
+    from server import ferramentas_fora as fora
+
+    ficha = fora.avaliar("n8n")
+    assert ficha["roda_aqui"] is True
+    assert "24 h" in ficha["veredito"] or "ligado" in ficha["veredito"]
+    # A frase pode mencionar Docker — desde que seja para dizer que **não**
+    # precisa. O que não se admite é mandar o dono instalar um pré-requisito
+    # que o n8n não tem.
+    assert "precisa de Docker" not in ficha["veredito"]
+    assert "sem Docker" in ficha["veredito"]
+
+
+def test_o_freqtrade_roda_mas_pesa_e_isso_e_dito():
+    """Três vereditos, não dois: "difícil" é **roda, mas pesa**.
+
+    Marcar o Freqtrade como "não roda" seria falso (backtest de poucos pares
+    cabe); marcar como "roda" sem ressalva faria o dono esperar um bot leve.
+    """
+    from server import ferramentas_fora as fora
+
+    ficha = fora.avaliar("freqtrade")
+    assert ficha["roda_aqui"] is True
+    assert ficha["esforco"] == "pesado"
+    assert "corretora" in " ".join(ficha["exige"]).lower(), (
+        "a ficha não diz que operar exige corretora e dinheiro em risco"
+    )
+
+
+def test_o_que_roda_aqui_e_dito_com_ressalva():
+    """Riskfolio-Lib roda — mas 3 meses de histórico não sustentam a conta."""
+    from server import ferramentas_fora as fora
+
+    ficha = fora.avaliar("riskfolio")
+    assert ficha["roda_aqui"] is True
+    assert "3 meses" in ficha["comecar_por"] or "histórico" in ficha["comecar_por"]
+
+
+def test_o_plano_comeca_pelo_que_ja_esta_pronto():
+    """A ordem do esforço: primeiro o que não instala nada.
+
+    Se a primeira coisa que o dono lê fosse "instale o Freqtrade", ele gastaria
+    um fim de semana baixando 1,5 GB para descobrir que precisa de corretora,
+    chave e dinheiro em risco. O que já funciona hoje vem primeiro.
+    """
+    from server import ferramentas_fora as fora
+
+    plano = fora.plano_do_dinheiro()
+    primeiro = plano["ordem"][0]
+    assert "já funciona" in primeiro["passo"].lower()
+    junto = " ".join(primeiro["itens"]).lower()
+    assert "mercado.cotacao" in junto, "o que já está pronto não aparece primeiro"
+    assert "instalar" in junto or "sem instalar" in " ".join(primeiro["passo"].split()).lower()
+    assert "dinheiro" in plano["o_que_nao_entra_agora"].lower()
+
+
+def test_o_plano_nao_promete_bot_operando():
+    """Prometer ganho automático com dinheiro do dono é o que não se faz."""
+    from server import ferramentas_fora as fora
+
+    plano = fora.plano_do_dinheiro()
+    texto = (plano["resumo"] + " " + plano["o_que_nao_entra_agora"]).lower()
+    assert "não" in texto or "nao" in texto
+    assert "decide" in texto or "decisão" in texto or "decisao" in texto
+
+
+def test_a_area_filtra_e_area_errada_lista_as_certas():
+    from server import ferramentas_fora as fora
+    from server.sistema import SistemaError
+
+    trading = fora.por_area("trading")
+    assert {f["id"] for f in trading} >= {"freqtrade", "stocksharp", "riskfolio"}
+    assert all(f["area"] == "trading" for f in trading)
+
+    with pytest.raises(SistemaError) as erro:
+        fora.por_area("culinaria")
+    assert "trading" in str(erro.value), "o erro não diz quais áreas existem"
+
+
+def test_o_pedido_do_dono_pelo_handler_devolve_o_plano():
+    """O caminho real: skill → handler → `plano_do_dinheiro`."""
+    from pathlib import Path
+
+    from server.skill_registry import build_registry
+
+    registry = build_registry(files_root=Path("."))
+    resultado = registry.execute("sistema.ferramenta-externa", {"plano": True}, False)
+    import asyncio
+
+    dados = asyncio.run(resultado)
+    assert dados["ordem"], "o plano veio vazio"
+    assert dados["ja_pronto"]["trading"]

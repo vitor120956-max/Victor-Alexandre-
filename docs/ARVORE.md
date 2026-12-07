@@ -5399,3 +5399,100 @@ Três versões seguidas erraram o **mesmo alvo por lados opostos**:
 
 O padrão comum: **agir sobre o processo em vez de olhar o resultado dele**. Abrir
 não é resultado; desenhar é. E aviso não é erro.
+
+## 0.100.0 — a imagem chegou; o atraso é outra coisa
+
+A 0.99.30 fez a janela desenhar. O dono olhou a janela com a imagem dentro e
+escreveu a frase que abre esta versão:
+
+> **agr ta mostarndo imagem o problema e o delay de telha do celular para o pc o
+> celular responde rapido mas o pc demora para mostrar a imagem**
+
+Duas coisas na mesma frase, e só uma delas é elogio. A imagem apareceu. O atraso
+não é "o scrcpy é lento" — é o que o console do PC dele já vinha dizendo desde a
+0.99.29 e que eu **classifiquei como aviso e ignorei**:
+
+```
+INFO: D3D11VA not available: the renderer is not Direct3D 11
+INFO: Interop: software
+INFO: Video decoding: software
+```
+
+Sem aceleração de vídeo, o PC decodifica e desenha cada quadro no processador.
+O A34 manda a tela inteira (1080×2340) a até 120 quadros por segundo. O
+processador não acompanha, os quadros ficam na fila e a imagem chega atrasada —
+enquanto o aparelho, do lado dele, responde na hora. A documentação do scrcpy
+diz a mesma coisa em uma linha: *"menos pixels = menos carga para a CPU e,
+portanto, menos atraso"*.
+
+### O que mudou
+
+1. **Modo rápido.** `celular.espelhar` abre com `--max-size=1024 --max-fps=30
+   --video-bit-rate=4M` quando sabe que este PC decodifica por software. A mesma
+   tela, com um quinto dos pixels e no máximo 30 quadros por segundo.
+2. **O console vira memória.** `storage/celular.json` guarda `sem_aceleracao`
+   por instalação do scrcpy: o próximo clique já abre no modo certo, sem o dono
+   pedir nada. É a mesma ideia da memória do renderizador — descobrir uma vez,
+   acertar depois.
+3. **Pista para o primeiro espelhamento.** Antes de saber qualquer coisa, PC com
+   até 4,5 GB de RAM já abre no modo rápido (o dele reporta 3,7 GB). É só uma
+   pista: depois, quem manda é o console.
+4. **Silêncio não é prova.** A ausência de "software" não grava "tem
+   aceleração". Só a linha que **nomeia** a aceleração (D3D11VA sem a ressalva)
+   faz isso.
+5. **Não esperar à toa.** A leitura da saída do scrcpy para assim que a falha
+   está provada: 0,5 s em vez de 3 s por tentativa. No **sucesso** ela continua
+   esperando o prazo inteiro — `Renderer:` e `Texture:` saem *antes* do primeiro
+   quadro, e sair cedo declararia "desenhou" numa janela que ia ficar preta.
+6. **O dono escolhe.** `modo="qualidade"` devolve a tela inteira; `modo="rapido"`
+   força o modo rápido.
+
+### A lição
+
+| versão | erro |
+|---|---|
+| até 0.99.28 | não lia a saída do scrcpy |
+| 0.99.29 | lia, e lia **demais**: tratava aviso como falha e matava a janela boa |
+| 0.99.30 | lê o que é falha — e deixa viva a janela que desenha |
+| 0.100.0 | lê o que é **informação**: `Video decoding: software` não é erro, é a explicação do atraso |
+
+O padrão das três primeiras era agir sobre o processo sem olhar o resultado. O
+desta é o avesso: o resultado estava certo (a imagem aparece) e o **aviso** que
+eu ignorei era a explicação do que faltava. Aviso ignorado não vira nada; vira
+atraso.
+
+E a parte que não cabe em teste: **o atraso não pode ser medido daqui**. O que
+foi medido é a espera que era minha (3,0 s → 0,5 s). O resto é conta de pixels e
+quadros — a redução de carga é certa, o ganho em milissegundos na tela dele só
+ele pode dizer.
+
+## 0.100.0 — a lista de dinheiro, como ficha e não como documento
+
+O dono mandou nove repositórios (trading, conteúdo, automação) e três pedidos:
+**o que presta e o que é furada**, **qual caminho vale começar** e — a frase que
+define o recorte — *"quero o JARVIS fazendo isso por mim"*.
+
+Um documento solto responderia ao primeiro e deixaria os outros dois para trás.
+Um catálogo de programas responderia ao segundo e mentiria no terceiro: nenhum
+daqueles programas roda sozinho no PC dele.
+
+O que entrou no código:
+
+- **`server/mercado.py`** — a única coisa da lista que cabe no PC e no orçamento:
+  ler preço. Cotação da B3 pela brapi.dev, câmbio pela AwesomeAPI, só com
+  `httpx` (que já estava lá). Quatro skills: `mercado.cotacao`, `mercado.cambio`,
+  `mercado.carteira`, `mercado.token`. **Modo leitura**: nenhuma delas compra,
+  vende ou manda operar.
+- **`ferramentas_fora.py`** — as nove fichas com o veredito **desta máquina**:
+  roda, não roda, por quê, quanto pesa, por onde começar. E `plano_do_dinheiro()`,
+  que responde à pergunta que o dono fez — não "o que existe", mas **por qual
+  eu começo**.
+- **O que já existia e foi ligado à resposta**: `conectores` (IMAP lê o Gmail),
+  `correio` (triagem), `acoes.enviar_email`, `habilidades.importar` (as skills de
+  day trade são texto: 200 KB, não instalam nada).
+
+O veredito em uma linha: **bot operando sozinho não é o primeiro passo** — exige
+corretora com API, chave e dinheiro em risco, e a decisão de arriscar dinheiro
+não é de um programa. O que paga primeiro é publicar com constância (conteúdo) e
+decidir com preço na mão (trading) — e as duas coisas já funcionam hoje sem
+instalar nada.

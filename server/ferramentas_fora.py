@@ -213,6 +213,298 @@ FERRAMENTAS: tuple[dict[str, Any], ...] = (
     },
 )
 
+# ── A lista que o dono mandou em 23/10 (trading, conteúdo, automação) ───────
+#
+# Ele pediu: *“adicione essas coisas”*, e depois: *“quero o JARVIS fazendo isso
+# por mim”*, com o objetivo de **ganhar dinheiro**. Então o veredito aqui não é
+# “o repositório é bom” — é **esta máquina roda isto, hoje, e isso paga o
+# esforço?**
+#
+# A régua é a mesma dos outros: medir em vez de supor. E o resultado tem um
+# padrão que vale dizer em voz alta antes das fichas:
+#
+# - **trading automatizado** (Freqtrade, StockSharp, Howtrader, QuantDinger):
+#   nenhum roda aqui de verdade. Freqtrade exige Docker na maioria dos casos e
+#   opera em cripto; StockSharp é .NET com integração de corretora; os outros
+#   pedem servidor. Além disso, bot que opera precisa de corretora com API,
+#   chave e dinheiro em risco — três coisas que o JARVIS não tem.
+# - **conteúdo** (MoneyPrinterTurbo, PeakCut, FunClip): pedem **ffmpeg + GPU**
+#   e vários GB. Num PC de 4 GB, a renderização de vídeo é o gargalo real, não
+#   o Python.
+# - **o que já funciona hoje**: ler cotação (feito, skill `mercado.cotacao`),
+#   ler a caixa (IMAP, feito) e organizar arquivo/texto (feito).
+#
+# Isto não é “não dá”: é a ordem certa. Primeiro o que cabe e já está pronto;
+# cada programa pesado entra quando houver um motivo concreto e um lugar para
+# ele rodar.
+FERRAMENTAS_DO_DINHEIRO: tuple[dict[str, Any], ...] = (
+    {
+        "id": "freqtrade",
+        "nome": "Freqtrade",
+        "site": "https://github.com/freqtrade/freqtrade",
+        "repo": "freqtrade/freqtrade",
+        "linguagem": "Python",
+        "licenca": "GPL-3.0",
+        "area": "trading",
+        "o_que_e": (
+            "O bot de cripto mais usado do GitHub: backtest com taxa e slippage, "
+            "otimização de parâmetros (HyperOpt), interface web e controle por Telegram."
+        ),
+        "exige": (
+            "Docker (o caminho recomendado) ou Python 3.11+ com dezenas de pacotes.",
+            "Uma corretora de cripto com API — e dinheiro real nela para operar.",
+            "Histórico de dados para testar: baixa vários GB.",
+        ),
+        "peso": "~1,5 GB com dados",
+        "roda": "difícil",
+        "porque": (
+            "Roda no seu PC **só em modo de teste**: backtest de poucos pares cabe. "
+            "Operar de verdade exige corretora, chave de API e dinheiro em risco — "
+            "decisão sua, não do programa."
+        ),
+        "comecar_por": (
+            "Não comece por ele. Um backtest só ensina algo se você tiver uma ideia "
+            "de estratégia; sem isso, o HyperOpt otimiza ruído — e é ele que vai "
+            "dizer “achei 300% ao ano”, porque testou mil variações no passado. "
+            "Financeiramente, isso não é previsão."
+        ),
+        "risco": "alto",
+    },
+    {
+        "id": "stocksharp",
+        "nome": "StockSharp",
+        "site": "https://github.com/StockSharp/StockSharp",
+        "repo": "StockSharp/StockSharp",
+        "linguagem": "C# (.NET)",
+        "licenca": "Apache-2.0",
+        "area": "trading",
+        "o_que_e": (
+            "Plataforma de produção para ações, futuros, opções e cripto, com conexão "
+            "a corretoras em tempo real e arquitetura madura."
+        ),
+        "exige": (
+            ".NET SDK (não está neste PC)",
+            "Conta e API de uma corretora compatível",
+        ),
+        "peso": "~500 MB com o .NET",
+        "roda": "não",
+        "porque": (
+            "É C#/.NET: nada neste projeto usa essa pilha, e não há .NET instalado. "
+            "Para o JARVIS, seria uma segunda plataforma inteira para manter."
+        ),
+        "comecar_por": (
+            "Se o seu alvo é a **B3**, o caminho barato é o que já existe: leitura de "
+            "cotação (skill `mercado.cotacao`) e decisão humana. StockSharp entra "
+            "quando houver uma corretora que você já use e queira automatizar."
+        ),
+        "risco": "alto",
+    },
+    {
+        "id": "howtrader",
+        "nome": "Howtrader",
+        "site": "https://github.com/51bitquant/howtrader",
+        "repo": "51bitquant/howtrader",
+        "linguagem": "Python",
+        "licenca": "MIT",
+        "area": "trading",
+        "o_que_e": (
+            "Plataforma de cripto para escrever estratégia, testar e executar ao vivo, "
+            "com integração a exchanges."
+        ),
+        "exige": ("Python + exchange com API", "Chave de API e fundos na exchange"),
+        "peso": "~300 MB",
+        "roda": "difícil",
+        "porque": (
+            "Mesmo caso do Freqtrade, com menos gente usando e menos resposta pronta "
+            "quando algo quebra. Menos comunidade = mais tempo seu consertando."
+        ),
+        "comecar_por": (
+            "Entre ele e o Freqtrade, fique no Freqtrade: mais exemplos, mais "
+            "respostas, e o mesmo risco."
+        ),
+        "risco": "alto",
+    },
+    {
+        "id": "moneyprinterturbo",
+        "nome": "MoneyPrinterTurbo",
+        "site": "https://github.com/harry0703/MoneyPrinterTurbo",
+        "repo": "harry0703/MoneyPrinterTurbo",
+        "linguagem": "Python",
+        "licenca": "MIT",
+        "area": "conteudo",
+        "o_que_e": (
+            "Gera vídeo vertical completo (roteiro, narração, legendas, clipes de "
+            "apoio) a partir de um tema — o formato que TikTok e Shorts pedem."
+        ),
+        "exige": (
+            "**ffmpeg** (não está neste PC)",
+            "Chave de um provedor de IA para o roteiro e a voz (paga, por uso)",
+            "Banco de vídeos de apoio (Pexels/Pixabay) — grátis, mas pede cadastro",
+            "~2 GB de disco e paciência: renderizar vídeo num PC de 4 GB é lento",
+        ),
+        "peso": "~2 GB",
+        "roda": "difícil",
+        "porque": (
+            "Instala e roda, mas **renderizar** é o gargalo: cada vídeo de 60 s "
+            "consome a máquina inteira por vários minutos, e o PC fica sem uso "
+            "enquanto isso. Não é impossível — é caro em tempo."
+        ),
+        "comecar_por": (
+            "Se o objetivo é ganhar dinheiro com conteúdo, o gargalo não é gerar "
+            "vídeo: é **publicar com constância**. Antes de instalar 2 GB, resolva "
+            "o calendário e a publicação — é o que o Postiz/Mixpost fazem e o que "
+            "realmente falta."
+        ),
+        "risco": "médio",
+    },
+    {
+        "id": "peakcut",
+        "nome": "PeakCut",
+        "site": "https://github.com/haziqahmedqasmi/PeakCut",
+        "repo": "haziqahmedqasmi/PeakCut",
+        "linguagem": "Python",
+        "licenca": "—",
+        "area": "conteudo",
+        "o_que_e": (
+            "Acha os melhores momentos de vídeos longos e lives, corta em 9:16 e "
+            "legenda para Reels, TikTok e Shorts."
+        ),
+        "exige": ("ffmpeg", "Vídeo longo de origem (o seu, ou com direito de usar)", "GPU ajuda muito"),
+        "peso": "~1 GB",
+        "roda": "difícil",
+        "porque": (
+            "O corte é a parte fácil; transcrever e renderizar em 4 GB de RAM é o "
+            "que trava. Sem GPU, um vídeo de 1 h pode levar mais de uma hora."
+        ),
+        "comecar_por": (
+            "Só faz sentido se você **já tem** vídeo longo para cortar. Sem acervo, "
+            "é uma ferramenta sem matéria-prima."
+        ),
+        "risco": "médio",
+    },
+    {
+        "id": "postiz",
+        "nome": "Postiz",
+        "site": "https://github.com/gitroomhq/postiz-app",
+        "repo": "gitroomhq/postiz-app",
+        "linguagem": "TypeScript / Docker",
+        "licenca": "AGPL-3.0",
+        "area": "conteudo",
+        "o_que_e": (
+            "Agendador de posts self-hosted: Instagram, TikTok, YouTube, LinkedIn, X, "
+            "Threads, Reddit — com IA para texto e agentes via MCP."
+        ),
+        "exige": (
+            "**Docker** — e o seu Windows não instala o Docker Desktop (build antigo)",
+            "Um servidor ou VPS para ficar ligado 24 h (agendar exige estar no ar)",
+            "Contas de desenvolvedor em cada rede (Meta, TikTok…) com revisão de app",
+        ),
+        "peso": "~1 GB + banco",
+        "roda": "não",
+        "porque": (
+            "Duas travas: o Docker não instala no seu Windows (build 14393), e "
+            "agendador precisa estar ligado na hora do post — o seu PC desliga. "
+            "Isso pede um VPS, que é gasto mensal."
+        ),
+        "comecar_por": (
+            "Enquanto não houver VPS: publicar pelo navegador com o texto pronto é "
+            "o caminho. O que o JARVIS pode fazer **hoje** é escrever e organizar a "
+            "fila de posts — isso não precisa de servidor."
+        ),
+        "risco": "médio",
+    },
+    {
+        "id": "n8n",
+        "nome": "n8n",
+        "site": "https://github.com/n8n-io/n8n",
+        "repo": "n8n-io/n8n",
+        "linguagem": "TypeScript / Docker",
+        "licenca": "Sustainable Use",
+        "area": "automacao",
+        "o_que_e": (
+            "Automação visual: liga Gmail, Instagram, LinkedIn, X e modelos de IA num "
+            "fluxo só — “e-mail chegou → vira rascunho de post”."
+        ),
+        "exige": (
+            "Docker (ou Node 20+)",
+            "Para os gatilhos rodarem sempre: máquina ligada 24 h",
+            "Credenciais OAuth de cada serviço",
+        ),
+        "peso": "~800 MB",
+        "roda": "difícil",
+        "porque": (
+            "Roda aqui por `npx`, sem Docker — o n8n não precisa dele. O que não "
+            "existe é o **gatilho**: fluxo que reage a e-mail precisa de alguém "
+            "ouvindo 24 h, e o seu PC desliga. Montar o fluxo e rodar na mão "
+            "funciona; deixar ligado esperando, não."
+        ),
+        "comecar_por": (
+            "O JARVIS já lê a caixa por IMAP e roda comandos. Se o fluxo for "
+            "“e-mail → ação”, dá para fazer nativo, sem 800 MB de n8n. Ele passa a "
+            "valer quando forem **muitos** serviços e você quiser ver o desenho."
+        ),
+        "risco": "médio",
+    },
+    {
+        "id": "riskfolio",
+        "nome": "Riskfolio-Lib",
+        "site": "https://github.com/dcajasn/Riskfolio-Lib",
+        "repo": "dcajasn/Riskfolio-Lib",
+        "linguagem": "Python",
+        "licenca": "BSD-3",
+        "area": "trading",
+        "o_que_e": (
+            "Otimização de carteira e modelagem de risco: dado um conjunto de ativos, "
+            "calcula os pesos que minimizam risco para um retorno alvo."
+        ),
+        "exige": (
+            "pandas, numpy, scipy, matplotlib, cvxpy — ~400 MB só de bibliotecas",
+            "Histórico de preços dos ativos (a brapi grátis dá 3 meses)",
+        ),
+        "peso": "~400 MB",
+        "roda": "sim",
+        "porque": (
+            "É o único desta lista que **faz sentido no seu PC**: não renderiza vídeo "
+            "nem precisa de servidor. Mas com 3 meses de histórico grátis, o "
+            "resultado é frágil — otimizar carteira com 60 pontos é chute com fórmula."
+        ),
+        "comecar_por": (
+            "Vale quando você tiver uma carteira de verdade e histórico pago (ou "
+            "comprar mais meses). Antes disso, o cálculo dá uma falsa sensação de rigor."
+        ),
+        "risco": "baixo",
+    },
+    {
+        "id": "traderskill",
+        "nome": "11 Claude Skills for Day Trading",
+        "site": "https://github.com/Jakeschincariol/trader-skill",
+        "repo": "Jakeschincariol/trader-skill",
+        "linguagem": "Markdown (skill de IA)",
+        "licenca": "MIT",
+        "area": "ia",
+        "o_que_e": (
+            "11 habilidades em texto para o Claude: varredura de gráficos, notícias, "
+            "entrada/saída, gestão de risco, simulação e rastreio de congressistas."
+        ),
+        "exige": ("Um modelo de IA que leia as skills (o JARVIS importa o texto)",),
+        "peso": "~200 KB",
+        "roda": "sim",
+        "porque": (
+            "É **texto**: o JARVIS importa com `habilidades.importar` e usa como "
+            "roteiro. Não instala nada. Mas as skills que dependem de dados ao vivo "
+            "(Yahoo Finance) só funcionam com o modelo certo e rede."
+        ),
+        "comecar_por": (
+            "Barato de tentar: é o único item da lista de trading que não pesa nada. "
+            "O que ele **não** faz é prever preço — são rotinas de disciplina "
+            "(stop, tamanho de posição, diário), e é aí que ele vale."
+        ),
+        "risco": "baixo",
+    },
+)
+
+FERRAMENTAS = FERRAMENTAS + FERRAMENTAS_DO_DINHEIRO
+
 
 def _achar(nome: str) -> dict[str, Any]:
     chave = (nome or "").strip().lower()
@@ -229,6 +521,23 @@ def _achar(nome: str) -> dict[str, Any]:
         "jiwoochris": "artex-global",
         "devcomputaria": "artex-devcomputaria",
         "dev computaria": "artex-devcomputaria",
+        # a lista de 23/10 — o dono vai digitar de tudo
+        "freqtrade": "freqtrade",
+        "bot de cripto": "freqtrade",
+        "stocksharp": "stocksharp",
+        "stock sharp": "stocksharp",
+        "howtrader": "howtrader",
+        "moneyprinter": "moneyprinterturbo",
+        "moneyprinterturbo": "moneyprinterturbo",
+        "peakcut": "peakcut",
+        "postiz": "postiz",
+        "n8n": "n8n",
+        "riskfolio": "riskfolio",
+        "riskfolio-lib": "riskfolio",
+        "trader-skill": "traderskill",
+        "trader skill": "traderskill",
+        "claude skills": "traderskill",
+        "day trading": "traderskill",
     }
     alvo = apelidos.get(chave, chave)
     for ferramenta in FERRAMENTAS:
@@ -254,6 +563,81 @@ def listar() -> list[dict[str, Any]]:
     ]
 
 
+# A ordem em que vale começar — não é a ordem da lista que o dono mandou, é a
+# ordem em que o esforço paga. A primeira coluna é o que já está pronto.
+ORDEM_PRATICA = (
+    ("1. Já funciona hoje, sem instalar nada", (
+        "Ler a cotação de uma ação e o dólar (skill `mercado.cotacao` / `mercado.cambio`)",
+        "Ler a caixa do Gmail por IMAP e triar por importância (skill `conectores.triar`)",
+        "Escrever e organizar a fila de posts como texto (nada de servidor)",
+        "Importar as skills de day trade (são texto: skill `habilidades.importar`)",
+    )),
+    ("2. Roda neste PC, mas pesa", (
+        "Riskfolio-Lib — otimizar carteira; só faz sentido com histórico maior que 3 meses",
+        "Freqtrade — backtest em modo de teste; operar de verdade exige corretora e dinheiro",
+    )),
+    ("3. Não roda aqui — pede servidor, Docker ou GPU", (
+        "Postiz, n8n, StockSharp, Howtrader, PeakCut, MoneyPrinterTurbo",
+        "Nenhum é ruim: o seu PC é de 3,7 GB e desliga. Agendador e bot precisam estar no ar.",
+    )),
+)
+
+
+def por_area(area: str = "") -> list[dict[str, Any]]:
+    """As fichas filtradas por área (`trading`, `conteudo`, `automacao`, `ia`)."""
+    alvo = (area or "").strip().lower()
+    if not alvo:
+        return listar()
+    achadas = [f for f in FERRAMENTAS if f.get("area") == alvo]
+    if not achadas:
+        areas = sorted({f["area"] for f in FERRAMENTAS if f.get("area")})
+        raise SistemaError(
+            f"Não tenho nada em “{area}”. Tenho: " + ", ".join(areas) + "."
+        )
+    return [
+        {
+            "id": f["id"],
+            "nome": f["nome"],
+            "area": f["area"],
+            "roda": f.get("roda", "?"),
+            "peso": f.get("peso", ""),
+            "risco": f["risco"],
+            "o_que_e": f["o_que_e"],
+            "comecar_por": f.get("comecar_por", ""),
+        }
+        for f in achadas
+    ]
+
+
+def plano_do_dinheiro() -> dict[str, Any]:
+    """O veredito da lista inteira, na ordem em que vale começar.
+
+    O que o dono pediu: *“quero o JARVIS fazendo isso por mim”*, com o objetivo
+    de **ganhar dinheiro**. A resposta honesta não é uma lista de programas para
+    instalar — é a ordem em que o esforço paga, começando pelo que já está
+    pronto e não custa nada.
+    """
+    return {
+        "ordem": [{"passo": titulo, "itens": list(itens)} for titulo, itens in ORDEM_PRATICA],
+        "ja_pronto": {
+            "trading": "skill `mercado.cotacao` — cotação da B3 e dólar, sem instalar nada",
+            "conteudo": "escrever e organizar a fila de posts; publicar pelo navegador",
+            "automacao": "IMAP de verdade para o Gmail (`conectores.triar`)",
+        },
+        "o_que_nao_entra_agora": (
+            "Bot operando sozinho. Não é só limitação do PC: operar exige corretora "
+            "com API, chave e dinheiro em risco — e a decisão de arriscar dinheiro "
+            "não é de um programa. O JARVIS lê e informa; quem decide é você."
+        ),
+        "resumo": (
+            "O que rende primeiro não é o programa mais famoso: é publicar com "
+            "constância (conteúdo) e decidir com preço na mão (trading). "
+            "Os programas pesados entram depois, e nenhum deles substitui a "
+            "decisão de arriscar dinheiro."
+        ),
+    }
+
+
 def avaliar(nome: str) -> dict[str, Any]:
     """A ficha inteira **desta** máquina — inclusive quando a resposta é “não”."""
     ferramenta = _achar(nome)
@@ -266,18 +650,48 @@ def avaliar(nome: str) -> dict[str, Any]:
         "linguagem": ferramenta["linguagem"],
         "licenca": ferramenta["licenca"],
         "o_que_e": ferramenta["o_que_e"],
-        "o_que_faz": list(ferramenta["o_que_faz"]),
-        "exige": list(ferramenta["exige"]),
-        "como_instalar": list(ferramenta["como_instalar"]),
-        "por_que_instalar": ferramenta["via_jarvis"],
-        "observacao": ferramenta["observacao"],
+        "exige": list(ferramenta.get("exige") or ()),
         "risco": ferramenta["risco"],
-        "esta_maquina": {
-            "sistema": aqui["sistema"],
-            "build": aqui["build"],
-            "arquitetura": aqui["arquitetura"],
-        },
     }
+    # As fichas antigas (Mickey, ARTEX) têm campos que as novas não têm, e
+    # vice-versa. Copiar o que existe evita `KeyError` e mantém as duas famílias
+    # no mesmo formato de saída.
+    for campo in ("o_que_faz", "como_instalar", "observacao", "area", "peso",
+                  "comecar_por", "porque", "roda"):
+        if campo in ferramenta:
+            valor = ferramenta[campo]
+            resposta[campo] = list(valor) if isinstance(valor, tuple) else valor
+    if "via_jarvis" in ferramenta:
+        resposta["por_que_instalar"] = ferramenta["via_jarvis"]
+    resposta["esta_maquina"] = {
+        "sistema": aqui["sistema"],
+        "build": aqui["build"],
+        "arquitetura": aqui["arquitetura"],
+    }
+
+    if "roda" in ferramenta:
+        # Fichas da lista de 23/10: o veredito foi escrito **para esta máquina**,
+        # medindo o que cada uma exige. Aqui só se acrescenta o que é medido agora.
+        aqui_tem_ffmpeg = bool(shutil.which("ffmpeg"))
+        roda = ferramenta["roda"]
+        # Três vereditos, não dois. "difícil" é **roda, mas pesa** — dizer
+        # "não roda" para o Freqtrade em modo de teste seria falso, e dizer
+        # "roda" sem a ressalva faria o dono esperar um bot leve.
+        resposta["roda_aqui"] = roda in ("sim", "difícil")
+        resposta["esforco"] = {"sim": "leve", "difícil": "pesado", "não": "não roda aqui"}.get(roda, roda)
+        resposta["veredito"] = ferramenta["porque"]
+        if "ffmpeg" in " ".join(ferramenta.get("exige") or ()):
+            resposta["ffmpeg_encontrado"] = aqui_tem_ffmpeg
+            if not aqui_tem_ffmpeg:
+                resposta["exige"].append(
+                    "ffmpeg **não está instalado** neste PC — sem ele, nenhum vídeo é renderizado."
+                )
+        if ferramenta.get("roda") == "não":
+            resposta["alternativas"] = [
+                "Rodar num VPS Linux (gasto mensal) — é o que essas ferramentas assumem.",
+                "Usar a versão sem servidor: publicar pelo navegador com o texto que o JARVIS escreve.",
+            ]
+        return resposta
 
     if ferramenta["id"] == "mickey":
         resposta["roda_aqui"] = True
