@@ -3,6 +3,7 @@ import { Bell, ChevronDown, Command, Menu, Search, ShieldCheck } from 'lucide-re
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ActivityFeed } from './ActivityFeed';
 import { useApp } from '../context/AppContext';
+import { estadoDaVersao } from '../lib/versaoDaTela';
 
 const pageNames: Record<string, string> = {
   '/': 'Visão geral',
@@ -35,7 +36,8 @@ export function Topbar({ onMenu, onCommand }: { onMenu: () => void; onCommand: (
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const { preferences, activities, backendOnline } = useApp();
+  const { preferences, activities, backendOnline, backendVersion, interfaceServida } = useApp();
+  const versaoDaTela = estadoDaVersao(backendOnline, backendVersion, interfaceServida.versao);
   return (
     <header className="topbar">
       <div className="topbar-location">
@@ -48,7 +50,16 @@ export function Topbar({ onMenu, onCommand }: { onMenu: () => void; onCommand: (
         <kbd><Command size={12} /> K</kbd>
       </button>
       <div className="topbar-actions">
-        <div className="secure-status"><ShieldCheck size={15} /><span>{backendOnline ? 'API PYTHON ATIVA' : 'MODO NAVEGADOR'}</span></div>
+        {/* 0.99.27 — o número do que está rodando, no topo. Ele ficava só no
+            rodapé da barra lateral, e na tela do dono o rodapé é cortado pela
+            barra de tarefas: ele não tinha como saber qual versão estava vendo,
+            e cada correção minha virava uma aposta. Com a tela mais velha que o
+            servidor, o aviso é explícito — foi o que deixou três versões minhas
+            "não aparecerem" no PC dele. */}
+        <div className={`secure-status${versaoDaTela.velha ? ' secure-status-velho' : ''}`} title={versaoDaTela.detalhe}>
+          <ShieldCheck size={15} />
+          <span>{versaoDaTela.texto}</span>
+        </div>
         <div className="notification-wrap">
           <button className="icon-button notification-button" onClick={() => setNotificationsOpen((value) => !value)} aria-label="Abrir atividades" aria-expanded={notificationsOpen}>
             <Bell size={19} />

@@ -156,6 +156,10 @@ kbd { display: inline-flex; align-items: center; gap: 2px; padding: 3px 5px; bor
 .topbar-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
 .secure-status { display: flex; align-items: center; gap: 6px; color: #6f7c73; font-family: var(--mono); font-size: 7px; letter-spacing: .06em; white-space: nowrap; }
 .secure-status svg { color: var(--accent); opacity: .7; }
+/* 0.99.27 — a tela é mais velha que o servidor: dizer em cor de aviso, no topo.
+   Foi esta diferença que fez três correções minhas parecerem "não aplicadas". */
+.secure-status-velho { color: #e8c07a; }
+.secure-status-velho svg { color: #e8c07a; opacity: 1; }
 .icon-button { width: 34px; height: 34px; display: inline-grid; place-items: center; flex: 0 0 auto; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); transition: color 150ms, background 150ms, border-color 150ms; }
 .icon-button:hover { color: var(--text); background: var(--surface-hover); border-color: var(--line-strong); }
 .icon-button.small { width: 27px; height: 27px; border: 0; }
@@ -996,7 +1000,10 @@ kbd { display: inline-flex; align-items: center; gap: 2px; padding: 3px 5px; bor
 
 @media (max-width: 1240px) {
   .topbar { grid-template-columns: 1fr minmax(230px, 310px) 1fr; padding: 0 22px; }
-  .secure-status { display: none; }
+  /* 0.99.27 — era `display: none` aqui, e a tela do dono é 1024: ele **nunca**
+     via a versão nem o aviso de "tela velha", que é justamente para quem precisa
+     descobrir que a atualização não chegou. Em vez de esconder, encurta. */
+  .secure-status span { max-width: 64px; overflow: hidden; text-overflow: ellipsis; }
   .page-container { padding-right: 22px; padding-left: 22px; }
   .dashboard-layout { grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; }
   .console-body { grid-template-columns: minmax(130px, 1fr) 165px; padding-right: 20px; padding-left: 20px; }

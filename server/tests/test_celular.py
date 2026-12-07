@@ -2972,3 +2972,168 @@ def test_cache_expira_quando_o_arquivo_muda(monkeypatch, tmp_path):
     exe.write_bytes(b"MZ NOVO")
     os.utime(exe, (1_800_000_000, 1_800_000_000))
     assert celular.versao_do_scrcpy(str(exe)) == (5, 0, 1)
+
+
+def test_a_falha_de_medicao_nao_fica_guardada_para_sempre(monkeypatch, tmp_path):
+    """O defeito que fez a tela do dono ficar **sem** a linha da versão.
+
+    A primeira medição acontece quando o antivírus está escaneando o executável
+    recém-baixado — ela estoura. Guardar esse `None` no cache (achando que era
+    "medido") colava a falha no arquivo para sempre, porque a data dele não
+    muda. Daí: a tela mostrava "scrcpy" sem número, e o `espelhar` recusava
+    sempre por "não consegui medir" — mesmo com o scrcpy são.
+
+    Falha é transitória e não se guarda; sucesso, sim.
+    """
+    from server import celular
+
+    caminho = tmp_path / "scrcpy" / "scrcpy.exe"
+    caminho.parent.mkdir(parents=True)
+    caminho.write_bytes(b"MZ")
+
+    tentativas = {"n": 0}
+
+    def rodar(argumentos, timeout=45):
+        tentativas["n"] += 1
+        if tentativas["n"] == 1:
+            raise celular.CelularError("passou de 15s e foi interrompido")
+        return 0, "scrcpy 3.3.1 <https://github.com/Genymobile/scrcpy>", ""
+
+    monkeypatch.setattr(celular, "_rodar", rodar)
+    celular._CACHE_VERSAO.clear()
+
+    assert celular._medir_uma_vez(str(caminho)) is None, "a primeira falhou"
+    assert str(caminho) not in celular._CACHE_VERSAO, "guardou a falha no cache"
+    assert celular._medir_uma_vez(str(caminho)) == (3, 3, 1), (
+        "a segunda tentativa tem de medir de novo — o arquivo agora responde"
+    )
+    assert tentativas["n"] == 2
+    # O sucesso fica guardado: a terceira não executa nada.
+    assert celular._medir_uma_vez(str(caminho)) == (3, 3, 1)
+    assert tentativas["n"] == 2
+    celular._CACHE_VERSAO.clear()
+
+
+def test_espelhar_recusa_scrcpy_velho_mesmo_sem_ler_o_android(monkeypatch, tmp_path):
+    """O toast do dono: *"Abri o espelhamento — ... --video-codec h265 --keep-active"*.
+
+    O scrcpy era 3.3.1 e o aparelho Android 16, mas a leitura do Android
+    (`getprop`) falhou naquele instante. A recusa exigia as **duas** medidas no
+    mesmo pedido e desabou; a janela preta abriu de novo.
+
+    O Android já tinha sido lido antes (é o mesmo aparelho, `192.168.15.22`):
+    essa resposta é lembrada, e o `getprop` que falha agora não apaga o que já
+    se sabia.
+    """
+    monkeypatch.setenv("JARVIS_HOST_CELULAR", "1")
+    from server import celular
+
+    monkeypatch.setattr(celular, "ferramentas", lambda: {
+        "scrcpy": str(tmp_path / "scrcpy" / "scrcpy.exe"),
+        "adb": "adb", "completo": True, "faltando": [], "ligado": True, "pasta": str(tmp_path),
+    })
+    monkeypatch.setattr(celular, "estado", lambda **k: {"aparelhos": [
+        {"serial": "192.168.15.22:38413", "estado": "device", "model": "SM_A346M"},
+    ]})
+    monkeypatch.setattr(celular, "_manter_acordado_no_wifi", lambda *a, **k: {"ok": True})
+    monkeypatch.setattr(celular, "versao_do_scrcpy", lambda *a, **k: (3, 3, 1))
+    # O Android foi lido numa chamada anterior; agora a leitura estoura.
+    celular._ANDROID_VISTO["192.168.15.22:38413"] = (0.0, "16")
+
+    def explodir(*a, **k):
+        raise celular.CelularError("getprop passou de 45s")
+
+    monkeypatch.setattr(celular, "_ler_propriedades_do_aparelho", explodir)
+    abertos: list[list[str]] = []
+    monkeypatch.setattr(celular.subprocess, "Popen", lambda a, **k: abertos.append(a))
+
+    resultado = celular.espelhar(rodar=lambda a: (0, "", ""))
+
+    assert abertos == [], "abriu a janela preta de novo com o scrcpy 3.3.1"
+    assert resultado["ok"] is False
+    assert resultado["precisa_atualizar_o_scrcpy"] is True
+    assert "3.3.1" in resultado["motivo"]
+    assert "Android 16" in resultado["motivo"], "o aparelho é o mesmo: isso já era sabido"
+    celular._ANDROID_VISTO.clear()
+
+
+def test_espelhar_abre_em_aparelho_antigo_mesmo_sem_saber_a_versao(monkeypatch, tmp_path):
+    """Estreiteza da recusa: "não sei a versão" só basta **no Android 16**.
+
+    Num aparelho antigo a 3.3.1 funciona bem — recusar ali seria inventar
+    defeito e travar o dono de aparelho velho. A recusa por versão
+    desconhecida continua de pé (0.99.25), mas exige o Android medido.
+    """
+    monkeypatch.setenv("JARVIS_HOST_CELULAR", "1")
+    from server import celular
+
+    monkeypatch.setattr(celular, "ferramentas", lambda: {
+        "scrcpy": str(tmp_path / "scrcpy" / "scrcpy.exe"),
+        "adb": "adb", "completo": True, "faltando": [], "ligado": True, "pasta": str(tmp_path),
+    })
+    monkeypatch.setattr(celular, "estado", lambda **k: {"aparelhos": [
+        {"serial": "192.168.15.22:38413", "estado": "device", "model": "SM_A346M"},
+    ]})
+    monkeypatch.setattr(celular, "_manter_acordado_no_wifi", lambda *a, **k: {"ok": True})
+    monkeypatch.setattr(celular, "versao_do_scrcpy", lambda *a, **k: None)
+    monkeypatch.setattr(celular, "_ler_propriedades_do_aparelho", lambda *a, **k: {
+        "ro.build.version.release": "13"
+    })
+    celular._ANDROID_VISTO.clear()
+    abertos: list[list[str]] = []
+    monkeypatch.setattr(celular.subprocess, "Popen", lambda a, **k: abertos.append(a))
+
+    resultado = celular.espelhar(rodar=lambda a: (0, "", ""))
+
+    assert len(abertos) == 1, "Android 13 abre normalmente: não há janela preta a evitar"
+    assert resultado["aberto"] is True
+
+
+def test_a_versao_medida_no_espelhar_chega_a_tela(monkeypatch, tmp_path):
+    """O dono recusava o espelhamento e a tela dizia "ainda não medi a versão".
+
+    O `espelhar` media a versão para decidir (via `_rodar`) e jogava a medida
+    fora; o `celular.status` tentava medir de novo, e se a segunda tentativa
+    falhasse a tela ficava sem o número. A informação existia e não chegava
+    aonde ele olha.
+    """
+    monkeypatch.setenv("JARVIS_HOST_CELULAR", "1")
+    from server import celular
+
+    caminho = tmp_path / "scrcpy" / "scrcpy.exe"
+    caminho.parent.mkdir(parents=True)
+    caminho.write_bytes(b"MZ")
+    # `ferramentas()` **de verdade**, achando este arquivo: é justamente ele que
+    # monta o que a tela lê (versão + "suporta o Android 16").
+    monkeypatch.setattr(celular.shutil, "which", lambda nome: None)
+    monkeypatch.setattr(celular, "pasta_ferramentas", lambda: tmp_path)
+    (tmp_path / "platform-tools").mkdir()
+    (tmp_path / "platform-tools" / "adb.exe").write_bytes(b"MZ")
+    monkeypatch.setattr(celular, "estado", lambda **k: {"aparelhos": [
+        {"serial": "192.168.15.22:38413", "estado": "device", "model": "SM_A346M"},
+    ]})
+    monkeypatch.setattr(celular, "_manter_acordado_no_wifi", lambda *a, **k: {"ok": True})
+    monkeypatch.setattr(celular, "_ler_propriedades_do_aparelho", lambda *a, **k: {
+        "ro.build.version.release": "16"
+    })
+    celular._CACHE_VERSAO.clear()
+
+    def rodar(argumentos, timeout=45):
+        if argumentos[0].endswith("scrcpy.exe"):
+            return 0, "scrcpy 3.3.1 <https://github.com/Genymobile/scrcpy>", ""
+        return 0, "", ""
+
+    # `rodar is _rodar`: é o caminho do handler de verdade (o do teste acima não
+    # pode envenenar o cache do módulo).
+    salvo = celular._rodar
+    celular._rodar = rodar
+    try:
+        resultado = celular.espelhar(rodar=celular._rodar, abrir=lambda a: None)
+        assert resultado["ok"] is False
+        assert celular.ferramentas()["versao_scrcpy"] == "3.3.1", (
+            "a tela continua sem o número mesmo depois de medir no espelhar"
+        )
+        assert celular.ferramentas()["scrcpy_suporta_android_16"] is False
+    finally:
+        celular._rodar = salvo
+        celular._CACHE_VERSAO.clear()

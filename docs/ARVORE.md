@@ -5161,3 +5161,80 @@ e o `preparar`, que precisa medir o que acabou de instalar. Todos os outros leem
 0.99.24, 0.99.25 e 0.99.26 tiveram a mesma forma: uma correção criou o defeito seguinte
 porque ninguém perguntou *"quantas vezes isso roda?"*. A correção certa não foi mais código —
 foi tirar a execução do caminho quente.
+
+## 0.99.27 — o cache que guardava o fracasso, e a tela que não dizia a versão
+
+O dono mandou três imagens sem escrever nada. Elas bastaram:
+
+1. o toast **"Abri o espelhamento — ... --video-codec h265 --keep-active"**;
+2. a página **Máquina sem nenhuma linha com o número do scrcpy**;
+3. a janela **SM-A346M preta**, outra vez.
+
+Reproduzi as três no código, uma por uma. Nenhuma era o celular.
+
+### 1. O cache que guardava a falha para sempre
+
+Na 0.99.26 eu passei a medir a versão uma vez e guardar. Mas gravei o resultado
+**inclusive quando não havia resultado**:
+
+```python
+_CACHE_VERSAO[caminho] = (marca, medido)   # medido = None quando falhou
+```
+
+E a primeira medição é justamente a pior possível: acontece quando o antivírus
+está escaneando o `scrcpy.exe` recém-baixado. Ela estoura por tempo, e o `None`
+ficava **colado no arquivo** — porque a data de modificação nunca mais muda. Daí
+em diante: a tela não mostrava número, e o `espelhar` recusava para sempre.
+
+**Falha é transitória e não se guarda. Só o sucesso.**
+
+### 2. A recusa que dependia de duas medições
+
+A recusa do scrcpy velho (0.99.23) exigia duas coisas no mesmo pedido: a versão
+do `scrcpy` **e** o Android do aparelho. A segunda é um `adb shell getprop` — o
+processo mais frágil dos dois. Quando ele estoura, `props` fica vazio, o teste
+de Android 16 responde falso, e **o aviso desaba inteiro**.
+
+Foi o que o toast do dono mostrou: 3.3.1 na mão, janela preta aberta.
+
+O erro foi de raciocínio: usei a versão para *decidir* e o Android para
+*precisar*. Uma versão sabidamente abaixo da 3.3.4 já basta para recusar — e o
+que já se sabia do aparelho agora fica lembrado por serial, então um `getprop`
+que falhe depois não apaga a resposta anterior.
+
+**Versão desconhecida continua exigindo Android 16**: num aparelho antigo a
+3.3.1 funciona bem, e recusar ali seria inventar defeito. A suíte me corrigiu
+nisso — a minha recusa larga quebrou 14 testes legítimos.
+
+### 3. A linha que sumia
+
+```tsx
+{!!ferramentasCelular?.versao_scrcpy && ( <p>scrcpy {…}</p> )}
+```
+
+Sem número, a linha **não existia**. O dono via o espelhamento recusado e nenhuma
+explicação: o silêncio parecia "está tudo bem". Agora aparece `scrcpy instalado —
+ainda não medi a versão`, com o botão.
+
+### 4. A versão que ele nunca via
+
+Ele mandou três prints de correções que eu tinha acabado de commitar, e nenhuma
+aparecia. A versão existia no rodapé da barra lateral — e na tela de 1024 px o
+rodapé fica **atrás da barra de tarefas**. O aviso do topo? `display: none`
+abaixo de 1240 px.
+
+Ou seja: o único lugar que diria "a tela que você está vendo é a 0.99.24, o
+servidor é a 0.99.27" estava escondido exatamente na tela dele.
+
+Agora o topo mostra `v0.99.27` sempre, e em âmbar — `v0.99.27 · TELA v0.99.24
+(velha)` — quando o build não chegou. A decisão ficou numa função pura
+(`estadoDaVersao`), testada, em vez de espalhada em JSX.
+
+### O padrão, quarta vez
+
+0.99.24: uma pasta renomeada. 0.99.25: uma medida apagada. 0.99.26: um processo
+no laço. 0.99.27: um fracasso no cache.
+
+Todas da mesma família: **eu trato o resultado da minha otimização como se fosse
+a verdade**. O cache não é a verdade; o disco é. A recusa não é a verdade; o
+dispositivo é. E a tela que ele vê não é a que eu commitei.

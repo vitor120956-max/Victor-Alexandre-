@@ -225,6 +225,9 @@ export function MaquinaPage() {
    *  O dono chegou a perguntar "então atualizou?" — se o número não aparece,
    *  ele não tem como saber, e a resposta vira confiança em mim. */
   const [ferramentasCelular, setFerramentasCelular] = useState<{
+    /** 0.99.26 — o caminho, para a linha da versão saber que o scrcpy existe
+     *  mesmo quando o número não pôde ser medido (antes ela sumia). */
+    scrcpy?: string;
     versao_scrcpy?: string;
     scrcpy_suporta_android_16?: boolean | null;
     nota?: string;
@@ -1432,18 +1435,28 @@ export function MaquinaPage() {
           {/* 0.99.25 — a versão do scrcpy na tela. O dono perguntou "então
               atualizou?" porque o número nunca aparecia em lugar nenhum, e sem
               ele a resposta era confiar na minha palavra. */}
-          {!!ferramentasCelular?.versao_scrcpy && (
+          {!!ferramentasCelular?.scrcpy && (
             <p className={ferramentasCelular.scrcpy_suporta_android_16 === false ? 'maquina-alerta' : 'maquina-aparelhos-resumo'}>
               {ferramentasCelular.scrcpy_suporta_android_16 === false && <AlertTriangle size={16} />}
-              scrcpy {ferramentasCelular.versao_scrcpy}
+              {/* 0.99.26 — sem número a linha **não some**. Antes ela só existia se
+                  a versão fosse conhecida, e o dono mandou um print com o espelho
+                  recusado e nenhuma linha na tela: o silêncio parecia "está tudo
+                  bem". Agora diz que não mediu e oferece o botão. */}
+              {ferramentasCelular.versao_scrcpy ? `scrcpy ${ferramentasCelular.versao_scrcpy}` : 'scrcpy instalado'}
               {ferramentasCelular.scrcpy_suporta_android_16 === false ? (
                 <> — antigo para o Android 16, a janela abre preta.{' '}
                   <button className="maquina-link" disabled={espelhando} onClick={prepararCelular}>
                     atualizar o scrcpy
                   </button>
                 </>
-              ) : (
+              ) : ferramentasCelular.scrcpy_suporta_android_16 === true ? (
                 <> — versão que suporta o Android 16.</>
+              ) : (
+                <> — ainda não medi a versão.{' '}
+                  <button className="maquina-link" disabled={espelhando} onClick={prepararCelular}>
+                    atualizar o scrcpy
+                  </button>
+                </>
               )}
             </p>
           )}
