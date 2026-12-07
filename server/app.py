@@ -242,7 +242,7 @@ def _estacao_lifespan(runtime: EstacaoRuntime):
         thread.start()
         _avisar_versao_nova(parar)
 
-        # 0.99.29 — o JARVIS que procura o dono.
+        # 0.99.30 — o JARVIS que procura o dono.
         #
         # Até aqui, "aviso" era um `setInterval` no navegador: aba fechada, nada
         # acontece. Este laço vive no **servidor**, então o aviso das 7h sai com
@@ -261,7 +261,7 @@ def _estacao_lifespan(runtime: EstacaoRuntime):
         vigia_thread = threading.Thread(target=laco_do_vigia, daemon=True, name="jarvis-vigia")
         vigia_thread.start()
 
-        # 0.99.29 — a conexão que cai quando a tela apaga.
+        # 0.99.30 — a conexão que cai quando a tela apaga.
         #
         # O dono conectou e, ao apagar a tela, a conexão caiu. Não é defeito
         # nosso: o `adbd` do Android encerra a sessão sem fio por economia. Mas
@@ -507,7 +507,7 @@ def create_app(
     def celular_conexao_estado() -> dict[str, Any]:
         """Como está a conexão sem fio — e se ela caiu por causa da tela apagada.
 
-        0.99.29 — o dono apagou a tela (para parar o toque fantasma do próprio
+        0.99.30 — o dono apagou a tela (para parar o toque fantasma do próprio
         aparelho) e a conexão caiu junto. O laço do servidor religa sozinho a
         cada 30 s; esta rota só conta o que ele viu por último.
         """
@@ -519,7 +519,7 @@ def create_app(
     def celular_pareamento_estado() -> dict[str, Any]:
         """Como está o pareamento do QR — a tela pergunta e mostra.
 
-        0.99.29 — sem isto, a tela gerava o QR e ficava esperando o dono dizer
+        0.99.30 — sem isto, a tela gerava o QR e ficava esperando o dono dizer
         "pareou", enquanto o celular ficava em "Pareando dispositivo…". Agora o
         próprio servidor procura e esta rota conta o andamento.
         """
@@ -622,7 +622,7 @@ def create_app(
             # O carimbo do build diz qual tela está sendo servida — e se ela é
             # mais velha que este servidor.
             "interfaceVersao": interface_web.versao_da_pasta(interface) if interface else None,
-            # 0.99.29 — "velha" deixou de ser só o número: o caso real foi o
+            # 0.99.30 — "velha" deixou de ser só o número: o caso real foi o
             # `versao.json` novo com o JavaScript velho dentro, e a API dizia
             # que estava tudo bem. `interface_web.estado()` compara o conteúdo.
             "interfaceVelha": bool(
@@ -1628,7 +1628,7 @@ def create_app(
     def gestos_rota(payload: dict[str, Any]) -> Any:
         """Recebe o gesto **já reconhecido** pelo navegador e aperta a tecla.
 
-        0.99.29 — o dono pediu câmera + gestos. A câmera fica no navegador porque
+        0.99.30 — o dono pediu câmera + gestos. A câmera fica no navegador porque
         uma página não pode apertar tecla no Windows; quem aperta é este servidor.
         A decisão de executar (confiança, intervalo, ligado) é do módulo `gestos`,
         que é testado sem câmera e sem Windows.

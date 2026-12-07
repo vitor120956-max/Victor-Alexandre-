@@ -5348,3 +5348,54 @@ isso ele sabia mais do que eu.
 
 A regra vale para o resto do projeto: **quem abre um processo, lê o que ele
 diz.** "Abri" não é resultado; imagem na tela é.
+
+## 0.99.30 — eu fechava a janela que funcionava
+
+O dono respondeu em nove palavras:
+
+> abriu imagens no segundo que gerei mas se fechou
+
+A 0.99.29 **funcionou**. O `--render-driver=opengl` desenhou a imagem. O que ele
+viu fechar no terceiro segundo não foi o scrcpy: **era este código**.
+
+```python
+_MARCAS_DE_RENDERIZADOR_RUIM = (
+    "d3d11va not available",   # <- isto não é erro
+    ...
+)
+```
+
+`D3D11VA not available: the renderer is not Direct3D 11` é uma linha
+**informativa**: diz que a decodificação não usou a GPU e caiu para software. O
+scrcpy a imprime **também com `opengl`** — que desenha perfeitamente. Eu a li
+como "renderizador ruim", esperei 3 s e matei a janela. E, para fechar o
+quadro, devolvi a ele: *"atualize o driver de vídeo do PC"*.
+
+**A máquina dele nunca teve defeito. O defeito era eu classificando uma
+mensagem informativa como falha e matando o processo que estava certo.**
+
+### O que mudou
+
+1. **Só falha de desenho é falha.** `Frame update failed`, `Could not create
+   renderer`, `Renderer couldn't recover`. Informativo não entra na lista.
+2. **Falha isolada não é janela preta.** O scrcpy se recupera de um solavanco e
+   segue desenhando; foi o laço do console dele que provou o defeito. Agora são
+   precisas **duas** ocorrências, não uma.
+3. **O que desenhou fica lembrado.** `storage/celular.json` guarda, por
+   instalação do scrcpy, o renderizador que mostrou a imagem: o próximo clique
+   abre **direto** com ele, sem 3 s de janela preta e sem reabrir.
+4. **Nada de culpar o PC.** A frase de falha total não manda mais atualizar
+   driver de vídeo.
+
+### A lição
+
+Três versões seguidas erraram o **mesmo alvo por lados opostos**:
+
+| versão | erro |
+|---|---|
+| até 0.99.28 | não lia a saída do scrcpy |
+| 0.99.29 | lia, e lia **demais**: tratava aviso como falha e matava a janela boa |
+| 0.99.30 | lê o que é falha — e deixa viva a janela que desenha |
+
+O padrão comum: **agir sobre o processo em vez de olhar o resultado dele**. Abrir
+não é resultado; desenhar é. E aviso não é erro.

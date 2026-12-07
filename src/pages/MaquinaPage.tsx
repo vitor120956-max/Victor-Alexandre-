@@ -1403,7 +1403,8 @@ export function MaquinaPage() {
                   {espelho.renderizador && (
                     <p className="maquina-tunel-dica">
                       Renderizador do PC: <strong>{espelho.renderizador}</strong> — o padrão do
-                      Windows (Direct3D 9) abria a janela sem imagem neste PC.
+                      Windows (Direct3D 9) abria a janela sem imagem neste PC. Já ficou
+                      guardado: as próximas abrem direto assim.
                     </p>
                   )}
                   {/* 0.99.16 — o dono viu a janela fechar ao desbloquear o celular e

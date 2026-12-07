@@ -1,6 +1,7 @@
 """Testes da camada do celular — nenhum deles toca num aparelho de verdade."""
 from __future__ import annotations
 
+import json
 import zipfile
 from pathlib import Path
 
@@ -3139,12 +3140,18 @@ def test_a_versao_medida_no_espelhar_chega_a_tela(monkeypatch, tmp_path):
         celular._CACHE_VERSAO.clear()
 
 
+# Reproduz o console do dono **como ele era**: o erro em laço, não uma linha
+# solta. Uma falha isolada o scrcpy supera e a imagem segue; o laço é a janela
+# preta. (Foi por tratar as duas igual que a 0.99.29 fechou a janela boa.)
 SAIDA_DO_CONSOLE_DO_DONO = (
     "INFO: Renderer: direct3d\n"
     "INFO: D3D11VA not available: the renderer is not Direct3D 11\n"
     "INFO: D3D11VA interop unavailable\n"
     "INFO: Interop: software\n"
     "INFO: Video decoding: software\n"
+    "ERROR: Frame update failed\n"
+    "ERROR: Frame update failed\n"
+    "ERROR: Frame update failed\n"
     "ERROR: Frame update failed\n"
 )
 
@@ -3258,6 +3265,140 @@ def test_quando_nenhum_renderizador_funciona_o_jarvis_diz_isso(monkeypatch, tmp_
 
     assert resultado["ok"] is False
     assert "Frame update failed" in resultado["saida"]
-    assert "driver de vídeo" in resultado["o_que_fazer"], (
-        "quando nada funciona, o próximo passo é o driver do PC — não o celular"
+    assert "driver de vídeo" not in resultado["o_que_fazer"], (
+        "mandar mexer no driver do PC por um erro do programa custa horas do dono"
+    )
+    assert "aparelho" in resultado["o_que_fazer"] or "celular" in resultado["o_que_fazer"]
+
+
+# O console do dono com `--render-driver=opengl`: a imagem APARECEU. Repare que
+# a linha `D3D11VA not available` continua ali — ela é informativa, não erro.
+SAIDA_OPENGL_QUE_DESENHOU = """INFO: scrcpy 5.0.1
+INFO: Renderer: opengl
+INFO: D3D11VA not available: the renderer is not Direct3D 11
+INFO: D3D11VA interop unavailable
+INFO: OpenGL version: 4.6
+INFO: Interop: software
+INFO: Video decoding: software
+INFO: Texture: 1080x2340
+"""
+
+
+def test_a_janela_que_desenha_nao_pode_ser_fechada(monkeypatch, tmp_path):
+    """0.99.30 — o dono: "abriu imagens no segundo que gerei mas se fechou".
+
+    A segunda janela (com `opengl`) **desenhou a imagem** e este código a
+    matou. O motivo estava no console que ele já tinha mandado: a linha
+    `D3D11VA not available` aparece também com `opengl`, e eu a tinha posto na
+    lista de "renderizador ruim". Aos 3 s, o programa matava uma janela que
+    estava funcionando perfeitamente — e ainda devolvia "não resolveu, atualize
+    o driver de vídeo do PC", culpando a máquina dele por um erro meu.
+    """
+    monkeypatch.setenv("JARVIS_HOST_CELULAR", "1")
+    from server import celular
+
+    monkeypatch.setattr(celular, "ferramentas", lambda: {
+        "scrcpy": str(tmp_path / "scrcpy" / "scrcpy.exe"),
+        "adb": "adb", "completo": True, "faltando": [], "ligado": True, "pasta": str(tmp_path),
+    })
+    monkeypatch.setattr(celular, "estado", lambda **k: {"aparelhos": [
+        {"serial": "192.168.15.22:38413", "estado": "device", "model": "SM_A346M"},
+    ]})
+    monkeypatch.setattr(celular, "_manter_acordado_no_wifi", lambda *a, **k: {"ok": True})
+    monkeypatch.setattr(celular, "versao_do_scrcpy", lambda *a, **k: (5, 0, 1))
+    monkeypatch.setattr(celular, "_ler_propriedades_do_aparelho", lambda *a, **k: {
+        "ro.build.version.release": "16"
+    })
+    # Sem memória: é o primeiro clique, o programa ainda vai tentar o padrão.
+    monkeypatch.setattr(celular, "_ler_renderizador_lembrado", lambda *a: "")
+    guardados: list[str] = []
+    monkeypatch.setattr(celular, "_lembrar_renderizador",
+                        lambda _s, nome: guardados.append(nome))
+
+    processos: list[ProcessoFalso] = []
+
+    def abrir(argumentos, **k):
+        # O padrão do Windows: Direct3D 9, quadro falho em laço.
+        # Com `opengl`: o MESMO `D3D11VA not available`, e a imagem aparece.
+        falha = not any("--render-driver" in a for a in argumentos)
+        processo = ProcessoFalso(
+            argumentos,
+            SAIDA_DO_CONSOLE_DO_DONO if falha else SAIDA_OPENGL_QUE_DESENHOU,
+        )
+        processos.append(processo)
+        return processo
+
+    monkeypatch.setattr(celular.subprocess, "Popen", abrir)
+    salvo = celular._rodar
+    celular._rodar = lambda a, timeout=45: (0, "", "")
+    try:
+        resultado = celular.espelhar(rodar=celular._rodar, abrir=None)
+    finally:
+        celular._rodar = salvo
+
+    assert resultado["aberto"] is True
+    assert resultado["renderizador"] == "opengl"
+    assert guardados == ["opengl"], "não lembrou o renderizador que desenhou"
+    # A janela que desenhou tem de estar VIVA. Este é o defeito que o dono viu.
+    assert processos[-1].morto is False, (
+        "fechou a janela que estava mostrando a imagem — foi exatamente o que o dono viu"
+    )
+    # E a frase não pode culpar o driver de vídeo do PC.
+    assert "driver de vídeo" not in json.dumps(resultado, ensure_ascii=False), resultado
+
+
+def test_o_renderizador_que_desenha_fica_lembrado(monkeypatch, tmp_path):
+    """Abrir direto com o que funciona: sem 3 s de janela preta a cada clique."""
+    monkeypatch.setenv("JARVIS_HOST_CELULAR", "1")
+    from server import celular
+
+    guardado: dict[str, str] = {}
+    monkeypatch.setattr(celular, "_ler_renderizador_lembrado", lambda *a: guardado.get("nome", ""))
+    monkeypatch.setattr(celular, "_lembrar_renderizador", lambda _s, nome: guardado.__setitem__("nome", nome))
+    monkeypatch.setattr(celular, "_esquecer_renderizador", lambda *a: guardado.pop("nome", None))
+    monkeypatch.setattr(celular, "ferramentas", lambda: {
+        "scrcpy": str(tmp_path / "scrcpy" / "scrcpy.exe"),
+        "adb": "adb", "completo": True, "faltando": [], "ligado": True, "pasta": str(tmp_path),
+    })
+    monkeypatch.setattr(celular, "estado", lambda **k: {"aparelhos": [
+        {"serial": "192.168.15.22:38413", "estado": "device", "model": "SM_A346M"},
+    ]})
+    monkeypatch.setattr(celular, "_manter_acordado_no_wifi", lambda *a, **k: {"ok": True})
+    monkeypatch.setattr(celular, "versao_do_scrcpy", lambda *a, **k: (5, 0, 1))
+    monkeypatch.setattr(celular, "_ler_propriedades_do_aparelho", lambda *a, **k: {
+        "ro.build.version.release": "16"
+    })
+
+    def abrir(argumentos, **k):
+        # Primeiro clique: o padrão do Windows não desenha, o `opengl` desenha.
+        falha = not any("--render-driver" in a for a in argumentos)
+        return ProcessoFalso(
+            argumentos, SAIDA_DO_CONSOLE_DO_DONO if falha else SAIDA_OPENGL_QUE_DESENHOU
+        )
+
+    monkeypatch.setattr(celular.subprocess, "Popen", abrir)
+    salvo = celular._rodar
+    celular._rodar = lambda a, timeout=45: (0, "", "")
+    try:
+        # 1º clique: não sabemos nada — ele descobre e guarda para a próxima.
+        primeiro = celular.espelhar(rodar=celular._rodar, abrir=None)
+        assert primeiro["aberto"] is True
+        assert primeiro["renderizador"] == "opengl"
+        assert guardado.get("nome") == "opengl", guardado
+
+        # 2º clique: tem de sair já com `--render-driver=opengl`, sem tentativa.
+        vistos: list[list[str]] = []
+
+        def abrir2(argumentos, **k):
+            vistos.append(list(argumentos))
+            return ProcessoFalso(argumentos, SAIDA_OPENGL_QUE_DESENHOU)
+
+        monkeypatch.setattr(celular.subprocess, "Popen", abrir2)
+        segundo = celular.espelhar(rodar=celular._rodar, abrir=None)
+    finally:
+        celular._rodar = salvo
+    assert segundo["aberto"] is True
+    assert any("--render-driver=opengl" in a for a in vistos[0]), (
+        "abriu de novo com o padrão do Windows sabendo que aqui é opengl: "
+        f"{vistos[0]}"
     )

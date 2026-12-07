@@ -107,7 +107,7 @@ def _achar(nomes: tuple[str, ...]) -> Path | None:
         if achado:
             return Path(achado)
     base = pasta_ferramentas()
-    # 0.99.29 — os caminhos fixos entram na mesma disputa que os recursivos.
+    # 0.99.30 — os caminhos fixos entram na mesma disputa que os recursivos.
     # Antes eles devolviam na hora, então `ferramentas/scrcpy/scrcpy.exe` (pasta
     # plana e antiga) vencia qualquer `scrcpy-win64-v5.0.1/` ao lado só por ser
     # encontrado primeiro — e o dono atualizava sem trocar de versão.
@@ -124,7 +124,7 @@ def _achar(nomes: tuple[str, ...]) -> Path | None:
         encontrados = list(dict.fromkeys(encontrados))
         if not encontrados:
             continue
-        # 0.99.29 — **a versão decide**, não o alfabeto. Depois de atualizar o
+        # 0.99.30 — **a versão decide**, não o alfabeto. Depois de atualizar o
         # scrcpy ficam duas pastas (`...v3.3.1` e `...v5.0.1`) e "3" vem antes de
         # "5": escolher a primeira deixaria a versão velha em uso para sempre, e
         # o dono veria a janela preta mesmo depois de atualizar.
@@ -154,9 +154,9 @@ def ferramentas() -> dict[str, Any]:
     adb = _achar(ADB_NOMES)
     scrcpy = _achar(SCRCPY_NOMES)
     faltando = [nome for nome, achado in (("adb (platform-tools)", adb), ("scrcpy", scrcpy)) if not achado]
-    # 0.99.29 — a versão do scrcpy aparece na tela. Sem ela, "instalado" e
+    # 0.99.30 — a versão do scrcpy aparece na tela. Sem ela, "instalado" e
     # "instalado e funcionando no Android 16" eram a mesma frase.
-    # 0.99.29 — **nunca executar o scrcpy aqui.** Esta função é chamada dezoito
+    # 0.99.30 — **nunca executar o scrcpy aqui.** Esta função é chamada dezoito
     # vezes por leitura de estado (a página Máquina, o chat, cada skill do
     # celular). Um `--version` de 0,4 s aqui vira 7 s na tela — e no PC do dono
     # estourou o tempo limite da skill ("A skill excedeu o tempo limite").
@@ -2255,7 +2255,7 @@ _CODECS_DE_VIDEO = {"h264", "h265", "av1", "vp8", "vp9"}
 # dono ter ficado sem som dos dois lados.
 _SOM_DO_ESPELHO = {"celular", "pc"}
 
-# 0.99.29 — Android 16 só é suportado a partir do scrcpy 3.3.3/3.3.4 (a 3.3.1
+# 0.99.30 — Android 16 só é suportado a partir do scrcpy 3.3.3/3.3.4 (a 3.3.1
 # tem problema de `DisplayManager`). O A34 do dono está no Android 16 e o PC
 # tinha a 3.3.1: janela preta sem nenhuma mensagem.
 _SCRCPY_MINIMO_ANDROID_16 = (3, 3, 4)
@@ -2288,7 +2288,7 @@ def medir_versao_do_scrcpy() -> tuple[int, int, int] | None:
     return versao_do_scrcpy(str(achado)) if achado else None
 
 
-# 0.99.29 — o `--version` do scrcpy custa um processo (centenas de ms no Windows,
+# 0.99.30 — o `--version` do scrcpy custa um processo (centenas de ms no Windows,
 # e o antivírus pode escanear o executável na primeira vez). Medido dentro de
 # `ferramentas()` — que a tela chama dezenas de vezes — isso derrubou a skill por
 # tempo limite no PC do dono. Aqui a medida é guardada por caminho **e** data de
@@ -2366,7 +2366,7 @@ _ANDROID_VISTO: dict[str, tuple[float, str]] = {}
 def _lembrar_android(serial: str, props: dict[str, str]) -> dict[str, str]:
     """Guarda o `ro.build.version.release` que já foi lido deste aparelho.
 
-    0.99.29 — a leitura do Android é um `adb shell getprop`, e é ela que mais
+    0.99.30 — a leitura do Android é um `adb shell getprop`, e é ela que mais
     falha justamente quando a máquina está ocupada (o dono viu a página
     estourando o tempo limite). Se a resposta **dependesse** dessa leitura, uma
     falha passageira transformava "Android 16" em "não sei" e derrubava a recusa
@@ -2421,7 +2421,7 @@ def _por_rede(serial: str) -> bool:
     return _sem_fio_serial_de_rede(serial) or _serial_mdns(serial)
 
 
-# 0.99.29 — o renderizador do PC derrubando o espelhamento.
+# 0.99.30 — o renderizador do PC derrubando o espelhamento.
 #
 # O console do dono mostrou a sequência e o culpado:
 #
@@ -2431,7 +2431,7 @@ def _por_rede(serial: str) -> bool:
 #   INFO: Video decoding: software
 #   ERROR: Frame update failed        (em laço, janela preta)
 #
-# Ele tinha acabado de atualizar — a 0.99.29 chegou, a versão está na tela — e a
+# Ele tinha acabado de atualizar — a 0.99.30 chegou, a versão está na tela — e a
 # janela continuou preta. Não era versão nem Android: o scrcpy 5.x escolheu o
 # renderizador **Direct3D 9**, que no PC dele não aceita o quadro decodificado.
 # A correção não está no scrcpy nem no aparelho: está em pedir outro
@@ -2450,22 +2450,39 @@ _MARCAS_DE_QUADRO_FALHO = (
     "unsupported drm prime layout",
     "could not update texture",
 )
+# 0.99.30 — `D3D11VA not available` NÃO entra aqui.
+#
+# Ele esteve, e matou a janela que funcionava. O dono viu a imagem aparecer na
+# segunda janela e ela fechar sozinha no terceiro segundo: era este código.
+#
+# A linha `INFO: D3D11VA not available: the renderer is not Direct3D 11` é
+# **informativa**: quer dizer que a decodificação não usa a GPU e cai para
+# software — e o scrcpy a imprime **também com `opengl`**, que desenha
+# perfeitamente. Só falha de desenho é falha: `Frame update failed` no laço,
+# `Could not create renderer`, `Renderer couldn't recover`. Sem imagem na tela
+# não há aceleração que salve; com imagem na tela, aceleração é detalhe.
 _MARCAS_DE_RENDERIZADOR_RUIM = (
-    "d3d11va not available",
     "renderer couldn't recover",
     "could not create renderer",
+    "failed to create renderer",
 )
 
 
+# Uma falha de quadro **isolada** não é janela preta: o scrcpy se recupera e
+# segue desenhando. Janela preta é o erro **em laço** — foi assim no console do
+# dono (a linha repetia mais de seis vezes). Duas ocorrências já não são
+# acidente; uma pode ser, e matar a janela por causa dela é o que fechava a
+# janela boa no rosto dele.
+_VEZES_PARA_CRER_EM_QUADRO_FALHO = 2
+
+
 def _saida_indica_quadro_falho(saida: str) -> bool:
-    """A janela abriu? Ou o scrcpy reclamou de não conseguir desenhar o quadro?"""
+    """A janela abriu? Ou o scrcpy ficou reclamando de não conseguir desenhar?"""
     texto = (saida or "").lower()
-    if "frame update failed" in texto:
+    # `Could not create renderer` derruba o programa inteiro: uma vez basta.
+    if any(marca in texto for marca in _MARCAS_DE_RENDERIZADOR_RUIM):
         return True
-    if any(marca in texto for marca in _MARCAS_DE_QUADRO_FALHO):
-        return True
-    # `Could not create renderer` derruba o programa inteiro: também é "não abriu".
-    return any(marca in texto for marca in _MARCAS_DE_RENDERIZADOR_RUIM)
+    return sum(texto.count(marca) for marca in _MARCAS_DE_QUADRO_FALHO) >= _VEZES_PARA_CRER_EM_QUADRO_FALHO
 
 
 def extra_do_windows() -> dict[str, Any]:
@@ -2476,7 +2493,7 @@ def extra_do_windows() -> dict[str, Any]:
 
 
 def _reabrir_com_outro_renderizador(
-    argumentos: list[str], saida: str, *, gravar: bool = False
+    argumentos: list[str], saida: str, *, gravar: bool = False, pular: str = ""
 ) -> dict[str, Any]:
     """Reabre o scrcpy trocando o renderizador do PC, um por um.
 
@@ -2487,6 +2504,9 @@ def _reabrir_com_outro_renderizador(
     """
     base = [a for a in argumentos if not a.startswith("--render-driver")]
     for nome in _RENDERIZADORES:
+        if nome == pular:
+            # Já falhou nesta mesma tentativa (era o lembrado): não repetir.
+            continue
         tentativa = [*base, f"--render-driver={nome}"]
         try:
             processo = subprocess.Popen(
@@ -2674,7 +2694,7 @@ def espelhar(
     # Android 15/16). O próprio mantenedor do scrcpy responde sempre a mesma
     # coisa: trocar o codec. Com h265, a Samsung desenha normalmente.
     #
-    # 0.99.29 — então h265 é o **padrão**. Antes, o dono tinha dois botões e o
+    # 0.99.30 — então h265 é o **padrão**. Antes, o dono tinha dois botões e o
     # primeiro ("Espelhar") levava o codec ruim: ele clicaria no que parece o
     # normal e concluiria que nada foi consertado. Botão cujo resultado depende
     # de o dono lembrar de escolher o outro botão é armadilha.
@@ -2705,11 +2725,11 @@ def espelhar(
                 + ", ".join(sorted(_CODECS_DE_VIDEO))
             )
         argumentos += ["--video-codec", codec]
-    # 0.99.29 — versão de scrcpy x Android 16. A 3.3.1 tem problema de
+    # 0.99.30 — versão de scrcpy x Android 16. A 3.3.1 tem problema de
     # `DisplayManager` no Android 16: a janela abre e fica preta, sem erro.
     # Avisar antes evita o dono concluir que nada foi consertado.
     aviso_de_versao = ""
-    # 0.99.29 — **a decisão de recusar quando a versão é velha não depende do
+    # 0.99.30 — **a decisão de recusar quando a versão é velha não depende do
     # Android do aparelho.**
     #
     # A recusa nasceu (0.99.23) para impedir a janela preta do Android 16 — e
@@ -2730,7 +2750,7 @@ def espelhar(
     # defeito. `_lembrar_android` guarda o que já foi lido do aparelho, então a
     # resposta dele sobrevive a um `getprop` que falhe depois.
     versao = versao_do_scrcpy(str(info["scrcpy"]), rodar=rodar)
-    # 0.99.29 — a medida que este pedido pagou fica no cache. Sem isto, o dono
+    # 0.99.30 — a medida que este pedido pagou fica no cache. Sem isto, o dono
     # recusava o espelhamento e a linha da tela continuava "ainda não medi a
     # versão": a informação existia e não chegava aonde ele olha. Só se guarda
     # medida feita pelo executor de verdade — teste com `rodar` falso não pode
@@ -2794,8 +2814,14 @@ def espelhar(
     if gravar:
         argumentos.append("--record")
         argumentos.append(datetime.now().strftime("celular-%Y%m%d-%H%M%S.mp4"))
+    # 0.99.30 — se este PC já mostrou qual renderizador desenha, abre **direto**
+    # com ele. Sem isto, cada clique repetia o teatro: 3 s de janela preta,
+    # matar, reabrir. Descobrir uma vez; depois, acertar de primeira.
+    lembrado = _ler_renderizador_lembrado(str(info["scrcpy"]))
+    if lembrado:
+        argumentos.append(f"--render-driver={lembrado}")
     comando = " ".join(argumentos)
-    # 0.99.29 — o JARVIS agora **escuta** o scrcpy. Antes ele abria o processo e
+    # 0.99.30 — o JARVIS agora **escuta** o scrcpy. Antes ele abria o processo e
     # ia embora: a janela preta chegava ao dono e a resposta dizia "abri".
     saida_do_scrcpy = ""
     renderizador = ""
@@ -2828,18 +2854,23 @@ def espelhar(
             # "abri" e "abri e não tem imagem".
             saida_do_scrcpy, morreu = _ler_a_saida(processo, segundos=3.0)
             if _saida_indica_quadro_falho(saida_do_scrcpy):
+                if lembrado:
+                    # O que desenhava antes não desenha mais: procurar de novo.
+                    _esquecer_renderizador(str(info["scrcpy"]))
                 # Fecha a janela que não desenha e tenta o próximo renderizador.
                 try:
                     processo.kill()
                 except Exception:  # noqa: BLE001
                     pass
                 tentativa = _reabrir_com_outro_renderizador(
-                    argumentos, saida_do_scrcpy, gravar=gravar
+                    argumentos, saida_do_scrcpy, gravar=gravar, pular=lembrado
                 )
                 if tentativa.get("aberto"):
                     renderizador = tentativa["renderizador"]
                     saida_do_scrcpy += "\n" + tentativa.get("saida", "")
                     comando = tentativa["comando"]
+                    # Achou o que desenha neste PC: o próximo clique abre direto.
+                    _lembrar_renderizador(str(info["scrcpy"]), renderizador)
                 else:
                     return {
                         "ok": False,
@@ -2849,16 +2880,25 @@ def espelhar(
                             "(o console dele mostrava **Frame update failed**). Tentei "
                             "também com outro renderizador e não resolveu."
                         ),
+                        # 0.99.30 — esta frase mandava o dono atualizar o driver de
+                        # vídeo do PC. Era falso: o problema nunca foi a GPU dele (a
+                        # imagem chegou a aparecer com `opengl`). Mandar mexer no
+                        # driver de vídeo por causa de um bug meu custa horas dele e
+                        # não conserta nada.
                         "o_que_fazer": (
-                            "Atualize o driver de vídeo do PC (o scrcpy 5 usa aceleração "
-                            "por GPU) e tente de novo. O que o scrcpy respondeu está em "
-                            "`saida`."
+                            "Isso é limitação do scrcpy com o vídeo deste PC, não do "
+                            "celular: nenhum dos modos de desenho que eu sei usar "
+                            "conseguiu mostrar a imagem. O que o scrcpy respondeu está "
+                            "em `saida` — com ele eu escolho o próximo passo."
                         ),
                         "saida": _cortar(saida_do_scrcpy),
                         "comando": comando,
                         "serial": str(bons[0]["serial"]) if bons else "",
                         "precisa_atualizar_o_scrcpy": False,
                     }
+            elif lembrado:
+                # Abriu direto com o que já sabia e nada reclamou: é ele.
+                renderizador = lembrado
     return {
         "comando": comando,
         "serial": str(bons[0]["serial"]) if bons else "",
@@ -2869,7 +2909,7 @@ def espelhar(
         "reconectou": reconectou,
         "resposta": (
             ("A conexão tinha caído e eu reconectei sozinho. " if reconectou else "")
-            # 0.99.29 — a frase depende do que o JARVIS **viu**, não do que ele
+            # 0.99.30 — a frase depende do que o JARVIS **viu**, não do que ele
             # espera. Antes dizia "a janela deve aparecer" com a janela preta na
             # tela do dono; era a mesma frase que o fez desconfiar de tudo.
             + (
@@ -2919,6 +2959,85 @@ def espelhar(
             )
         ),
     }
+
+
+# ── O renderizador que desenha NESTE PC ─────────────────────────────────────
+#
+# 0.99.30 — o dono viu a segunda janela (com `--render-driver=opengl`) abrir
+# **com imagem** e fechar sozinha. Duas coisas erradas de uma vez: eu a matava
+# (as marcas, corrigidas acima) e, mesmo corrigida, o programa ia repetir a
+# dança a cada clique: abrir com Direct3D 9, esperar 3 s de janela preta, matar,
+# reabrir. Funciona — e é feio de ver.
+#
+# O PC não muda entre um clique e outro. Quem descobriu uma vez que aqui é
+# `opengl` tem de abrir **direto** com `opengl`. A memória é por pasta do
+# scrcpy (outra instalação pode se comportar diferente) e fica em `storage/`,
+# ao lado do resto dos dados do JARVIS.
+_RENDERIZADOR_BOM: dict[str, str] = {}
+
+
+def _arquivo_do_renderizador() -> Path:
+    # `JARVIS_CELULAR_MEMORIA` dá aos testes um arquivo descartável: sem isto a
+    # suíte escrevia no `storage/` de verdade do JARVIS (poluía a máquina de
+    # quem roda os testes, e um teste contaminava o outro).
+    trocado = (os.environ.get("JARVIS_CELULAR_MEMORIA") or "").strip()
+    if trocado:
+        return Path(trocado)
+    try:
+        from . import dados as _dados  # noqa: PLC0415
+
+        return _dados.raiz() / "celular.json"
+    except Exception:  # noqa: BLE001 - memória é conveniência, não requisito
+        return Path(__file__).resolve().parent.parent / "storage" / "celular.json"
+
+
+def _ler_renderizador_lembrado(scrcpy: str) -> str:
+    """O renderizador que já desenhou neste PC — ou "" se ainda não se sabe."""
+    chave = str(scrcpy)
+    if chave in _RENDERIZADOR_BOM:
+        return _RENDERIZADOR_BOM[chave]
+    try:
+        salvo = json.loads(_arquivo_do_renderizador().read_text(encoding="utf-8"))
+        achado = str((salvo.get("renderizadores") or {}).get(chave) or "")
+    except Exception:  # noqa: BLE001 - arquivo ausente/corrompido é "não sei"
+        achado = ""
+    if achado in _RENDERIZADORES:
+        _RENDERIZADOR_BOM[chave] = achado
+        return achado
+    return ""
+
+
+def _esquecer_renderizador(scrcpy: str) -> None:
+    """O lembrado não desenhou mais (driver mudou, outra tela): volta a procurar."""
+    chave = str(scrcpy)
+    _RENDERIZADOR_BOM.pop(chave, None)
+    arquivo = _arquivo_do_renderizador()
+    try:
+        salvo = json.loads(arquivo.read_text(encoding="utf-8"))
+        (salvo.get("renderizadores") or {}).pop(chave, None)
+        arquivo.write_text(json.dumps(salvo, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _lembrar_renderizador(scrcpy: str, nome: str) -> None:
+    """Guarda o renderizador que desenhou — para o próximo clique ser direto."""
+    if nome not in _RENDERIZADORES:
+        return
+    chave = str(scrcpy)
+    _RENDERIZADOR_BOM[chave] = nome
+    arquivo = _arquivo_do_renderizador()
+    try:
+        salvo = json.loads(arquivo.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        salvo = {}
+    salvo.setdefault("renderizadores", {})[chave] = nome
+    try:
+        arquivo.parent.mkdir(parents=True, exist_ok=True)
+        arquivo.write_text(json.dumps(salvo, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        # Sem disco, a memória do processo ainda vale para esta sessão.
+        pass
 
 
 def _manter_acordado_no_wifi(
@@ -3103,7 +3222,7 @@ def _ja_instalado() -> dict[str, Any]:
     if codigo != 0 or "android debug bridge" not in f"{saida}".lower():
         return {"tudo": False, "ferramentas": atual}
     primeira = next((ln for ln in (saida or "").splitlines() if "version" in ln.lower()), "").strip()
-    # 0.99.29 — existir não é estar bom: a 3.3.1 no Android 16 abre janela preta.
+    # 0.99.30 — existir não é estar bom: a 3.3.1 no Android 16 abre janela preta.
     # Sem medir a versão, `preparar` respondia "já estava tudo instalado" e o dono
     # nunca conseguia atualizar a ferramenta que causa o problema.
     versao_scrcpy = versao_do_scrcpy(scrcpy)
@@ -3206,9 +3325,9 @@ def normalizar(nome: str, executaveis: tuple[str, ...]) -> Path | None:
     função **não precisa mais renomear para o nome canônico** — e renomear
     custava caro.
 
-    0.99.29 — a história completa, porque ela custou duas idas e voltas:
+    0.99.30 — a história completa, porque ela custou duas idas e voltas:
 
-    0.99.29 renomeava `scrcpy-win64-v5.0.1/` para `scrcpy/` "para o caminho
+    0.99.30 renomeava `scrcpy-win64-v5.0.1/` para `scrcpy/` "para o caminho
     ficar previsível". Só que a versão **só existia no nome da pasta**: depois
     do rename, a única medida possível era executar `--version`. Quando ele não
     respondia (antivírus, DLL faltando, saída diferente), a versão virava `None`,
@@ -3379,7 +3498,7 @@ def preparar(
     pronto = _ja_instalado()
     if pronto.get("tudo"):
         return pronto
-    # 0.99.29 — scrcpy antigo: baixa **só** ele. O `adb` já responde, então
+    # 0.99.30 — scrcpy antigo: baixa **só** ele. O `adb` já responde, então
     # baixar 90 MB de platform-tools de novo seria desperdício num pendrive.
     so_o_scrcpy = bool(pronto.get("so_o_scrcpy"))
     if baixar is None:
@@ -3441,7 +3560,7 @@ def preparar(
         _apagar_scrcpy_antigo(str(final.get("scrcpy") or ""))
         final = ferramentas()
     resultado["ferramentas"] = final
-    # 0.99.29 — quando o motivo do download foi o scrcpy velho, dizer a versão
+    # 0.99.30 — quando o motivo do download foi o scrcpy velho, dizer a versão
     # que ficou no disco: é a única prova de que a janela preta foi resolvida.
     nova = versao_do_scrcpy(str(final.get("scrcpy") or ""))
     if so_o_scrcpy and nova:
@@ -3452,7 +3571,7 @@ def preparar(
         )
         return resultado
     if so_o_scrcpy and not nova:
-        # 0.99.29 — não dizer "atualizei" sem ter medido o que ficou no disco.
+        # 0.99.30 — não dizer "atualizei" sem ter medido o que ficou no disco.
         # O dono já leu "atualizei" e continuou com a janela preta; repetir a
         # frase sem prova seria mentir de novo.
         resultado["resposta"] = (
