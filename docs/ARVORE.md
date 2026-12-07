@@ -5295,3 +5295,56 @@ teste que existia para pegar isso media a coisa errada, e eu confiei nele.
 
 A lição que fica não é "rodar o comando certo" — é que **verde no teste não é
 prova de que o dono recebeu**. A prova é o artefato que viaja.
+
+## 0.99.29 — o JARVIS não ouvia o scrcpy
+
+A 0.99.28 finalmente chegou: o dono mandou o print com **`v0.99.28` no topo**.
+Aí ele mandou o **console do scrcpy**, e o console entregou o culpado em seis
+linhas:
+
+```
+INFO: Renderer: direct3d
+INFO: D3D11VA not available: the renderer is not Direct3D 11
+INFO: D3D11VA interop unavailable
+INFO: Interop: software
+INFO: Video decoding: software
+ERROR: Frame update failed          <- repetia sem parar
+```
+
+Traduzindo: o scrcpy 5.x estava **rodando**, o aparelho estava **conectado**, o
+servidor estava **de pé**, e o quadro era **decodificado** — mas o renderizador
+**Direct3D 9** (o padrão do scrcpy no Windows) não conseguia desenhar. Janela
+preta, com a versão certa.
+
+### O que faltava não era correção: era escuta
+
+```python
+subprocess.Popen(argumentos, shell=False, close_fds=True)
+return {"aberto": True, "resposta": "Abri o espelhamento ..."}
+```
+
+O JARVIS abria o processo e ia embora. **Nenhuma daquelas seis linhas chegava a
+ele.** Por isso, cinco versões seguidas, a resposta dizia "abri, a janela deve
+aparecer" enquanto o dono olhava uma tela preta — e eu procurava o defeito no
+aparelho, na versão, no cache, no build, em tudo menos em **ouvir**.
+
+### Agora
+
+1. o `espelhar` lê a saída por 3 s (numa thread — `readline` bloqueado
+   transformava 3 s em 30);
+2. se aparecer `Frame update failed` ou `D3D11VA not available`, **fecha** a
+   janela que não desenha e reabre com `--render-driver=opengl`;
+3. se o OpenGL também falhar, tenta `software`;
+4. a resposta diz qual renderizador foi usado, e a tela mostra
+   `Renderizador do PC: opengl`;
+5. se nenhum funcionar, o veredito é **driver de vídeo do PC** — não o celular.
+
+### O que este caso ensinou sobre os anteriores
+
+As cinco versões anteriores foram perseguição a um defeito que mudava de lugar.
+Esta mostrou por quê: **o programa não olhava para o resultado do que ele mesmo
+fazia**. Ele abria e afirmava sucesso. O dono era o único lendo a saída — e por
+isso ele sabia mais do que eu.
+
+A regra vale para o resto do projeto: **quem abre um processo, lê o que ele
+diz.** "Abri" não é resultado; imagem na tela é.

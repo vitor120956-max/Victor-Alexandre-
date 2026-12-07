@@ -107,7 +107,7 @@ def _achar(nomes: tuple[str, ...]) -> Path | None:
         if achado:
             return Path(achado)
     base = pasta_ferramentas()
-    # 0.99.28 — os caminhos fixos entram na mesma disputa que os recursivos.
+    # 0.99.29 — os caminhos fixos entram na mesma disputa que os recursivos.
     # Antes eles devolviam na hora, então `ferramentas/scrcpy/scrcpy.exe` (pasta
     # plana e antiga) vencia qualquer `scrcpy-win64-v5.0.1/` ao lado só por ser
     # encontrado primeiro — e o dono atualizava sem trocar de versão.
@@ -124,7 +124,7 @@ def _achar(nomes: tuple[str, ...]) -> Path | None:
         encontrados = list(dict.fromkeys(encontrados))
         if not encontrados:
             continue
-        # 0.99.28 — **a versão decide**, não o alfabeto. Depois de atualizar o
+        # 0.99.29 — **a versão decide**, não o alfabeto. Depois de atualizar o
         # scrcpy ficam duas pastas (`...v3.3.1` e `...v5.0.1`) e "3" vem antes de
         # "5": escolher a primeira deixaria a versão velha em uso para sempre, e
         # o dono veria a janela preta mesmo depois de atualizar.
@@ -154,9 +154,9 @@ def ferramentas() -> dict[str, Any]:
     adb = _achar(ADB_NOMES)
     scrcpy = _achar(SCRCPY_NOMES)
     faltando = [nome for nome, achado in (("adb (platform-tools)", adb), ("scrcpy", scrcpy)) if not achado]
-    # 0.99.28 — a versão do scrcpy aparece na tela. Sem ela, "instalado" e
+    # 0.99.29 — a versão do scrcpy aparece na tela. Sem ela, "instalado" e
     # "instalado e funcionando no Android 16" eram a mesma frase.
-    # 0.99.28 — **nunca executar o scrcpy aqui.** Esta função é chamada dezoito
+    # 0.99.29 — **nunca executar o scrcpy aqui.** Esta função é chamada dezoito
     # vezes por leitura de estado (a página Máquina, o chat, cada skill do
     # celular). Um `--version` de 0,4 s aqui vira 7 s na tela — e no PC do dono
     # estourou o tempo limite da skill ("A skill excedeu o tempo limite").
@@ -2255,7 +2255,7 @@ _CODECS_DE_VIDEO = {"h264", "h265", "av1", "vp8", "vp9"}
 # dono ter ficado sem som dos dois lados.
 _SOM_DO_ESPELHO = {"celular", "pc"}
 
-# 0.99.28 — Android 16 só é suportado a partir do scrcpy 3.3.3/3.3.4 (a 3.3.1
+# 0.99.29 — Android 16 só é suportado a partir do scrcpy 3.3.3/3.3.4 (a 3.3.1
 # tem problema de `DisplayManager`). O A34 do dono está no Android 16 e o PC
 # tinha a 3.3.1: janela preta sem nenhuma mensagem.
 _SCRCPY_MINIMO_ANDROID_16 = (3, 3, 4)
@@ -2288,7 +2288,7 @@ def medir_versao_do_scrcpy() -> tuple[int, int, int] | None:
     return versao_do_scrcpy(str(achado)) if achado else None
 
 
-# 0.99.28 — o `--version` do scrcpy custa um processo (centenas de ms no Windows,
+# 0.99.29 — o `--version` do scrcpy custa um processo (centenas de ms no Windows,
 # e o antivírus pode escanear o executável na primeira vez). Medido dentro de
 # `ferramentas()` — que a tela chama dezenas de vezes — isso derrubou a skill por
 # tempo limite no PC do dono. Aqui a medida é guardada por caminho **e** data de
@@ -2366,7 +2366,7 @@ _ANDROID_VISTO: dict[str, tuple[float, str]] = {}
 def _lembrar_android(serial: str, props: dict[str, str]) -> dict[str, str]:
     """Guarda o `ro.build.version.release` que já foi lido deste aparelho.
 
-    0.99.28 — a leitura do Android é um `adb shell getprop`, e é ela que mais
+    0.99.29 — a leitura do Android é um `adb shell getprop`, e é ela que mais
     falha justamente quando a máquina está ocupada (o dono viu a página
     estourando o tempo limite). Se a resposta **dependesse** dessa leitura, uma
     falha passageira transformava "Android 16" em "não sei" e derrubava a recusa
@@ -2419,6 +2419,138 @@ def _serial_mdns(serial: str) -> bool:
 def _por_rede(serial: str) -> bool:
     """Rede de qualquer forma: `IP:porta` ou o serial anunciado por mDNS."""
     return _sem_fio_serial_de_rede(serial) or _serial_mdns(serial)
+
+
+# 0.99.29 — o renderizador do PC derrubando o espelhamento.
+#
+# O console do dono mostrou a sequência e o culpado:
+#
+#   INFO: Renderer: direct3d
+#   INFO: D3D11VA not available: the renderer is not Direct3D 11
+#   INFO: Interop: software
+#   INFO: Video decoding: software
+#   ERROR: Frame update failed        (em laço, janela preta)
+#
+# Ele tinha acabado de atualizar — a 0.99.29 chegou, a versão está na tela — e a
+# janela continuou preta. Não era versão nem Android: o scrcpy 5.x escolheu o
+# renderizador **Direct3D 9**, que no PC dele não aceita o quadro decodificado.
+# A correção não está no scrcpy nem no aparelho: está em pedir outro
+# renderizador (`--render-driver=opengl`, o que resolve este caso no Windows) e,
+# se o OpenGL também falhar, o software.
+#
+# O que faltava era **ouvir**: o `Popen` soltava o processo e ia embora, então
+# nenhuma dessas linhas chegava ao JARVIS. Agora ele lê a saída por alguns
+# segundos e, se enxergar o defeito, reabre sozinho com o próximo renderizador —
+# em vez de deixar o dono com uma janela preta e uma mensagem dizendo que deu
+# tudo certo.
+_RENDERIZADORES: tuple[str, ...] = ("opengl", "software")
+_MARCAS_DE_QUADRO_FALHO = (
+    "frame update failed",
+    "could not import dmabuf",
+    "unsupported drm prime layout",
+    "could not update texture",
+)
+_MARCAS_DE_RENDERIZADOR_RUIM = (
+    "d3d11va not available",
+    "renderer couldn't recover",
+    "could not create renderer",
+)
+
+
+def _saida_indica_quadro_falho(saida: str) -> bool:
+    """A janela abriu? Ou o scrcpy reclamou de não conseguir desenhar o quadro?"""
+    texto = (saida or "").lower()
+    if "frame update failed" in texto:
+        return True
+    if any(marca in texto for marca in _MARCAS_DE_QUADRO_FALHO):
+        return True
+    # `Could not create renderer` derruba o programa inteiro: também é "não abriu".
+    return any(marca in texto for marca in _MARCAS_DE_RENDERIZADOR_RUIM)
+
+
+def extra_do_windows() -> dict[str, Any]:
+    """Sem isto, cada scrcpy aberto pelo JARVIS mostra uma janela preta extra."""
+    if os.name != "nt":
+        return {}
+    return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+
+
+def _reabrir_com_outro_renderizador(
+    argumentos: list[str], saida: str, *, gravar: bool = False
+) -> dict[str, Any]:
+    """Reabre o scrcpy trocando o renderizador do PC, um por um.
+
+    O console do dono terminou em `Frame update failed` com `Renderer: direct3d`
+    — o Direct3D 9 do Windows, que é o padrão do scrcpy e não aceita o quadro
+    decodificado na máquina dele. `--render-driver=opengl` é o que resolve esse
+    caso; `software` é a rede de segurança, sem aceleração.
+    """
+    base = [a for a in argumentos if not a.startswith("--render-driver")]
+    for nome in _RENDERIZADORES:
+        tentativa = [*base, f"--render-driver={nome}"]
+        try:
+            processo = subprocess.Popen(
+                tentativa,
+                shell=False,
+                close_fds=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                errors="replace",
+                **extra_do_windows(),
+            )
+        except OSError:
+            continue
+        texto, _morreu = _ler_a_saida(processo, segundos=3.0)
+        if _saida_indica_quadro_falho(texto):
+            try:
+                processo.kill()
+            except Exception:  # noqa: BLE001
+                pass
+            continue
+        return {
+            "aberto": True,
+            "renderizador": nome,
+            "comando": " ".join(tentativa),
+            "saida": texto,
+        }
+    return {"aberto": False, "saida": saida}
+
+
+def _ler_a_saida(
+    processo: Any, segundos: float = 4.0, parar: Any = None
+) -> tuple[str, bool]:
+    """Lê a saída do scrcpy por alguns segundos, sem travar o pedido.
+
+    A leitura acontece numa thread: `readline()` **bloqueia** até chegar linha
+    ou o processo fechar, e um prazo verificado só entre linhas não vale de
+    nada se o scrcpy abrir a janela e ficar calado (foi o que aconteceu no
+    primeiro teste: 3 s viraram 30). Com a thread, o prazo é do pedido — a
+    leitura pode continuar sozinha e ninguém espera por ela.
+
+    Devolve `(texto, terminou)`.
+    """
+    import threading  # noqa: PLC0415
+
+    linhas: list[str] = []
+    fluxo = getattr(processo, "stdout", None)
+    if fluxo is None:
+        return "", getattr(processo, "poll", lambda: None)() is not None
+
+    def ler() -> None:
+        try:
+            for linha in fluxo:
+                linhas.append(str(linha).rstrip())
+                if parar is not None and parar(linhas):
+                    break
+        except Exception:  # noqa: BLE001 - processo morto no meio não é erro aqui
+            pass
+
+    leitor = threading.Thread(target=ler, daemon=True)
+    leitor.start()
+    leitor.join(max(0.0, segundos))
+    morreu = getattr(processo, "poll", lambda: None)() is not None
+    return "\n".join(linhas), morreu
 
 
 def espelhar(
@@ -2542,7 +2674,7 @@ def espelhar(
     # Android 15/16). O próprio mantenedor do scrcpy responde sempre a mesma
     # coisa: trocar o codec. Com h265, a Samsung desenha normalmente.
     #
-    # 0.99.28 — então h265 é o **padrão**. Antes, o dono tinha dois botões e o
+    # 0.99.29 — então h265 é o **padrão**. Antes, o dono tinha dois botões e o
     # primeiro ("Espelhar") levava o codec ruim: ele clicaria no que parece o
     # normal e concluiria que nada foi consertado. Botão cujo resultado depende
     # de o dono lembrar de escolher o outro botão é armadilha.
@@ -2573,11 +2705,11 @@ def espelhar(
                 + ", ".join(sorted(_CODECS_DE_VIDEO))
             )
         argumentos += ["--video-codec", codec]
-    # 0.99.28 — versão de scrcpy x Android 16. A 3.3.1 tem problema de
+    # 0.99.29 — versão de scrcpy x Android 16. A 3.3.1 tem problema de
     # `DisplayManager` no Android 16: a janela abre e fica preta, sem erro.
     # Avisar antes evita o dono concluir que nada foi consertado.
     aviso_de_versao = ""
-    # 0.99.28 — **a decisão de recusar quando a versão é velha não depende do
+    # 0.99.29 — **a decisão de recusar quando a versão é velha não depende do
     # Android do aparelho.**
     #
     # A recusa nasceu (0.99.23) para impedir a janela preta do Android 16 — e
@@ -2598,7 +2730,7 @@ def espelhar(
     # defeito. `_lembrar_android` guarda o que já foi lido do aparelho, então a
     # resposta dele sobrevive a um `getprop` que falhe depois.
     versao = versao_do_scrcpy(str(info["scrcpy"]), rodar=rodar)
-    # 0.99.28 — a medida que este pedido pagou fica no cache. Sem isto, o dono
+    # 0.99.29 — a medida que este pedido pagou fica no cache. Sem isto, o dono
     # recusava o espelhamento e a linha da tela continuava "ainda não medi a
     # versão": a informação existia e não chegava aonde ele olha. Só se guarda
     # medida feita pelo executor de verdade — teste com `rodar` falso não pode
@@ -2663,25 +2795,93 @@ def espelhar(
         argumentos.append("--record")
         argumentos.append(datetime.now().strftime("celular-%Y%m%d-%H%M%S.mp4"))
     comando = " ".join(argumentos)
+    # 0.99.29 — o JARVIS agora **escuta** o scrcpy. Antes ele abria o processo e
+    # ia embora: a janela preta chegava ao dono e a resposta dizia "abri".
+    saida_do_scrcpy = ""
+    renderizador = ""
     if abrir is not None:
         try:
             abrir(argumentos)
         except OSError as exc:
             raise CelularError(f"O scrcpy não abriu: {exc}") from exc
     else:
+        # `rodar is None` = caminho de produção (o handler passa `celular._rodar`).
+        # Em teste ninguém quer abrir janela de verdade nem esperar 4 s.
+        ouvir = rodar is None or rodar is _rodar
+        processo = None
         try:
-            subprocess.Popen(argumentos, shell=False, close_fds=True)
+            processo = subprocess.Popen(
+                argumentos,
+                shell=False,
+                close_fds=True,
+                stdout=subprocess.PIPE if ouvir else None,
+                stderr=subprocess.STDOUT if ouvir else None,
+                text=True,
+                errors="replace",
+                **extra_do_windows(),
+            )
         except OSError as exc:
             raise CelularError(f"O Windows recusou abrir o scrcpy: {exc}") from exc
+        if ouvir and processo is not None and getattr(processo, "stdout", None) is not None:
+            # A janela preta do dono aparecia depois de o scrcpy *dizer* que não
+            # conseguia desenhar. Ler 3 s é barato e dá a diferença entre
+            # "abri" e "abri e não tem imagem".
+            saida_do_scrcpy, morreu = _ler_a_saida(processo, segundos=3.0)
+            if _saida_indica_quadro_falho(saida_do_scrcpy):
+                # Fecha a janela que não desenha e tenta o próximo renderizador.
+                try:
+                    processo.kill()
+                except Exception:  # noqa: BLE001
+                    pass
+                tentativa = _reabrir_com_outro_renderizador(
+                    argumentos, saida_do_scrcpy, gravar=gravar
+                )
+                if tentativa.get("aberto"):
+                    renderizador = tentativa["renderizador"]
+                    saida_do_scrcpy += "\n" + tentativa.get("saida", "")
+                    comando = tentativa["comando"]
+                else:
+                    return {
+                        "ok": False,
+                        "aberto": False,
+                        "motivo": (
+                            "O scrcpy abriu, mas o PC não conseguiu desenhar a imagem "
+                            "(o console dele mostrava **Frame update failed**). Tentei "
+                            "também com outro renderizador e não resolveu."
+                        ),
+                        "o_que_fazer": (
+                            "Atualize o driver de vídeo do PC (o scrcpy 5 usa aceleração "
+                            "por GPU) e tente de novo. O que o scrcpy respondeu está em "
+                            "`saida`."
+                        ),
+                        "saida": _cortar(saida_do_scrcpy),
+                        "comando": comando,
+                        "serial": str(bons[0]["serial"]) if bons else "",
+                        "precisa_atualizar_o_scrcpy": False,
+                    }
     return {
         "comando": comando,
         "serial": str(bons[0]["serial"]) if bons else "",
         "gravando": gravar,
         "aberto": True,
+        "renderizador": renderizador,
+        "saida": _cortar(saida_do_scrcpy) if saida_do_scrcpy else "",
         "reconectou": reconectou,
         "resposta": (
             ("A conexão tinha caído e eu reconectei sozinho. " if reconectou else "")
-            + f"Abri o espelhamento — `{comando}`. A janela do celular deve aparecer. "
+            # 0.99.29 — a frase depende do que o JARVIS **viu**, não do que ele
+            # espera. Antes dizia "a janela deve aparecer" com a janela preta na
+            # tela do dono; era a mesma frase que o fez desconfiar de tudo.
+            + (
+                "Abri o espelhamento — `"
+                + comando
+                + "`. O scrcpy pediu o renderizador `"
+                + renderizador
+                + "` porque o padrão do Windows (Direct3D 9) não desenhava o quadro "
+                "neste PC — a imagem deve aparecer agora. "
+                if renderizador
+                else f"Abri o espelhamento — `{comando}`. A janela do celular deve aparecer. "
+            )
             # 0.99.18 — o dono: "não tá transmitindo as imagens e nem saindo som".
             # São dois recursos separados no scrcpy: o **som** só existe a partir
             # da 2.0 e depende de duas coisas no aparelho — `PLAYBACK_RECORD` do
@@ -2706,8 +2906,9 @@ def espelhar(
                     "espelha (é como o scrcpy funciona). Para ouvir no celular, use o modo "
                     "padrão, que deixa o som no aparelho. "
                 )
-                + "**Se a janela abrir preta**, me diga: nas versões antigas do `scrcpy` "
-                "é o Android 16 (o codec `h265` já vai por padrão, então não é isso). "
+                + "Se a janela **ainda** abrir preta, me diga: eu leio a saída do scrcpy "
+                "e, se for problema de desenho, troco o renderizador sozinho antes de "
+                "responder. "
             )
             + (
                 "A tela do aparelho continua acesa: apagá-la derrubaria a conexão por Wi-Fi "
@@ -2902,7 +3103,7 @@ def _ja_instalado() -> dict[str, Any]:
     if codigo != 0 or "android debug bridge" not in f"{saida}".lower():
         return {"tudo": False, "ferramentas": atual}
     primeira = next((ln for ln in (saida or "").splitlines() if "version" in ln.lower()), "").strip()
-    # 0.99.28 — existir não é estar bom: a 3.3.1 no Android 16 abre janela preta.
+    # 0.99.29 — existir não é estar bom: a 3.3.1 no Android 16 abre janela preta.
     # Sem medir a versão, `preparar` respondia "já estava tudo instalado" e o dono
     # nunca conseguia atualizar a ferramenta que causa o problema.
     versao_scrcpy = versao_do_scrcpy(scrcpy)
@@ -3005,9 +3206,9 @@ def normalizar(nome: str, executaveis: tuple[str, ...]) -> Path | None:
     função **não precisa mais renomear para o nome canônico** — e renomear
     custava caro.
 
-    0.99.28 — a história completa, porque ela custou duas idas e voltas:
+    0.99.29 — a história completa, porque ela custou duas idas e voltas:
 
-    0.99.28 renomeava `scrcpy-win64-v5.0.1/` para `scrcpy/` "para o caminho
+    0.99.29 renomeava `scrcpy-win64-v5.0.1/` para `scrcpy/` "para o caminho
     ficar previsível". Só que a versão **só existia no nome da pasta**: depois
     do rename, a única medida possível era executar `--version`. Quando ele não
     respondia (antivírus, DLL faltando, saída diferente), a versão virava `None`,
@@ -3178,7 +3379,7 @@ def preparar(
     pronto = _ja_instalado()
     if pronto.get("tudo"):
         return pronto
-    # 0.99.28 — scrcpy antigo: baixa **só** ele. O `adb` já responde, então
+    # 0.99.29 — scrcpy antigo: baixa **só** ele. O `adb` já responde, então
     # baixar 90 MB de platform-tools de novo seria desperdício num pendrive.
     so_o_scrcpy = bool(pronto.get("so_o_scrcpy"))
     if baixar is None:
@@ -3240,7 +3441,7 @@ def preparar(
         _apagar_scrcpy_antigo(str(final.get("scrcpy") or ""))
         final = ferramentas()
     resultado["ferramentas"] = final
-    # 0.99.28 — quando o motivo do download foi o scrcpy velho, dizer a versão
+    # 0.99.29 — quando o motivo do download foi o scrcpy velho, dizer a versão
     # que ficou no disco: é a única prova de que a janela preta foi resolvida.
     nova = versao_do_scrcpy(str(final.get("scrcpy") or ""))
     if so_o_scrcpy and nova:
@@ -3251,7 +3452,7 @@ def preparar(
         )
         return resultado
     if so_o_scrcpy and not nova:
-        # 0.99.28 — não dizer "atualizei" sem ter medido o que ficou no disco.
+        # 0.99.29 — não dizer "atualizei" sem ter medido o que ficou no disco.
         # O dono já leu "atualizei" e continuou com a janela preta; repetir a
         # frase sem prova seria mentir de novo.
         resultado["resposta"] = (

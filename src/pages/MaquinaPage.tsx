@@ -499,6 +499,9 @@ export function MaquinaPage() {
      *  Não inferir isso do texto do erro: a regex não casava e o botão de
      *  atualizar não aparecia na tela do dono. */
     precisa_atualizar_o_scrcpy?: boolean;
+    /** 0.99.29 — o renderizador do PC que o scrcpy pediu (`opengl`), quando o
+     *  padrão do Windows (Direct3D 9) não desenhava o quadro. */
+    renderizador?: string;
     versao_scrcpy?: string;
   } | null>(null);
   /** 0.99.16 — diagnóstico de áudio: "ligação funciona, app não grava". */
@@ -1393,6 +1396,16 @@ export function MaquinaPage() {
               ) : (
                 <>
                   <p><CheckCircle2 size={16} /> {espelho.resposta ?? espelho.resumo ?? 'Janela do celular aberta.'}</p>
+                  {/* 0.99.29 — quando o JARVIS troca o renderizador sozinho, isso
+                      tem de estar na TELA: é a diferença entre "abriu" e "abriu e
+                      eu tive de trocar o desenho do PC", e o dono merece saber
+                      o que o programa mexeu no jeito de abrir. */}
+                  {espelho.renderizador && (
+                    <p className="maquina-tunel-dica">
+                      Renderizador do PC: <strong>{espelho.renderizador}</strong> — o padrão do
+                      Windows (Direct3D 9) abria a janela sem imagem neste PC.
+                    </p>
+                  )}
                   {/* 0.99.16 — o dono viu a janela fechar ao desbloquear o celular e
                       não sabia por quê. Explicar antes economiza um ciclo de "quebrou?" */}
                   <p className="maquina-tunel-dica">

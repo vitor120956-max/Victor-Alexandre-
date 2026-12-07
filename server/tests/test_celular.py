@@ -3137,3 +3137,127 @@ def test_a_versao_medida_no_espelhar_chega_a_tela(monkeypatch, tmp_path):
     finally:
         celular._rodar = salvo
         celular._CACHE_VERSAO.clear()
+
+
+SAIDA_DO_CONSOLE_DO_DONO = (
+    "INFO: Renderer: direct3d\n"
+    "INFO: D3D11VA not available: the renderer is not Direct3D 11\n"
+    "INFO: D3D11VA interop unavailable\n"
+    "INFO: Interop: software\n"
+    "INFO: Video decoding: software\n"
+    "ERROR: Frame update failed\n"
+)
+
+
+class ProcessoFalso:
+    """Imita o `Popen` do scrcpy: `args` e um `stdout` iterável."""
+
+    def __init__(self, argumentos, saida):
+        self.args = argumentos
+        self.stdout = iter(saida.splitlines(keepends=True))
+        self.morto = False
+
+    def kill(self):
+        self.morto = True
+
+    def poll(self):
+        return None if not self.morto else 0
+
+
+def test_o_jarvis_escuta_o_scrcpy_e_troca_o_renderizador(monkeypatch, tmp_path):
+    """O console do dono (0.99.29), linha por linha:
+
+        INFO: Renderer: direct3d
+        INFO: D3D11VA not available: the renderer is not Direct3D 11
+        INFO: Interop: software
+        INFO: Video decoding: software
+        ERROR: Frame update failed      <- em laço, janela preta
+
+    Ele tinha atualizado (a versão aparecia na tela) e a janela continuou
+    preta. Não era versão nem Android: o scrcpy escolheu o Direct3D 9 do
+    Windows, que naquele PC não desenha o quadro decodificado.
+
+    O JARVIS abria o processo e ia embora, sem ler nada: a resposta dizia
+    "abri" e o dono ficava com a janela preta. Agora ele escuta e reabre com
+    `--render-driver=opengl`.
+    """
+    monkeypatch.setenv("JARVIS_HOST_CELULAR", "1")
+    from server import celular
+
+    monkeypatch.setattr(celular, "ferramentas", lambda: {
+        "scrcpy": str(tmp_path / "scrcpy" / "scrcpy.exe"),
+        "adb": "adb", "completo": True, "faltando": [], "ligado": True, "pasta": str(tmp_path),
+    })
+    monkeypatch.setattr(celular, "estado", lambda **k: {"aparelhos": [
+        {"serial": "192.168.15.22:38413", "estado": "device", "model": "SM_A346M"},
+    ]})
+    monkeypatch.setattr(celular, "_manter_acordado_no_wifi", lambda *a, **k: {"ok": True})
+    monkeypatch.setattr(celular, "versao_do_scrcpy", lambda *a, **k: (5, 0, 1))
+    monkeypatch.setattr(celular, "_ler_propriedades_do_aparelho", lambda *a, **k: {
+        "ro.build.version.release": "16"
+    })
+
+    abertos: list[list[str]] = []
+    processos: list[ProcessoFalso] = []
+
+    def abrir(argumentos, **k):
+        # Sem `--render-driver`, é o padrão do Windows: Direct3D 9, quadro falho.
+        # Com OpenGL, a imagem aparece.
+        falha = not any("--render-driver" in a for a in argumentos)
+        processo = ProcessoFalso(argumentos, SAIDA_DO_CONSOLE_DO_DONO if falha else "INFO: Renderer: opengl\nINFO: Texture: 1080x2340\n")
+        abertos.append(argumentos)
+        processos.append(processo)
+        return processo
+
+    monkeypatch.setattr(celular.subprocess, "Popen", abrir)
+    salvo = celular._rodar
+    celular._rodar = lambda a, timeout=45: (0, "", "")
+    try:
+        resultado = celular.espelhar(rodar=celular._rodar, abrir=None)
+    finally:
+        celular._rodar = salvo
+
+    assert resultado["aberto"] is True
+    assert resultado["renderizador"] == "opengl", (
+        "o JARVIS abriu com o renderizador que não desenha e não tentou o outro"
+    )
+    assert len(abertos) >= 2, f"não reabriu: {abertos}"
+    assert any("--render-driver=opengl" in argumento for argumento in abertos[-1]), abertos[-1]
+    assert "renderizador" in resultado["resposta"].lower(), (
+        "a resposta não pode dizer só 'a janela deve aparecer' quando ela já veio preta"
+    )
+    # A primeira janela (que não desenhava) tem de ser fechada.
+    assert processos[0].morto, "deixou aberta a janela preta do dono"
+
+
+def test_quando_nenhum_renderizador_funciona_o_jarvis_diz_isso(monkeypatch, tmp_path):
+    """Sem este caso, o JARVIS diria "abri" com a janela preta na tela."""
+    monkeypatch.setenv("JARVIS_HOST_CELULAR", "1")
+    from server import celular
+
+    monkeypatch.setattr(celular, "ferramentas", lambda: {
+        "scrcpy": str(tmp_path / "scrcpy" / "scrcpy.exe"),
+        "adb": "adb", "completo": True, "faltando": [], "ligado": True, "pasta": str(tmp_path),
+    })
+    monkeypatch.setattr(celular, "estado", lambda **k: {"aparelhos": [
+        {"serial": "192.168.15.22:38413", "estado": "device", "model": "SM_A346M"},
+    ]})
+    monkeypatch.setattr(celular, "_manter_acordado_no_wifi", lambda *a, **k: {"ok": True})
+    monkeypatch.setattr(celular, "versao_do_scrcpy", lambda *a, **k: (5, 0, 1))
+    monkeypatch.setattr(celular, "_ler_propriedades_do_aparelho", lambda *a, **k: {
+        "ro.build.version.release": "16"
+    })
+    monkeypatch.setattr(celular.subprocess, "Popen",
+                        lambda a, **k: ProcessoFalso(a, SAIDA_DO_CONSOLE_DO_DONO))
+    salvo = celular._rodar
+    celular._rodar = lambda a, timeout=45: (0, "", "")
+    try:
+        resultado = celular.espelhar(rodar=celular._rodar, abrir=None)
+    finally:
+        celular._rodar = salvo
+
+    assert resultado["ok"] is False
+    assert "Frame update failed" in resultado["saida"]
+    assert "driver de vídeo" in resultado["o_que_fazer"], (
+        "quando nada funciona, o próximo passo é o driver do PC — não o celular"
+    )
