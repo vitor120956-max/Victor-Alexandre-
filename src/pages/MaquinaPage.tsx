@@ -255,8 +255,13 @@ export function MaquinaPage() {
       })
       .catch((erro: unknown) => setListaErro(erro instanceof Error ? erro.message : 'Falha ao listar.'))
       .finally(() => setListaBusy(false));
-    // A versão do scrcpy vem de `celular.status`, que já lê o disco: nenhuma
-    // execução extra e nenhuma janela. É a informação que faltava na tela.
+  }, [executeSkill]);
+
+  // 0.99.26 — a versão do scrcpy em chamada **própria**, fora do `procurarAparelhos`.
+  // Ele é chamado a cada 2 s enquanto o celular está conectado: pendurar o
+  // status ali multiplicava a leitura por minuto e, junto com a medição por
+  // `subprocess`, derrubou a página com "a skill excedeu o tempo limite".
+  const lerFerramentasDoCelular = useCallback(() => {
     void executeSkill('celular.status', {}, { confirmed: true })
       .then((resposta) => {
         const dados = (resposta.result ?? {}) as { ferramentas?: typeof ferramentasCelular };
@@ -462,6 +467,10 @@ export function MaquinaPage() {
   useEffect(() => {
     if (painel === 'celular' && backendOnline) procurarAparelhos(true);
   }, [painel, backendOnline, procurarAparelhos]);
+  // Uma vez por entrada na aba: a versão do scrcpy aparece sem depender de ação.
+  useEffect(() => {
+    if (painel === 'celular' && backendOnline) lerFerramentasDoCelular();
+  }, [painel, backendOnline, lerFerramentasDoCelular]);
   const [qrErro, setQrErro] = useState('');
   const [qrBusy, setQrBusy] = useState(false);
   // 0.99.16 — o andamento do pareamento, perguntado ao servidor. Antes a tela

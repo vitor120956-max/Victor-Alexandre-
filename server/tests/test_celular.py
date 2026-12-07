@@ -2895,3 +2895,80 @@ def test_espelhar_abre_normal_quando_a_versao_medida_e_boa(monkeypatch, tmp_path
     assert resultado.get("ok") is not False, resultado.get("motivo")
     assert resultado.get("aberto") is True
     assert len(abertos) == 1
+
+
+def test_ferramentas_nao_executa_o_scrcpy(monkeypatch, tmp_path):
+    """A página morreu com "A skill excedeu o tempo limite" por causa disto.
+
+    `ferramentas()` é chamada dezoito vezes por leitura de estado. Quando a
+    medição da versão passou a morar lá dentro, cada chamada virou um processo
+    do `scrcpy --version` — e no Windows isso custa centenas de ms (antivírus
+    escaneia o executável). A tela estourou o limite da skill.
+
+    Regra: leitura de estado **nunca** executa nada.
+    """
+    from server import celular
+
+    monkeypatch.setattr(celular, "pasta_ferramentas", lambda: tmp_path)
+    monkeypatch.setattr(celular.shutil, "which", lambda nome: None)
+    monkeypatch.setattr(celular, "_CACHE_VERSAO", {}, raising=False)
+    pasta = tmp_path / "scrcpy"
+    pasta.mkdir()
+    (pasta / "scrcpy.exe").write_bytes(b"MZ")
+
+    def nao_podia(argumentos, timeout=30):
+        raise AssertionError(f"ferramentas() executou: {argumentos}")
+
+    monkeypatch.setattr(celular, "_rodar", nao_podia)
+
+    for _ in range(18):
+        estado = celular.ferramentas()
+    assert estado["scrcpy"], "o executável tem de ser achado mesmo sem executar"
+
+
+def test_versao_e_medida_uma_vez_e_fica_em_cache(monkeypatch, tmp_path):
+    """Medir de propósito é uma execução; depois disso, zero."""
+    from server import celular
+
+    monkeypatch.setattr(celular, "pasta_ferramentas", lambda: tmp_path)
+    monkeypatch.setattr(celular.shutil, "which", lambda nome: None)
+    monkeypatch.setattr(celular, "_CACHE_VERSAO", {}, raising=False)
+    pasta = tmp_path / "scrcpy"
+    pasta.mkdir()
+    (pasta / "scrcpy.exe").write_bytes(b"MZ")
+    executou: list[list[str]] = []
+
+    def rodar(argumentos, timeout=30):
+        executou.append(argumentos)
+        return (0, "scrcpy 3.3.1 <https://github.com/Genymobile/scrcpy>", "")
+
+    monkeypatch.setattr(celular, "_rodar", rodar)
+
+    assert celular.medir_versao_do_scrcpy() == (3, 3, 1)
+    assert len(executou) == 1
+    assert celular.medir_versao_do_scrcpy() == (3, 3, 1)
+    assert len(executou) == 1, "mediu de novo o mesmo arquivo"
+
+    # agora a tela lê sem executar nada, e o número aparece
+    estado = celular.ferramentas()
+    assert estado["versao_scrcpy"] == "3.3.1"
+    assert estado["scrcpy_suporta_android_16"] is False
+    assert len(executou) == 1
+
+
+def test_cache_expira_quando_o_arquivo_muda(monkeypatch, tmp_path):
+    """Atualizar o scrcpy tem de refletir sem reiniciar o JARVIS."""
+    from server import celular
+    import os
+
+    monkeypatch.setattr(celular, "_CACHE_VERSAO", {}, raising=False)
+    exe = tmp_path / "scrcpy.exe"
+    exe.write_bytes(b"MZ")
+    respostas = iter([(0, "scrcpy 3.3.1 <x>", ""), (0, "scrcpy 5.0.1 <x>", "")])
+    monkeypatch.setattr(celular, "_rodar", lambda a, timeout=30: next(respostas))
+
+    assert celular.versao_do_scrcpy(str(exe)) == (3, 3, 1)
+    # o arquivo novo chega: mtime muda
+    exe.write_bytes(b"MZ NOVO")
+    os.utime(exe, (1_800_000_000, 1_800_000_000))
+    assert celular.versao_do_scrcpy(str(exe)) == (5, 0, 1)

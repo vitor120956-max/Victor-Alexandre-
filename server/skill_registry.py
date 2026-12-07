@@ -5010,6 +5010,16 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
     def celular_status_handler(_data: BaseModel, _dry_run: bool) -> dict[str, Any]:
         # Antes da 0.74.0 isto só olhava a pasta das ferramentas e respondia
         # "Tudo pronto" com o celular sem cabo. Agora mede de verdade.
+        #
+        # 0.99.26 — este é o **único** lugar que executa `scrcpy --version` para
+        # a tela. A página Máquina chama esta skill ao abrir; a medida fica em
+        # cache (por arquivo e data), e todo o resto do módulo lê o cache. Antes
+        # a execução morava dentro de `ferramentas()`, chamada dezoito vezes —
+        # e a página morria com "a skill excedeu o tempo limite".
+        try:
+            celular.medir_versao_do_scrcpy()
+        except Exception:  # noqa: BLE001 - medir não pode impedir o status
+            pass
         try:
             medido = celular.estado()
         except celular.CelularError as exc:

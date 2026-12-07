@@ -5119,3 +5119,45 @@ funcionava sem executar nada**. Duas correções, um defeito novo.
 Nas três noites seguidas, o defeito nasceu de **uma correção anterior**. Não de código ruim:
 de corrigir olhando só o sintoma que o dono relatou. O teste que faltava não era do scrcpy —
 era do **estado** entre duas correções: *"depois de atualizar, a versão continua sabível?"*
+
+## 0.99.26 — o `--version` que derrubou a página
+
+O dono abriu **Máquina** e leu, em vermelho: *"A skill excedeu o tempo limite de execução."*
+
+Não foi o celular. Fui eu, na 0.99.25.
+
+### O que estava errado
+
+Para mostrar a versão na tela, eu chamei `versao_do_scrcpy()` dentro de `ferramentas()`. Parece
+inofensivo — é só ler a versão. Mas:
+
+- `ferramentas()` é chamada **18 vezes** por leitura de estado (status, resumo, espelhar,
+  preparar, diagnóstico, a página, o chat);
+- quando a pasta não tem versão no nome, a versão sai de **executar** `scrcpy --version`;
+- no Windows cada execução é um processo, e o antivírus escaneia o executável;
+- e `procurarAparelhos()` roda **a cada 2 segundos** enquanto o celular está conectado.
+
+Uma função de leitura que executa processo, multiplicada por 18, dentro de um laço de 2 s.
+
+### A regra que faltava
+
+**Leitura de estado não executa nada.** Ela lê o que já está sabido:
+
+- versão pelo **nome da pasta**, quando existe;
+- senão, **cache** (por caminho + data de modificação) preenchido uma única vez.
+
+Quem mede de propósito é o `celular.status` — que a página chama **uma vez** ao entrar na aba —
+e o `preparar`, que precisa medir o que acabou de instalar. Todos os outros leem o cache.
+
+### Duas correções de front no mesmo dia
+
+1. o `celular.status` saiu de dentro de `procurarAparelhos` (laço de 2 s) para um `useEffect`
+   próprio de entrada na aba;
+2. o teste novo garante o contrato: **`ferramentas()` com 18 chamadas e `_rodar` armado para
+   falhar** — se alguém puser execução ali de novo, a suíte acusa.
+
+### O padrão, terceira vez seguida
+
+0.99.24, 0.99.25 e 0.99.26 tiveram a mesma forma: uma correção criou o defeito seguinte
+porque ninguém perguntou *"quantas vezes isso roda?"*. A correção certa não foi mais código —
+foi tirar a execução do caminho quente.
