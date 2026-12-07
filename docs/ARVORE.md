@@ -5238,3 +5238,60 @@ no laço. 0.99.27: um fracasso no cache.
 Todas da mesma família: **eu trato o resultado da minha otimização como se fosse
 a verdade**. O cache não é a verdade; o disco é. A recusa não é a verdade; o
 dispositivo é. E a tela que ele vê não é a que eu commitei.
+
+## 0.99.28 — o código que nunca saiu da minha máquina
+
+O dono escreveu quatro palavras: **"nao deu de novo"**. Junto, quatro prints com o
+mesmo toast velho, a janela preta e — o detalhe decisivo — **nenhuma versão no
+topo da tela**, que a 0.99.27 tinha acabado de colocar lá.
+
+Se o código novo estivesse rodando, o topo teria número. Não tinha.
+
+### A causa
+
+O JARVIS roda a interface **embutida**: `web-dist/`, versionada de propósito,
+para funcionar sem Node. O `dist/` é gerado e está no `.gitignore`.
+
+Em quatro versões seguidas eu rodei:
+
+```bash
+npm run build        # escreve em dist/  -> ignorado pelo git
+```
+
+O `web-dist/` — o único que o `atualizar.bat` baixa — continuou com o
+**JavaScript da 0.99.22**. E o `versao.json` dele, que eu atualizava com um
+script, dizia 0.99.27.
+
+Resultado: o teste `test_a_interface_embutida_do_repositorio_tem_carimbo`
+**passava**, comparando número com número, enquanto dentro da pasta o código era
+de quatro versões atrás.
+
+### O que eu fazia com a evidência
+
+Cada print que o dono mandava, eu respondia com uma correção de backend e uma
+teoria nova sobre o celular. A evidência de que **nada chegava** estava nos
+prints desde a 0.99.24: o mesmo toast, o mesmo caminho plano, a mesma janela
+preta. Eu não olhei para o que era constante — olhei para o que era diferente.
+
+### As três travas
+
+1. **O bundle tem de conter os textos das versões novas** —
+   `test_a_interface_embutida_nao_e_mais_velha_que_o_codigo`.
+2. **O conteúdo de `web-dist` tem de ser o do `dist`** — hash de `assets/`,
+   comparado em `test_a_interface_embutida_do_repositorio_tem_o_conteudo_do_build`.
+3. **A API compara conteúdo, não número** — `interface_web.carimbo_dos_assets`
+   grava `assets.sha256` no build; `/api/health` devolve `interfaceVelha`, o
+   `conferir-versao.bat` explica, e o topo da tela mostra
+   `v0.99.28 · TELA VELHA` em âmbar.
+
+### O padrão, quinta vez — e a diferença
+
+0.99.24: uma pasta renomeada. 0.99.25: uma medida apagada. 0.99.26: um processo
+no laço. 0.99.27: um fracasso no cache. 0.99.28: **o produto não saía daqui.**
+
+As quatro primeiras eram defeitos no que eu escrevia. Esta é diferente: é um
+defeito no que eu **entregava**. O código estava certo e não chegava. Pior: o
+teste que existia para pegar isso media a coisa errada, e eu confiei nele.
+
+A lição que fica não é "rodar o comando certo" — é que **verde no teste não é
+prova de que o dono recebeu**. A prova é o artefato que viaja.

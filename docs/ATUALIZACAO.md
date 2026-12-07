@@ -8,6 +8,37 @@ trocar, numa versão típica, umas cinco coisas. A 0.75.0 acrescenta o caminho
 delta: um manifesto com o `sha256` de cada arquivo, comparação local e download
 só do que mudou.
 
+
+## 0.99.28 — a interface que viaja no git
+
+Isto não é sobre o delta: é sobre **o que entra no repositório**.
+
+A interface que roda na máquina do dono (sem Node) é o `web-dist/`, versionado de
+propósito. O `dist/` é gerado e **ignorado pelo git**.
+
+Por quatro versões seguidas eu rodei só `npm run build`, que escreve em `dist/`.
+O `web-dist/` que o `atualizar.bat` baixava continuou com o **JavaScript da
+0.99.22**, e o `versao.json` dele — que eu atualizava à mão — dizia 0.99.27. O
+dono viu a janela preta, o toast velho e nenhuma linha de versão na tela, e a
+API respondia "tudo bem".
+
+**Regra: mudou a tela, o comando é `npm run build:embutido`.**
+
+| situação | o que acontece |
+|---|---|
+| `npm run build` | gera `dist/` — **não** entra no git, não chega ao dono |
+| `npm run build:embutido` | gera e **copia para `web-dist/`**, que é versionado |
+| `web-dist` velho | `/api/health` e o `conferir-versao.bat` acusam — pelo **conteúdo**, não só pelo número |
+
+Três travas, porque a minha memória já falhou nisso:
+
+1. `test_a_interface_embutida_nao_e_mais_velha_que_o_codigo` — procura no bundle
+   textos que só existem nas correções novas; falha se o `web-dist` estiver velho.
+2. `test_a_interface_embutida_do_repositorio_tem_o_conteudo_do_build` — compara o
+   hash de `assets/` entre `dist/` e `web-dist/`.
+3. `/api/health` → `interfaceVelha` agora compara **conteúdo**, e a tela mostra
+   `v0.99.28 · TELA VELHA` em âmbar, no topo.
+
 ## As três perguntas, separadas
 
 | Pergunta | O que acontece | Custo |

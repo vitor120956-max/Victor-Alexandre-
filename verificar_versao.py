@@ -75,10 +75,24 @@ def diagnostico(porta: int = 8000) -> dict:
         acoes.append("feche a janela preta no X e abra o `iniciar-jarvis.bat` — o processo velho não recarrega sozinho")
 
     if quadro.get("desatualizada"):
-        problemas.append(
-            f"a tela servida ({quadro['servida']}) é a {quadro['versao']}, mais velha que o servidor ({versao_arquivo})"
-        )
-        acoes.append("rode o `atualizar.bat` nesta mesma pasta")
+        # 0.99.28 — o caso que confundiu o dono por quatro versões: o número
+        # dizia estar certo e o **código compilado** era de outra versão. Dizer
+        # "é a X, mais velha que a Y" seria mentira quando X == Y.
+        if quadro.get("conteudoVelho"):
+            problemas.append(
+                f"a tela servida ({quadro['servida']}) declara a versão {quadro['versao']}, "
+                "mas o código compilado dentro dela é outro — o número foi atualizado "
+                "sem refazer a interface"
+            )
+            acoes.append(
+                "na pasta do projeto, rode `npm run build:embutido` (o `npm run build` "
+                "sozinho não copia a tela nova) e depois `atualizar.bat`"
+            )
+        else:
+            problemas.append(
+                f"a tela servida ({quadro['servida']}) é a {quadro['versao']}, mais velha que o servidor ({versao_arquivo})"
+            )
+            acoes.append("rode o `atualizar.bat` nesta mesma pasta")
 
     # Só a pasta **servida** importa: um `dist` local sem carimbo, quando há
     # `web-dist` carimbada, nem chega a ser usado.

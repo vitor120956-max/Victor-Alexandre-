@@ -154,3 +154,82 @@ def test_a_interface_embutida_do_repositorio_tem_carimbo():
     from server.atualizacao import VERSAO
 
     assert versao == VERSAO, f"web-dist é {versao} e o servidor é {VERSAO}"
+
+
+def test_a_interface_embutida_nao_e_mais_velha_que_o_codigo():
+    """O carimbo batia e o **código** era de quatro versões atrás.
+
+    0.99.27 — o dono mandou quatro prints em que nada do que eu tinha feito
+    aparecia, e ele estava certo: o `web-dist/` versionado (a interface que
+    viaja no zip e no git) não era reconstruído desde a 0.99.22. Todos os meus
+    comandos foram `npm run build`, que escreve em `dist/` — ignorado pelo git.
+    E o teste que existia comparava só o `versao.json`, que eu atualizava à mão:
+    ele **passava** dizendo 0.99.27 enquanto o JavaScript dentro de `web-dist`
+    não tinha uma linha das correções.
+
+    As marcas abaixo são trechos de **texto que aparece na tela** — o minificador
+    preserva o conteúdo das strings, então elas sobrevivem ao build.
+    """
+    raiz = Path(__file__).resolve().parents[2]
+    bundles = sorted((raiz / "web-dist" / "assets").glob("index-*.js"))
+    assert bundles, "web-dist sem bundle JavaScript: rode `npm run build:embutido`"
+    codigo = "\n".join(bundle.read_text(encoding="utf-8", errors="replace") for bundle in bundles)
+
+    marcas = {
+        "linha do scrcpy sem medida (0.99.27)": "ainda não medi a versão",
+        "versão do app no topo (0.99.27)": "Servidor ",
+        "aviso de bundle velho (0.99.28)": "mas o código compilado dela é outro",
+    }
+    faltando = [nome for nome, marca in marcas.items() if marca not in codigo]
+    assert not faltando, (
+        "web-dist é mais velho que o código-fonte: falta "
+        + ", ".join(faltando)
+        + ". Rode `npm run build:embutido` (não `npm run build`) e commite web-dist/."
+    )
+
+
+def test_carimbo_de_conteudo_pega_bundle_velho_com_numero_novo(tmp_path):
+    """O caso exato do dono na 0.99.27.
+
+    `web-dist/versao.json` dizia 0.99.27 (eu atualizava à mão) e o JavaScript
+    dentro dele era da 0.99.22. A API comparava **só o número**, respondia
+    "tudo bem", e quatro versões de correções nunca chegaram à tela.
+
+    Aqui as duas pastas declaram a mesma versão e têm conteúdo diferente: o
+    `dist/` é o que o build acabou de gerar, e é ele que manda.
+    """
+    from server import interface_web
+
+    def montar(nome: str, conteudo: str) -> Path:
+        pasta = tmp_path / nome
+        (pasta / "assets").mkdir(parents=True)
+        (pasta / "assets" / "index-x.js").write_text(conteudo, encoding="utf-8")
+        (pasta / "index.html").write_text("<html></html>", encoding="utf-8")
+        (pasta / "versao.json").write_text('{"versao": "0.99.27"}', encoding="utf-8")
+        return pasta
+
+    montar("dist", "console.log('codigo novo')")
+    velho = montar("web-dist", "console.log('codigo de quatro versoes atras')")
+
+    estado = interface_web.estado(versao_servidor="0.99.27", servida=velho)
+
+    assert estado["desatualizada"] is True, (
+        "número igual não pode esconder bundle velho — foi assim que o dono ficou "
+        "quatro versões sem ver as correções"
+    )
+    assert estado["conteudoVelho"] is True
+    assert "build:embutido" in estado["aviso"]
+
+
+def test_a_interface_embutida_do_repositorio_tem_o_conteudo_do_build():
+    """`web-dist` tem de ser a cópia do `dist` — não um carimbo com código velho."""
+    raiz = Path(__file__).resolve().parents[2]
+    embutida = raiz / "web-dist"
+    gerado = raiz / "dist"
+    if not (gerado / "assets").is_dir():
+        pytest.skip("sem dist/ nesta árvore (build não rodou aqui)")
+    from server import interface_web
+
+    assert interface_web.carimbo_dos_assets(embutida) == interface_web.carimbo_dos_assets(gerado), (
+        "web-dist não é a cópia do dist: rode `npm run build:embutido`"
+    )

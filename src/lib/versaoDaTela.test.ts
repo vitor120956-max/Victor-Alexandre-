@@ -42,3 +42,18 @@ describe('estadoDaVersao', () => {
     expect(estado.velha).toBe(false);
   });
 });
+
+describe('estadoDaVersao — bundle velho com número novo (0.99.28)', () => {
+  it('acusa a tela mesmo quando o número declarado é igual ao do servidor', () => {
+    // O caso real: `versao.json` dizia 0.99.27 (atualizado à mão) e o
+    // JavaScript dentro era da 0.99.22. Comparar só o número dizia "tudo bem".
+    const estado = estadoDaVersao(true, '0.99.27', '0.99.27', true);
+    expect(estado.velha).toBe(true);
+    expect(estado.texto).toContain('TELA VELHA');
+    expect(estado.detalhe).toContain('atualizar.bat');
+  });
+
+  it('sem o aviso do servidor, número igual continua sendo "tudo bem"', () => {
+    expect(estadoDaVersao(true, '0.99.27', '0.99.27', false).velha).toBe(false);
+  });
+});

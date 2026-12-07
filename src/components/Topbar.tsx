@@ -37,7 +37,7 @@ export function Topbar({ onMenu, onCommand }: { onMenu: () => void; onCommand: (
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { preferences, activities, backendOnline, backendVersion, interfaceServida } = useApp();
-  const versaoDaTela = estadoDaVersao(backendOnline, backendVersion, interfaceServida.versao);
+  const versaoDaTela = estadoDaVersao(backendOnline, backendVersion, interfaceServida.versao, interfaceServida.velha);
   return (
     <header className="topbar">
       <div className="topbar-location">

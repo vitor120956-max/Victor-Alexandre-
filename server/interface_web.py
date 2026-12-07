@@ -49,6 +49,49 @@ def versao_da_pasta(pasta: Path) -> str | None:
     return str(versao).strip() if versao else None
 
 
+# 0.99.28 — o carimbo pode estar novo com o JavaScript velho dentro.
+#
+# Foi o caso real do dono (0.99.27): eu rodava `npm run build` (que escreve em
+# `dist/`, ignorado pelo git) e atualizava `web-dist/versao.json` à mão. O
+# arquivo dizia 0.99.27, a API respondia "tudo bem", e a tela que chegava na
+# máquina dele tinha o código da 0.99.22 — quatro versões de correções invisíveis.
+#
+# Cada pasta de build ganha um carimbo de conteúdo: tamanho + hash de cada
+# arquivo em `assets/`. Comparar o carimbo com o do fonte compilado é o que
+# distingue "a versão certa" de "o número certo com o código errado".
+ARQUIVO_ASSETS = "assets.sha256"
+
+
+def _impressao_dos_assets(pasta: Path) -> str | None:
+    """Resumo do conteúdo de `assets/`: muda quando qualquer arquivo muda."""
+    import hashlib  # noqa: PLC0415
+
+    assets = Path(pasta) / "assets"
+    if not assets.is_dir():
+        return None
+    linhas: list[str] = []
+    for arquivo in sorted(assets.rglob("*")):
+        if not arquivo.is_file():
+            continue
+        try:
+            resumo = hashlib.sha256(arquivo.read_bytes()).hexdigest()[:16]
+        except OSError:
+            continue
+        linhas.append(f"{arquivo.relative_to(Path(pasta)).as_posix()} {resumo}")
+    if not linhas:
+        return None
+    return hashlib.sha256("\n".join(linhas).encode("utf-8")).hexdigest()[:32]
+
+
+def carimbo_dos_assets(pasta: Path) -> str | None:
+    """O carimbo de conteúdo da pasta — escrito pelo build, ou lido do disco."""
+    try:
+        escrito = (Path(pasta) / ARQUIVO_ASSETS).read_text(encoding="utf-8").strip()
+    except OSError:
+        escrito = ""
+    return escrito or _impressao_dos_assets(pasta)
+
+
 def _numeros(versao: str) -> tuple[int, ...]:
     """“0.79.1” → (0, 79, 1). Comparar como texto erraria 0.9 < 0.10."""
     partes: list[int] = []
@@ -142,11 +185,32 @@ def estado(base: Path | None = None, versao_servidor: str = "", servida: Path | 
     escolhida = servida if servida is not None else escolher(raiz)
     nome = escolhida.name if escolhida else None
     versao = versao_da_pasta(escolhida) if escolhida else None
-    desatualizada = bool(versao and versao_servidor and versao != versao_servidor)
+    # 0.99.28 — a versão declarada não basta: o bundle pode ser de outra versão.
+    # Aqui se compara o **conteúdo** de `assets/` com o que o `dist/` acabou de
+    # gerar (quando existe). `conteudoVelho` é independente de carimbo errado.
+    conteudo_velho = False
+    if escolhida is not None:
+        referencia = raiz / "dist"
+        if (referencia / "assets").is_dir():
+            conteudo_velho = bool(
+                carimbo_dos_assets(escolhida)
+                and carimbo_dos_assets(referencia)
+                and carimbo_dos_assets(escolhida) != carimbo_dos_assets(referencia)
+            )
+    desatualizada = bool(
+        conteudo_velho
+        or (versao and versao_servidor and versao != versao_servidor)
+    )
 
     aviso = None
     if escolhida is None:
         aviso = "Não há interface compilada nesta pasta: rode `npm run build` ou use a `web-dist` que vem na atualização."
+    elif conteudo_velho:
+        aviso = (
+            "O `versao.json` desta interface diz uma versão, mas o **código compilado** "
+            "dela é outro: o `npm run build` foi rodado sem `npm run build:embutido`, "
+            "que é o que copia a tela nova para `web-dist/`. Rode `npm run build:embutido`."
+        )
     elif desatualizada:
         aviso = (
             f"A tela que está sendo servida é a {versao} e o servidor é {versao_servidor}. "
@@ -158,6 +222,7 @@ def estado(base: Path | None = None, versao_servidor: str = "", servida: Path | 
         "versao": versao,
         "versaoServidor": versao_servidor or None,
         "desatualizada": desatualizada,
+        "conteudoVelho": conteudo_velho,
         "aviso": aviso,
         "candidatas": [
             {

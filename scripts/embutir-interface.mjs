@@ -11,6 +11,8 @@
  *   npm run build:embutido   # build + cópia para web-dist/
  */
 import { cpSync, existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { relative, sep } from 'node:path';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -54,6 +56,32 @@ writeFileSync(
   JSON.stringify({ versao: pacote.version, geradoEm: new Date().toISOString() }, null, 2) + '\n',
   'utf-8',
 );
+
+/**
+ * 0.99.28 — carimbo de **conteúdo**, além do de versão.
+ *
+ * O `versao.json` diz o número que o package.json tinha, e eu o atualizava à mão
+ * enquanto rodava só `npm run build` (que escreve em `dist/`, fora do git). O
+ * resultado: `web-dist` dizia 0.99.27 com o JavaScript da 0.99.22 dentro, e a
+ * API respondia "tudo bem". Este arquivo resume o que existe de verdade em
+ * `assets/`; a API compara com o `dist/` e acusa quando não batem.
+ */
+const resumoDosAssets = () => {
+  const linhas = [];
+  const visitar = (caminho) => {
+    for (const entrada of readdirSync(caminho, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const completo = join(caminho, entrada.name);
+      if (entrada.isDirectory()) visitar(completo);
+      else if (entrada.isFile()) {
+        const resumo = createHash('sha256').update(readFileSync(completo)).digest('hex').slice(0, 16);
+        linhas.push(`${relative(DESTINO, completo).split(sep).join('/')} ${resumo}`);
+      }
+    }
+  };
+  visitar(join(DESTINO, 'assets'));
+  return createHash('sha256').update(linhas.join('\n')).digest('hex').slice(0, 32);
+};
+writeFileSync(join(DESTINO, 'assets.sha256'), resumoDosAssets() + '\n', 'utf-8');
 
 const arquivos = medir(DESTINO);
 const total = arquivos.reduce((soma, item) => soma + item.bytes, 0);
