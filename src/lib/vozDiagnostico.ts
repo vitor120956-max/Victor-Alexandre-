@@ -60,7 +60,62 @@ export interface RelatorioDaFalha {
   nivel: number;
   pico: number;
   /** O que o JARVIS leu do aparelho pelo `adb` (só leitura), quando houver. */
-  aparelho?: string;
+  aparelho?: AparelhoLido;
+}
+
+/** O que o servidor leu do aparelho: a conclusão e as linhas da prova. */
+export interface AparelhoLido {
+  resumo: string;
+  passos: string[];
+  /** As linhas do `dumpsys audio` que a leitura usou. */
+  linhas: string[];
+}
+
+/**
+ * 0.103.2 — o cartão e o aviso são texto puro: a marcação de ênfase do chat
+ * (`**`, `*`, crase) apareceria como asterisco na tela.
+ */
+export function limparMarcacao(texto: string): string {
+  return texto.replace(/\*\*|`|\*/g, '');
+}
+
+/** O que o navegador disse, em português — para o dono ler no print. */
+export function motivoDoNavegador(codigo: string): string {
+  const limpo = (codigo || '').trim().toLowerCase();
+  switch (limpo) {
+    case 'no-speech':
+      return 'não ouviu fala';
+    case '':
+    case 'fim':
+      return 'a sessão terminou sem aviso';
+    case 'sem-resposta':
+      return 'não devolveu nenhum evento';
+    case 'sem-suporte':
+      return 'não tem reconhecedor de voz';
+    case 'audio-capture':
+      return 'o sistema não entregou áudio';
+    case 'network':
+      return 'sem rede';
+    case 'not-allowed':
+    case 'service-not-allowed':
+      return 'permissão negada';
+    default:
+      return limpo;
+  }
+}
+
+/** Junta passos sem repetir o que já está na lista (ignorando marcação e caixa). */
+export function juntarPassos(base: string[], novos: string[]): string[] {
+  const chave = (texto: string) => limparMarcacao(texto).replace(/\s+/g, ' ').trim().toLowerCase();
+  const vistos = new Set(base.map(chave));
+  const saida = [...base];
+  for (const passo of novos) {
+    const limpo = limparMarcacao(passo).trim();
+    if (!limpo || vistos.has(chave(limpo))) continue;
+    vistos.add(chave(limpo));
+    saida.push(limpo);
+  }
+  return saida;
 }
 
 export function classificarNivel(pico: number): FaixaDeNivel {
@@ -174,6 +229,7 @@ function textoDaCausa(causa: CausaDaFalha, entrada: EntradaDaFalha, medicao: Med
         passos: [
           'Grave 5 segundos no Gravador de Voz da Samsung e ouça. Se sair mudo, é o aparelho — não o JARVIS.',
           'A ligação e a câmera usam os dois microfones; a gravação usa só o de baixo. Por isso a ligação funciona e o app não.',
+          'Na dúvida, toque em **Testar de novo** e fale durante a barra.',
         ],
       };
     case 'baixo':
@@ -229,9 +285,9 @@ export function relatorioDaFalha(entrada: EntradaDaFalha): RelatorioDaFalha {
   return {
     causa,
     codigo: (entrada.codigo || '').trim(),
-    titulo,
-    texto,
-    passos,
+    titulo: limparMarcacao(titulo),
+    texto: limparMarcacao(texto),
+    passos: passos.map(limparMarcacao),
     medido: Boolean(medicao?.feita),
     nivel: medicao?.feita ? medicao.nivel : 0,
     pico: medicao?.feita ? medicao.pico : 0,

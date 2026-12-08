@@ -261,7 +261,15 @@ kbd { display: inline-flex; align-items: center; gap: 2px; padding: 3px 5px; bor
 .voice-report p { margin: 0 0 6px; font-size: 12px; line-height: 1.5; color: var(--text-soft); }
 .voice-report ul { margin: 0; padding-left: 17px; }
 .voice-report li { margin-bottom: 3px; }
-.voice-report .voice-report-device { margin: 8px 0 0; padding-top: 8px; border-top: 1px solid rgba(230, 187, 112, .2); }
+.voice-report .voice-report-device, .chat-voice-report .voice-report-device { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(230, 187, 112, .2); }
+.voice-report .voice-report-device p, .chat-voice-report .voice-report-device p { margin: 0; }
+/* 0.103.2 — as linhas do `dumpsys audio` que a leitura usou: a prova do diagnóstico */
+.voice-report-lines-title { margin: 6px 0 0 !important; font-size: 10px; color: var(--muted); }
+.voice-report-lines { margin: 4px 0 0; padding: 6px 8px; list-style: none; border-radius: 8px; background: rgba(0, 0, 0, .28); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10px; line-height: 1.45; color: var(--muted); word-break: break-all; }
+.voice-report-lines li { margin: 0; }
+.voice-report-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(230, 187, 112, .2); font-size: 11px; color: var(--muted); }
+.voice-report-foot button { padding: 5px 10px; border: 1px solid rgba(230, 187, 112, .45); border-radius: 8px; background: rgba(230, 187, 112, .1); color: var(--warning); font-size: 11px; }
+.voice-report-foot button:hover { background: rgba(230, 187, 112, .18); }
 .chat-voice-test { margin: 0 0 8px; padding: 8px 12px; border: 1px solid rgba(var(--accent-rgb), .3); border-radius: 11px; background: rgba(var(--accent-rgb), .06); font-size: 11px; color: var(--accent-soft); }
 .chat-voice-report { margin: 0 0 8px; padding: 10px 12px; border: 1px solid rgba(230, 187, 112, .35); border-radius: 11px; background: rgba(230, 187, 112, .07); font-size: 11px; line-height: 1.5; color: var(--text-soft); }
 .chat-voice-report strong { display: block; margin-bottom: 3px; color: var(--warning); }

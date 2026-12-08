@@ -565,7 +565,7 @@ def create_app(
         from . import celular as celular_mod  # noqa: PLC0415
 
         if payload.causa in _CAUSAS_SEM_LEITURA:
-            return {"ok": True, "lido": False, "resumo": "", "passos": []}
+            return {"ok": True, "lido": False, "resumo": "", "passos": [], "linhas": []}
         agora = time.monotonic()
         if agora - _voz_falha_ultima["em"] < 15 and _voz_falha_ultima["corpo"]:
             return dict(_voz_falha_ultima["corpo"])
@@ -575,14 +575,15 @@ def create_app(
                 timeout=20,
             )
         except Exception:  # noqa: BLE001 - o `adb` pode não existir, demorar ou falhar
-            return {"ok": True, "lido": False, "resumo": "", "passos": []}
+            return {"ok": True, "lido": False, "resumo": "", "passos": [], "linhas": []}
         if not leitura.get("ok"):
-            return {"ok": True, "lido": False, "resumo": "", "passos": []}
+            return {"ok": True, "lido": False, "resumo": "", "passos": [], "linhas": []}
         corpo = {
             "ok": True,
             "lido": True,
             "resumo": str(leitura.get("resumo") or ""),
             "passos": [str(passo) for passo in (leitura.get("passos") or [])],
+            "linhas": [str(linha) for linha in (leitura.get("linhas") or [])][:4],
             "modo_de_chamada": bool(leitura.get("modo_de_chamada")),
             "fone_conectado": bool(leitura.get("fone_conectado")),
         }

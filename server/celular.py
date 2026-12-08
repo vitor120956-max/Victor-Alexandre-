@@ -4484,6 +4484,7 @@ def _audio_do_celular(
         "dispositivos": dispositivos,
         "modo_de_chamada": em_modo_de_chamada,
         "fone_conectado": saida_de_fone,
+        "linhas": linhas_de_audio(texto),
         "leitura": texto[:6000],
     }
 
@@ -4535,11 +4536,17 @@ def _modo_do_audio(texto: str) -> str:
 def _dispositivos_do_audio(texto: str) -> str:
     """O que o aparelho diz que está ligado no áudio, como texto.
 
-    Só estado de conexão: os volumes por aparelho (`Current:`), o aparelho de
-    cada fluxo (`Devices:`), a seção `Connected devices:` do inventário, o
-    nome do Bluetooth e o estado do SCO. A lista de dispositivos *disponíveis*
-    do `AudioPolicyManager` fica de fora de propósito: ela diz o que o aparelho
-    suporta, não o que está plugado.
+    Só estado de conexão: o aparelho de cada fluxo (`Devices:`), a seção
+    `Connected devices:` do inventário, o nome do Bluetooth, o fone Bluetooth
+    e o estado do SCO.
+
+    0.103.2 — a 0.103.1 também olhava a linha `Current:` de cada fluxo, e o
+    print do dono mostrou o estrago: no Android 12+ ela traz **todos** os
+    aparelhos para os quais o fluxo guarda volume (ligação: earpiece, speaker,
+    bt_sco, bt_sco_hs, bt_a2dp, ble_headset), plugados ou não. O relatório
+    dizia "o aparelho acha que há um fone ativo" para um celular sem fone
+    nenhum. A lista de dispositivos *disponíveis* do `AudioPolicyManager`
+    também fica de fora: é o que o aparelho suporta, não o que está plugado.
     """
     achados: list[str] = []
 
@@ -4552,10 +4559,6 @@ def _dispositivos_do_audio(texto: str) -> str:
         limpo = linha.strip()
         if limpo.startswith("Devices:"):
             guardar(limpo.split(":", 1)[1])
-        elif limpo.startswith("Current:"):
-            for nome in re.findall(r"\(([^)]+)\)", limpo):
-                if nome.lower() != "default":
-                    guardar(nome)
         elif limpo.startswith("mBluetoothName="):
             nome = limpo.split("=", 1)[1].strip()
             if nome.lower() != "null":
@@ -4577,6 +4580,34 @@ def _dispositivos_do_audio(texto: str) -> str:
     return ", ".join(achados)
 
 
+def linhas_de_audio(texto: str, limite: int = 4) -> list[str]:
+    """As linhas do `dumpsys audio` que a leitura usou — a prova do diagnóstico.
+
+    0.103.2 — o relatório da tela passou a mostrar isto: com a conclusão errada
+    da 0.103.1, só o texto do dono (`earpiece, speaker, bt_sco, bt_a2dp…`)
+    permitia descobrir que a leitura tinha olhado a tabela de volumes.
+    """
+    achadas: list[str] = []
+    for linha in texto.splitlines():
+        limpo = linha.strip()
+        if not limpo:
+            continue
+        relevante = (
+            "mMode=" in limpo
+            or limpo.startswith("mode:")
+            or limpo.startswith("Devices:")
+            or limpo.startswith("mBluetoothName=")
+            or limpo.startswith("mBluetoothHeadsetDevice:")
+            or limpo.startswith("mScoAudioState:")
+            or "DeviceInfo:" in limpo
+        )
+        if relevante and limpo not in achadas:
+            achadas.append(limpo[:110])
+        if len(achadas) >= limite:
+            break
+    return achadas
+
+
 def _tem_saida_de_fone(dispositivos: str) -> bool:
     """O que o aparelho listou como ligado tem fone, USB de áudio ou Bluetooth?"""
     baixo = dispositivos.lower()
@@ -4592,7 +4623,10 @@ def diagnostico_de_audio_do_celular(
     em resumo e passos. Quem só quer o diagnóstico (a rota `/api/voz/falha`,
     0.103.1) chama esta. Continua sendo **só leitura**.
     """
-    return _interpretar_audio(audio_do_celular(serial, rodar=rodar))
+    dados = audio_do_celular(serial, rodar=rodar)
+    leitura = _interpretar_audio(dados)
+    leitura["linhas"] = list(dados.get("linhas") or [])
+    return leitura
 
 
 def _interpretar_audio(dados: dict[str, Any]) -> dict[str, Any]:
@@ -4668,4 +4702,6 @@ def _interpretar_audio(dados: dict[str, Any]) -> dict[str, Any]:
         "modo_de_chamada": bool(dados.get("modo_de_chamada")),
         "fone_conectado": bool(dados.get("fone_conectado")),
         "modo_lido": leu_o_modo,
+        # 0.103.2 — a prova: as linhas do `dumpsys` que a leitura usou.
+        "linhas": list(dados.get("linhas") or []),
     }

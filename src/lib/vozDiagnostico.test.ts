@@ -4,7 +4,10 @@ import {
   LIMIAR_MUDO,
   classificarFalha,
   classificarNivel,
+  juntarPassos,
+  limparMarcacao,
   mereceLeituraDoAparelho,
+  motivoDoNavegador,
   relatorioDaFalha,
   type EntradaDaFalha,
 } from './vozDiagnostico';
@@ -187,5 +190,89 @@ describe('mereceLeituraDoAparelho', () => {
     for (const causa of ['sem-suporte', 'inseguro', 'sem-permissao', 'sem-rede', 'desconhecida'] as const) {
       expect(mereceLeituraDoAparelho(causa)).toBe(false);
     }
+  });
+});
+
+describe('limparMarcacao', () => {
+  it('tira a marcação que o chat usa e o cartão não', () => {
+    expect(limparMarcacao('**fone** e `MODE_NORMAL` e *Permitir*')).toBe('fone e MODE_NORMAL e Permitir');
+  });
+
+  it('não mexe no resto do texto', () => {
+    expect(limparMarcacao('Grave 5 segundos no Gravador de Voz.')).toBe('Grave 5 segundos no Gravador de Voz.');
+    expect(limparMarcacao('')).toBe('');
+  });
+});
+
+describe('motivoDoNavegador', () => {
+  it('traduz para o dono o que o navegador disse', () => {
+    expect(motivoDoNavegador('no-speech')).toBe('não ouviu fala');
+    expect(motivoDoNavegador('audio-capture')).toBe('o sistema não entregou áudio');
+    expect(motivoDoNavegador('network')).toBe('sem rede');
+    expect(motivoDoNavegador('not-allowed')).toBe('permissão negada');
+    expect(motivoDoNavegador('sem-resposta')).toBe('não devolveu nenhum evento');
+    expect(motivoDoNavegador('sem-suporte')).toBe('não tem reconhecedor de voz');
+  });
+
+  it('sessão que acabou sem aviso é a mesma coisa, com ou sem código', () => {
+    expect(motivoDoNavegador('')).toBe('a sessão terminou sem aviso');
+    expect(motivoDoNavegador('fim')).toBe('a sessão terminou sem aviso');
+    expect(motivoDoNavegador('  FIM  ')).toBe('a sessão terminou sem aviso');
+  });
+
+  it('código desconhecido aparece como veio — sem inventar tradução', () => {
+    expect(motivoDoNavegador('language-not-supported')).toBe('language-not-supported');
+  });
+});
+
+describe('juntarPassos', () => {
+  it('acrescenta o que falta sem repetir', () => {
+    expect(juntarPassos(['A', 'B'], ['B', 'C'])).toEqual(['A', 'B', 'C']);
+  });
+
+  it('ignora marcação, caixa e espaço sobrando na comparação', () => {
+    expect(juntarPassos(['Grave 5 segundos no **Gravador de Voz**.'], ['grave 5 segundos no gravador de voz. ']))
+      .toEqual(['Grave 5 segundos no **Gravador de Voz**.']);
+    expect(juntarPassos(['Use `adb`'], ['use adb', 'Use  adb'])).toEqual(['Use `adb`']);
+  });
+
+  it('passo vazio não entra e a lista original não muda', () => {
+    const base = ['A'];
+    expect(juntarPassos(base, ['', '   ', 'B'])).toEqual(['A', 'B']);
+    expect(base).toEqual(['A']);
+  });
+
+  it('o que entra já vem sem marcação', () => {
+    expect(juntarPassos([], ['Tire o **fone** do conector.'])).toEqual(['Tire o fone do conector.']);
+  });
+});
+
+describe('relatorioDaFalha — o que o dono lê', () => {
+  it('nenhum relatório mostra asterisco ou crase na tela', () => {
+    const entradas: EntradaDaFalha[] = [
+      base,
+      { ...base, codigo: 'no-speech', medicao: mediu(0) },
+      { ...base, codigo: 'no-speech', medicao: mediu(0.05) },
+      { ...base, codigo: 'audio-capture' },
+      { ...base, codigo: 'network' },
+      { ...base, codigo: 'not-allowed' },
+      { ...base, codigo: 'sem-resposta', medicao: mediu(0.3) },
+      { ...base, medicao: semMedicao('NotReadableError') },
+      { ...base, suportado: false },
+      { ...base, codigo: 'language-not-supported' },
+    ];
+    for (const entrada of entradas) {
+      const relatorio = relatorioDaFalha(entrada);
+      const tudo = [relatorio.titulo, relatorio.texto, ...relatorio.passos].join(' ');
+      expect(tudo).not.toMatch(/[*`]/);
+    }
+  });
+
+  it('microfone mudo: a dúvida é se o dono estava falando — então dá para medir de novo', () => {
+    const relatorio = relatorioDaFalha({ ...base, codigo: 'no-speech', medicao: mediu(0.01) });
+
+    expect(relatorio.causa).toBe('mudo');
+    expect(relatorio.texto).toContain('Se você estava falando');
+    expect(relatorio.passos.some((passo) => passo.includes('Testar de novo'))).toBe(true);
   });
 });

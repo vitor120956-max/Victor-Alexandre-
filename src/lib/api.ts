@@ -319,6 +319,8 @@ export interface LeituraDoAparelho {
   lido: boolean;
   resumo: string;
   passos: string[];
+  /** As linhas do `dumpsys audio` que a leitura usou — a prova do diagnóstico. */
+  linhas: string[];
 }
 
 /**
@@ -338,7 +340,10 @@ export async function registrarFalhaDeVoz(falha: FalhaDeVoz): Promise<LeituraDoA
     const passos = Array.isArray(resposta.passos)
       ? resposta.passos.filter((passo): passo is string => typeof passo === 'string' && passo.trim().length > 0)
       : [];
-    return { lido: true, resumo: resposta.resumo, passos };
+    const linhas = Array.isArray(resposta.linhas)
+      ? resposta.linhas.filter((linha): linha is string => typeof linha === 'string' && linha.trim().length > 0)
+      : [];
+    return { lido: true, resumo: resposta.resumo, passos, linhas };
   } catch {
     return null;
   }

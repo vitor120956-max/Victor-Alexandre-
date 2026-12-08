@@ -3,6 +3,7 @@ import { ArrowUpRight, AudioLines, CheckSquare2, Clock3, Mic, Sparkles } from 'l
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { useSpeechInput } from '../hooks/useSpeechInput';
+import { motivoDoNavegador } from '../lib/vozDiagnostico';
 import { skills } from '../data/skills';
 import { classNames } from '../lib/utils';
 
@@ -65,7 +66,23 @@ export function CommandCenter() {
           <ul>
             {voice.relatorio.passos.map((passo, indice) => <li key={indice}>{passo}</li>)}
           </ul>
-          {voice.relatorio.aparelho && <p className="voice-report-device"><b>No aparelho:</b> {voice.relatorio.aparelho}</p>}
+          {voice.relatorio.aparelho && (
+            <div className="voice-report-device">
+              <p><b>No aparelho:</b> {voice.relatorio.aparelho.resumo}</p>
+              {voice.relatorio.aparelho.linhas.length > 0 && (
+                <>
+                  <p className="voice-report-lines-title">O que o aparelho respondeu:</p>
+                  <ul className="voice-report-lines">
+                    {voice.relatorio.aparelho.linhas.map((linha, indice) => <li key={indice}>{linha}</li>)}
+                  </ul>
+                </>
+              )}
+            </div>
+          )}
+          <div className="voice-report-foot">
+            <span>O navegador encerrou com: {motivoDoNavegador(voice.relatorio.codigo)}.</span>
+            <button type="button" onClick={voice.medirDeNovo}>Testar de novo</button>
+          </div>
         </div>
       )}
       <div className="voice-wave" aria-hidden="true">

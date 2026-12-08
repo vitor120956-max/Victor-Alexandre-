@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { registrarFalhaDeVoz } from '../lib/api';
 import { medirMicrofone, type AnalisadorDeAudio, type MedicaoDoMicrofone } from '../lib/medirMicrofone';
 import { liberarMicrofone, novoNomeDeMicrofone, pedirMicrofone } from '../lib/microfone';
-import { mereceLeituraDoAparelho, relatorioDaFalha, type RelatorioDaFalha } from '../lib/vozDiagnostico';
+import { juntarPassos, limparMarcacao, mereceLeituraDoAparelho, relatorioDaFalha, type RelatorioDaFalha } from '../lib/vozDiagnostico';
 
 interface RecognitionResultLike {
   isFinal: boolean;
@@ -46,6 +46,8 @@ const REINICIO_MS = 450;
 const SEM_EVENTO_MS = 15_000;
 const PAUSA_ANTES_DE_MEDIR_MS = 600;
 const DURACAO_DA_MEDICAO_MS = 2500;
+// O dono pede para medir de novo: ele precisa de tempo para começar a falar.
+const DURACAO_DA_MEDICAO_MANUAL_MS = 3500;
 
 const dormir = (ms: number) => new Promise<void>((resolve) => {
   setTimeout(resolve, ms);
@@ -103,6 +105,8 @@ export function useSpeechInput() {
   const timersRef = useRef<{ reinicio?: number; vigilancia?: number }>({});
   const nomeRef = useRef(novoNomeDeMicrofone('voz'));
   const montadoRef = useRef(true);
+  const relatorioRef = useRef<RelatorioDaFalha | null>(null);
+  const medindoRef = useRef(false);
   const supported = typeof window !== 'undefined' && Boolean(recognitionConstructor());
   const seguro = typeof window !== 'undefined' ? window.isSecureContext !== false : true;
 
@@ -150,24 +154,26 @@ export function useSpeechInput() {
       // Já solto.
     }
     analisadorRef.current = null;
+    medindoRef.current = false;
     marcarOuvindo(false);
     setMedindo(false);
     setNivelAoVivo(0);
   }, [abortar, limparTimers, marcarOuvindo]);
 
-  const encerrarComFalha = useCallback(async (codigo: string) => {
-    if (encerradoRef.current) return;
-    encerradoRef.current = true;
-    reagendarRef.current = false;
-    abortar();
-    limparTimers();
-    marcarOuvindo(false);
-    setTranscript('');
+  // Mede o microfone, classifica a falha e pergunta ao servidor o que ele leu
+  // do aparelho. É o que `encerrarComFalha` e o "Testar de novo" usam — a
+  // segunda medição é a que vale, porque na primeira o dono pode não ter
+  // falado a tempo.
+  const medirEClassificar = useCallback(async (codigo: string, duracaoMs = DURACAO_DA_MEDICAO_MS) => {
+    if (medindoRef.current) return;
+    medindoRef.current = true;
+    setMedindo(true);
+    setNivelAoVivo(0);
+    perdidoRef.current = false;
+    pedirMicrofone(nomeRef.current, perder);
 
     let medicao: MedicaoDoMicrofone | null = null;
     if (supported && seguro) {
-      setMedindo(true);
-      setNivelAoVivo(0);
       // O serviço de voz do Android precisa de um instante para soltar o microfone.
       await dormir(PAUSA_ANTES_DE_MEDIR_MS);
       if (!montadoRef.current || perdidoRef.current) {
@@ -175,7 +181,7 @@ export function useSpeechInput() {
         return;
       }
       medicao = await medirMicrofone({
-        duracaoMs: DURACAO_DA_MEDICAO_MS,
+        duracaoMs,
         aoAbrir: (analisador) => {
           analisadorRef.current = analisador;
         },
@@ -189,9 +195,11 @@ export function useSpeechInput() {
     soltar();
     if (!montadoRef.current || perdidoRef.current) return;
 
+    medindoRef.current = false;
     setMedindo(false);
     setNivelAoVivo(0);
     const novo = relatorioDaFalha({ codigo, seguro, suportado: supported, medicao });
+    relatorioRef.current = novo;
     setRelatorio(novo);
     setError(novo.texto);
 
@@ -204,10 +212,37 @@ export function useSpeechInput() {
       medido: novo.medido,
     });
     if (!montadoRef.current || perdidoRef.current || !leitura) return;
-    setRelatorio((atual) => (atual
-      ? { ...atual, aparelho: leitura.resumo, passos: [...atual.passos, ...leitura.passos] }
-      : atual));
-  }, [abortar, limparTimers, marcarOuvindo, seguro, soltar, supported]);
+    const comAparelho: RelatorioDaFalha = {
+      ...novo,
+      passos: juntarPassos(novo.passos, leitura.passos),
+      aparelho: {
+        resumo: limparMarcacao(leitura.resumo),
+        passos: leitura.passos.map(limparMarcacao),
+        linhas: leitura.linhas,
+      },
+    };
+    relatorioRef.current = comAparelho;
+    setRelatorio(comAparelho);
+  }, [perder, seguro, soltar, supported]);
+
+  const encerrarComFalha = useCallback(async (codigo: string) => {
+    if (encerradoRef.current) return;
+    encerradoRef.current = true;
+    reagendarRef.current = false;
+    abortar();
+    limparTimers();
+    marcarOuvindo(false);
+    setTranscript('');
+    await medirEClassificar(codigo);
+  }, [abortar, limparTimers, marcarOuvindo, medirEClassificar]);
+
+  // 0.103.2 — o dono leu "ficou em silêncio" e não sabe se estava falando:
+  // mede de novo, com tempo para começar.
+  const medirDeNovo = useCallback(() => {
+    const atual = relatorioRef.current;
+    if (!atual || medindoRef.current) return;
+    void medirEClassificar(atual.codigo, DURACAO_DA_MEDICAO_MANUAL_MS);
+  }, [medirEClassificar]);
 
   const iniciarTentativa = useCallback((onFinal?: (text: string) => void) => {
     const Constructor = recognitionConstructor();
@@ -223,6 +258,7 @@ export function useSpeechInput() {
     onFinalRef.current = onFinal;
     setTranscript('');
     setError('');
+    relatorioRef.current = null;
     setRelatorio(null);
     pedirMicrofone(nomeRef.current, perder);
 
@@ -346,16 +382,17 @@ export function useSpeechInput() {
     }
     // Durante o teste do microfone não dá para abrir o reconhecedor: no Android
     // os dois disputam o mesmo microfone.
-    if (medindo) return;
+    if (medindoRef.current) return;
     perdidoRef.current = false;
     tentativasRef.current = 1;
     iniciarTentativa(onFinal);
-  }, [iniciarTentativa, medindo, stop]);
+  }, [iniciarTentativa, stop]);
 
   useEffect(() => {
     montadoRef.current = true;
     return () => {
       montadoRef.current = false;
+      medindoRef.current = false;
       encerradoRef.current = true;
       abortar();
       soltar();
@@ -368,5 +405,5 @@ export function useSpeechInput() {
     };
   }, [abortar, soltar]);
 
-  return { supported, listening, transcript, error, relatorio, medindo, nivelAoVivo, toggle, stop };
+  return { supported, listening, transcript, error, relatorio, medindo, nivelAoVivo, toggle, stop, medirDeNovo };
 }

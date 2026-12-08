@@ -5841,8 +5841,9 @@ A leitura de 0.99.16 procurava `mode:` e a primeira linha `Devices:`. O Android
 `mAudioModeOwner: AudioModeInfo: mMode=MODE_NORMAL` e `Devices:` é o aparelho
 de **um** fluxo de volume. O resultado era `modo: ""` → "o áudio está normal"
 sem ter lido nada. Agora `_modo_do_audio` e `_dispositivos_do_audio` leem os
-formatos que existem (`mMode=`, `mode:`, `Current:`, `Devices:`,
-`Connected devices:`, `mBluetoothName=`, `mScoAudioState:`), ficam de fora da
+formatos que existem (`mMode=`, `mode:`, `Devices:`,
+`Connected devices:`, `mBluetoothName=`, `mScoAudioState:`; o `Current:`,
+que a 0.103.1 chegou a ler, saiu na 0.103.2 — ver adiante), ficam de fora da
 lista de dispositivos *disponíveis* do `AudioPolicyManager` (o que o aparelho
 suporta não é o que está plugado) e `_interpretar_audio` só diz "normal"
 quando leu o modo — quando não leu, diz que não conseguiu.
@@ -5855,3 +5856,60 @@ escala, duas falhas em sequência virando um `adb shell` só, e a leitura dos
 formatos real e antigo — com o `Ringer mode: NORMAL` que não pode virar modo de
 áudio e a lista de disponíveis que não pode virar fone fantasma. Web: **371**
 (+51: `vozDiagnostico` 28, `medirMicrofone` 15, `microfone` 8).
+
+## 0.103.2 — a leitura do áudio que olhava a tabela de volumes
+
+O dono mandou o print do relatório da 0.103.1 no celular (`v0.103.1`, 07:51):
+*"O microfone não entregou som"*, *"pico 1%"* e, em "No aparelho", a lista
+`earpiece, speaker, bt_sco, bt_sco_hs, bt_a2dp, ble_headset, speaker(2),
+bt_a2dp_hp, bt_a2dp_spk, remote_submix, headset, headphone, usb_headset,
+ble_broadcast`.
+
+### `Current:` não é o que está plugado
+
+No Android 12+ cada fluxo de volume imprime `Current:` com **todos** os
+aparelhos para os quais ele guarda volume — plugados ou não. A 0.103.1 lia
+essa linha em `_dispositivos_do_audio` como estado de conexão, e por isso
+dizia "o aparelho acha que há um fone/áudio externo ativo" para um celular sem
+fone. O texto cru do print foi o que denunciou: a lista é a tabela de volumes.
+
+Agora só contam `Devices:` (o aparelho do fluxo), `Connected devices:`,
+`mBluetoothName=`, `mBluetoothHeadsetDevice:`, `mScoAudioState:` (≠ INACTIVE)
+e `DeviceInfo:` — a mesma lista que a seção anterior já usava, sem `Current:`.
+
+### A prova vai junto com a conclusão
+
+`linhas_de_audio(texto, limite=4)` devolve as linhas do `dumpsys` que a leitura
+usou (`Devices:`, `mMode=`, `mode:`, `mBluetoothName=`,
+`mBluetoothHeadsetDevice:`, `mScoAudioState:`, `DeviceInfo:`; no máximo 4,
+cortadas em 110 caracteres, sem repetir). `audio_do_celular`,
+`_interpretar_audio` e `diagnostico_de_audio_do_celular` carregam `linhas`, e
+`POST /api/voz/falha` as repassa — inclusive respondendo `linhas: []` quando
+não leu. O relatório da tela mostra as linhas em "O que o aparelho respondeu".
+
+### O relatório que o dono lê
+
+- `limparMarcacao` tira `**`, `*` e crase: o cartão é texto puro, e a marcação
+  do chat aparecia crua.
+- `motivoDoNavegador` traduz o código do reconhecedor ("não ouviu fala", "a
+  sessão terminou sem aviso", "o sistema não entregou áudio", "sem rede",
+  "permissão negada"); código desconhecido aparece como veio.
+- `juntarPassos` acrescenta os passos do servidor sem repetir os da tela
+  (ignorando marcação, caixa e espaço sobrando).
+- **Testar de novo** (`medirDeNovo` no hook): a medição de 2,5 s roda depois da
+  falha, sem garantia de que o dono estava falando — "pico 1%" pode ser "não
+  falei" ou "microfone mudo". A segunda medição dura 3,5 s e é a que separa os
+  dois. `medirEClassificar` passou a ser o caminho único das duas.
+
+### Testes
+
+`test_voz_falha.py` (**25**, +8): o `dumpsys` do print do dono não vira fone;
+o fone de verdade no inventário continua sendo lido com a tabela de volumes na
+frente; `Devices: headset` ainda manda; as linhas da prova (sem `Current:`,
+com limite e sem repetição); a rota devolve `linhas` e não inventa quando não
+leu. Web: **382** (+11 em `vozDiagnostico`: marcação, motivo do navegador,
+passos sem repetição, o relatório sem asterisco e o "Testar de novo" no caso
+mudo). Skills: **380**.
+
+**Não testado:** nada rodou no Galaxy A34 do dono. A causa do microfone mudo
+continua sem prova no aparelho.

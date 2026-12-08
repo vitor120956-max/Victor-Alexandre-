@@ -15,7 +15,12 @@ O que estes testes seguram:
 4. rede) não chama o `adb` à toa;
 4. página de fora não dispara a rota (CSRF);
 5. a leitura nunca escreve no aparelho: o único comando é `dumpsys audio`;
-6. duas falhas em sequência não viram dois `adb shell`.
+6. duas falhas em sequência não viram dois `adb shell`;
+7. (0.103.2) a linha `Current:` de cada fluxo — a tabela de volumes do Android
+   12+ — **não** é estado de conexão: o print do dono mostrou a 0.103.1 dizendo
+   "há um fone ativo" para um celular sem fone;
+8. (0.103.2) a resposta traz as linhas da prova (`linhas`), para o dono ver com
+   os próprios olhos o que a leitura usou.
 """
 from __future__ import annotations
 
@@ -311,3 +316,144 @@ def test_sem_aparelho_autorizado_o_diagnostico_diz_que_nao_leu():
 
     assert leitura["ok"] is False
     assert "Não consegui ler" in leitura["resumo"]
+
+
+# ---------------------------------------------------------------------------
+# 0.103.2 — `Current:` é a tabela de volumes, não o que está plugado.
+# ---------------------------------------------------------------------------
+
+# O `dumpsys audio` do Galaxy A34 do dono, como o print do relatório da 0.103.1
+# mostrou: a linha `Current:` de cada fluxo traz **todos** os aparelhos para os
+# quais o fluxo guarda volume (earpiece, speaker, bt_sco, bt_sco_hs, bt_a2dp,
+# ble_headset, speaker(2), bt_a2dp_hp, bt_a2dp_spk, remote_submix, headset,
+# headphone, usb_headset, ble_broadcast) — plugados ou não. Nenhum fone.
+DUMPSYS_DO_DONO = """Audio Manager State:
+  mUseFixedVolume=false
+Stream volumes (device: index)
+- STREAM_VOICE_CALL (aliased to: STREAM_MUSIC):
+Muted: false
+Min: 0
+Max: 100
+streamVolume:3
+Current: 1 (earpiece): 5, 2 (speaker): 3, 7 (bt_sco): 5, 16 (bt_sco_hs): 5, 80 (bt_a2dp): 5, 87 (ble_headset): 5, 107 (speaker(2)): 3, 108 (bt_a2dp_hp): 5, 109 (bt_a2dp_spk): 5, 10000000 (remote_submix): 5, 4 (headset): 5, 8 (headphone): 5, 67108864 (usb_headset): 5, 1073741824 (ble_broadcast): 5, 40000000 (default): 3
+Devices: speaker(2)
+Volume Group: voice_call
+- STREAM_MUSIC:
+Current: 2 (speaker): 7, 4 (headset): 7, 8 (headphone): 7, 80 (bt_a2dp): 7, 40000000 (default): 5
+Devices: speaker(2)
+Volume Group: music
+Other state:
+mAudioModeOwner: AudioModeInfo: mMode=MODE_NORMAL, mPid=0, mUid=0
+mBluetoothName=null
+mBluetoothHeadsetDevice: null
+mScoAudioState: SCO_STATE_INACTIVE
+mDeviceInventory:
+Connected devices:
+"""
+
+# A mesma tabela de volumes, agora com um fone **de verdade** no inventário.
+DUMPSYS_COM_FONE_E_TABELA = DUMPSYS_DO_DONO.replace(
+    "Connected devices:\n",
+    "Connected devices:\n[DeviceInfo: type:0x8 (wired_headset) name:Headset addr: codec: 0]\n",
+)
+
+
+def test_a_tabela_de_volumes_nao_vira_fone():
+    """O caso do print do dono: `Current:` cheio de fone, celular sem fone."""
+    def rodar(_argumentos: list[str]) -> tuple[int, str, str]:
+        return (0, DUMPSYS_DO_DONO, "")
+
+    leitura = celular.diagnostico_de_audio_do_celular("SERIAL", rodar=rodar)
+
+    assert leitura["ok"] is True
+    assert leitura["fone_conectado"] is False
+    assert leitura["modo_de_chamada"] is False
+    assert leitura["modo_lido"] is True
+    # A 0.103.1 dizia "o aparelho acha que há um fone/áudio externo ativo".
+    assert "fone/áudio externo" not in leitura["resumo"].lower()
+    assert "não há fone fantasma" in leitura["resumo"].lower()
+
+
+def test_a_tabela_de_volumes_nao_esconde_o_fone_de_verdade():
+    def rodar(_argumentos: list[str]) -> tuple[int, str, str]:
+        return (0, DUMPSYS_COM_FONE_E_TABELA, "")
+
+    leitura = celular.diagnostico_de_audio_do_celular("SERIAL", rodar=rodar)
+
+    assert leitura["fone_conectado"] is True
+    assert "fone" in leitura["resumo"].lower()
+
+
+def test_o_aparelho_do_fluxo_continua_valendo():
+    """`Devices: headset` é o aparelho do fluxo — e ele manda."""
+    def rodar(_argumentos: list[str]) -> tuple[int, str, str]:
+        return (0, DUMPSYS_DO_DONO.replace("Devices: speaker(2)", "Devices: headset(4)"), "")
+
+    leitura = celular.diagnostico_de_audio_do_celular("SERIAL", rodar=rodar)
+
+    assert leitura["fone_conectado"] is True
+
+
+def test_linhas_de_audio_traz_a_prova_sem_a_tabela_de_volumes():
+    linhas = celular.linhas_de_audio(DUMPSYS_DO_DONO)
+
+    assert 1 <= len(linhas) <= 4
+    assert all(not linha.startswith("Current:") for linha in linhas)
+    assert any(linha.startswith("Devices:") for linha in linhas)
+    assert any("mMode=" in linha for linha in linhas)
+    assert all(len(linha) <= 110 for linha in linhas)
+
+
+def test_linhas_de_audio_respeita_o_limite_e_nao_repete():
+    linhas = celular.linhas_de_audio(DUMPSYS_DO_DONO, limite=2)
+
+    assert len(linhas) == 2
+    assert len(set(linhas)) == len(linhas)
+    assert celular.linhas_de_audio("") == []
+
+
+def test_o_diagnostico_devolve_as_linhas_da_leitura():
+    def rodar(_argumentos: list[str]) -> tuple[int, str, str]:
+        return (0, DUMPSYS_DO_DONO, "")
+
+    leitura = celular.diagnostico_de_audio_do_celular("SERIAL", rodar=rodar)
+
+    assert leitura["linhas"] == celular.linhas_de_audio(DUMPSYS_DO_DONO)
+    assert leitura["linhas"]
+    assert all(not linha.startswith("Current:") for linha in leitura["linhas"])
+
+
+def test_a_rota_devolve_as_linhas_da_prova(cliente: TestClient, monkeypatch):
+    monkeypatch.setattr(
+        celular,
+        "diagnostico_de_audio_do_celular",
+        _duble({
+            "ok": True,
+            "resumo": "Do lado do sistema, o áudio está normal.",
+            "passos": ["Grave 5 segundos no Gravador de Voz."],
+            "linhas": ["Devices: speaker(2)", "mMode=MODE_NORMAL", "a", "b", "c"],
+            "modo_de_chamada": False,
+            "fone_conectado": False,
+        }),
+    )
+
+    corpo = cliente.post(
+        "/api/voz/falha",
+        json={"codigo": "no-speech", "causa": "mudo", "nivel": 0.0, "pico": 0.01, "medido": True},
+    ).json()
+
+    assert corpo["lido"] is True
+    assert corpo["linhas"] == ["Devices: speaker(2)", "mMode=MODE_NORMAL", "a", "b"]
+
+
+def test_sem_leitura_a_rota_nao_inventa_linhas(cliente: TestClient, monkeypatch):
+    monkeypatch.setattr(
+        celular,
+        "diagnostico_de_audio_do_celular",
+        _duble({"ok": False, "resumo": "Não consegui ler o áudio do aparelho.", "motivo": "sem adb"}),
+    )
+
+    corpo = cliente.post("/api/voz/falha", json={"codigo": "fim", "causa": "nao-ouvi"}).json()
+
+    assert corpo["lido"] is False
+    assert corpo["linhas"] == []
