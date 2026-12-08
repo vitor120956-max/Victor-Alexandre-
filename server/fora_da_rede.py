@@ -60,6 +60,36 @@ LIMITES = (
     "ficar lento, o espelho tem um perfil leve.",
 )
 
+# 0.103.1 — o dono perguntou "para que serve, como aceitar e como ter permissão
+# permanente", e depois viu "plano gratuito limitado a 1 hora" em algum lugar.
+# A resposta do JARVIS passou a trazer o passo a passo e o que o plano gratuito
+# realmente limita — para ele não precisar sair do JARVIS para saber.
+#
+# O que está aqui vem da página de preços e da documentação do Tailscale
+# (consultadas em 12/2026), não de teste: o túnel não foi instalado neste PC.
+PLANO_GRATUITO = (
+    "O plano pessoal do Tailscale é gratuito e **sem limite de tempo**: na página de "
+    "preços a própria Tailscale escreve “Free forever”.",
+    "**Não existe limite de 1 hora.** Os “1.000 minutos por mês” do plano gratuito são "
+    "só para recursos efêmeros (robôs de CI/CD e pods do Kubernetes, coisas de vida "
+    "curta). PC e celular são aparelhos de usuário: ilimitados e gratuitos.",
+    "Entre com **Gmail** (ou outra conta pessoal). E-mail de domínio próprio é tratado "
+    "como uso comercial e começa um teste de 14 dias.",
+)
+
+PERMANENTE = (
+    "No PC: botão direito no ícone do Tailscale → "
+    "Preferences → **Run unattended** → Yes. E em login.tailscale.com → Machines → os "
+    "três pontinhos do PC → **Disable key expiry** (a chave expira em 180 dias e "
+    "pediria login de novo).",
+    "No celular (o Samsung fecha apps em segundo plano): Ajustes → Aplicativos → "
+    "Tailscale → Bateria → **Sem restrições**; Ajustes → "
+    "Bateria → Limites de uso em segundo plano → **Apps que nunca entram em suspensão** "
+    "→ + → Tailscale; Ajustes → Conexões → Mais configurações de conexão → VPN → "
+    "engrenagem do Tailscale → ligue **VPN sempre ativa**. Não ligue “Bloquear conexões "
+    "sem VPN”: se o Tailscale cair, o celular fica sem internet.",
+)
+
 
 def _eh_ip_de_tunel(host: str) -> bool:
     try:
@@ -175,18 +205,24 @@ def montar_passos(tunel: dict[str, Any], *, ligado_por_tunel: bool) -> list[str]
     passos: list[str] = []
     if not tunel.get("instalado"):
         passos.append(
-            "No PC: instale o Tailscale (tailscale.com) e entre na sua conta. É ele que "
-            "cria o túnel; o JARVIS não instala porque precisa da sua conta e de "
-            "permissão de administrador."
+            "No PC: baixe o instalador em tailscale.com/download/windows e abra. O Windows "
+            "pergunta se pode fazer alterações: clique em **Sim** — é a permissão de "
+            "administrador, e ele só pede nessa hora. Depois, botão direito no ícone do "
+            "Tailscale perto do relógio → **Log in** → entre com sua conta Google (ou outra "
+            "conta pessoal). O JARVIS não instala: quem clica Sim e quem entra na conta é você."
         )
     elif not tunel.get("conectado"):
         passos.append("No PC: abra o Tailscale e clique em Conectar — o túnel está instalado, mas desligado.")
 
     celulares = [a for a in tunel.get("aparelhos") or [] if a.get("celular")]
-    if tunel.get("conectado") and not celulares:
+    # 0.103.1 — o passo do celular aparece mesmo com o PC ainda sem túnel: o dono
+    # pode instalar nos dois em qualquer ordem, e a ordem não é o que importa.
+    if not celulares:
         passos.append(
-            "No celular: instale o Tailscale (Play Store), entre na **mesma conta** do "
-            "PC e deixe o app conectado."
+            "No celular: Play Store → procure **Tailscale** → instale e abra → Get Started. "
+            "O Android pergunta se o Tailscale pode configurar uma VPN: toque em "
+            "**OK/Permitir** (ele só pergunta uma vez). Toque em **Sign in with Google** — "
+            "a **mesma conta** do PC."
         )
     for celular in celulares:
         if not celular.get("online"):
@@ -207,6 +243,23 @@ def montar_passos(tunel: dict[str, Any], *, ligado_por_tunel: bool) -> list[str]
             "aparecer como `device`."
         )
     return passos
+
+
+def _mensagem(cabecalho: str, passos: list[str], *, conectado: bool) -> str:
+    """O texto que vai para o chat.
+
+    O `formatar_resultado` do agente mostra o texto longo de `mensagem` e
+    ignora lista e dicionário: sem esta chave, o dono perguntava "celular fora
+    da rede" e recebia só `ok: não` — os passos nunca chegavam na tela.
+    """
+    partes = [cabecalho]
+    if passos:
+        partes.append("O que falta:\n" + "\n".join(f"{indice}. {passo}" for indice, passo in enumerate(passos, 1)))
+    if not conectado:
+        partes.append("Para o túnel ficar sempre ligado:\n" + "\n".join(f"• {item}" for item in PERMANENTE))
+        partes.append("Sobre o plano gratuito:\n" + "\n".join(f"• {item}" for item in PLANO_GRATUITO))
+    partes.append("O que não foi testado:\n" + "\n".join(f"• {item}" for item in LIMITES))
+    return "\n\n".join(partes)
 
 
 def _resumo(tunel: dict[str, Any], *, ligado_por_tunel: bool, seriais: list[str]) -> str:
@@ -242,13 +295,18 @@ def diagnosticar(
     """Retrato do túnel + o que falta, sem tocar em nada."""
     tunel = estado_do_tunel(rodar=rodar, caminho=caminho)
     por_tunel = seriais_por_tunel(seriais)
+    resumo = _resumo(tunel, ligado_por_tunel=bool(por_tunel), seriais=por_tunel)
+    passos = montar_passos(tunel, ligado_por_tunel=bool(por_tunel))
     return {
         "ok": bool(tunel.get("conectado")),
-        "resumo": _resumo(tunel, ligado_por_tunel=bool(por_tunel), seriais=por_tunel),
+        "resumo": resumo,
+        "mensagem": _mensagem(resumo, passos, conectado=bool(por_tunel)),
         "tunel": tunel,
         "ligado_por_tunel": bool(por_tunel),
         "seriais_por_tunel": por_tunel,
-        "passos": montar_passos(tunel, ligado_por_tunel=bool(por_tunel)),
+        "passos": passos,
+        "permanente": list(PERMANENTE),
+        "sobre_o_plano": list(PLANO_GRATUITO),
         "limites": list(LIMITES),
     }
 
@@ -283,34 +341,55 @@ def conectar(
 ) -> dict[str, Any]:
     """`adb connect <IP do túnel>:<porta>` — só responde `ok` com o aparelho `device`."""
     tunel = estado_do_tunel(rodar=rodar, caminho=caminho)
-    base = {"tunel": tunel, "limites": list(LIMITES)}
+    base = {
+        "tunel": tunel,
+        "permanente": list(PERMANENTE),
+        "sobre_o_plano": list(PLANO_GRATUITO),
+        "limites": list(LIMITES),
+    }
     if not tunel.get("instalado") or not tunel.get("conectado"):
+        motivo = tunel.get("motivo") or "O túnel não está conectado neste PC."
+        passos = montar_passos(tunel, ligado_por_tunel=False)
         return {
             **base,
             "ok": False,
-            "motivo": tunel.get("motivo") or "O túnel não está conectado neste PC.",
-            "passos": montar_passos(tunel, ligado_por_tunel=False),
+            "motivo": motivo,
+            "passos": passos,
+            "mensagem": _mensagem(motivo, passos, conectado=False),
         }
     try:
         numero = int(porta)
     except (TypeError, ValueError):
         numero = 0
     if not 1 <= numero <= 65535:
+        motivo = "Me falta a porta da Depuração sem fio do celular (um número de 1 a 65535)."
+        passos = montar_passos(tunel, ligado_por_tunel=False)
         return {
             **base,
             "ok": False,
-            "motivo": "Me falta a porta da Depuração sem fio do celular (um número de 1 a 65535).",
-            "passos": montar_passos(tunel, ligado_por_tunel=False),
+            "motivo": motivo,
+            "passos": passos,
+            "mensagem": _mensagem(motivo, passos, conectado=False),
         }
     alvo, problema = _escolher_aparelho(tunel, nome=nome, ip=ip)
     if alvo is None:
-        return {**base, "ok": False, "motivo": problema, "passos": montar_passos(tunel, ligado_por_tunel=False)}
-    if not alvo.get("online"):
+        passos = montar_passos(tunel, ligado_por_tunel=False)
         return {
             **base,
             "ok": False,
-            "motivo": f"O aparelho “{alvo.get('nome') or '?'}” está na rede do túnel, mas o Tailscale dele está desconectado.",
-            "passos": montar_passos(tunel, ligado_por_tunel=False),
+            "motivo": problema,
+            "passos": passos,
+            "mensagem": _mensagem(problema, passos, conectado=False),
+        }
+    if not alvo.get("online"):
+        motivo = f"O aparelho “{alvo.get('nome') or '?'}” está na rede do túnel, mas o Tailscale dele está desconectado."
+        passos = montar_passos(tunel, ligado_por_tunel=False)
+        return {
+            **base,
+            "ok": False,
+            "motivo": motivo,
+            "passos": passos,
+            "mensagem": _mensagem(motivo, passos, conectado=False),
         }
     endereco = f"{alvo['ip']}:{numero}"
     resultado = sem_fio.conectar(endereco=endereco, rodar=rodar)
@@ -326,14 +405,18 @@ def conectar(
                 "funcionam por aí, sem o celular estar no mesmo Wi-Fi."
             ),
         }
+    motivo = str(resultado.get("motivo") or "O adb não confirmou a conexão.")
+    dica = (
+        "Confirme na tela do celular se apareceu um pedido para autorizar este PC e "
+        "se a Depuração sem fio continua ligada. A porta muda quando ela é "
+        "desligada ou o celular reinicia."
+    )
     return {
         **base,
         "ok": False,
         "endereco": endereco,
-        "motivo": str(resultado.get("motivo") or "O adb não confirmou a conexão."),
-        "dica": (
-            "Confirme na tela do celular se apareceu um pedido para autorizar este PC e "
-            "se a Depuração sem fio continua ligada. A porta muda quando ela é "
-            "desligada ou o celular reinicia."
-        ),
+        "motivo": motivo,
+        "dica": dica,
+        "mensagem": _mensagem(f"{motivo}\n\n{dica}", [], conectado=False),
     }
+    return {}

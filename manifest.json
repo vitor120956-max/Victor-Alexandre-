@@ -1,6 +1,6 @@
 {
- "versao": "0.103.0",
- "gerado": "2026-12-08T00:15:53+00:00",
+ "versao": "0.103.1",
+ "gerado": "2026-12-08T01:39:45+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -25,6 +25,10 @@
   "NOVO-0.103.0.md": {
    "sha256": "ddfc111b6bd3978d39471fb0b7929f47f102452d7d50477a14ab1777ca61c12b",
    "bytes": 4688
+  },
+  "NOVO-0.103.1.md": {
+   "sha256": "ccaae5db0d30866f0908081f65e534b7165ca627ddc095be659ee34a6e631ef7",
+   "bytes": 7922
   },
   "NOVO-0.49.0.md": {
    "sha256": "fe82f7d8d25033c8b4e063023807d3b0c0c1e048b13d66687be4fd783708638d",
@@ -891,7 +895,7 @@
    "bytes": 17504
   },
   "conferir-versao.bat": {
-   "sha256": "eeaebff17eb545371d1d60ed86e71b88ef968fa6bacbcb5b7eeea76ff3d685ef",
+   "sha256": "a1155712f566e44e33335b8c9091360d52c2188d3139e05d5c73cace25937780",
    "bytes": 762
   },
   "configurar-celular.py": {
@@ -951,8 +955,8 @@
    "bytes": 45900
   },
   "docs/ARVORE.md": {
-   "sha256": "f56c3190069dd478a1986599e50b8ea26d154763c2f6893926398d66726930da",
-   "bytes": 288039
+   "sha256": "f6f39c10a09c9ae15bf58eddfc5e33a32c407078704f25335ad5ab2845eb01b4",
+   "bytes": 294181
   },
   "docs/ATUALIZACAO.md": {
    "sha256": "cd1d97f9fe86f8fcbfbba3c05d8dcf063b918e33363d98e993426b34a797569f",
@@ -1175,8 +1179,8 @@
    "bytes": 13847
   },
   "docs/TESTES.md": {
-   "sha256": "6b9c639cd6a5a13b8c5ccfc21a9a00947e4fb76bbf7f752295b1f3dd536ec2b7",
-   "bytes": 116064
+   "sha256": "58066e1068277292e1e46c8c18f3de965b6312e1f36f105ad31c1d24830b0d7d",
+   "bytes": 118841
   },
   "docs/licenses/addyosmani-agent-skills.txt": {
    "sha256": "6f202f8bd568cd730dbb2b0d1f8e243bc74c2fa1f64dbce9b2c7ea08bd5c9fd7",
@@ -1319,11 +1323,11 @@
    "bytes": 13450
   },
   "package-lock.json": {
-   "sha256": "11ebce05082ca3cfa3e5df8b96167a1c595c4bd0223f08574abb86eb7c53dcd3",
+   "sha256": "1e1cf88f27d02f1f572dedcb3f504dd40fec40fcf2c337cda2c477abf2c88a84",
    "bytes": 82169
   },
   "package.json": {
-   "sha256": "e77ffe2233c156cc27361b0a6cfdde31b2ce80249555cbcd1553539ee63f50cd",
+   "sha256": "307aad7aa00041242f15adbd4a7942ed9df68e40814210416379f7cb5cf0af00",
    "bytes": 1392
   },
   "parar-jarvis.bat": {
@@ -1411,8 +1415,8 @@
    "bytes": 6930
   },
   "server/agente_local.py": {
-   "sha256": "565a3212682dc1c33bedc902ce7426db5f2432e5a7c9fa266b0c40d36d39ab59",
-   "bytes": 224584
+   "sha256": "576b66d81662d3c5bbdd972061a35b34337717e7e6682830d74e63c7d8e176b0",
+   "bytes": 226921
   },
   "server/ai.py": {
    "sha256": "f7ec91db0ec4fdfebfcc50295d297d0796607bdacaf0ae138dbbaf9aa8b032b7",
@@ -1423,8 +1427,8 @@
    "bytes": 39862
   },
   "server/app.py": {
-   "sha256": "c905a04569a7777a7c07d8d95679ea744dde21631356f0caa2f16ae441e57a64",
-   "bytes": 94816
+   "sha256": "ba2d3f52bcd7b06a73b39ea87461f757637ee43f435f13f0a45d7734f77ca2f0",
+   "bytes": 97701
   },
   "server/area_transferencia.py": {
    "sha256": "9a83bf5809480c18d10b26a39ab7739addd7ff03649b547a7726cecaee4274c0",
@@ -1443,7 +1447,7 @@
    "bytes": 78891
   },
   "server/atualizacao.py": {
-   "sha256": "5c59d9abc83bd8533b19e58a6c5bc164fc3b405f3d41c4873c469abd7a247ee2",
+   "sha256": "6602c6f90dafefb231e2cf12739578b49b6fdea41de81437e086fe878fd72367",
    "bytes": 55657
   },
   "server/backup.py": {
@@ -1475,8 +1479,8 @@
    "bytes": 17612
   },
   "server/celular.py": {
-   "sha256": "2d23e282e70b6880dfc85bd7c4eb04b42225095a4fe0e6e928e5627425aa4325",
-   "bytes": 206885
+   "sha256": "6c38f13a42cfae1513eb9b368f5927546892d361ae86354fa7d911240cafd06f",
+   "bytes": 211430
   },
   "server/chave_web.py": {
    "sha256": "bebad58cdf18ef94344795b38cb521dc5810c3209b15dfd04d49680567fdddbd",
@@ -1575,7 +1579,7 @@
    "bytes": 26898
   },
   "server/energia.py": {
-   "sha256": "508d45f555c97822fdfce11ab6e35bfac33d993d6cac48c2dc9c065a1f441aa8",
+   "sha256": "6d86306cf59732a075d513d0bc01794de3c1396c224ded42062e7076215610b5",
    "bytes": 14894
   },
   "server/engineering.py": {
@@ -1615,8 +1619,8 @@
    "bytes": 31764
   },
   "server/fora_da_rede.py": {
-   "sha256": "1842a60dde95cdae0bad152e3936aa05958b138a54b0c44c744bda1dd7721ee2",
-   "bytes": 13836
+   "sha256": "60c5bb1eab75bf5a2cade0f5b506c414ef5ab0b84640da55a14630109ae81902",
+   "bytes": 18081
   },
   "server/gestos.py": {
    "sha256": "48c57724a95f8548fde0c4d5b8fe808d4ca4f8caa150ee7b5aa90959ad0a995b",
@@ -1807,7 +1811,7 @@
    "bytes": 22488
   },
   "server/qr.py": {
-   "sha256": "edf2fdcb0ee4524a966d50ad7051715d3cc4fd8d883d9a93d3bf8f390ce1e554",
+   "sha256": "96eb2a8e1933e4c37e8310b85a8830f8afd4535a2edc994b5b52c2821d166262",
    "bytes": 16221
   },
   "server/repos.py": {
@@ -1859,7 +1863,7 @@
    "bytes": 58246
   },
   "server/tela_pc.py": {
-   "sha256": "85e13a4d4b7874306b7d772a2788137892189f12b57195217cbe23146c335971",
+   "sha256": "a5655ab4b2408821f8aa60c08fb76d59269dd88d429dce2e594aec0c1b6092e4",
    "bytes": 5934
   },
   "server/tempo.py": {
@@ -2135,8 +2139,8 @@
    "bytes": 11684
   },
   "server/tests/test_fora_da_rede.py": {
-   "sha256": "935e81099446124430cbc048d7b9e001fba9e8e28b37e388ad641c3bc572b593",
-   "bytes": 17165
+   "sha256": "5bd63a55e00b88fdf63162acfcbe363f2b9e5590b46771bdf3c23caa88efacf7",
+   "bytes": 21890
   },
   "server/tests/test_formatar_celular.py": {
    "sha256": "6944d66fe244ef28e6f02126a6afceb29372f943f00063949424d8657e92a047",
@@ -2386,6 +2390,10 @@
    "sha256": "0f4ef54db2f8af3899801ff69e9e7b9544481e091cb40f583f9bb5aee6c2f3ce",
    "bytes": 3056
   },
+  "server/tests/test_voz_falha.py": {
+   "sha256": "1cf893f868887a8cc21bafd347a0b55b6137a6c709de20d2de71418fad2ed13e",
+   "bytes": 11271
+  },
   "server/texto.py": {
    "sha256": "b1d0720625b8f4ea6bf875b06e86a59cbe416020d9763f713febd9f307123c40",
    "bytes": 2149
@@ -2455,12 +2463,12 @@
    "bytes": 3422
   },
   "src/components/ChatPanel.tsx": {
-   "sha256": "a42d8dfa108e9e7ecc9107744a98fb75242ce5c2c1fe591732bac8b5cd60a8cb",
-   "bytes": 8809
+   "sha256": "f458699cefe7d582a75c143e6138e31395408c62679d318b91c2659c049ea633",
+   "bytes": 9410
   },
   "src/components/CommandCenter.tsx": {
-   "sha256": "c8ca2dd99039e970671d019d233bc00522332c35ff37db59d8f7390e9733982e",
-   "bytes": 3167
+   "sha256": "ee71cdf097165240e002082adf01e093fd556b2db248045faac5459eca65830b",
+   "bytes": 4132
   },
   "src/components/CommandPalette.tsx": {
    "sha256": "59c19e5e154063b8a382541fcbd6298177e441f67bef053ec0ed668de8e753d9",
@@ -2587,8 +2595,8 @@
    "bytes": 4123
   },
   "src/hooks/useEscutaContinua.ts": {
-   "sha256": "812eb98425d860cfc457ff64a245c5a110b175dc9ec84660b33f7e567417dc0a",
-   "bytes": 11682
+   "sha256": "64afb5a7975448ebf0ca066ec5c4b7b49e11ed878cb291781dc3eacc3bc351ef",
+   "bytes": 12288
   },
   "src/hooks/useLocalStorage.ts": {
    "sha256": "512d2dc14b12e2a8d6fa54bdbf721919e7778cc5db9a411a2d9c7aadea821fe7",
@@ -2599,8 +2607,8 @@
    "bytes": 327
   },
   "src/hooks/useSpeechInput.ts": {
-   "sha256": "a61e4734faf5393c2204a448ff54c0603ae242ee02d27c3ee138fbf298291b8f",
-   "bytes": 5295
+   "sha256": "667a94583bab71ea4b1219b010b78ee0a5f3e73099e70f1180b137e911156226",
+   "bytes": 12936
   },
   "src/jogo.css": {
    "sha256": "4b1d3b418bb12f543ca5fb638629c0df377f1f48d4ed30f7c272c26361f54e03",
@@ -2619,8 +2627,8 @@
    "bytes": 1366
   },
   "src/lib/api.ts": {
-   "sha256": "0112db30409afa153e049281cde496c219c0aedad871c91ef6f4042e683f635b",
-   "bytes": 46995
+   "sha256": "81d0db88f39bb33d8b15802d7b8a4e5893bc36bae5619a81f66c3c1c7336477a",
+   "bytes": 48124
   },
   "src/lib/artefatos.test.ts": {
    "sha256": "16e8f7d54c7e04b91cd461c10fd932196c7dadf4a072755c6188e9786f6b7829",
@@ -2678,6 +2686,22 @@
    "sha256": "cde5e55eec46c4d1cdf6ab09adcd9b14d3a50ee6ee3358f482e5311a68d97933",
    "bytes": 2163
   },
+  "src/lib/medirMicrofone.test.ts": {
+   "sha256": "a4859b091b6b7a6036d61a3409de524e13c29d934f345236bbbd5c3a2dbdbaed",
+   "bytes": 5286
+  },
+  "src/lib/medirMicrofone.ts": {
+   "sha256": "bce662da5e00385d02c596e00cbd85e942e7bcf8ac80cda425c9800db21070e2",
+   "bytes": 5670
+  },
+  "src/lib/microfone.test.ts": {
+   "sha256": "52c0aede761d85e85c8dfb4df849c023a6d4a3ce15e52afccf83bcd80ecbec9b",
+   "bytes": 2548
+  },
+  "src/lib/microfone.ts": {
+   "sha256": "d5a3d5aa8fd0346e740a0665d460a47ce68a0186bca3a8d3526c9adc2b7a3529",
+   "bytes": 1908
+  },
   "src/lib/opcoesEspelho.test.ts": {
    "sha256": "090737889d73b2d3400a44b22255f72ccf1aa6748ecc4a48157b16a1403acd02",
    "bytes": 3819
@@ -2725,6 +2749,14 @@
   "src/lib/versaoDaTela.ts": {
    "sha256": "bb133b6ad738c803bda5b06cb047ec8baa16966dff95c494e54e75f952439a3e",
    "bytes": 2134
+  },
+  "src/lib/vozDiagnostico.test.ts": {
+   "sha256": "f6b979288a3d7ef861b086db0157fee07817986e9de3c35351f7ee2ba3804c5c",
+   "bytes": 7849
+  },
+  "src/lib/vozDiagnostico.ts": {
+   "sha256": "ce3212a46a436fd3841a8a64cdd5648c6e9b5eb9bb375ff3cd0891278877ce6d",
+   "bytes": 9770
   },
   "src/main.tsx": {
    "sha256": "c3fea349351ba89144f395b74cf81c5a239f990c871a124a69a0d7ec2e275377",
@@ -2947,8 +2979,8 @@
    "bytes": 2812
   },
   "src/styles.css": {
-   "sha256": "53ca60411e489daedc6669b40b58dbdd55070c6987656908605e1d08b8151645",
-   "bytes": 114441
+   "sha256": "8d20c232d204c90961db8eb3914fb8d1fb69acf280064d6a4e142fae26b88ea7",
+   "bytes": 116289
   },
   "src/submissao.css": {
    "sha256": "62e8d0158034d84f58b4d6623123d3bd2059157de014e98c6f8a51bb54d05911",
@@ -2971,7 +3003,7 @@
    "bytes": 38
   },
   "teclado-pelo-pc.bat": {
-   "sha256": "ff3ffbcdea840a39e7dfff0d05c4e1483c139c11e912aac636f8d6ef76a5ccf6",
+   "sha256": "d3aaff8e12704e560d55d3b01678b05bfe2ff9efa27e3dadc2f9aa616940244d",
    "bytes": 5845
   },
   "testar-no-iphone.bat": {
@@ -3102,13 +3134,13 @@
    "sha256": "bced561d991e3f81c150c08e71f7fa849fcbff523560f6059245f2edce19b600",
    "bytes": 5620
   },
-  "web-dist/assets/index-ByS0oU-R.js": {
-   "sha256": "eae55aaf38947cf30d0626f630f4867b7b15fe771833c825ef7029d62e2a5644",
-   "bytes": 1368771
+  "web-dist/assets/index-Dca3YFaR.css": {
+   "sha256": "19ee1734e5338d56eb9d591aad1d12c38e210b241ce4b438826f4c20ab562717",
+   "bytes": 354795
   },
-  "web-dist/assets/index-DuesJG9N.css": {
-   "sha256": "883fa31664bf141eda97f19eeb1e541bb971cc7f03eaa98aa38e76c7a8e009c1",
-   "bytes": 353282
+  "web-dist/assets/index-wF-Bm4Zl.js": {
+   "sha256": "e7e7aae339d9d3debe2c9be14ffcbf395f672d7c0f20bfbbf65a93d8d4e8f3e1",
+   "bytes": 1378903
   },
   "web-dist/assets/manrope-cyrillic-wght-normal-Dvxsihut.woff2": {
    "sha256": "c268b459a9329e59fecf39a17618efd44c71735532048d60b12aab76a8c14914",
@@ -3135,7 +3167,7 @@
    "bytes": 155376
   },
   "web-dist/assets.sha256": {
-   "sha256": "f3105010e202e5adb4fd53bd5b6a0e8924be97361796a6552455ea6612eb5eec",
+   "sha256": "e4d41fc4bff827fa110d1f42de66578b39e340016baac589a94cd14ae36b1a42",
    "bytes": 33
   },
   "web-dist/favicon.svg": {
@@ -3143,11 +3175,11 @@
    "bytes": 266
   },
   "web-dist/index.html": {
-   "sha256": "a40be8f27296b25f361e5310ed0a17191acfb17503c6790b0315e171a7d9fbc7",
+   "sha256": "16128ec74f2215a03ba55d4ab300b6d5d30b99e30fe9280bd8ad486ee8e542a5",
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "77e6e7a644d7521491d8837c6c9086aa69b384a6fa9387e9053d8afb421e7ed5",
+   "sha256": "71bf9e2dde5cddee5a75a667f13f314b448b82e2ea1dd850b05dc8a353903d11",
    "bytes": 68
   }
  }

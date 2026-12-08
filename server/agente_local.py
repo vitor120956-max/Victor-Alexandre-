@@ -140,6 +140,9 @@ class Entrada:
     local: bool = False
     # Skill que baixa, grava ou executa não roda sem o "sim" na conversa.
     confirma: bool = False
+    # `None` = a skill inteira confirma. Com ações, só elas confirmam — a
+    # mesma regra de `precisa_confirmar`, que o chat passou a ignorar.
+    acoes_que_confirmam: frozenset[str] | None = None
     # Frases-chave declaradas pela skill ("como ta o celular"). Casam por
     # conteúdo, não por palavra solta.
     frases: tuple[str, ...] = ()
@@ -199,7 +202,36 @@ def entrada_de_skill(skill: dict[str, Any]) -> Entrada:
         fortes=frozenset(fortes),
         fracos=frozenset(fracos),
         confirma=bool(skill.get("requiresConfirmation") or skill.get("requires_confirmation")),
+        acoes_que_confirmam=_acoes_que_confirmam(skill),
     )
+
+
+def _acoes_que_confirmam(skill: dict[str, Any]) -> frozenset[str] | None:
+    """As ações que pedem o "sim" — `None` quando a skill inteira pede."""
+    acoes = skill.get("acoesQueConfirmam") or skill.get("acoes_que_confirmam")
+    if not isinstance(acoes, (list, tuple, set, frozenset)):
+        return None
+    return frozenset(str(acao).strip().lower() for acao in acoes)
+
+
+def _pede_confirmacao(entrada: Entrada, parametros: dict[str, Any]) -> bool:
+    """Esta execução pede o "sim"?
+
+    A mesma regra de `skill_registry.precisa_confirmar`, que a API já usa: com
+    `acoesQueConfirmam`, só aquelas ações gravam. Antes o chat olhava só
+    `requiresConfirmation` e pedia "sim, pode" até para o diagnóstico, que só
+    lê — o dono perguntava "celular fora da rede" e não recebia os passos.
+    """
+    if not entrada.confirma:
+        return False
+    if entrada.acoes_que_confirmam is None:
+        return True
+    acao = str(parametros.get("acao") or "").strip().lower()
+    if not acao:
+        # Sem ação explícita, quem manda é o padrão do formulário.
+        campo = (entrada.schema.get("properties") or {}).get("acao") or {}
+        acao = str(campo.get("default") or "").strip().lower()
+    return acao in entrada.acoes_que_confirmam
 
 
 def indexar(skills: Iterable[dict[str, Any]]) -> list[Entrada]:
@@ -3308,6 +3340,10 @@ def formatar_resultado(resultado: Any) -> str:
     if especial is not None:
         return especial
 
+    especial = _formatar_fora_da_rede(resultado)
+    if especial is not None:
+        return especial
+
     especial = _formatar_git(resultado)
     if especial is not None:
         return especial
@@ -3411,6 +3447,22 @@ def formatar_resultado(resultado: Any) -> str:
         partes.append(json.dumps(resultado, ensure_ascii=False, indent=2))
     texto = "\n\n".join(partes)
     return texto[:LIMITE_RESPOSTA] + ("…" if len(texto) > LIMITE_RESPOSTA else "")
+
+
+def _formatar_fora_da_rede(resultado: dict[str, Any]) -> str | None:
+    """O túnel do celular: a resposta já vem pronta em `mensagem`.
+
+    Sem isto, o formatador genérico mostra só `ok`, `resumo` e
+    `ligado_por_tunel` — e os passos, o plano gratuito e o que não foi testado
+    ficam de fora, porque lista e dicionário ele ignora. O dono perguntava
+    "celular fora da rede" e recebia duas linhas.
+    """
+    if "sobre_o_plano" not in resultado or "permanente" not in resultado:
+        return None
+    mensagem = resultado.get("mensagem")
+    if isinstance(mensagem, str) and mensagem.strip():
+        return mensagem.strip()[:LIMITE_RESPOSTA]
+    return None
 
 
 def _formatar_celular(resultado: dict[str, Any]) -> str | None:
@@ -4395,7 +4447,7 @@ async def _executar_skill(
     faltando = [campo for campo in (entrada.schema.get("required") or []) if campo not in parametros]
     if faltando:
         return {"parametros": parametros, "faltando": faltando, "resposta": None}
-    if entrada.confirma and not confirmar:
+    if _pede_confirmacao(entrada, parametros) and not confirmar:
         # Não executa nada: devolve os parâmetros e pede o "sim".
         return {"parametros": parametros, "faltando": [], "resposta": None, "confirmar": True}
     try:

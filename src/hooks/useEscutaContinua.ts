@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { liberarMicrofone, novoNomeDeMicrofone, pedirMicrofone } from '../lib/microfone';
 import { encontrarAtivacao } from '../lib/palavraDeAtivacao';
 
 /**
@@ -107,6 +108,9 @@ export function useEscutaContinua({ aoComando, falando, ocupado }: OpcoesDaEscut
   const janelaRef = useRef<number | undefined>(undefined);
   const pendenteRef = useRef('');
   const audioRef = useRef<AudioContext | null>(null);
+  // 0.103.1 — o microfone tem um dono por vez: o botão de voz e a escuta não
+  // podem abrir dois reconhecedores juntos (no Android o segundo fica sem áudio).
+  const nomeRef = useRef(novoNomeDeMicrofone('escuta'));
   const falhasDeRedeRef = useRef(0);
   const supported = typeof window !== 'undefined' && Boolean(recognitionConstructor());
 
@@ -191,6 +195,7 @@ export function useEscutaContinua({ aoComando, falando, ocupado }: OpcoesDaEscut
 
   const desligar = useCallback(() => {
     ativaRef.current = false;
+    liberarMicrofone(nomeRef.current);
     adiadoRef.current = false;
     pendenteRef.current = '';
     window.clearTimeout(reinicioRef.current);
@@ -218,6 +223,11 @@ export function useEscutaContinua({ aoComando, falando, ocupado }: OpcoesDaEscut
       return;
     }
     if (ativaRef.current) return;
+    // Se o botão de voz estiver com o microfone, ele sai do caminho; e se
+    // alguém tomar o microfone depois, a escuta desliga sozinha.
+    pedirMicrofone(nomeRef.current, () => {
+      desligar();
+    });
 
     setErro('');
     falhasDeRedeRef.current = 0;
@@ -349,6 +359,7 @@ export function useEscutaContinua({ aoComando, falando, ocupado }: OpcoesDaEscut
   useEffect(
     () => () => {
       ativaRef.current = false;
+      liberarMicrofone(nomeRef.current);
       window.clearTimeout(reinicioRef.current);
       window.clearTimeout(janelaRef.current);
       try {

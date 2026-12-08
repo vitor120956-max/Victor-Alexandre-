@@ -28,7 +28,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-VERSAO = "0.103.0"
+VERSAO = "0.103.1"
 
 NOME_ARQUIVO = "tela-do-pc.png"
 LARGURA_PADRAO = 1280

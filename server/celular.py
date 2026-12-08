@@ -4470,17 +4470,12 @@ def _audio_do_celular(
         }
 
     texto = saida or ""
-    modo = ""
-    dispositivos = ""
-    for linha in texto.splitlines():
-        limpo = linha.strip()
-        if limpo.startswith("mode:") and not modo:
-            modo = limpo.split(":", 1)[1].strip()
-        if limpo.startswith("Devices:") and not dispositivos:
-            dispositivos = limpo.split(":", 1)[1].strip()
+    modo = _modo_do_audio(texto)
+    dispositivos = _dispositivos_do_audio(texto)
 
     saida_de_fone = _tem_saida_de_fone(dispositivos)
-    em_modo_de_chamada = bool(modo) and not modo.upper().startswith("NORMAL")
+    # O Android 12+ imprime `MODE_NORMAL`; o formato antigo, `NORMAL`.
+    em_modo_de_chamada = bool(modo) and modo.upper().removeprefix("MODE_") != "NORMAL"
 
     return {
         "ok": True,
@@ -4493,13 +4488,111 @@ def _audio_do_celular(
     }
 
 
+# 0.103.1 — a 0.99.16 lia só duas linhas (`mode:` e a primeira `Devices:`), e o
+# Android 12+ não imprime nenhuma das duas assim: `mMode=MODE_NORMAL` vem
+# dentro de `mAudioModeOwner:`, e `Devices:` é o aparelho de **um** fluxo de
+# volume. O resultado era "o áudio está normal" sem ter lido o modo — a leitura
+# que o dono receberia agora, automática, seria um falso alívio. Estas funções
+# leem os formatos que existem; `_interpretar_audio` só diz "normal" quando
+# leu o modo de verdade.
+_RE_MODO_DO_AUDIO = (
+    re.compile(r"mAudioModeOwner:.*?mMode=(MODE_[A-Z_]+)"),
+    re.compile(r"^\s*mMode=(MODE_[A-Z_]+)", re.MULTILINE),
+    re.compile(r"^\s*mode:\s*([A-Za-z_]+)\s*$", re.MULTILINE),
+)
+_RE_DEVICE_INFO = re.compile(r"DeviceInfo:\s*type:\S+\s*\(([^)]+)\)")
+_RE_TIPO_DE_DISPOSITIVO = re.compile(r"\btype:([a-z0-9_]+)")
+_MARCAS_DE_FONE = (
+    "headset",
+    "headphone",
+    "bluetooth",
+    "usb_device",
+    "usb_headset",
+    "bt_a2dp",
+    "bt_sco",
+    "ble_headset",
+    "ble_speaker",
+    "wired_headset",
+    "wired_headphone",
+    "a2dp",
+    "sco_state_connect",
+)
+
+
+def _modo_do_audio(texto: str) -> str:
+    """O modo de áudio do aparelho (`MODE_NORMAL`, `MODE_IN_COMMUNICATION`…).
+
+    Vazio quando o `dumpsys` não trouxe nenhuma das linhas conhecidas — e isso
+    é diferente de "normal".
+    """
+    for padrao in _RE_MODO_DO_AUDIO:
+        achado = padrao.search(texto)
+        if achado:
+            return achado.group(1).strip()
+    return ""
+
+
+def _dispositivos_do_audio(texto: str) -> str:
+    """O que o aparelho diz que está ligado no áudio, como texto.
+
+    Só estado de conexão: os volumes por aparelho (`Current:`), o aparelho de
+    cada fluxo (`Devices:`), a seção `Connected devices:` do inventário, o
+    nome do Bluetooth e o estado do SCO. A lista de dispositivos *disponíveis*
+    do `AudioPolicyManager` fica de fora de propósito: ela diz o que o aparelho
+    suporta, não o que está plugado.
+    """
+    achados: list[str] = []
+
+    def guardar(valor: str) -> None:
+        limpo = valor.strip()
+        if limpo and limpo.lower() != "null" and limpo not in achados:
+            achados.append(limpo)
+
+    for linha in texto.splitlines():
+        limpo = linha.strip()
+        if limpo.startswith("Devices:"):
+            guardar(limpo.split(":", 1)[1])
+        elif limpo.startswith("Current:"):
+            for nome in re.findall(r"\(([^)]+)\)", limpo):
+                if nome.lower() != "default":
+                    guardar(nome)
+        elif limpo.startswith("mBluetoothName="):
+            nome = limpo.split("=", 1)[1].strip()
+            if nome.lower() != "null":
+                guardar(f"bluetooth: {nome}")
+        elif limpo.startswith("mBluetoothHeadsetDevice:"):
+            aparelho = limpo.split(":", 1)[1].strip()
+            if aparelho and aparelho.lower() != "null":
+                guardar(f"bluetooth headset: {aparelho}")
+        elif limpo.startswith("mScoAudioState:"):
+            estado = limpo.split(":", 1)[1].strip()
+            if estado and "INACTIVE" not in estado.upper():
+                guardar(f"sco: {estado}")
+        elif "DeviceInfo:" in limpo:
+            for tipo in _RE_DEVICE_INFO.findall(limpo):
+                guardar(tipo)
+        elif limpo.startswith("APM Connected device"):
+            for tipo in _RE_TIPO_DE_DISPOSITIVO.findall(limpo):
+                guardar(tipo)
+    return ", ".join(achados)
+
+
 def _tem_saida_de_fone(dispositivos: str) -> bool:
-    """`Devices:` do `dumpsys audio` cita o que está ativo no aparelho."""
+    """O que o aparelho listou como ligado tem fone, USB de áudio ou Bluetooth?"""
     baixo = dispositivos.lower()
-    return any(
-        marca in baixo
-        for marca in ("headset", "headphone", "bluetooth", "usb_device", "usb_headset")
-    )
+    return any(marca in baixo for marca in _MARCAS_DE_FONE)
+
+
+def diagnostico_de_audio_do_celular(
+    serial: str = "", *, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None
+) -> dict[str, Any]:
+    """A leitura do `dumpsys audio` já interpretada — o que o dono lê.
+
+    `audio_do_celular` devolve os campos crus; `_interpretar_audio` transforma
+    em resumo e passos. Quem só quer o diagnóstico (a rota `/api/voz/falha`,
+    0.103.1) chama esta. Continua sendo **só leitura**.
+    """
+    return _interpretar_audio(audio_do_celular(serial, rodar=rodar))
 
 
 def _interpretar_audio(dados: dict[str, Any]) -> dict[str, Any]:
@@ -4536,7 +4629,10 @@ def _interpretar_audio(dados: dict[str, Any]) -> dict[str, Any]:
             "microfone que não existe — e a ligação continua, porque usa outro caminho."
         )
 
-    if not achados:
+    # "Normal" só vale quando o modo foi lido. Sem ele, o certo é dizer que não
+    # deu para saber — a 0.99.16 dizia "está normal" com o modo vazio.
+    leu_o_modo = bool(str(dados.get("modo") or "").strip())
+    if not achados and leu_o_modo:
         achados.append(
             "Do lado do sistema, o áudio está normal: **não há fone fantasma nem "
             "modo de chamada preso**. O problema está dentro dos apps (permissão) "
@@ -4550,6 +4646,19 @@ def _interpretar_audio(dados: dict[str, Any]) -> dict[str, Any]:
             "Grave 5 segundos no **Gravador de Voz** da Samsung. Se sair mudo, é o "
             "aparelho — não os apps."
         )
+    elif not achados:
+        achados.append(
+            "Não achei fone fantasma, mas **não consegui ler o modo de áudio** "
+            "neste aparelho — então não posso dizer que está normal."
+        )
+        passos.append(
+            "Grave 5 segundos no **Gravador de Voz** da Samsung. Se sair mudo, é o "
+            "aparelho — não os apps."
+        )
+        passos.append(
+            "Configurações → Privacidade → Gerenciador de permissões → Microfone: "
+            "confirme Chrome e WhatsApp em *Permitir*."
+        )
 
     return {
         "ok": True,
@@ -4558,4 +4667,5 @@ def _interpretar_audio(dados: dict[str, Any]) -> dict[str, Any]:
         "passos": passos,
         "modo_de_chamada": bool(dados.get("modo_de_chamada")),
         "fone_conectado": bool(dados.get("fone_conectado")),
+        "modo_lido": leu_o_modo,
     }

@@ -1,0 +1,254 @@
+/**
+ * 0.103.1 — o que aconteceu quando o microfone falhou.
+ *
+ * O reconhecedor de voz do navegador encerra a sessão e o botão volta para
+ * "Como posso ajudar?" sem dizer nada. O dono vê o JARVIS mudo e conclui que
+ * "o áudio do celular não funciona" — e não há como saber se foi ele em
+ * silêncio, o microfone mudo, outro app com o microfone, a permissão ou o
+ * serviço de voz sem rede.
+ *
+ * Este módulo transforma o que o navegador disse (`codigo`), o que a página é
+ * (`seguro`, `suportado`) e a medição do microfone (`medicao`) em uma causa e
+ * em um texto que o dono entende. É só decisão: não toca em microfone, não
+ * fala com o servidor — por isso os testes cobrem a tabela inteira.
+ */
+import type { MedicaoDoMicrofone } from './medirMicrofone';
+
+export type CausaDaFalha =
+  | 'sem-suporte'
+  | 'inseguro'
+  | 'sem-permissao'
+  | 'microfone-ocupado'
+  | 'sem-microfone'
+  | 'sem-audio'
+  | 'mudo'
+  | 'baixo'
+  | 'sem-rede'
+  | 'nao-ouvi'
+  | 'sem-resposta'
+  | 'desconhecida';
+
+export type FaixaDeNivel = 'mudo' | 'baixo' | 'normal';
+
+/** Abaixo deste pico (0 a 1) nada chegou ao microfone além de ruído de fundo. */
+export const LIMIAR_MUDO = 0.02;
+/** Abaixo deste pico o som chegou, mas fraco demais para o reconhecedor. */
+export const LIMIAR_BAIXO = 0.08;
+
+export interface EntradaDaFalha {
+  /**
+   * O que o reconhecedor disse: `no-speech`, `audio-capture`, `network`,
+   * `not-allowed`…; `fim` quando a sessão acabou sem erro; `sem-resposta`
+   * quando ele não devolveu nenhum evento.
+   */
+  codigo: string;
+  /** `window.isSecureContext` — sem contexto seguro o navegador não dá microfone. */
+  seguro: boolean;
+  /** O navegador tem `SpeechRecognition`/`webkitSpeechRecognition`. */
+  suportado: boolean;
+  medicao?: MedicaoDoMicrofone | null;
+}
+
+export interface RelatorioDaFalha {
+  causa: CausaDaFalha;
+  codigo: string;
+  titulo: string;
+  texto: string;
+  passos: string[];
+  /** `true` quando o microfone foi aberto e medido. */
+  medido: boolean;
+  nivel: number;
+  pico: number;
+  /** O que o JARVIS leu do aparelho pelo `adb` (só leitura), quando houver. */
+  aparelho?: string;
+}
+
+export function classificarNivel(pico: number): FaixaDeNivel {
+  // `NaN` e negativo também são "mudo": não há sinal.
+  if (!(pico >= LIMIAR_MUDO)) return 'mudo';
+  if (pico < LIMIAR_BAIXO) return 'baixo';
+  return 'normal';
+}
+
+const ERROS_DE_PERMISSAO = new Set(['notallowederror', 'securityerror']);
+const ERROS_SEM_MICROFONE = new Set(['notfounderror', 'overconstrainederror']);
+const ERROS_DE_MICROFONE_OCUPADO = new Set(['notreadableerror', 'aborterror', 'trackstarterror']);
+
+export function classificarFalha(entrada: EntradaDaFalha): CausaDaFalha {
+  if (!entrada.suportado) return 'sem-suporte';
+  const codigo = (entrada.codigo || '').trim().toLowerCase();
+  const seguro = entrada.seguro !== false;
+
+  if (codigo === 'not-allowed' || codigo === 'service-not-allowed') {
+    return seguro ? 'sem-permissao' : 'inseguro';
+  }
+
+  const medicao = entrada.medicao ?? null;
+  if (medicao && !medicao.feita) {
+    const erro = (medicao.erro || '').trim().toLowerCase();
+    if (ERROS_DE_PERMISSAO.has(erro)) return seguro ? 'sem-permissao' : 'inseguro';
+    if (ERROS_SEM_MICROFONE.has(erro)) return 'sem-microfone';
+    if (ERROS_DE_MICROFONE_OCUPADO.has(erro)) return 'microfone-ocupado';
+    if (erro === 'semmidia') return seguro ? 'sem-microfone' : 'inseguro';
+  }
+
+  if (medicao?.feita) {
+    // O microfone abriu: o que ele entregou manda no diagnóstico.
+    const faixa = classificarNivel(medicao.pico);
+    if (faixa === 'mudo') return 'mudo';
+    if (faixa === 'baixo') return 'baixo';
+    if (codigo === 'sem-resposta') return 'sem-resposta';
+    if (codigo === 'network') return 'sem-rede';
+    return 'nao-ouvi';
+  }
+
+  if (codigo === 'audio-capture') return 'sem-audio';
+  if (codigo === 'network') return 'sem-rede';
+  if (codigo === 'sem-resposta') return 'sem-resposta';
+  if (codigo === 'no-speech' || codigo === 'fim' || codigo === '') return 'nao-ouvi';
+  return 'desconhecida';
+}
+
+function percentual(valor: number): string {
+  const numero = Math.max(0, Math.min(100, Math.round((Number(valor) || 0) * 100)));
+  return `${numero}%`;
+}
+
+interface Texto {
+  titulo: string;
+  texto: string;
+  passos: string[];
+}
+
+function textoDaCausa(causa: CausaDaFalha, entrada: EntradaDaFalha, medicao: MedicaoDoMicrofone | null): Texto {
+  const pico = medicao?.feita ? percentual(medicao.pico) : '';
+  switch (causa) {
+    case 'sem-suporte':
+      return {
+        titulo: 'Este navegador não tem reconhecimento de voz',
+        texto: 'O JARVIS usa o reconhecedor de voz do próprio navegador, e este não tem.',
+        passos: ['Abra o JARVIS no Chrome ou no Edge.'],
+      };
+    case 'inseguro':
+      return {
+        titulo: 'O microfone não existe neste endereço',
+        texto: 'Esta página está em `http://` numa rede, e o navegador não entrega o microfone ali. Não é permissão.',
+        passos: ['Abra o JARVIS pelo endereço `http://localhost:8000` do túnel (Máquina → “Abrir no celular (com voz)”).'],
+      };
+    case 'sem-permissao':
+      return {
+        titulo: 'O navegador bloqueou o microfone',
+        texto: 'O microfone existe, mas a permissão está negada.',
+        passos: [
+          'Toque no ícone de informação ou no cadeado da barra de endereço → Microfone → Permitir.',
+          'No Android: Ajustes → Aplicativos → Chrome → Permissões → Microfone → Permitir.',
+        ],
+      };
+    case 'microfone-ocupado':
+      return {
+        titulo: 'Outro aplicativo está com o microfone',
+        texto: 'O sistema não deixou o JARVIS abrir o microfone porque outro app está usando.',
+        passos: [
+          'Feche o Google Assistant, a Bixby ou qualquer app com o ponto verde de microfone no topo da tela.',
+          'Toque de novo.',
+        ],
+      };
+    case 'sem-microfone':
+      return {
+        titulo: 'O aparelho não entregou microfone',
+        texto: 'O navegador procurou um microfone e não achou nenhum.',
+        passos: ['Se houver fone ou Bluetooth ligado, desligue e tente de novo.'],
+      };
+    case 'sem-audio':
+      return {
+        titulo: 'O sistema do celular não entregou áudio',
+        texto: 'O microfone foi aberto, mas o áudio não chegou ao navegador.',
+        passos: [
+          'Se a ligação funciona e só os apps falham, o áudio está em modo de chamada ou o aparelho acha que há um fone: tire o fone, desligue o Bluetooth e limpe a porta USB-C.',
+        ],
+      };
+    case 'mudo':
+      return {
+        titulo: 'O microfone não entregou som',
+        texto: `Durante o teste o microfone ficou em silêncio (pico ${pico}). Se você estava falando, o microfone de gravação do aparelho está mudo para os apps.`,
+        passos: [
+          'Grave 5 segundos no Gravador de Voz da Samsung e ouça. Se sair mudo, é o aparelho — não o JARVIS.',
+          'A ligação e a câmera usam os dois microfones; a gravação usa só o de baixo. Por isso a ligação funciona e o app não.',
+        ],
+      };
+    case 'baixo':
+      return {
+        titulo: 'O microfone entregou um som muito baixo',
+        texto: `Durante o teste o som chegou fraco (pico ${pico}).`,
+        passos: [
+          'Fale mais perto do microfone de baixo do aparelho.',
+          'Tire a capa e não cubra o microfone com o dedo.',
+        ],
+      };
+    case 'sem-rede':
+      return {
+        titulo: 'O reconhecedor de voz ficou sem internet',
+        texto: 'O reconhecedor do navegador manda o áudio para os servidores do Google e a conexão falhou.',
+        passos: ['Confira o Wi-Fi ou o 4G e toque de novo.'],
+      };
+    case 'nao-ouvi':
+      if (medicao?.feita) {
+        return {
+          titulo: 'O microfone funcionou, mas não veio texto',
+          texto: `O microfone entregou som (pico ${pico}) e mesmo assim o reconhecedor do navegador não devolveu nenhuma palavra.`,
+          passos: [
+            'Toque de novo e fale uma frase curta.',
+            'Se repetir, feche e abra o Chrome de novo: o serviço de voz dele pode ter travado.',
+          ],
+        };
+      }
+      return {
+        titulo: 'Não ouvi nada',
+        texto: 'A escuta terminou sem capturar nenhuma palavra.',
+        passos: ['Toque de novo e fale logo em seguida.'],
+      };
+    case 'sem-resposta':
+      return {
+        titulo: 'O reconhecedor de voz não respondeu',
+        texto: 'O navegador começou a escuta e não devolveu nenhum evento.',
+        passos: ['Feche e abra o Chrome de novo.', 'Depois toque de novo e fale logo em seguida.'],
+      };
+    default:
+      return {
+        titulo: 'O reconhecimento de voz parou',
+        texto: `O navegador encerrou com o código “${entrada.codigo}”.`,
+        passos: ['Toque de novo.'],
+      };
+  }
+}
+
+export function relatorioDaFalha(entrada: EntradaDaFalha): RelatorioDaFalha {
+  const medicao = entrada.medicao ?? null;
+  const causa = classificarFalha(entrada);
+  const { titulo, texto, passos } = textoDaCausa(causa, entrada, medicao);
+  return {
+    causa,
+    codigo: (entrada.codigo || '').trim(),
+    titulo,
+    texto,
+    passos,
+    medido: Boolean(medicao?.feita),
+    nivel: medicao?.feita ? medicao.nivel : 0,
+    pico: medicao?.feita ? medicao.pico : 0,
+  };
+}
+
+/** As causas em que ler o áudio do aparelho pelo `adb` ajuda a decidir. */
+export const CAUSAS_QUE_MERECEM_LEITURA_DO_APARELHO: ReadonlySet<CausaDaFalha> = new Set<CausaDaFalha>([
+  'mudo',
+  'baixo',
+  'sem-audio',
+  'microfone-ocupado',
+  'sem-microfone',
+  'nao-ouvi',
+  'sem-resposta',
+]);
+
+export function mereceLeituraDoAparelho(causa: CausaDaFalha): boolean {
+  return CAUSAS_QUE_MERECEM_LEITURA_DO_APARELHO.has(causa);
+}

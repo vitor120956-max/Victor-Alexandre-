@@ -307,6 +307,43 @@ export interface PlanosPendentes {
   confiarLocal: boolean;
 }
 
+export interface FalhaDeVoz {
+  codigo: string;
+  causa: string;
+  nivel: number;
+  pico: number;
+  medido: boolean;
+}
+
+export interface LeituraDoAparelho {
+  lido: boolean;
+  resumo: string;
+  passos: string[];
+}
+
+/**
+ * 0.103.1 — o microfone falhou no aparelho: o servidor lê o áudio dele
+ * (`adb shell dumpsys audio`, só leitura) e devolve o que encontrou.
+ *
+ * Nunca estoura: sem servidor, sem aparelho ou com erro, devolve `null` — o
+ * relatório que a tela já montou continua valendo sozinho.
+ */
+export async function registrarFalhaDeVoz(falha: FalhaDeVoz): Promise<LeituraDoAparelho | null> {
+  try {
+    const resposta = await apiFetch<Partial<LeituraDoAparelho>>('/api/voz/falha', {
+      method: 'POST',
+      body: JSON.stringify(falha),
+    });
+    if (!resposta || typeof resposta.resumo !== 'string' || !resposta.lido) return null;
+    const passos = Array.isArray(resposta.passos)
+      ? resposta.passos.filter((passo): passo is string => typeof passo === 'string' && passo.trim().length > 0)
+      : [];
+    return { lido: true, resumo: resposta.resumo, passos };
+  } catch {
+    return null;
+  }
+}
+
 export class ApiError extends Error {
   constructor(message: string, public status: number, public code = 'API_ERROR') {
     super(message);

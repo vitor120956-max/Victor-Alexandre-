@@ -1,6 +1,7 @@
 """Aplicação FastAPI do núcleo JARVIS."""
 from __future__ import annotations
 
+import asyncio
 import mimetypes
 import secrets
 import os
@@ -67,6 +68,24 @@ from .workspace import MAX_DOCUMENT_BYTES, VISIBLE_EXTENSIONS, download_url, reg
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MAX_BODY_BYTES = 2_000_000
 MAX_UPLOAD_BODY_BYTES = MAX_DOCUMENT_BYTES + 1_000_000
+
+
+# 0.103.1 — causas que o aparelho não explica: o navegador não deu microfone,
+# a página não é contexto seguro, a permissão foi negada ou o serviço de voz
+# ficou sem rede. Nenhuma delas pede a leitura do `dumpsys audio`.
+_CAUSAS_SEM_LEITURA = frozenset({"sem-suporte", "inseguro", "sem-permissao", "sem-rede"})
+
+
+class VozFalhaInput(BaseModel):
+    """O que a tela manda quando o microfone falha (0.103.1)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    codigo: str = Field(default="", max_length=60)
+    causa: str = Field(default="", max_length=40)
+    nivel: float = Field(default=0.0, ge=0.0, le=1.0)
+    pico: float = Field(default=0.0, ge=0.0, le=1.0)
+    medido: bool = False
 
 
 class PesquisaRequest(BaseModel):
@@ -526,6 +545,50 @@ def create_app(
         from . import sem_fio as sem_fio_mod  # noqa: PLC0415
 
         return {"ok": True, **sem_fio_mod.pareamento_pendente()}
+
+    # A leitura do `dumpsys audio` custa um `adb shell`: uma falha repetida em
+    # segundos reaproveita a última leitura em vez de chamar o aparelho de novo.
+    _voz_falha_ultima: dict[str, Any] = {"em": -1_000.0, "corpo": None}
+
+    @application.post("/api/voz/falha")
+    async def voz_falha(payload: VozFalhaInput) -> dict[str, Any]:
+        """O microfone falhou no aparelho: lê o áudio dele (só leitura) e conta.
+
+        0.103.1 — o dono tocou no botão de voz do celular, a escuta terminou
+        sem texto e ele ficou sem saber por quê. A tela já mediu o microfone;
+        aqui o JARVIS lê o `dumpsys audio` do aparelho ligado ao `adb` — o
+        mesmo diagnóstico da skill `celular.audio`, sem escrever nada nele.
+
+        Sem aparelho, sem `adb` ou com o `adb` lento, responde `lido: False`:
+        o relatório que a tela já montou continua valendo sozinho.
+        """
+        from . import celular as celular_mod  # noqa: PLC0415
+
+        if payload.causa in _CAUSAS_SEM_LEITURA:
+            return {"ok": True, "lido": False, "resumo": "", "passos": []}
+        agora = time.monotonic()
+        if agora - _voz_falha_ultima["em"] < 15 and _voz_falha_ultima["corpo"]:
+            return dict(_voz_falha_ultima["corpo"])
+        try:
+            leitura = await asyncio.wait_for(
+                asyncio.to_thread(celular_mod.diagnostico_de_audio_do_celular),
+                timeout=20,
+            )
+        except Exception:  # noqa: BLE001 - o `adb` pode não existir, demorar ou falhar
+            return {"ok": True, "lido": False, "resumo": "", "passos": []}
+        if not leitura.get("ok"):
+            return {"ok": True, "lido": False, "resumo": "", "passos": []}
+        corpo = {
+            "ok": True,
+            "lido": True,
+            "resumo": str(leitura.get("resumo") or ""),
+            "passos": [str(passo) for passo in (leitura.get("passos") or [])],
+            "modo_de_chamada": bool(leitura.get("modo_de_chamada")),
+            "fone_conectado": bool(leitura.get("fone_conectado")),
+        }
+        _voz_falha_ultima["em"] = agora
+        _voz_falha_ultima["corpo"] = corpo
+        return dict(corpo)
 
     @application.get("/api/vigia/avisos")
     def vigia_avisos() -> dict[str, Any]:

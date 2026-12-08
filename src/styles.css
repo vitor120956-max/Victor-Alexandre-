@@ -249,6 +249,24 @@ kbd { display: inline-flex; align-items: center; gap: 2px; padding: 3px 5px; bor
 .voice-wave i:nth-child(4n + 3) { height: 9px; }
 .is-listening .voice-wave { opacity: .55; }
 .is-listening .voice-wave i { animation: wave 1s ease-in-out infinite alternate; }
+/* 0.103.1 — o teste do microfone e o relatório da falha, no cartão e na conversa */
+.voice-test, .voice-report { position: relative; z-index: 3; margin: 0 24px 14px; padding: 12px 14px; border-radius: 12px; font-size: 12px; line-height: 1.5; }
+.voice-test { display: grid; gap: 6px; border: 1px solid rgba(var(--accent-rgb), .3); background: rgba(var(--accent-rgb), .06); color: var(--text-soft); }
+.voice-test strong { font-size: 12px; color: var(--accent-soft); }
+.voice-meter { display: flex; gap: 3px; height: 8px; }
+.voice-meter i { flex: 1; border-radius: 2px; background: rgba(255, 255, 255, .1); transition: background 80ms; }
+.voice-meter i.on { background: var(--accent); }
+.voice-report { border: 1px solid rgba(230, 187, 112, .35); background: rgba(230, 187, 112, .07); color: var(--text-soft); }
+.voice-report strong { display: block; margin-bottom: 4px; font-size: 13px; color: var(--warning); }
+.voice-report p { margin: 0 0 6px; font-size: 12px; line-height: 1.5; color: var(--text-soft); }
+.voice-report ul { margin: 0; padding-left: 17px; }
+.voice-report li { margin-bottom: 3px; }
+.voice-report .voice-report-device { margin: 8px 0 0; padding-top: 8px; border-top: 1px solid rgba(230, 187, 112, .2); }
+.chat-voice-test { margin: 0 0 8px; padding: 8px 12px; border: 1px solid rgba(var(--accent-rgb), .3); border-radius: 11px; background: rgba(var(--accent-rgb), .06); font-size: 11px; color: var(--accent-soft); }
+.chat-voice-report { margin: 0 0 8px; padding: 10px 12px; border: 1px solid rgba(230, 187, 112, .35); border-radius: 11px; background: rgba(230, 187, 112, .07); font-size: 11px; line-height: 1.5; color: var(--text-soft); }
+.chat-voice-report strong { display: block; margin-bottom: 3px; color: var(--warning); }
+.chat-voice-report p { margin: 0 0 5px; }
+.chat-voice-report ul { margin: 0; padding-left: 16px; }
 .console-actions { position: relative; z-index: 3; display: grid; grid-template-columns: repeat(3, 1fr); min-height: 55px; border-top: 1px solid var(--line); background: rgba(7, 12, 9, .28); }
 .console-actions button { display: flex; align-items: center; justify-content: center; gap: 8px; border-right: 1px solid var(--line); color: #8a978e; font-size: 9.5px; transition: color 150ms, background 150ms; }
 .console-actions button:last-child { border-right: 0; }

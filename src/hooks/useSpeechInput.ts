@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { registrarFalhaDeVoz } from '../lib/api';
+import { medirMicrofone, type AnalisadorDeAudio, type MedicaoDoMicrofone } from '../lib/medirMicrofone';
+import { liberarMicrofone, novoNomeDeMicrofone, pedirMicrofone } from '../lib/microfone';
+import { mereceLeituraDoAparelho, relatorioDaFalha, type RelatorioDaFalha } from '../lib/vozDiagnostico';
 
 interface RecognitionResultLike {
   isFinal: boolean;
@@ -19,8 +23,10 @@ interface RecognitionLike {
   onresult: ((event: RecognitionEventLike) => void) | null;
   onend: (() => void) | null;
   onerror: ((event: { error: string }) => void) | null;
+  onstart?: (() => void) | null;
+  onaudiostart?: (() => void) | null;
+  onspeechstart?: (() => void) | null;
   start: () => void;
-  stop: () => void;
   abort: () => void;
 }
 
@@ -35,106 +41,332 @@ function recognitionConstructor(): RecognitionConstructor | undefined {
   return target.SpeechRecognition ?? target.webkitSpeechRecognition;
 }
 
+const MAX_TENTATIVAS = 3;
+const REINICIO_MS = 450;
+const SEM_EVENTO_MS = 15_000;
+const PAUSA_ANTES_DE_MEDIR_MS = 600;
+const DURACAO_DA_MEDICAO_MS = 2500;
+
+const dormir = (ms: number) => new Promise<void>((resolve) => {
+  setTimeout(resolve, ms);
+});
+
+/**
+ * 0.103.1 — o botão de voz que nunca mais volta em silêncio.
+ *
+ * Até a 0.103.0, quando o reconhecedor do navegador encerrava a sessão sem
+ * texto, o botão voltava para "Como posso ajudar?" e não dizia nada: o dono
+ * tocava, falava, e nada acontecia. Era o sintoma de "o áudio do celular não
+ * funciona" — sem causa, sem medida, sem saída.
+ *
+ * O que muda aqui:
+ *
+ * - **Toda falha vira um relatório que fica na tela** (`relatorio`), com a
+ *   causa e o que fazer. Nada de aviso que some em 4 segundos.
+ * - **A falha é medida.** Depois de uma sessão sem texto, o JARVIS abre o
+ *   microfone e mede o sinal por 2,5 s (`medirMicrofone`): silêncio, som fraco
+ *   ou som normal são coisas diferentes, e só a medição separa "o dono não
+ *   falou" de "o microfone do aparelho está mudo".
+ * - **O Android não derruba a sessão na primeira pausa.** Ele encerra a escuta
+ *   depois de uns 3 s de silêncio; a tentativa recomeça sozinha, até três
+ *   vezes, sem pedir outro toque.
+ * - **Texto que só veio como provisório é aproveitado** quando a sessão
+ *   termina sem resultado final.
+ * - **Reconhecedor que não devolve nenhum evento** (acontece no Android) é
+ *   percebido por um relógio de 15 s, em vez de o botão ficar ouvindo para
+ *   sempre.
+ * - **Um microfone, um dono por vez** (`lib/microfone`): o botão do meio, o
+ *   microfone da conversa e a escuta contínua não podem abrir dois
+ *   reconhecedores juntos — no Android o segundo fica sem áudio.
+ * - **O aparelho é lido, não o dono.** Quando a causa é do áudio do aparelho,
+ *   o JARVIS pede ao servidor a leitura do `dumpsys audio` (só leitura).
+ */
 export function useSpeechInput() {
   const [listening, setListening] = useState(false);
   const [transcript, setTranscript] = useState('');
   const [error, setError] = useState('');
-  const recognitionRef = useRef<RecognitionLike | null>(null);
-  const finalTextRef = useRef('');
-  const onFinalRef = useRef<((text: string) => void) | undefined>(undefined);
-  const supported = typeof window !== 'undefined' && Boolean(recognitionConstructor());
+  const [relatorio, setRelatorio] = useState<RelatorioDaFalha | null>(null);
+  const [medindo, setMedindo] = useState(false);
+  const [nivelAoVivo, setNivelAoVivo] = useState(0);
 
-  const stop = useCallback(() => {
-    recognitionRef.current?.stop();
-    setListening(false);
+  const recognitionRef = useRef<RecognitionLike | null>(null);
+  const analisadorRef = useRef<AnalisadorDeAudio | null>(null);
+  const finalTextRef = useRef('');
+  const interimRef = useRef('');
+  const onFinalRef = useRef<((text: string) => void) | undefined>(undefined);
+  const tentativasRef = useRef(0);
+  const ouvindoRef = useRef(false);
+  const encerradoRef = useRef(true);
+  const reagendarRef = useRef(false);
+  const falhaRef = useRef('');
+  const perdidoRef = useRef(false);
+  const timersRef = useRef<{ reinicio?: number; vigilancia?: number }>({});
+  const nomeRef = useRef(novoNomeDeMicrofone('voz'));
+  const montadoRef = useRef(true);
+  const supported = typeof window !== 'undefined' && Boolean(recognitionConstructor());
+  const seguro = typeof window !== 'undefined' ? window.isSecureContext !== false : true;
+
+  const limparTimers = useCallback(() => {
+    window.clearTimeout(timersRef.current.reinicio);
+    window.clearTimeout(timersRef.current.vigilancia);
+    timersRef.current = {};
   }, []);
 
-  const toggle = useCallback((onFinal?: (text: string) => void) => {
-    if (listening) {
-      stop();
-      return;
+  const abortar = useCallback(() => {
+    const recognition = recognitionRef.current;
+    recognitionRef.current = null;
+    if (!recognition) return;
+    recognition.onend = null;
+    recognition.onresult = null;
+    recognition.onerror = null;
+    try {
+      recognition.abort();
+    } catch {
+      // Já parado.
     }
+  }, []);
+
+  const soltar = useCallback(() => {
+    limparTimers();
+    recognitionRef.current = null;
+    liberarMicrofone(nomeRef.current);
+  }, [limparTimers]);
+
+  const marcarOuvindo = useCallback((valor: boolean) => {
+    ouvindoRef.current = valor;
+    setListening(valor);
+  }, []);
+
+  // Outro dono tomou o microfone: sai do caminho, sem relatório e sem brigar.
+  const perder = useCallback(() => {
+    perdidoRef.current = true;
+    encerradoRef.current = true;
+    reagendarRef.current = false;
+    abortar();
+    limparTimers();
+    try {
+      analisadorRef.current?.parar();
+    } catch {
+      // Já solto.
+    }
+    analisadorRef.current = null;
+    marcarOuvindo(false);
+    setMedindo(false);
+    setNivelAoVivo(0);
+  }, [abortar, limparTimers, marcarOuvindo]);
+
+  const encerrarComFalha = useCallback(async (codigo: string) => {
+    if (encerradoRef.current) return;
+    encerradoRef.current = true;
+    reagendarRef.current = false;
+    abortar();
+    limparTimers();
+    marcarOuvindo(false);
+    setTranscript('');
+
+    let medicao: MedicaoDoMicrofone | null = null;
+    if (supported && seguro) {
+      setMedindo(true);
+      setNivelAoVivo(0);
+      // O serviço de voz do Android precisa de um instante para soltar o microfone.
+      await dormir(PAUSA_ANTES_DE_MEDIR_MS);
+      if (!montadoRef.current || perdidoRef.current) {
+        soltar();
+        return;
+      }
+      medicao = await medirMicrofone({
+        duracaoMs: DURACAO_DA_MEDICAO_MS,
+        aoAbrir: (analisador) => {
+          analisadorRef.current = analisador;
+        },
+        interromper: () => perdidoRef.current || !montadoRef.current,
+        aoNivel: (_nivel, pico) => {
+          if (montadoRef.current && !perdidoRef.current) setNivelAoVivo(pico);
+        },
+      });
+      analisadorRef.current = null;
+    }
+    soltar();
+    if (!montadoRef.current || perdidoRef.current) return;
+
+    setMedindo(false);
+    setNivelAoVivo(0);
+    const novo = relatorioDaFalha({ codigo, seguro, suportado: supported, medicao });
+    setRelatorio(novo);
+    setError(novo.texto);
+
+    if (!mereceLeituraDoAparelho(novo.causa)) return;
+    const leitura = await registrarFalhaDeVoz({
+      codigo: novo.codigo,
+      causa: novo.causa,
+      nivel: novo.nivel,
+      pico: novo.pico,
+      medido: novo.medido,
+    });
+    if (!montadoRef.current || perdidoRef.current || !leitura) return;
+    setRelatorio((atual) => (atual
+      ? { ...atual, aparelho: leitura.resumo, passos: [...atual.passos, ...leitura.passos] }
+      : atual));
+  }, [abortar, limparTimers, marcarOuvindo, seguro, soltar, supported]);
+
+  const iniciarTentativa = useCallback((onFinal?: (text: string) => void) => {
     const Constructor = recognitionConstructor();
     if (!Constructor) {
-      setError('Reconhecimento de voz não é suportado neste navegador.');
+      void encerrarComFalha('sem-suporte');
       return;
     }
+    encerradoRef.current = false;
+    falhaRef.current = '';
+    reagendarRef.current = false;
+    finalTextRef.current = '';
+    interimRef.current = '';
+    onFinalRef.current = onFinal;
+    setTranscript('');
+    setError('');
+    setRelatorio(null);
+    pedirMicrofone(nomeRef.current, perder);
 
     const recognition = new Constructor();
     recognition.lang = 'pt-BR';
     recognition.continuous = false;
     recognition.interimResults = true;
-    finalTextRef.current = '';
-    onFinalRef.current = onFinal;
-    setTranscript('');
-    setError('');
+
+    // Nenhum evento em 15 s: no Android o reconhecedor às vezes começa e não
+    // devolve nada. Sem este relógio, o botão ficaria "ouvindo" para sempre.
+    const armar = () => {
+      window.clearTimeout(timersRef.current.vigilancia);
+      timersRef.current.vigilancia = window.setTimeout(() => {
+        if (encerradoRef.current) return;
+        if (reagendarRef.current) {
+          reagendarRef.current = false;
+          timersRef.current.reinicio = window.setTimeout(() => {
+            if (!encerradoRef.current) iniciarTentativa(onFinalRef.current);
+          }, REINICIO_MS);
+          return;
+        }
+        void encerrarComFalha('sem-resposta');
+      }, SEM_EVENTO_MS);
+    };
 
     recognition.onresult = (event) => {
-      let text = '';
-      let finalText = '';
+      armar();
+      let texto = '';
+      let final = '';
       for (let index = 0; index < event.results.length; index += 1) {
-        const result = event.results[index];
-        text += result[0].transcript;
-        if (result.isFinal) finalText += result[0].transcript;
+        const resultado = event.results[index];
+        texto += resultado[0].transcript;
+        if (resultado.isFinal) final += resultado[0].transcript;
       }
-      setTranscript(text.trim());
-      if (finalText.trim()) finalTextRef.current = finalText.trim();
+      interimRef.current = texto.trim();
+      if (final.trim()) finalTextRef.current = final.trim();
+      setTranscript(texto.trim());
     };
+    recognition.onaudiostart = () => armar();
+    recognition.onspeechstart = () => armar();
+
+    const reagendar = () => {
+      reagendarRef.current = false;
+      limparTimers();
+      timersRef.current.reinicio = window.setTimeout(() => {
+        if (!encerradoRef.current) iniciarTentativa(onFinalRef.current);
+      }, REINICIO_MS);
+    };
+
+    // O Android encerra a sessão a cada pausa de uns 3 s. Sem isto, o dono
+    // toca, respira e a escuta já acabou — e o botão voltava em silêncio.
+    const pedirNovaTentativa = () => {
+      if (tentativasRef.current >= MAX_TENTATIVAS) return false;
+      tentativasRef.current += 1;
+      reagendarRef.current = true;
+      return true;
+    };
+
     recognition.onerror = (event) => {
-      // 0.99.12 — em `http://192.168.x.x` o Chrome responde `not-allowed` não
-      // porque o dono negou, mas porque a página não é contexto seguro. A
-      // mensagem antiga mandava "permita o microfone" — e ele ia procurar uma
-      // permissão que **não existe**. Quem sabe a diferença é `isSecureContext`.
-      const inseguro = typeof window !== 'undefined' && window.isSecureContext === false;
-      if (event.error === 'not-allowed' && inseguro) {
-        setError(
-          'O microfone precisa de uma conexão segura, e esta página está em `http://` numa rede. ' +
-            'Não é permissão: o navegador nem oferece o microfone aqui. Abra o JARVIS pelo endereço ' +
-            '`http://localhost:8000` do túnel (aba Máquina → “Abrir no celular (com voz)”) — ' +
-            'por ali o microfone funciona.',
-        );
-        setListening(false);
+      if (encerradoRef.current) return;
+      const codigo = event.error;
+      // `aborted` é o próprio JARVIS parando (o dono tocou de novo, outro
+      // tomou o microfone): não é falha.
+      if (codigo === 'aborted') return;
+      armar();
+      if (codigo === 'no-speech' && pedirNovaTentativa()) return;
+      falhaRef.current = codigo;
+      void encerrarComFalha(codigo);
+    };
+
+    recognition.onend = () => {
+      if (encerradoRef.current || falhaRef.current) return;
+      // Sem resultado final, o texto provisório ainda vale: é o que o dono
+      // disse e o reconhecedor não teve tempo de fechar.
+      const texto = finalTextRef.current.trim() || interimRef.current.trim();
+      if (!texto && reagendarRef.current) {
+        reagendar();
         return;
       }
-      // 0.99.16 — `audio-capture` é o erro que aparece quando o microfone existe
-      // mas o Android não entrega áudio dele. Duas causas concretas, e o dono
-      // viu a primeira: o sistema pode mandar a captura para um **fone fantasma**
-      // (fiapo no USB-C, headset que não existe). A ligação continua funcionando
-      // porque usa outro perfil de áudio — e é isso que faz parecer sem sentido.
-      const messages: Record<string, string> = {
-        'not-allowed': 'Permita o uso do microfone para falar com o JARVIS.',
-        'no-speech': 'Não consegui ouvir. Tente falar um pouco mais perto do microfone.',
-        'audio-capture':
-          'O sistema não entregou áudio do microfone. Se a ligação do celular funciona e só ' +
-          'os apps falham, pode ser um fone fantasma: tire qualquer fone do conector e limpe a ' +
-          'porta USB-C. A aba Máquina tem o diagnóstico "Microfone e áudio do celular".',
-      };
-      setError(messages[event.error] ?? 'O reconhecimento de voz foi interrompido. Tente novamente.');
-      setListening(false);
-    };
-    recognition.onend = () => {
-      setListening(false);
-      const finalText = finalTextRef.current.trim();
-      if (finalText) onFinalRef.current?.(finalText);
+      if (texto) {
+        encerradoRef.current = true;
+        abortar();
+        soltar();
+        marcarOuvindo(false);
+        onFinalRef.current?.(texto);
+        return;
+      }
+      if (pedirNovaTentativa()) {
+        reagendar();
+        return;
+      }
+      void encerrarComFalha('fim');
     };
 
     recognitionRef.current = recognition;
     try {
       recognition.start();
-      setListening(true);
+      marcarOuvindo(true);
+      armar();
     } catch {
-      setError('Não foi possível iniciar o microfone agora.');
-      setListening(false);
+      void encerrarComFalha('sem-resposta');
     }
-  }, [listening, stop]);
+  }, [abortar, encerrarComFalha, limparTimers, marcarOuvindo, perder, soltar]);
 
-  useEffect(() => () => {
-    if (!recognitionRef.current) return;
-    recognitionRef.current.onend = null;
-    recognitionRef.current.onresult = null;
-    recognitionRef.current.onerror = null;
-    recognitionRef.current.abort();
-  }, []);
+  const stop = useCallback(() => {
+    const texto = finalTextRef.current.trim() || interimRef.current.trim();
+    encerradoRef.current = true;
+    reagendarRef.current = false;
+    abortar();
+    soltar();
+    marcarOuvindo(false);
+    // Tocar de novo com texto na tela é "pronto, pode enviar" — o que a 0.103.0
+    // já fazia ao pedir o resultado final ao reconhecedor.
+    if (texto) onFinalRef.current?.(texto);
+  }, [abortar, marcarOuvindo, soltar]);
 
-  return { supported, listening, transcript, error, toggle, stop };
+  const toggle = useCallback((onFinal?: (text: string) => void) => {
+    if (ouvindoRef.current) {
+      stop();
+      return;
+    }
+    // Durante o teste do microfone não dá para abrir o reconhecedor: no Android
+    // os dois disputam o mesmo microfone.
+    if (medindo) return;
+    perdidoRef.current = false;
+    tentativasRef.current = 1;
+    iniciarTentativa(onFinal);
+  }, [iniciarTentativa, medindo, stop]);
+
+  useEffect(() => {
+    montadoRef.current = true;
+    return () => {
+      montadoRef.current = false;
+      encerradoRef.current = true;
+      abortar();
+      soltar();
+      try {
+        analisadorRef.current?.parar();
+      } catch {
+        // Já solto.
+      }
+      analisadorRef.current = null;
+    };
+  }, [abortar, soltar]);
+
+  return { supported, listening, transcript, error, relatorio, medindo, nivelAoVivo, toggle, stop };
 }

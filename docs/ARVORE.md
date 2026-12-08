@@ -5743,3 +5743,115 @@ o perfil `jogo`, o `offline` que tenta reconectar e o `celular.status`.
 do adb, o dry-run da skill e o roteamento (as frases do dono chegam na skill; as de
 `celular.sem-fio` não são roubadas). Web: **320** (28 da palavra, 9 da fala, 6 da saúde
 do espelho). Skills: **380**.
+
+## 0.103.1 — o passo a passo do Tailscale dentro da skill
+
+O dono aceitou o embed e voltou com um medo:
+
+> **sim mas vi q iisso tem plano gratuito ou seja limitado uma hr vai acabar**
+
+A resposta não podia ser só "não é assim": tinha que estar **na skill**, para
+que ele perguntasse "celular fora da rede" no chat e recebesse o que fazer.
+
+### O que a resposta diz
+
+`PLANO_GRATUITO` e `PERMANENTE` (`server/fora_da_rede.py`) são listas de
+frases, e `montar_passos` passou a escrever o passo do celular mesmo quando o
+túnel ainda não está instalado no PC — antes o passo do aparelho só aparecia
+depois do login do PC, e era justamente nessa hora que o dono perguntava.
+
+`diagnosticar` e `conectar` devolvem `permanente`, `sobre_o_plano` e
+`mensagem`. A `mensagem` existe porque o formatador genérico do chat
+(`formatar_resultado`) **ignora lista e dicionário**: sem ela, a tela mostrava
+só `ok`, `resumo` e `ligado_por_tunel` — os passos nunca chegavam. O
+`_formatar_fora_da_rede` devolve a `mensagem` inteira, cortada em
+`LIMITE_RESPOSTA`.
+
+O plano gratuito, pela página de preços da Tailscale lida em 08/12/2026:
+Personal é **$0 "Free forever"**, e os 1.000 minutos por mês são só para
+recursos efêmeros (CI/CD, pods de Kubernetes). PC e celular são dispositivos
+de usuário, ilimitados. **Não existe limite de 1 hora.**
+
+### O "sim, pode" que não devia existir
+
+Ao testar a resposta de ponta a ponta, o chat respondeu ao diagnóstico com
+*"baixa, grava ou executa algo… Responda “sim, pode”"*. A skill declara
+`acoes_que_confirmam=("conectar",)`, e a API (`app.py`) já respeita isso por
+`precisa_confirmar`; o chat, não: `entrada_de_skill` lia só
+`requiresConfirmation` e `_executar_skill` perguntava para a skill inteira.
+Não era só do `celular.fora-da-rede` — o `celular.sem-fio` sofria do mesmo:
+`listar`, `estado` e `explicar` pediam confirmação.
+
+`Entrada` ganhou `acoes_que_confirmam` e `_pede_confirmacao` repete a regra
+de `precisa_confirmar`, inclusive o caso sem ação explícita (quem manda é o
+padrão do formulário). `conectar`, que roda `adb connect`, continua esperando
+o "sim".
+
+### Testes
+
+`test_fora_da_rede.py` (**50**): os 43 da 0.103.0, mais o passo do celular sem
+túnel no PC, a permanência, o plano gratuito, o `conectar` com plano e
+permanência, a `mensagem` que o chat mostra (com `formatar_resultado`), a
+pergunta do dono de ponta a ponta (`atender`) e o `conectar` que ainda pede o
+"sim".
+
+## 0.103.1 — o botão de voz que não volta em silêncio
+
+O dono mandou três prints do celular em `localhost:8000`: o botão do meio em
+"Estou ouvindo." e, dez segundos depois, "Como posso ajudar?" — sem aviso, sem
+texto. A frase: *"Acho q o áudio no celular ainda nao está funcionando"*.
+
+O sintoma é o de 0.99.16 (*"meu áudio do Chrome não funciona, mas quando
+atendo uma ligação funciona; nem mandar áudio no WhatsApp"*), e a causa
+continua sem medida: o reconhecedor do navegador encerra a sessão e o
+`useSpeechInput` voltava para o estado ocioso sem dizer nada.
+
+### O que o hook faz agora (`src/hooks/useSpeechInput.ts`)
+
+| Situação | Antes (0.103.0) | Agora |
+|---|---|---|
+| sessão termina sem texto | volta para "Como posso ajudar?" | relatório na tela + medição do microfone |
+| `no-speech` (o Android encerra a cada pausa de ~3 s) | fim da tentativa | recomeça sozinho, até 3 vezes |
+| texto só provisório, sem resultado final | descartado | enviado |
+| reconhecedor que não devolve nenhum evento | "ouvindo" para sempre | relógio de 15 s → relatório |
+| dois reconhecedores abertos (botão do meio + conversa + escuta) | disputavam o microfone | um dono por vez (`lib/microfone.ts`) |
+| causa no áudio do aparelho | o dono teria de pedir o diagnóstico | o servidor lê o `dumpsys audio` e o relatório mostra |
+
+A medição (`lib/medirMicrofone.ts`) abre o microfone com cancelamento de eco,
+supressão de ruído e ganho automático **desligados** — com eles o Android
+"corrige" o sinal e um microfone mudo vira ruído de fundo —, lê o sinal por
+2,5 s com um `AnalyserNode` e solta o microfone no fim. `medirCom` recebe o
+analisador de fora, então o laço é testado sem navegador; `abrirAnalisadorDoMicrofone`
+é a única parte que toca em `getUserMedia`.
+
+`lib/vozDiagnostico.ts` decide: o código do reconhecedor, o contexto da página
+e a medição viram uma causa (`mudo`, `baixo`, `microfone-ocupado`,
+`sem-permissao`, `sem-rede`, `nao-ouvi`, `sem-resposta`…) e um texto que o dono
+entende. A tabela inteira é testada — inclusive que nenhuma causa vira "não
+consigo ouvir" genérico.
+
+### A leitura do aparelho, que não podia dizer "normal" sem ter lido
+
+`POST /api/voz/falha` roda `diagnostico_de_audio_do_celular` (o `dumpsys audio`
+da skill `celular.audio`, só leitura) numa thread com prazo de 20 s, guarda a
+última leitura por 15 s e responde `lido: False` quando não há aparelho.
+
+A leitura de 0.99.16 procurava `mode:` e a primeira linha `Devices:`. O Android
+12+ não imprime nenhuma das duas assim: o modo vem como
+`mAudioModeOwner: AudioModeInfo: mMode=MODE_NORMAL` e `Devices:` é o aparelho
+de **um** fluxo de volume. O resultado era `modo: ""` → "o áudio está normal"
+sem ter lido nada. Agora `_modo_do_audio` e `_dispositivos_do_audio` leem os
+formatos que existem (`mMode=`, `mode:`, `Current:`, `Devices:`,
+`Connected devices:`, `mBluetoothName=`, `mScoAudioState:`), ficam de fora da
+lista de dispositivos *disponíveis* do `AudioPolicyManager` (o que o aparelho
+suporta não é o que está plugado) e `_interpretar_audio` só diz "normal"
+quando leu o modo — quando não leu, diz que não conseguiu.
+
+### Testes
+
+`test_voz_falha.py` (**17**): a rota com e sem aparelho, o `adb` que estoura, as
+causas que não pedem leitura, a página de fora recusada (CSRF), a medida fora da
+escala, duas falhas em sequência virando um `adb shell` só, e a leitura dos
+formatos real e antigo — com o `Ringer mode: NORMAL` que não pode virar modo de
+áudio e a lista de disponíveis que não pode virar fone fantasma. Web: **371**
+(+51: `vozDiagnostico` 28, `medirMicrofone` 15, `microfone` 8).

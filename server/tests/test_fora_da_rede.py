@@ -182,9 +182,51 @@ def _passos(tunel: dict, *, ligado: bool = False) -> str:
 def test_sem_tunel_o_primeiro_passo_e_instalar_no_pc():
     passos = fora_da_rede.montar_passos(fora_da_rede.estado_do_tunel(caminho=""), ligado_por_tunel=False)
 
-    assert "instale o Tailscale" in passos[0]
+    assert "tailscale.com/download/windows" in passos[0]
     assert "permissão de administrador" in passos[0]
+    assert "**Sim**" in passos[0], "o dono precisa saber onde clicar"
     assert any("Depuração sem fio" in p for p in passos)
+
+
+def test_sem_tunel_o_passo_do_celular_tambem_aparece():
+    """O dono instala nos dois em qualquer ordem: o passo do celular não espera o PC."""
+    passos = fora_da_rede.montar_passos(fora_da_rede.estado_do_tunel(caminho=""), ligado_por_tunel=False)
+    celular = next(p for p in passos if p.startswith("No celular: Play Store"))
+
+    assert "OK/Permitir" in celular, "é ali que o Android pede a permissão de VPN"
+    assert "uma vez" in celular
+    assert "Sign in with Google" in celular and "mesma conta" in celular
+
+
+def test_a_resposta_explica_como_deixar_o_tunel_sempre_ligado():
+    resultado = fora_da_rede.diagnosticar(rodar=TailscaleFalso(), caminho="", seriais=[])
+    permanente = " ".join(resultado["permanente"])
+
+    assert "Run unattended" in permanente
+    assert "Disable key expiry" in permanente
+    assert "180 dias" in permanente
+    assert "Sem restrições" in permanente
+    assert "nunca entram em suspensão" in permanente
+    assert "VPN sempre ativa" in permanente
+    assert "Não ligue" in permanente and "Bloquear conexões sem VPN" in permanente
+
+
+def test_a_resposta_diz_o_que_o_plano_gratuito_realmente_limita():
+    """O dono viu "plano gratuito limitado a 1 hora" em algum lugar. Não existe."""
+    resultado = fora_da_rede.diagnosticar(rodar=TailscaleFalso(), caminho="", seriais=[])
+    plano = " ".join(resultado["sobre_o_plano"])
+
+    assert "Free forever" in plano
+    assert "Não existe limite de 1 hora" in plano
+    assert "1.000 minutos" in plano and "efêmeros" in plano
+    assert "Gmail" in plano, "domínio próprio cai em teste de 14 dias"
+
+
+def test_conectar_tambem_explica_o_plano_e_a_permanencia(adb_falso):
+    resultado = fora_da_rede.conectar(porta=39877, rodar=_com_celular(), caminho="t")
+
+    assert resultado["ok"] is True
+    assert resultado["permanente"] and resultado["sobre_o_plano"]
 
 
 def test_tunel_conectado_sem_celular_pede_o_app_no_celular():
@@ -475,3 +517,65 @@ def test_a_skill_nao_rouba_o_pedido_de_sem_fio(frase, entradas_do_agente):
     from server.agente_local import pesquisar
 
     assert pesquisar(frase, entradas_do_agente)[0]["entrada"].skill_id == "celular.sem-fio"
+
+
+def test_a_mensagem_do_chat_traz_os_passos_e_o_plano():
+    """O formatador genérico ignora lista e dicionário: sem `mensagem`, o dono
+    perguntava "celular fora da rede" e recebia só `ok: não`."""
+    from server.agente_local import formatar_resultado
+
+    resultado = fora_da_rede.diagnosticar(rodar=TailscaleFalso(), caminho="", seriais=[])
+    texto = formatar_resultado(resultado)
+
+    assert "tailscale.com/download/windows" in texto
+    assert "Play Store" in texto
+    assert "Run unattended" in texto
+    assert "Free forever" in texto
+    assert "Não existe limite de 1 hora" in texto
+    assert "não foi rodado no seu aparelho" in texto
+    assert "ok:" not in texto, "a resposta é o texto, não a lista de campos"
+
+
+def test_o_chat_mostra_os_passos_quando_o_dono_pergunta(tmp_path, monkeypatch):
+    """De ponta a ponta: a frase do dono → a skill → o texto que aparece na tela."""
+    from server import skill_registry
+    from server.agente_local import atender
+
+    monkeypatch.setattr(skill_registry.sem_fio_mod, "aparelhos_conectados", lambda **_k: [])
+    monkeypatch.setattr(skill_registry.celular, "_rodar", lambda argumentos, timeout=20: (1, "", "nao instalado"))
+    monkeypatch.setattr(fora_da_rede, "_caminho_do_tunel", lambda: "")
+    registro = skill_registry.build_registry(Path(__file__).resolve().parents[2])
+
+    resposta = asyncio.run(
+        atender("celular fora da rede", registry=registro, raiz=tmp_path, consultar_web=False, criar=False)
+    )
+    texto = resposta["resposta"]
+
+    assert resposta["acao"] == "executado", resposta
+    assert (resposta.get("skill") or {}).get("id") == "celular.fora-da-rede"
+    assert "tailscale.com/download/windows" in texto
+    assert "**Sim**" in texto
+    assert "Free forever" in texto
+
+
+def test_conectar_pelo_chat_ainda_pede_o_sim(tmp_path, monkeypatch):
+    """A regra nova só libera o que lê: `conectar` roda `adb connect` e continua
+    esperando o "sim, pode"."""
+    from server import skill_registry
+    from server.agente_local import atender
+
+    monkeypatch.setattr(skill_registry.sem_fio_mod, "aparelhos_conectados", lambda **_k: [])
+    monkeypatch.setattr(skill_registry.celular, "_rodar", lambda argumentos, timeout=20: (1, "", "nao instalado"))
+    monkeypatch.setattr(fora_da_rede, "_caminho_do_tunel", lambda: "")
+    registro = skill_registry.build_registry(Path(__file__).resolve().parents[2])
+
+    resposta = asyncio.run(
+        atender(
+            "conecta no celular fora da rede na porta 41234",
+            registry=registro, raiz=tmp_path, consultar_web=False, criar=False,
+        )
+    )
+
+    assert resposta["acao"] == "confirmar", resposta
+    assert resposta["parametros"] == {"acao": "conectar", "porta": 41234}
+    assert "sim, pode" in resposta["resposta"]

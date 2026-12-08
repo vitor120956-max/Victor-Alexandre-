@@ -153,6 +153,19 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
             </span>
           </div>
         )}
+        {voice.medindo && (
+          <div className="chat-voice-test" role="status">Testando o microfone… fale alguma coisa.</div>
+        )}
+        {!voice.medindo && voice.relatorio && (
+          <div className="chat-voice-report" role="alert">
+            <strong>{voice.relatorio.titulo}</strong>
+            <p>{voice.relatorio.texto}</p>
+            <ul>
+              {voice.relatorio.passos.map((passo, indice) => <li key={indice}>{passo}</li>)}
+            </ul>
+            {voice.relatorio.aparelho && <p><b>No aparelho:</b> {voice.relatorio.aparelho}</p>}
+          </div>
+        )}
         <div className={classNames('chat-composer', (voice.listening || escuta.estado === 'ouvindo') && 'is-listening')}>
           <textarea
             value={input}

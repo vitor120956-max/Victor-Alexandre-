@@ -47,6 +47,27 @@ export function CommandCenter() {
           <div><span>CONEXÃO</span><strong className="readout-local">{backendOnline ? 'API + LOCAL' : 'LOCAL'}</strong></div>
         </div>
       </div>
+      {voice.medindo && (
+        <div className="voice-test" role="status">
+          <strong>Testando o microfone…</strong>
+          <span>Fale alguma coisa agora. A barra mostra o que o microfone entrega.</span>
+          <div className="voice-meter" aria-hidden="true">
+            {Array.from({ length: 16 }, (_, index) => (
+              <i key={index} className={index < Math.round(Math.min(1, voice.nivelAoVivo) * 16) ? 'on' : ''} />
+            ))}
+          </div>
+        </div>
+      )}
+      {!voice.medindo && voice.relatorio && (
+        <div className="voice-report" role="alert">
+          <strong>{voice.relatorio.titulo}</strong>
+          <p>{voice.relatorio.texto}</p>
+          <ul>
+            {voice.relatorio.passos.map((passo, indice) => <li key={indice}>{passo}</li>)}
+          </ul>
+          {voice.relatorio.aparelho && <p className="voice-report-device"><b>No aparelho:</b> {voice.relatorio.aparelho}</p>}
+        </div>
+      )}
       <div className="voice-wave" aria-hidden="true">
         {Array.from({ length: 32 }, (_, index) => <i key={index} style={{ animationDelay: `${index * -0.07}s` }} />)}
       </div>
