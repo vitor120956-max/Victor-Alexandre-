@@ -30,6 +30,7 @@ from . import mercado as mercado_mod
 from . import compatibilidade as compatibilidade_mod
 from . import ferramentas_fora as fora_mod
 from . import mapeamento as mapeamento_mod
+from . import jogo_no_celular as jogo_celular_mod
 from . import fora_da_rede as fora_da_rede_mod
 from . import sem_fio as sem_fio_mod
 from . import casa as casa_mod
@@ -2574,6 +2575,45 @@ class CelularMapeamentoInput(BaseModel):
                 "que o mapeamento é, o que já existe e o que falta."
             )
         },
+    )
+
+
+class CelularJogoInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    acao: Literal[
+        "reconhecer", "listar", "aprender", "salvar", "esquecer", "ligar", "desligar", "tocar", "explicar"
+    ] = Field(
+        default="reconhecer",
+        title="Ação",
+        json_schema_extra={
+            "description": (
+                "`reconhecer` (padrão, só leitura): qual app está na frente da tela do celular e se "
+                "já há controles para ele. `listar`: os jogos com controles aprendidos. `aprender`: "
+                "espera o dono tocar (e segurar um segundo) no botão do jogo e lê onde o dedo "
+                "encostou. `salvar`: liga o último ponto aprendido à tecla dita. `esquecer`: apaga "
+                "uma tecla (com `tecla`) ou o jogo inteiro (sem ela). `ligar`/`desligar`: os "
+                "controles que transformam tecla do PC em toque. `tocar`: um toque de teste numa "
+                "tecla. `explicar`: o que esta skill faz e o que ela não faz."
+            )
+        },
+    )
+    pacote: str = Field(
+        default="",
+        max_length=130,
+        title="Pacote do app",
+        json_schema_extra={"description": "O nome do app como o Android conhece (`com.exemplo.luta`). Vazio usa o app que está na tela."},
+    )
+    tecla: str = Field(
+        default="",
+        max_length=40,
+        title="Tecla do PC",
+        json_schema_extra={"description": "A tecla que passa a tocar o botão: `J`, `1`, `espaço`, `seta para cima`…"},
+    )
+    nome: str = Field(
+        default="",
+        max_length=60,
+        title="Nome do jogo",
+        json_schema_extra={"description": "Como o dono quer chamar o jogo na tela. Opcional."},
     )
 
 
@@ -5143,6 +5183,119 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         except mapeamento_mod.MapeamentoError as exc:
             raise SkillError(str(exc)) from exc
 
+    def _mensagem_do_reconhecimento(lido: dict[str, Any]) -> str:
+        """O que o chat responde quando o dono pergunta qual jogo está na tela."""
+        if not lido.get("ok"):
+            return str(lido.get("erro") or "Não consegui ler a tela do celular.")
+        pacote = str(lido.get("pacote") or "")
+        if not pacote:
+            return "Não há nenhum app aberto na tela do celular."
+        if lido.get("do_sistema"):
+            return "O que está na frente da tela é a barra do sistema (ou o teclado), não um jogo."
+        if lido.get("reconhecido"):
+            teclas = ", ".join(str(tecla.get("rotulo") or tecla.get("tecla")) for tecla in lido.get("teclas") or [])
+            return (
+                f"Na tela do celular está {lido.get('nome')} ({pacote}), e eu reconheço: "
+                f"as teclas {teclas} viram toque nos botões dele."
+            )
+        return (
+            f"Na tela do celular está {pacote}, e eu ainda não tenho controles para ele. "
+            "Diga “aprende o botão” e toque no botão do jogo."
+        )
+
+    def _mensagem_do_ligar(estado: dict[str, Any]) -> str:
+        teclas = ", ".join(str(tecla) for tecla in estado.get("teclas_ativas") or [])
+        partes = [f"Controles ligados no aparelho {estado.get('serial') or '(sem serial)'}."]
+        partes.append(
+            f"Teclas ativas agora: {teclas}." if teclas
+            else "Nenhuma tecla ativa: abra o jogo no celular (com o app na tela, as teclas aprendidas entram sozinhas)."
+        )
+        if estado.get("teclado") == "gancho":
+            partes.append("O teclado do PC está sendo ouvido pelo JARVIS.")
+        else:
+            partes.append(f"O teclado do PC não pôde ser ouvido: {estado.get('teclado_erro') or 'sem gancho'}.")
+        if estado.get("erro"):
+            partes.append(f"Atenção: {estado['erro']}")
+        return " ".join(partes)
+
+    def celular_jogo_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, CelularJogoInput)
+        modulo = jogo_celular_mod
+        acao = data.acao
+        if acao == "explicar":
+            explicado = modulo.explicar()
+            return {**explicado, "fonte": "celular.jogo", "mensagem": explicado["resposta"]}
+        if acao == "listar":
+            jogos = modulo.listar()
+            if not jogos:
+                texto = "Nenhum jogo com controles aprendidos ainda. Diga “aprende o botão” e toque no botão do jogo."
+            else:
+                linhas = [
+                    f"- {item['nome']} ({item['pacote']}): "
+                    + ", ".join(str(tecla["rotulo"]) for tecla in item["teclas"])
+                    for item in jogos
+                ]
+                texto = "Jogos com controles aprendidos:\n" + "\n".join(linhas)
+            return {"ok": True, "fonte": "celular.jogo", "jogos": jogos, "mensagem": texto}
+        if acao == "reconhecer":
+            lido = modulo.reconhecer(rodar=celular._rodar)  # noqa: SLF001
+            return {**lido, "fonte": "celular.jogo", "mensagem": _mensagem_do_reconhecimento(lido)}
+        if dry_run:
+            return {
+                "simulacao": True,
+                "fonte": "celular.jogo",
+                "faria": acao,
+                "mensagem": f"Simulação: eu faria “{acao}”. Nada foi enviado ao aparelho nem gravado.",
+            }
+        try:
+            if acao == "aprender":
+                aprendido = modulo.aprender(rodar=celular._rodar, espera=25.0)  # noqa: SLF001
+                ponto = aprendido["ponto"]
+                texto = (
+                    f"Achei o toque em ({ponto['x']}, {ponto['y']}) da tela de "
+                    f"{ponto['tela']['largura']}×{ponto['tela']['altura']}, no app {aprendido['pacote']}. "
+                    "Diga “salva a tecla J” (ou a tecla que quiser) para ligar esse ponto a uma tecla."
+                )
+                return {**aprendido, "fonte": "celular.jogo", "mensagem": texto}
+            if acao == "salvar":
+                salvo = modulo.salvar_tecla(data.pacote, data.tecla, nome=data.nome or None)
+                rotulo = modulo.teclado_do_pc.rotulo(salvo["tecla"])
+                texto = (
+                    f"Guardei: no jogo {salvo['nome']} ({salvo['pacote']}), a tecla {rotulo} "
+                    f"toca o ponto ({salvo['ponto']['fx']:.0%}, {salvo['ponto']['fy']:.0%}) da tela."
+                )
+                return {**salvo, "fonte": "celular.jogo", "mensagem": texto}
+            if acao == "esquecer":
+                if data.tecla:
+                    removida = modulo.esquecer_tecla(data.pacote, data.tecla)
+                    texto = (
+                        f"Esqueci a tecla {modulo.teclado_do_pc.rotulo(data.tecla)} do jogo {data.pacote}."
+                        if removida else "Não havia essa tecla para esquecer."
+                    )
+                    return {"ok": True, "fonte": "celular.jogo", "removida": removida, "mensagem": texto}
+                removido = modulo.esquecer_jogo(data.pacote)
+                texto = (
+                    f"Esqueci o jogo {data.pacote} e todas as suas teclas."
+                    if removido else "Não havia esse jogo para esquecer."
+                )
+                return {"ok": True, "fonte": "celular.jogo", "removido": removido, "mensagem": texto}
+            if acao == "ligar":
+                estado = modulo.ligar(rodar=celular._rodar)  # noqa: SLF001
+                return {**estado, "fonte": "celular.jogo", "mensagem": _mensagem_do_ligar(estado)}
+            if acao == "desligar":
+                estado = modulo.desligar()
+                return {
+                    **estado, "fonte": "celular.jogo",
+                    "mensagem": "Controles desligados. O teclado do PC voltou ao normal.",
+                }
+            toque = modulo.tocar(data.pacote, data.tecla)
+            return {
+                **toque, "fonte": "celular.jogo",
+                "mensagem": f"Toque dado: {toque.get('tecla')} em ({toque.get('x')}, {toque.get('y')}).",
+            }
+        except modulo.JogoError as exc:
+            raise SkillError(str(exc)) from exc
+
     def celular_fora_da_rede_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
         assert isinstance(data, CelularForaDaRedeInput)
 
@@ -7245,6 +7398,37 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
             requires_confirmation=True,
             timeout_seconds=90,
             keywords=("mapear o teclado", "mapeamento de teclas", "mapear teclas", "jogar com teclado", "teclado no jogo", "testar mapeamento", "call of duty", "need for speed", "forza", "jogo de luta"),
+        ),
+        SkillDefinition(
+            "celular.jogo",
+            "Jogo no celular: reconhecer e adaptar os controles",
+            "Reconhece o app que está na frente da tela do celular e adapta os controles a ele: cada "
+            "tecla do PC que o dono escolher vira um toque no botão do jogo. `reconhecer` (padrão, "
+            "só leitura) diz qual app está na tela e se já há controles para ele; `listar` mostra os "
+            "jogos ensinados. `aprender` espera o dono tocar (e segurar um segundo) no botão do jogo "
+            "e lê onde o dedo encostou; `salvar` liga aquele ponto a uma tecla; `esquecer` apaga uma "
+            "tecla ou o jogo inteiro. `ligar` abre a conexão de toque e, no Windows, o gancho que "
+            "ouve o teclado do PC — enquanto o jogo estiver na tela do celular, as teclas aprendidas "
+            "viram toque; `desligar` devolve o teclado ao normal. `tocar` dá um toque de teste numa "
+            "tecla. O JARVIS não adivinha o nome do jogo (reconhece o pacote do app) nem inventa "
+            "ponto: se o aparelho não publicar o toque, a captura falha e a tela tem o ajuste "
+            "manual. O gancho de teclado só existe no Windows; fora dele, as teclas funcionam com a "
+            "página do JARVIS em foco. O toque no aparelho e o gancho no Windows foram testados com "
+            "dublês, não no aparelho do dono.",
+            "Celular",
+            CelularJogoInput,
+            celular_jogo_handler,
+            side_effects=True,
+            dry_run_supported=True,
+            requires_confirmation=True,
+            acoes_que_confirmam=("aprender", "salvar", "esquecer", "ligar", "desligar", "tocar"),
+            timeout_seconds=60,
+            keywords=(
+                "reconhecer o jogo", "reconhece o jogo", "qual jogo", "que jogo", "adaptar os controles",
+                "adaptar ao jogo", "aprender do meu toque", "aprende o botao", "controles do jogo",
+                "teclas do jogo", "ligar os controles", "desligar os controles", "jogar no celular",
+                "botao do jogo",
+            ),
         ),
         SkillDefinition(
             "celular.fora-da-rede",

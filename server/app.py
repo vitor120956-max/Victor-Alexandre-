@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import mimetypes
 import secrets
 import os
@@ -13,12 +14,12 @@ from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote, urlparse
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import atualizacao as atualizacao_local
@@ -86,6 +87,47 @@ class VozFalhaInput(BaseModel):
     nivel: float = Field(default=0.0, ge=0.0, le=1.0)
     pico: float = Field(default=0.0, ge=0.0, le=1.0)
     medido: bool = False
+
+
+# 0.104.0 — o jogo no celular: reconhecer o app da frente da tela e adaptar os
+# controles a ele (a tecla do PC vira toque no botão do jogo).
+class JogoAprenderInput(BaseModel):
+    """Quanto tempo esperar o toque do dono no aparelho."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    espera: int = Field(default=25, ge=5, le=60)
+
+
+class JogoSalvarInput(BaseModel):
+    """A tecla que passa a tocar o ponto (`fx`, `fy`) do jogo `pacote`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    pacote: str = Field(default="", max_length=130)
+    tecla: str = Field(default="", max_length=40)
+    fx: float | None = Field(default=None, ge=0.0, le=1.0)
+    fy: float | None = Field(default=None, ge=0.0, le=1.0)
+    nome: str | None = Field(default=None, max_length=60)
+
+
+class JogoEsquecerInput(BaseModel):
+    """Sem `tecla`, apaga o jogo inteiro."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    pacote: str = Field(min_length=3, max_length=130)
+    tecla: str = Field(default="", max_length=40)
+
+
+class JogoTeclaInput(BaseModel):
+    """Um toque pedido pela tela (o botão “Testar” de cada tecla)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    pacote: str = Field(default="", max_length=130)
+    tecla: str = Field(min_length=1, max_length=40)
+    acao: Literal["apertar", "soltar", "tocar"] = "tocar"
 
 
 class PesquisaRequest(BaseModel):
@@ -301,6 +343,39 @@ def _estacao_lifespan(runtime: EstacaoRuntime):
 
 def _estacao_erro(mensagem: str) -> dict[str, Any]:
     return {"ok": False, "error": {"code": "ESTACAO_ERROR", "message": mensagem}}
+
+
+async def _tecla_da_pagina(jogo_celular_mod: Any, linha: bytes) -> None:
+    """Uma linha do fluxo de teclas da página em foco.
+
+    Linha vazia, JSON quebrado ou ação desconhecida são ignorados de propósito:
+    o fluxo não pode morrer por um byte errado. Erro de jogo (a conexão caiu, a
+    tecla não existe) também não derruba o fluxo — o estado da sessão, que a
+    página lê, é que conta o que aconteceu.
+    """
+    if not linha.strip():
+        return
+    try:
+        evento = json.loads(linha)
+    except ValueError:
+        return
+    if not isinstance(evento, dict):
+        return
+    acao = str(evento.get("acao") or "")
+    if acao == "foco":
+        jogo_celular_mod.relatar_foco_da_pagina(True)
+        return
+    tecla = str(evento.get("tecla") or "")[:40]
+    pacote = str(evento.get("pacote") or "")[:130]
+    try:
+        if acao == "apertar":
+            await asyncio.to_thread(jogo_celular_mod.apertar, pacote, tecla)
+        elif acao == "soltar":
+            await asyncio.to_thread(jogo_celular_mod.soltar, pacote, tecla)
+        elif acao == "tocar":
+            await asyncio.to_thread(jogo_celular_mod.tocar, pacote, tecla)
+    except jogo_celular_mod.JogoError:
+        pass
 
 
 class RateLimiter:
@@ -545,6 +620,160 @@ def create_app(
         from . import sem_fio as sem_fio_mod  # noqa: PLC0415
 
         return {"ok": True, **sem_fio_mod.pareamento_pendente()}
+
+    # ── 0.104.0 — o jogo no celular ─────────────────────────────────────────
+    @application.get("/api/celular/jogo")
+    def celular_jogo_estado() -> dict[str, Any]:
+        """O app na frente da tela do celular, os controles aprendidos e a sessão.
+
+        Nunca estoura: sem aparelho, sem `adb` ou com o `adb` lento, responde
+        `ok: False` com o motivo — e a lista de jogos, que não depende do
+        aparelho, continua vindo.
+        """
+        from . import jogo_no_celular as jogo_celular_mod  # noqa: PLC0415
+
+        return jogo_celular_mod.relatar()
+
+    @application.get("/api/celular/jogo/tela")
+    def celular_jogo_tela(request: Request) -> Response:
+        """Uma foto da tela do celular, na rotação de agora — é onde a mira do
+        ponto é desenhada, e é o mesmo espaço em que o toque é injetado.
+
+        0.104.0 — a foto mostra o que estiver na tela do aparelho (conversa,
+        banco...), então ela é servida **só ao próprio PC**. Um GET não passa
+        por `_mesma_origem` no middleware (o navegador não manda `Origin` num
+        `<img>`): a proteção é aqui — o pedido tem de vir desta máquina e não
+        de uma página de outro site. O painel do jogo roda no PC; aberto de
+        outro aparelho, a tela diz o motivo em vez de mostrar a foto.
+        """
+        if not _veio_da_propria_maquina(request) or not _mesma_origem(request):
+            raise HTTPException(
+                status_code=403,
+                detail="A foto da tela do celular só pode ser vista no próprio PC.",
+            )
+        from . import jogo_no_celular as jogo_celular_mod  # noqa: PLC0415
+
+        try:
+            imagem, _tamanho = jogo_celular_mod.capturar_tela()
+        except jogo_celular_mod.JogoError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return Response(content=imagem, media_type="image/png")
+
+    @application.post("/api/celular/jogo/aprender")
+    async def celular_jogo_aprender(payload: JogoAprenderInput) -> dict[str, Any]:
+        """Espera o dono tocar (e segurar um segundo) num botão do jogo.
+
+        É uma requisição longa de propósito: o aparelho só publica o toque
+        enquanto o dedo está na tela, e o JARVIS precisa ler `dumpsys input`
+        várias vezes até o dedo parar.
+        """
+        from . import jogo_no_celular as jogo_celular_mod  # noqa: PLC0415
+
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(jogo_celular_mod.aprender, espera=float(payload.espera)),
+                timeout=payload.espera + 25,
+            )
+        except jogo_celular_mod.JogoError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except asyncio.TimeoutError as exc:
+            raise HTTPException(status_code=504, detail="O aparelho não respondeu a tempo.") from exc
+
+    @application.post("/api/celular/jogo/salvar")
+    def celular_jogo_salvar(payload: JogoSalvarInput) -> dict[str, Any]:
+        from . import jogo_no_celular as jogo_celular_mod  # noqa: PLC0415
+
+        if (payload.fx is None) != (payload.fy is None):
+            raise HTTPException(status_code=400, detail="O ponto precisa dos dois lados: x e y.")
+        try:
+            return jogo_celular_mod.salvar_tecla(
+                payload.pacote, payload.tecla, payload.fx, payload.fy, nome=payload.nome
+            )
+        except jogo_celular_mod.JogoError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @application.post("/api/celular/jogo/esquecer")
+    def celular_jogo_esquecer(payload: JogoEsquecerInput) -> dict[str, Any]:
+        from . import jogo_no_celular as jogo_celular_mod  # noqa: PLC0415
+
+        if payload.tecla:
+            return {"ok": True, "removida": jogo_celular_mod.esquecer_tecla(payload.pacote, payload.tecla)}
+        return {"ok": True, "removido": jogo_celular_mod.esquecer_jogo(payload.pacote)}
+
+    @application.post("/api/celular/jogo/ligar")
+    async def celular_jogo_ligar() -> dict[str, Any]:
+        """Abre a conexão de toque e o gancho de teclado. Leva segundos: fora do laço."""
+        from . import jogo_no_celular as jogo_celular_mod  # noqa: PLC0415
+
+        try:
+            return await asyncio.to_thread(jogo_celular_mod.ligar)
+        except jogo_celular_mod.JogoError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @application.post("/api/celular/jogo/desligar")
+    async def celular_jogo_desligar() -> dict[str, Any]:
+        """Solta os dedos, tira o gancho e devolve o teclado do PC ao dono."""
+        from . import jogo_no_celular as jogo_celular_mod  # noqa: PLC0415
+
+        return await asyncio.to_thread(jogo_celular_mod.desligar)
+
+    @application.post("/api/celular/jogo/tecla")
+    async def celular_jogo_tecla(payload: JogoTeclaInput) -> dict[str, Any]:
+        """Um toque pedido pela tela (o botão “Testar” de cada tecla)."""
+        from . import jogo_no_celular as jogo_celular_mod  # noqa: PLC0415
+
+        acao = {"apertar": jogo_celular_mod.apertar, "soltar": jogo_celular_mod.soltar, "tocar": jogo_celular_mod.tocar}[payload.acao]
+        try:
+            return await asyncio.to_thread(acao, payload.pacote, payload.tecla)
+        except jogo_celular_mod.JogoError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @application.post("/api/celular/jogo/teclado")
+    async def celular_jogo_teclado() -> dict[str, Any]:
+        """O dono aperta uma tecla e o JARVIS diz qual ouviu (10 s de espera)."""
+        from . import jogo_no_celular as jogo_celular_mod  # noqa: PLC0415
+
+        try:
+            return await asyncio.wait_for(asyncio.to_thread(jogo_celular_mod.testar_teclado), timeout=25)
+        except asyncio.TimeoutError as exc:
+            raise HTTPException(status_code=504, detail="O teclado não respondeu a tempo.") from exc
+
+    @application.post("/api/celular/jogo/teclas")
+    async def celular_jogo_teclas(request: Request) -> dict[str, Any]:
+        """As teclas do jogo quando a página do JARVIS está em foco.
+
+        Um POST por tecla esbarraria no limite de 40 POST por minuto por IP — um
+        jogo de luta vira 429 na primeira troca de golpes. Por isso a página abre
+        **uma** requisição longa quando ganha foco e escreve uma linha JSON por
+        tecla (`apertar`, `soltar`, `tocar` e um `foco` de 3 em 3 s). Quando ela
+        perde o foco, fecha a requisição e o teclado volta a ser do dono.
+        """
+        from starlette.requests import ClientDisconnect  # noqa: PLC0415
+
+        from . import jogo_no_celular as jogo_celular_mod  # noqa: PLC0415
+
+        jogo_celular_mod.relatar_foco_da_pagina(True)
+        parcial = b""
+        linhas = 0
+        try:
+            async for pedaco in request.stream():
+                parcial += pedaco
+                while b"\n" in parcial:
+                    linha, parcial = parcial.split(b"\n", 1)
+                    await _tecla_da_pagina(jogo_celular_mod, linha)
+                    linhas += 1
+                if len(parcial) > 4096:
+                    raise HTTPException(status_code=400, detail="Linha grande demais no fluxo de teclas.")
+            if parcial.strip():
+                # A última linha pode não ter o `\n`: a página sempre escreve, mas
+                # um cliente que esqueça não pode perder a tecla.
+                await _tecla_da_pagina(jogo_celular_mod, parcial)
+                linhas += 1
+        except ClientDisconnect:
+            pass
+        finally:
+            jogo_celular_mod.relatar_foco_da_pagina(False)
+        return {"ok": True, "linhas": linhas}
 
     # A leitura do `dumpsys audio` custa um `adb shell`: uma falha repetida em
     # segundos reaproveita a última leitura em vez de chamar o aparelho de novo.

@@ -1231,3 +1231,85 @@
 .aparelho-espelho-saude .aparelho-espelho-eventos { margin: 4px 0 0; padding: 5px 7px; list-style: none; border-radius: 6px; background: rgba(0, 0, 0, .28); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 9.5px; line-height: 1.4; word-break: break-word; }
 .aparelho-espelho-saude .aparelho-espelho-eventos li { margin: 0; }
 .maquina-aparelhos .aparelho-mapa-resultado .aparelho-mapa-log { margin: 8px 0 0; padding: 7px 9px; border-radius: 6px; background: rgba(0, 0, 0, .28); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; color: var(--muted); }
+
+/* 0.104.0 — o jogo no celular: reconhecer o app da tela e adaptar os controles */
+.maquina-aparelhos .aparelho-jogo {
+  flex: 1 0 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line-strong);
+  font-size: 0.85em;
+  line-height: 1.5;
+}
+.maquina-aparelhos .aparelho-jogo-titulo { display: flex; align-items: center; gap: 8px; }
+.maquina-aparelhos .aparelho-jogo-titulo strong { flex: 1; }
+.maquina-aparelhos .aparelho-jogo h4 { margin: 4px 0 0; font-size: 0.95em; font-weight: 600; }
+.maquina-aparelhos .aparelho-jogo p { margin: 0; }
+.maquina-aparelhos .aparelho-jogo-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.maquina-aparelhos .aparelho-jogo-aviso,
+.maquina-aparelhos .aparelho-jogo-linha,
+.maquina-aparelhos .aparelho-jogo-recado,
+.maquina-aparelhos .aparelho-jogo-espera { display: flex; align-items: center; gap: 6px; }
+.maquina-aparelhos .aparelho-jogo-aviso { color: var(--warning, #fbbf24); }
+.maquina-aparelhos .aparelho-jogo-app code,
+.maquina-aparelhos .aparelho-jogo-salvar code,
+.maquina-aparelhos .aparelho-jogo-jogos code,
+.maquina-aparelhos .aparelho-jogo-linha code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  color: var(--muted);
+}
+.maquina-aparelhos .aparelho-jogo .aparelho-selo.apagado { opacity: .7; }
+.maquina-aparelhos .aparelho-jogo-recado { padding: 7px 9px; border: 1px solid var(--line-strong); border-radius: 8px; }
+.maquina-aparelhos .aparelho-jogo-recado.ok { border-color: var(--success, #34d399); }
+.maquina-aparelhos .aparelho-jogo-recado.falhou { border-color: var(--warning, #fbbf24); }
+.maquina-aparelhos .aparelho-jogo-espera .girando { animation: aparelho-jogo-girar 1s linear infinite; }
+@keyframes aparelho-jogo-girar { to { transform: rotate(360deg); } }
+/* A foto da tela do celular com a mira do ponto: a imagem está na rotação de
+   agora, o mesmo espaço em que o toque é injetado — por isso a fração da
+   imagem é a fração da tela. */
+.maquina-aparelhos .aparelho-jogo-foto { display: flex; flex-direction: column; gap: 6px; }
+.maquina-aparelhos .aparelho-jogo-moldura {
+  position: relative;
+  display: inline-block;
+  align-self: flex-start;
+  max-width: 260px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  overflow: hidden;
+  cursor: crosshair;
+}
+.maquina-aparelhos .aparelho-jogo-moldura img { display: block; width: 100%; height: auto; user-select: none; }
+.maquina-aparelhos .aparelho-jogo-mira {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
+  border: 2px solid #fff;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, .6);
+  color: #fff;
+  font-size: 9px;
+  line-height: 14px;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.maquina-aparelhos .aparelho-jogo-mira.nova { border-color: var(--warning, #fbbf24); color: #fbbf24; }
+.maquina-aparelhos .aparelho-jogo-salvar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+}
+.maquina-aparelhos .aparelho-jogo-teclas ul,
+.maquina-aparelhos .aparelho-jogo-jogos ul { display: grid; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
+.maquina-aparelhos .aparelho-jogo-teclas li,
+.maquina-aparelhos .aparelho-jogo-jogos li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.maquina-aparelhos .aparelho-jogo-teclas small,
+.maquina-aparelhos .aparelho-jogo-jogos small { color: var(--muted); }

@@ -23,6 +23,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import type { SkillExecution } from '../lib/api';
+import { JogoNoCelular } from '../components/JogoNoCelular';
 import { useApp } from '../context/AppContext';
 import { lerOpcoesDoEspelho, lerSaudeDoEspelho, type EstadoDoEspelho, type Orientacao, type Teclado } from '../lib/opcoesEspelho';
 import '../maquina.css';
@@ -1525,6 +1526,8 @@ export function MaquinaPage() {
                             </div>
                           )}
                         </div>
+                        {/* 0.104.0 — reconhecer o jogo e adaptar os controles a ele. */}
+                        <JogoNoCelular />
                       </div>
                     )}
                   </li>

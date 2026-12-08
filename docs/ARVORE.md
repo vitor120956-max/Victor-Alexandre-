@@ -5990,3 +5990,122 @@ Web: **385** (+3 em `opcoesEspelho`). Skills: **380**.
 **Não testado:** nada rodou em Windows de verdade nem no Galaxy A34 do dono —
 `IsHungAppWindow` e `wevtutil` foram testados com dublês. A causa do travamento
 continua sem prova.
+
+## 0.104.0 — o jogo no celular: reconhecer e adaptar os controles
+
+O dono: *"faça o jarvis reconhecer o jogo e se adaptar ao meu jogo pfv"*. E
+escolheu como: **a tecla do PC vira toque no botão do jogo**, e a posição de
+cada botão é aprendida **do próprio toque dele** no aparelho. O jogo não é
+Mortal Kombat e o nome ainda não foi dito — o JARVIS não precisa do nome: ele lê
+o app que está na frente da tela.
+
+### 1. Ler o toque do aparelho (`server/toque_do_aparelho.py`)
+
+`dumpsys input` é só leitura e diz onde o dedo está **agora**. Os formatos foram
+conferidos na fonte do AOSP (`TouchInputMapper`, `InputReader`, `InputDevice`,
+`Transform`, `DisplayViewport`), não num Samsung:
+
+- `tela_e_giro` — a tela atual (`dumpsys window displays`, `cur=` manda sobre o
+  `user_rotation`, que mente com a rotação automática ligada) e o giro;
+- `ler_dispositivos_de_toque` / `escolher_touchscreen` — `Device <id>: <nome>`,
+  `Touch Input Mapper (mode - DIRECT)`, `DisplayBounds`, `Viewport …:
+  orientation=…, logicalFrame=…, deviceSize=…`;
+- `ler_ultimo_toque` — `Last Cooked Touch: pointerCount=N` e as linhas
+  `[i]: id=…, x=…, y=…`;
+- `para_logica` / `para_natural` — o `Last Cooked Touch` vem no espaço natural
+  do painel (1080×2340 mesmo deitado); a sessão injeta no espaço da tela atual,
+  então o ponto é convertido pelas fórmulas de ROT_90/180/270;
+- `capturar_toque` devolve `{ok, x, y, fx, fy, tela, dispositivo, natural,
+  leituras, esperou_s}`. Sem toque: *"Não vi nenhum toque novo em N s. Toque no
+  botão do jogo e **segure por um segundo**"* — só conta com o dedo na tela.
+
+### 2. Ouvir o teclado do PC (`server/teclado_do_pc.py`)
+
+Gancho `WH_KEYBOARD_LL` por `ctypes`, sem dependência nova. `OuvinteDeTeclas`
+só **enfileira**; quem decide se engole a tecla é a sessão. Ele nunca engole
+tecla com `Ctrl`/`Alt`. `canonicalizar` aceita `KeyJ`, `Digit1`, `Numpad1`,
+`ArrowLeft`, `Space`, `" "`, `espaço`, `seta para cima`; `Esc`, `Alt`, `Ctrl`,
+`Delete`, `Backspace`, `MetaLeft`, `CapsLock` não são teclas de jogo.
+`codigos_do_navegador(nome)` devolve os `KeyboardEvent.code` que a página
+intercepta (`["KeyJ"]`, `["Digit1"]`, `["ArrowLeft"]`,
+`["ShiftLeft","ShiftRight"]`, `[]` para `Escape`). Fora do Windows:
+`TecladoError` "só existe no Windows".
+
+### 3. Reconhecer, aprender e jogar (`server/jogo_no_celular.py`)
+
+- Mapa em `dados.raiz()/celular/jogos.json` (escrita atômica `.tmp` +
+  `os.replace`): `{pacote: {nome, teclas: [{tecla, rotulo, codigos, fx, fy}]}}`.
+  O normalizador descarta pacote inválido, tecla não canônica, ponto fora de
+  0..1 e jogo sem teclas.
+- `reconhecer` / `relatar` nunca levantam: `{ok, erro, serial, pacote,
+  atividade, do_sistema, reconhecido, nome, teclas, jogos, tela, sessao}`.
+  `aparelho_atual` = serial pedido → espelho → primeiro `device`.
+- `aprender` espera o toque e devolve `{ok, serial, pacote, atividade, ponto,
+  resposta}`; `salvar_tecla` sem `fx/fy` usa o ponto pendente e devolve também
+  `tecla` e `ponto`; `esquecer` tira a tecla ou o jogo.
+- `SessaoDeJogo` — a sessão tecla → toque: abre a conexão de toque do
+  `mapeamento` com `video=false`, um vigia a cada `INTERVALO_DO_VIGIA` (1,5 s)
+  acompanha o app da tela (com `relatar` respondendo pelo vigia, sem chamar
+  `adb`), e `_FALHAS_ATE_SEGURANCA` (4) falhas seguidas desligam por segurança.
+  `apertar`/`soltar`/`tocar` devolvem `{"x","y"}` (ou `None`), com até dez
+  dedos (ids 100..109). A página em foco tem a preferência: o gancho só engole
+  as teclas do jogo enquanto o jogo está na tela **e** a página não está em
+  foco (`VALIDADE_DO_FOCO_DA_PAGINA` = 6 s, renewed pelo "ainda estou em foco"
+  que a página manda a cada 3 s).
+
+### 4. API (`server/app.py`)
+
+`GET /api/celular/jogo` (200 sempre; sem aparelho vem `ok: False` + `erro` +
+`jogos`); `GET …/tela` (PNG, **só para a própria máquina** — outro aparelho da
+rede ou página de outro site recebem 403 antes de qualquer captura; GET não
+passa por `_mesma_origem` no middleware, então a proteção é da rota);
+`POST …/aprender` (`espera` 5..60, `to_thread` + `wait_for(espera+25)`; 409 em
+`JogoError`, 504 no estouro); `POST …/salvar`, `…/esquecer`, `…/ligar`,
+`…/desligar`, `…/tecla` (`apertar|soltar|tocar`), `…/teclado`; e
+`POST …/teclas` — **uma requisição longa**, uma linha JSON por evento
+(`apertar`/`soltar`/`tocar`/`foco`). É por causa do limite de 40 POST por
+minuto: uma tecla por requisição viraria 429 no meio de uma luta. Linha vazia,
+JSON quebrado, ação desconhecida e `JogoError` não derrubam o fluxo; linha
+>4096 bytes → 400; a última linha sem `\n` é processada; `ClientDisconnect` é
+tratado; `relatar_foco_da_pagina(True)` na abertura e `False` no `finally`.
+
+### 5. Skill e chat
+
+`celular.jogo` (`server/skill_registry.py`): `CelularJogoInput` com `acao`
+(`reconhecer|listar|aprender|salvar|esquecer|ligar|desligar|tocar|explicar`),
+`pacote`, `tecla`, `nome`, `extra="forbid"`. Confirmação só nas seis que mexem
+(`acoes_que_confirmam`); dry-run não toca nem grava; o handler converte
+`JogoError` em `SkillError` e devolve sempre `fonte` e `mensagem` — o texto que
+`_formatar_jogo_celular` (`server/agente_local.py`) mostra no chat.
+
+### 6. Tela
+
+`src/lib/jogoCelular.ts`: leitura defensiva do JSON, `pontoDoClique` (fração da
+imagem, 4 casas), `deveInterceptar` (ignora `repeat` e Ctrl/Alt/Meta, só aceita
+`code` presente em `codigos`), `ehCampoDeTexto` (digitando no chat a tecla é do
+dono), `linhaDoEvento` e `FluxoDeTeclas` — `fetch` com corpo `ReadableStream` e
+`duplex: 'half'`; `fechar()` fecha o corpo (os últimos `soltar` chegam) e só
+corta a conexão se o servidor não responder em 2 s; `abortar()` corta na hora;
+cada requisição guarda a sua própria fila, para a anterior que ainda está
+acabando não derrubar a nova. `baixarFotoDaTela` mostra o motivo do servidor
+quando a foto é recusada.
+
+`src/components/JogoNoCelular.tsx` (em Máquina → Opções): o app da tela,
+**Aprender do meu toque** (pede para segurar o toque por um segundo), a foto
+com a mira e o ajuste por clique, a tecla por captura ou por nome, a lista de
+teclas com **Testar** e **Esquecer**, **Ligar/Desligar controles** e **Testar o
+teclado**. Com os controles ligados e a página em foco, abre o fluxo de teclas;
+perdeu o foco, solta o que estava abaixado e fecha (o gancho do Windows
+reassume). `src/maquina.css` estiliza o painel.
+
+### Testes
+
+`test_toque_do_aparelho.py` (**29**), `test_teclado_do_pc.py` (**53**),
+`test_jogo_no_celular.py` (**59**, com a skill e o chat), `test_api_jogo.py`
+(**27**). Web: **410** (+25: `jogoCelular.test.ts` 23, `JogoNoCelular.test.tsx`
+2). Skills: **381**. web-dist regerado. Manifesto regerado por último.
+
+**Não testado:** nada rodou em Windows de verdade nem no Galaxy A34. A leitura
+do toque foi testada com despejos sintéticos, e a igualdade entre o ponto lido
+e o ponto injetado não foi medida no aparelho. A coexistência da sessão de
+toque com o espelho aberto não foi medida.

@@ -3344,6 +3344,10 @@ def formatar_resultado(resultado: Any) -> str:
     if especial is not None:
         return especial
 
+    especial = _formatar_jogo_celular(resultado)
+    if especial is not None:
+        return especial
+
     especial = _formatar_git(resultado)
     if especial is not None:
         return especial
@@ -3458,6 +3462,21 @@ def _formatar_fora_da_rede(resultado: dict[str, Any]) -> str | None:
     "celular fora da rede" e recebia duas linhas.
     """
     if "sobre_o_plano" not in resultado or "permanente" not in resultado:
+        return None
+    mensagem = resultado.get("mensagem")
+    if isinstance(mensagem, str) and mensagem.strip():
+        return mensagem.strip()[:LIMITE_RESPOSTA]
+    return None
+
+
+def _formatar_jogo_celular(resultado: dict[str, Any]) -> str | None:
+    """O jogo no celular no chat: a resposta já vem pronta em `mensagem`.
+
+    Sem isto, o formatador genérico mostra só os escalares curtos e ignora as
+    listas (`teclas`, `jogos`) — o dono perguntava "qual jogo está na tela" e
+    recebia duas linhas sem o nome do app nem as teclas.
+    """
+    if resultado.get("fonte") != "celular.jogo":
         return None
     mensagem = resultado.get("mensagem")
     if isinstance(mensagem, str) and mensagem.strip():
