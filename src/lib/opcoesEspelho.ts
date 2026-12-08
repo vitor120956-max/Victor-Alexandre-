@@ -45,3 +45,85 @@ export function lerOpcoesDoEspelho(dados: unknown): OpcoesDoEspelho {
   if (ehTeclado(bruto.teclado)) lido.teclado = bruto.teclado;
   return lido;
 }
+
+/**
+ * 0.103.0 — a saúde do espelho, lida da mesma resposta de `celular.status`.
+ *
+ * O dono relatou que a taxa de quadros caiu e a imagem ficou embaralhada. O
+ * JARVIS agora vigia o console do scrcpy e reabre sozinho quando a rede cai
+ * ou a imagem quebra; esta leitura é o que aparece na tela para ele ver o que
+ * aconteceu sem precisar mandar print de console.
+ *
+ * Devolve `null` quando não há espelho nem história para contar — a página
+ * não mostra um bloco vazio.
+ */
+export type SaudeDoEspelho = 'ok' | 'caido' | 'degradado' | 'recuperando' | 'desistiu' | 'fechado';
+
+export const SAUDES_DO_ESPELHO: readonly SaudeDoEspelho[] = [
+  'ok',
+  'caido',
+  'degradado',
+  'recuperando',
+  'desistiu',
+  'fechado',
+];
+
+export interface EstadoDoEspelho {
+  aberto: boolean;
+  saude: SaudeDoEspelho;
+  titulo: string;
+  detalhe: string;
+  /** O dono precisa saber: caiu, a imagem quebrou ou o JARVIS desistiu. */
+  atencao: boolean;
+}
+
+const TITULOS: Record<SaudeDoEspelho, string> = {
+  ok: 'Espelho aberto e estável',
+  caido: 'A conexão do espelho caiu',
+  degradado: 'A imagem do espelho está com erro',
+  recuperando: 'O JARVIS está reabrindo o espelho',
+  desistiu: 'O JARVIS não conseguiu reabrir o espelho',
+  fechado: 'Nenhum espelho aberto',
+};
+
+function ehSaude(valor: unknown): valor is SaudeDoEspelho {
+  return typeof valor === 'string' && (SAUDES_DO_ESPELHO as readonly string[]).includes(valor);
+}
+
+function numeros(valor: unknown): number[] {
+  return Array.isArray(valor) ? valor.filter((item): item is number => typeof item === 'number') : [];
+}
+
+export function lerSaudeDoEspelho(dados: unknown): EstadoDoEspelho | null {
+  if (!dados || typeof dados !== 'object') return null;
+  const bruto = (dados as { espelho?: unknown }).espelho;
+  if (!bruto || typeof bruto !== 'object') return null;
+  const espelho = bruto as Record<string, unknown>;
+  const aberto = espelho.aberto === true;
+  const saude = ehSaude(espelho.saude) ? espelho.saude : aberto ? 'ok' : 'fechado';
+  if (!aberto && saude === 'fechado') return null;
+
+  const qps = numeros(espelho.qps);
+  const puladosLista = numeros(espelho.pulados);
+  const pulados = puladosLista.length ? puladosLista.reduce((soma, item) => soma + item, 0) : 0;
+  const reaberturas = typeof espelho.reaberturas === 'number' ? espelho.reaberturas : 0;
+  const perfil = typeof espelho.perfil === 'string' ? espelho.perfil : '';
+  const motivo = typeof espelho.motivo === 'string' ? espelho.motivo : '';
+
+  const ultimo = qps.length ? qps[qps.length - 1] : null;
+  const minimo = qps.length ? Math.min(...qps) : null;
+  const medidas = [
+    ultimo !== null ? `${ultimo} quadros por segundo${minimo !== null && minimo < ultimo ? ` (mínimo ${minimo})` : ''}` : null,
+    pulados ? `${pulados} quadros pulados` : null,
+    perfil ? `perfil ${perfil}` : null,
+    reaberturas ? `reaberto ${reaberturas}×` : null,
+  ].filter((item): item is string => Boolean(item));
+
+  return {
+    aberto,
+    saude,
+    titulo: TITULOS[saude],
+    detalhe: medidas.join(' · ') || motivo,
+    atencao: saude === 'caido' || saude === 'degradado' || saude === 'desistiu',
+  };
+}

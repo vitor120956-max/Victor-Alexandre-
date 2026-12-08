@@ -9,6 +9,7 @@ import { ApiError, ensinarAgente, esquecerAgente, executePythonSkill, getAIStatu
   requestJogos,
   requestJogosWeb,
   requestJogoAnalisar, requestAgenteLocal, requestAIChat, requestPesquisa, requestTempo } from '../lib/api';
+import { dividirParaFalar } from '../lib/fala';
 import { rotuloDoPedido, type Etapa } from '../lib/progresso';
 import type { AIStatus, JogoLista, PythonSkill, SkillExecution } from '../lib/api';
 import { montarRespostaAgente, respostaVeioDeSkill } from '../lib/agenteResposta';
@@ -89,6 +90,10 @@ interface AppContextValue {
   deleteNote: (id: string) => void;
   hostToken: string;
   sendMessage: (text: string) => void;
+  /** Pedido que veio da voz (palavra de ativação): a resposta é falada em voz alta. */
+  enviarPorVoz: (text: string) => void;
+  /** O JARVIS está falando uma resposta agora. */
+  falando: boolean;
   clearMessages: () => void;
   updatePreferences: (patch: Partial<Preferences>) => void;
   toggleAutomation: (id: string) => void;
@@ -212,16 +217,56 @@ export function AppProvider({ children }: { children: ReactNode }) {
     new Notification(title, { body });
   }, [preferences.notifications]);
 
+  // 0.103.0 — a resposta falada vem em pedaços curtos. O `speechSynthesis` do
+  // Chrome/Edge corta falas longas, e um pedaço que nunca termina deixaria o
+  // microfone surdo para sempre (a escuta usa `falando` para não ouvir a
+  // própria voz). Por isso cada pedaço tem um prazo de segurança.
+  const falaIdRef = useRef(0);
+  const pedidoPorVoz = useRef(false);
+  const vozDoProximo = useRef(false);
+  const [falando, setFalando] = useState(false);
+
   const speak = useCallback((text: string) => {
-    if (!preferences.voiceResponse || typeof speechSynthesis === 'undefined') return;
+    if (!(preferences.voiceResponse || pedidoPorVoz.current) || typeof speechSynthesis === 'undefined') return;
+    const pedacos = dividirParaFalar(text);
+    if (!pedacos.length) return;
     speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text.replace(/[•—]/g, ' '));
-    utterance.lang = 'pt-BR';
-    utterance.rate = preferences.voiceRate;
+    const id = (falaIdRef.current += 1);
     const voices = speechSynthesis.getVoices();
     const portugueseVoice = voices.find((voice) => voice.lang.toLowerCase().startsWith('pt'));
-    if (portugueseVoice) utterance.voice = portugueseVoice;
-    speechSynthesis.speak(utterance);
+    let indice = 0;
+
+    const proximo = () => {
+      if (falaIdRef.current !== id) return;
+      if (indice >= pedacos.length) {
+        setFalando(false);
+        return;
+      }
+      const pedaco = pedacos[indice];
+      const utterance = new SpeechSynthesisUtterance(pedaco);
+      utterance.lang = 'pt-BR';
+      utterance.rate = preferences.voiceRate;
+      if (portugueseVoice) utterance.voice = portugueseVoice;
+      let avancou = false;
+      let prazo: number | undefined;
+      const avancar = () => {
+        if (avancou) return;
+        avancou = true;
+        window.clearTimeout(prazo);
+        indice += 1;
+        proximo();
+      };
+      utterance.onend = avancar;
+      utterance.onerror = avancar;
+      setFalando(true);
+      speechSynthesis.speak(utterance);
+      prazo = window.setTimeout(() => {
+        if (avancou || falaIdRef.current !== id) return;
+        speechSynthesis.cancel();
+        avancar();
+      }, Math.max(4000, pedaco.length * 160));
+    };
+    proximo();
   }, [preferences.voiceRate, preferences.voiceResponse]);
 
   const appendJarvisMessage = useCallback((content: string, source: 'local' | 'python' | 'ai' | 'tempo' | 'calendario' | 'jogo' = 'local') => {
@@ -549,6 +594,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const sendMessage = useCallback((rawText: string) => {
     const text = rawText.trim();
     if (!text) return;
+    // 0.103.0 — pedido falado (palavra de ativação) responde em voz alta; o
+    // pedido digitado volta a seguir a preferência "Responder por voz".
+    pedidoPorVoz.current = vozDoProximo.current;
+    vozDoProximo.current = false;
     const pendente = confirmacaoPendente.current;
     if (pendente && /^(sim|pode|confirmo|autorizo|vai|manda|beleza|ok)\b/i.test(text)) {
       confirmacaoPendente.current = null;
@@ -1290,6 +1339,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     appendJarvisMessage(reply);
   }, [addNote, addTask, aiStatus.configured, aiStatus.provider, appendJarvisMessage, automations, backendOnline, buildSummary, clearMessages, executeSkill, exportBackup, focus, hostToken, modoDono, logActivity, messages, notes, pauseFocus, preferences.aiEnabled, preferences.name, preferences.shareContextWithAI, processing, pushToast, pythonSkills, iniciarPedido, refreshBackend, responderComIA, resumeFocus, setPreferences, setTasks, startFocus, stopFocus, tasks, toggleTask]);
 
+  // 0.103.0 — o pedido que veio da palavra de ativação: a resposta é falada.
+  const enviarPorVoz = useCallback((rawText: string) => {
+    vozDoProximo.current = true;
+    sendMessage(rawText);
+  }, [sendMessage]);
+
   const updatePreferences = useCallback((patch: Partial<Preferences>) => {
     if (patch.notifications && typeof Notification !== 'undefined' && Notification.permission !== 'granted') {
       if (Notification.permission === 'denied') {
@@ -1448,6 +1503,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     deleteNote,
     hostToken,
     sendMessage,
+    enviarPorVoz,
+    falando,
     clearMessages,
     updatePreferences,
     toggleAutomation,

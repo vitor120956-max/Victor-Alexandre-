@@ -5639,3 +5639,107 @@ socket certo, dois dedos ao mesmo tempo, o dedo solto antes de fechar, a
 bolinha restaurada, a tela girada, a tela apagada, a versão de scrcpy não
 conferida, e o relatório que diz onde parou. Skill nova: `celular.mapeamento`
 (**379** no total).
+
+## 0.103.0 — o vigia do espelho, a palavra de ativação e o celular fora da rede
+
+O dono, depois de duas versões de tijolo de mapeamento:
+
+> **tava rodando tudo muito bem mas do nd a taxa de quadros caiu e ficou todo
+> embaralhado, mas os proximos passos vai ser eu conseguir chamar o jarvis como
+> se fosse um gloogle assistente e conseguir manter a conecçao mesmo sem estar
+> na mesma rede**
+
+Três pedidos, três entregas — e a mesma regra de sempre: o que só o aparelho
+dele prova não entra como "pronto".
+
+### 1. O vigia do espelho (`server/celular.py`)
+
+O `espelhar` subia o scrcpy, lia o console por 3 s (`_ler_a_saida`) para saber
+se a janela tinha imagem e ia embora. Depois disso, ninguém olhava mais: a
+conexão podia cair, a imagem podia quebrar, e o JARVIS só saberia se o dono
+reclamasse. Era exatamente o relato.
+
+Agora `_ler_a_saida` recebe `destino`: a lista de linhas continua sendo
+alimentada por uma thread daemon depois que a função volta, e o `espelhar`
+registra o espelho (`_registrar_espelho`) e sobe a thread `vigia-do-espelho`
+(`_vigiar_espelho`) — só quando o processo é um `subprocess.Popen` de verdade;
+nos testes, que injetam um dublê, nada é registrado.
+
+O console do scrcpy distingue três casos:
+
+| O que o console diz | O que é | O que o vigia faz |
+|---|---|---|
+| `Device disconnected`, `Demuxer error`, `Server error`, `Connection reset/closed/aborted` | a rede caiu | `_recuperar_espelho`: de 5 em 5 s, por até 120 s, chama `espelhar(_automatico=True)` com as mesmas opções |
+| `concealing N DC`, `error while decoding`, `Invalid NAL`, `corrupt`, `missing reference`, `Frame update failed`, `Could not decode/render frame` — **três vezes** desde a abertura | a imagem quebrou | mata a janela ruim e reabre no perfil `jogo` (720p/20 fps/3M); no máximo 2 vezes; na terceira, `desistiu` e pede print |
+| nada, e o processo terminou | o dono fechou a janela **ou** o scrcpy morreu calado | `medir()`: com o aparelho ainda `device` no adb, é o dono fechando — marca `fechado` e não reabre; sem aparelho, trata como queda |
+
+Um aviso de imagem sozinho não derruba nada: tropeço de Wi-Fi é um aviso,
+"todo embaralhado" é uma fila deles (`_VIGIA_RUINS_PARA_DEGRADAR = 3`).
+
+Cada espelho aberto é uma **geração** (`_ESPELHO["geracao"]`). O dono clicando
+Espelhar de novo abre geração nova, e o vigia antigo sai do caminho no primeiro
+`dormir` — sem isso, dois vigias se disputariam. `estado_do_espelho()` devolve
+`aberto`, `saude`, `motivo`, `serial`, `perfil`, `reaberturas`, `qps`,
+`pulados` e as últimas 12 linhas do console; o `celular.status` carrega isso, e
+a tela mostra em Máquina → Opções (`lerSaudeDoEspelho`, relida a cada 5 s
+enquanto o espelho está aberto).
+
+`--print-fps` passou a ser sempre ligado: é ele que enche `qps` e `pulados`.
+O perfil `jogo` é o `leve` com menos ainda, e existe só para a reabertura.
+
+### 2. A palavra de ativação (`palavraDeAtivacao.ts`, `useEscutaContinua.ts`, `fala.ts`)
+
+`encontrarAtivacao` procura a palavra na frase e devolve o que veio **depois**
+dela — na última ocorrência, com acento ou sem, colada em pontuação ou não.
+"jardim", "jarra" e "jarvisão" não chamam; "Jarvez", "Charvis", "Darvis" e
+"Travis" chamam, porque é assim que o reconhecedor escreve "Jarvis" em
+português.
+
+O hook mantém o reconhecimento do navegador (`SpeechRecognition`/`webkit`,
+Chrome e Edge) em `continuous`, `pt-BR`, só resultados finais:
+
+- "Jarvis, que horas são?" — uma frase, um pedido.
+- "Jarvis" sozinho — bip e janela de 12 s; a frase seguinte é o pedido.
+- Enquanto o JARVIS fala, o reconhecimento é **abortado** e religa no fim: a
+  resposta falada contém "JARVIS" e, sem isso, ela mesma chamaria o JARVIS de
+  novo, em laço.
+- Pedido com o JARVIS ocupado fica guardado e sai quando ele termina.
+- Erro que não passa sozinho desliga e diz o que fazer: permissão negada,
+  contexto inseguro (`http://` numa rede), três falhas de rede seguidas.
+
+`enviarPorVoz` marca o pedido como falado e a resposta sai em voz alta, em
+pedaços de até 180 caracteres (`dividirParaFalar`): o `speechSynthesis` do
+Chrome corta fala longa, e um pedaço que nunca termina deixaria o microfone
+surdo. Cada pedaço tem um prazo de segurança.
+
+### 3. O celular fora da mesma rede (`fora_da_rede.py`, `celular.fora-da-rede`)
+
+Fora do mesmo Wi-Fi não há mDNS nem rota: quem atravessa é um túnel. O
+Tailscale dá um IP fixo da faixa `100.64.0.0/10` ao PC e ao celular, e é por
+ele que o `adb` conversa.
+
+- `estado_do_tunel` lê `tailscale status --json` e nunca levanta: devolve
+  `instalado`, `conectado`, o IP da máquina e os aparelhos (com `celular` para
+  `OS == "android"`).
+- `diagnosticar` monta só os passos que faltam. `seriais_por_tunel` reconhece
+  no `adb devices` o serial `100.x.y.z:porta` — o aparelho já ligado pelo túnel.
+- `conectar` escolhe o celular pelo nome/IP do túnel, exige a porta da
+  Depuração sem fio (que só aparece na tela do aparelho) e chama
+  `sem_fio.conectar`, que só responde `ok` com o aparelho `device`.
+
+O JARVIS não instala o túnel (conta do dono, permissão de administrador) nem
+adivinha a porta. A resposta leva `limites`: o `adb` por túnel com o celular em
+4G não foi rodado no aparelho dele.
+
+### Testes
+
+`test_celular_espelho.py` (**26**): o console lido como queda e como imagem
+ruim, o limiar de três avisos, a reabertura com as mesmas opções, a janela
+fechada pelo dono que não reabre, o processo morto sem aparelho, a contagem de
+reaberturas, o prazo, a desistência, a geração nova, o estado, o `--print-fps`,
+o perfil `jogo`, o `offline` que tenta reconectar e o `celular.status`.
+`test_fora_da_rede.py` (**43**): o túnel instalado/parado/fora do ar, a faixa
+`100.64.0.0/10`, os passos, a escolha do aparelho, a porta inválida, a recusa
+do adb, o dry-run da skill e o roteamento (as frases do dono chegam na skill; as de
+`celular.sem-fio` não são roubadas). Web: **320** (28 da palavra, 9 da fala, 6 da saúde
+do espelho). Skills: **380**.

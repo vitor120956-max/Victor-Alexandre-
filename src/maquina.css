@@ -1223,3 +1223,7 @@
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+.aparelho-espelho-saude { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; font-size: 10.5px; line-height: 1.45; color: var(--muted); }
+.aparelho-espelho-saude strong { color: var(--text-soft); font-weight: 600; }
+.aparelho-espelho-saude.atencao { border-color: rgba(245, 158, 11, .45); }
+.aparelho-espelho-saude.atencao strong { color: #f5b942; }

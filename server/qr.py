@@ -33,7 +33,7 @@ from __future__ import annotations
 import secrets
 from typing import Any
 
-VERSAO = "0.102.0"
+VERSAO = "0.103.0"
 
 # Correção de erro L: sobra o máximo de espaço para os dados. Um QR mostrado numa
 # tela de PC é lido de perto e não precisa da redundância de M/Q/H. Vale a pena

@@ -30,6 +30,7 @@ from . import mercado as mercado_mod
 from . import compatibilidade as compatibilidade_mod
 from . import ferramentas_fora as fora_mod
 from . import mapeamento as mapeamento_mod
+from . import fora_da_rede as fora_da_rede_mod
 from . import sem_fio as sem_fio_mod
 from . import casa as casa_mod
 from . import sistema as sistema_mod
@@ -2576,6 +2577,33 @@ class CelularMapeamentoInput(BaseModel):
     )
 
 
+class CelularForaDaRedeInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    acao: Literal["diagnosticar", "conectar"] = Field(
+        default="diagnosticar",
+        title="Ação",
+        json_schema_extra={
+            "description": (
+                "`diagnosticar`: diz se o túnel (Tailscale) está instalado e conectado neste "
+                "PC, lista os aparelhos da rede do túnel e escreve só os passos que faltam. "
+                "`conectar`: roda o `adb connect` no IP do túnel com a porta que o dono "
+                "leu na tela do celular."
+            )
+        },
+    )
+    porta: int = Field(
+        default=0,
+        ge=0,
+        le=65535,
+        title="Porta da Depuração sem fio",
+        json_schema_extra={"description": "Número que aparece no celular, em Ajustes → Opções do desenvolvedor → Depuração sem fio. O IP do túnel o JARVIS já tem."},
+    )
+    nome: str = Field(default="", max_length=80, title="Nome do aparelho no túnel",
+                      json_schema_extra={"description": "Só quando há mais de um celular na rede do túnel."})
+    ip: str = Field(default="", max_length=60, title="IP do túnel",
+                    json_schema_extra={"description": "Opcional: força o IP em vez de escolher o único celular Android."})
+
+
 class CelularPrepararInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     autorizacao: str = Field(default="", max_length=200, title="Token de host")
@@ -5115,6 +5143,24 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         except mapeamento_mod.MapeamentoError as exc:
             raise SkillError(str(exc)) from exc
 
+    def celular_fora_da_rede_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, CelularForaDaRedeInput)
+
+        def rodar(argumentos: list[str]) -> tuple[int, str, str]:
+            return celular._rodar(argumentos, timeout=20)  # noqa: SLF001
+
+        if data.acao == "conectar" and dry_run:
+            return {
+                "simulacao": True,
+                "conectaria": f"adb connect <IP do túnel>:{data.porta or '?'}",
+                "nota": "Simulação: o adb não foi chamado e nada muda no aparelho.",
+            }
+        if data.acao == "conectar":
+            return fora_da_rede_mod.conectar(porta=data.porta, nome=data.nome, ip=data.ip, rodar=rodar)
+        # `diagnosticar` só lê (`tailscale status`, `adb devices`): roda igual em dry-run.
+        seriais = [str(a.get("serial", "")) for a in sem_fio_mod.aparelhos_conectados(rodar=rodar)]
+        return fora_da_rede_mod.diagnosticar(rodar=rodar, seriais=seriais)
+
     def celular_orientacao_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
         assert isinstance(data, CelularOrientacaoInput)
         if dry_run:
@@ -5146,7 +5192,13 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
             raise SkillError(str(exc)) from exc
         # 0.101.0 — o menu da tela (vertical/horizontal e teclado) mostra o que
         # está escolhido; a orientação é lida do aparelho, o teclado é o lembrado.
-        return {**celular.resumo(medido), "opcoes": celular.opcoes_do_espelho(medido=medido, rodar=celular._rodar)}  # noqa: SLF001
+        # 0.103.0 — o vigia do espelho: se a conexão caiu, se a imagem falhou,
+        # e os quadros por segundo que o console do scrcpy está medindo.
+        return {
+            **celular.resumo(medido),
+            "opcoes": celular.opcoes_do_espelho(medido=medido, rodar=celular._rodar),  # noqa: SLF001
+            "espelho": celular.estado_do_espelho(),
+        }
 
     def celular_otg_handler(_data: BaseModel, _dry_run: bool) -> dict[str, Any]:
         # O PC como teclado e mouse do celular: sem OTG, sem mouse, sem comprar
@@ -7194,6 +7246,37 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
             timeout_seconds=90,
             keywords=("mapear o teclado", "mapeamento de teclas", "mapear teclas", "jogar com teclado", "teclado no jogo", "testar mapeamento", "call of duty", "need for speed", "forza", "jogo de luta"),
         ),
+        SkillDefinition(
+            "celular.fora-da-rede",
+            "Celular fora da mesma rede (túnel)",
+            "Mantém a conexão com o celular quando ele **não está no mesmo Wi-Fi do PC** "
+            "(4G, outra rede): o túnel do Tailscale dá um IP fixo aos dois e o `adb` "
+            "conversa por dentro dele. `diagnosticar` (padrão, só leitura) diz se o túnel "
+            "está instalado e conectado neste PC, lista os aparelhos da rede do túnel e "
+            "escreve só os passos que faltam. `conectar` roda o `adb connect` no IP do "
+            "túnel com a porta da Depuração sem fio que o dono leu na tela do celular, e "
+            "só responde conectado quando o aparelho aparece como `device`. O JARVIS não "
+            "instala o túnel (precisa da conta do dono e de permissão de administrador) "
+            "nem adivinha a porta. O `adb` por túnel com o celular em 4G não foi rodado no "
+            "aparelho do dono: a resposta leva esse limite.",
+            "Celular",
+            CelularForaDaRedeInput,
+            celular_fora_da_rede_handler,
+            side_effects=True,
+            dry_run_supported=True,
+            requires_confirmation=True,
+            acoes_que_confirmam=("conectar",),
+            timeout_seconds=60,
+            keywords=(
+                # 0.103.0 — sem "conecta" nem "sem": as duas palavras são de
+                # `celular.sem-fio` ("conecta o celular no wifi", "liga o sem
+                # fio") e faziam esta skill empatar em 1.00 e vencer no id.
+                # "4g"/"5g" só entram como frase: token de 2 letras é descartado.
+                "fora da rede", "celular fora da rede", "fora de casa", "outra rede", "mesma rede",
+                "no 4g", "no 5g", "dados moveis", "tailscale", "vpn", "tunel", "longe do pc",
+                "celular distante",
+            ),
+        ),
         SkillDefinition("celular.status", "Estado do celular", "Mede o aparelho de verdade: roda `adb devices -l` (só leitura), diz se está autorizado, com depuração desligada ou sem cabo, e consulta a USB do Windows quando o adb não vê nada. Traz também onde estão `adb` e `scrcpy`. Nada é alterado no aparelho.", "Celular", EmptyInput, celular_status_handler, timeout_seconds=90,
                         keywords=("como ta o celular", "como esta o celular", "ta ligado o celular", "celular ta ligado", "que celular e esse", "qual o celular", "celular conectado", "status do celular")),
         SkillDefinition("celular.otg", "PC como teclado e mouse do celular (sem OTG)", "Para quando o toque da tela morreu: o PC envia teclas e cliques pelo cabo USB com `scrcpy --otg`, e voce opera o Android sem encostar no vidro. Nao precisa de adaptador OTG nem de mouse. Traz os passos (destravar digitando o PIN, 7 toques em Numero da versao, ligar a Depuracao USB), os atalhos que o Android entende (Tab, setas, Enter, Esc) e o aviso do driver libusb no Windows. So leitura: nada e executado.", "Celular", EmptyInput, celular_otg_handler, timeout_seconds=30),
@@ -7258,7 +7341,7 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
                 "chrome sem audio", "chrome sem áudio", "ligacao funciona", "ligação funciona",
             ),
         ),
-        SkillDefinition("celular.espelhar", "Ver o celular na tela do PC", "Abre o `scrcpy`: a tela do celular vira uma janela do Windows, com mouse e teclado do PC — funciona mesmo com o painel quebrado, desde que a depuração já esteja autorizada. Exige `JARVIS_HOST_CELULAR=1` e confirmação.", "Celular", CelularEspelharInput, celular_espelhar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=30),
+        SkillDefinition("celular.espelhar", "Ver o celular na tela do PC", "Abre o `scrcpy`: a tela do celular vira uma janela do Windows, com mouse e teclado do PC — funciona mesmo com o painel quebrado, desde que a depuração já esteja autorizada. Depois de aberto, o JARVIS **vigia o console**: se a conexão cair, ele reconecta e reabre sozinho com as mesmas opções; se a imagem quebrar, ele fecha a janela ruim e reabre mais leve. `celular.status` traz a saúde do espelho (`espelho`: aberto, saúde, quadros por segundo, quadros pulados, reaberturas). Exige `JARVIS_HOST_CELULAR=1` e confirmação.", "Celular", CelularEspelharInput, celular_espelhar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=30),
         SkillDefinition("celular.puxar", "Resgatar fotos e documentos do celular", "Copia por `adb pull` as pastas de mídia permitidas (DCIM, Pictures, Download, Documents, Movies, Music, WhatsApp, Telegram) para dentro da raiz de dados. Não lê `/data`, não copia chave de aplicativo e não apaga nada no aparelho.", "Celular", CelularPuxarInput, celular_puxar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=900),
         SkillDefinition(
             "celular.controle",

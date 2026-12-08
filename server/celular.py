@@ -32,6 +32,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 from datetime import datetime
@@ -2481,6 +2482,14 @@ _MEMORIA_PARA_MODO_LEVE_GB = 4.5
 _MODO_LEVE = {"max_size": 1024, "max_fps": 30, "bitrate": "4M"}
 _MODOS_DO_ESPELHO = {"auto", "rapido", "qualidade"}
 
+# 0.103.0 — o perfil que o vigia usa quando a imagem **já falhou** uma vez.
+# Menos pixels por segundo (o encoder do celular fica sem fôlego com jogo
+# pesado, e é ele que faz a imagem) e mais bits por pixel, para o que sobrar
+# de imagem não virar bloco. Não é o padrão: é o que entra quando o leve não
+# deu conta.
+_MODO_JOGO = {"max_size": 720, "max_fps": 20, "bitrate": "3M"}
+_PERFIS_DO_ESPELHO = {"", "leve", "jogo"}
+
 # 0.101.0 — a tela do aparelho na vertical ou na horizontal, e o teclado de
 # jogos. O scrcpy **não** tem opção de linha de comando para girar a tela do
 # aparelho (só o atalho `MOD+r`, que o dono teria de lembrar): quem gira é o
@@ -2576,7 +2585,8 @@ def _reabrir_com_outro_renderizador(
             )
         except OSError:
             continue
-        texto, _morreu = _ler_a_saida(processo)
+        linhas: list[str] = []
+        texto, _morreu = _ler_a_saida(processo, destino=linhas)
         if _saida_indica_quadro_falho(texto):
             try:
                 processo.kill()
@@ -2588,6 +2598,8 @@ def _reabrir_com_outro_renderizador(
             "renderizador": nome,
             "comando": " ".join(tentativa),
             "saida": texto,
+            "processo": processo,
+            "linhas": linhas,
         }
     return {"aberto": False, "saida": saida}
 
@@ -2611,6 +2623,7 @@ def _ler_a_saida(
     processo: Any,
     segundos: float = _ESPERA_MAXIMA,
     parar: Any = None,
+    destino: list[str] | None = None,
 ) -> tuple[str, bool]:
     """Lê a saída do scrcpy **até saber o que precisa**, sem travar o pedido.
 
@@ -2625,10 +2638,12 @@ def _ler_a_saida(
     inteiro. No sucesso, espera o prazo: ver `Renderer:` não é prova de que
     desenhou.
     """
-    import threading  # noqa: PLC0415
     import time  # noqa: PLC0415
 
-    linhas: list[str] = []
+    # 0.103.0 — com `destino`, as linhas continuam chegando depois da resposta:
+    # é nelas que o vigia do espelho lê a queda da conexão e os quadros por
+    # segundo. A thread é daemon e o pipe fica aberto enquanto o scrcpy roda.
+    linhas: list[str] = destino if destino is not None else []
     fluxo = getattr(processo, "stdout", None)
     if fluxo is None:
         return "", getattr(processo, "poll", lambda: None)() is not None
@@ -2663,6 +2678,260 @@ def _ler_a_saida(
 
     morreu = getattr(processo, "poll", lambda: None)() is not None
     return "\n".join(linhas), morreu
+
+
+# ── 0.103.0 — o vigia do espelho ─────────────────────────────────────────────
+#
+# O dono: "tava rodando tudo muito bem mas do nada a taxa de quadros caiu e
+# ficou todo embaralhado". O print mostrava o celular "pareado, ainda não
+# conectado" com a janela do espelho ainda aberta: a conexão Wi-Fi tinha caído
+# e o JARVIS não sabia — ele lia o console do scrcpy por 3 s e ia embora.
+#
+# O vigia fica com o espelho até ele fechar. O console do scrcpy diz a
+# diferença entre as três coisas que podem acontecer:
+#
+#   "WARN: Device disconnected"      a rede caiu → o JARVIS reconecta e reabre
+#   (nada no console, processo fim)  o dono fechou a janela → não reabre
+#   erro do decodificador            a imagem falhou → fecha e reabre mais leve
+#
+# `--print-fps` entra para "a taxa de quadros caiu" deixar de ser impressão: o
+# histórico de quadros por segundo fica no `celular.status`.
+_RE_FPS = re.compile(r"(\d+) fps(?:\s+\(\+(\d+) frames skipped\))?")
+_RE_IMAGEM_RUIM = re.compile(
+    r"concealing \d+ DC|error while decoding|Invalid NAL|corrupt(?:ed)? (?:input|packet)|"
+    r"missing (?:reference|picture)|Frame update failed|decoder error|"
+    r"Could not (?:decode|render) frame",
+    re.IGNORECASE,
+)
+_RE_ESPELHO_CAIU = re.compile(
+    r"Device disconnected|Demuxer error|Server error|Connection (?:reset|closed|aborted)",
+    re.IGNORECASE,
+)
+
+_VIGIA_LIMITE = 120.0
+"""Por quanto tempo o vigia tenta trazer o espelho de volta, em segundos."""
+_VIGIA_INTERVALO = 5.0
+_VIGIA_MAX_DEGRADADOS = 2
+# Um aviso de imagem ruim sozinho é um tropeço de Wi-Fi (o decodificador
+# conserta o quadro e segue). O que o dono descreveu — "todo embaralhado" — é
+# o fluxo inteiro quebrado, e aí os avisos vêm em fila. Três avisos desde que
+# o espelho abriu é o limite entre um tropeço e um espelho que não presta.
+_VIGIA_RUINS_PARA_DEGRADAR = 3
+
+_ESPELHO: dict[str, Any] = {
+    "geracao": 0,
+    "processo": None,
+    "serial": "",
+    "perfil": "",
+    "opcoes": {},
+    "linhas": [],
+    "visto": 0,
+    "fps": [],
+    "saude": "fechado",
+    "motivo": "",
+    "desde": 0.0,
+    "reaberturas": 0,
+    "degradados": 0,
+    "ruins": 0,
+}
+_ESPELHO_TRAVA = threading.Lock()
+
+
+def _marcar_espelho(geracao: int, **campos: Any) -> bool:
+    """Atualiza o registro — **só** se ainda for o espelho desta geração."""
+    with _ESPELHO_TRAVA:
+        if _ESPELHO["geracao"] != geracao:
+            return False
+        _ESPELHO.update(campos)
+        return True
+
+
+def _ainda_e_o_espelho(geracao: int) -> bool:
+    with _ESPELHO_TRAVA:
+        return _ESPELHO["geracao"] == geracao
+
+
+def _registrar_espelho(
+    processo: Any, *, linhas: list[str], serial: str, perfil: str, opcoes: dict[str, Any],
+    automatico: bool = False,
+) -> int:
+    """Abre uma geração nova de vigia. O dono abrindo de novo zera a contagem."""
+    with _ESPELHO_TRAVA:
+        _ESPELHO["geracao"] += 1
+        _ESPELHO.update(
+            processo=processo, serial=serial, perfil=perfil, opcoes=dict(opcoes),
+            linhas=linhas, visto=0, fps=[], saude="ok", motivo="", desde=time.time(), ruins=0,
+        )
+        if not automatico:
+            _ESPELHO.update(reaberturas=0, degradados=0)
+        return _ESPELHO["geracao"]
+
+
+def _absorver_linha(geracao: int, linha: str) -> None:
+    """O que uma linha do console do scrcpy muda na saúde do espelho."""
+    texto = str(linha).rstrip()
+    fps = _RE_FPS.search(texto)
+    if fps:
+        with _ESPELHO_TRAVA:
+            if _ESPELHO["geracao"] != geracao:
+                return
+            _ESPELHO["fps"].append({"qps": int(fps.group(1)), "pulados": int(fps.group(2) or 0)})
+            del _ESPELHO["fps"][:-120]
+        return
+    if _RE_ESPELHO_CAIU.search(texto):
+        _marcar_espelho(geracao, saude="caido", motivo=texto)
+    elif _RE_IMAGEM_RUIM.search(texto):
+        with _ESPELHO_TRAVA:
+            if _ESPELHO["geracao"] == geracao and _ESPELHO["saude"] not in {"caido", "degradado"}:
+                _ESPELHO["ruins"] += 1
+                if _ESPELHO["ruins"] >= _VIGIA_RUINS_PARA_DEGRADAR:
+                    _ESPELHO.update(saude="degradado", motivo=texto)
+                else:
+                    _ESPELHO["motivo"] = f"{_ESPELHO['ruins']} aviso(s) de imagem ruim: {texto}"
+
+
+def _recuperar_espelho(
+    geracao: int, *, motivo: str, perfil: str, dormir: Any, relogio: Any, reabrir: Any,
+    limite: float, intervalo: float,
+) -> None:
+    """Tenta trazer o espelho de volta, sem laço infinito."""
+    _marcar_espelho(geracao, saude="recuperando", motivo=motivo + " Tentando trazer o espelho de volta.")
+    with _ESPELHO_TRAVA:
+        opcoes = dict(_ESPELHO["opcoes"])
+    fim = relogio() + limite
+    while relogio() < fim:
+        dormir(intervalo)
+        if not _ainda_e_o_espelho(geracao):
+            return  # o dono já abriu outro: este vigia não manda mais
+        try:
+            resultado = reabrir(perfil=perfil, **opcoes)
+        except CelularError as exc:
+            _marcar_espelho(geracao, motivo=motivo + " " + str(exc).splitlines()[0][:160])
+            continue
+        except Exception as exc:  # noqa: BLE001 - o vigia nunca derruba o servidor
+            _marcar_espelho(geracao, motivo=motivo + f" ({type(exc).__name__})")
+            continue
+        if resultado.get("aberto"):
+            with _ESPELHO_TRAVA:
+                if _ESPELHO["geracao"] != geracao:
+                    _ESPELHO["reaberturas"] += 1
+            return
+    _marcar_espelho(
+        geracao, saude="desistiu",
+        motivo=motivo + f" Não consegui trazer o espelho de volta em {limite:.0f} s.",
+    )
+
+
+def _vigiar_espelho(
+    geracao: int,
+    *,
+    dormir: Callable[[float], None] = time.sleep,
+    relogio: Callable[[], float] = time.monotonic,
+    medir: Callable[[], dict[str, Any]] | None = None,
+    reabrir: Callable[..., dict[str, Any]] | None = None,
+    limite: float = _VIGIA_LIMITE,
+    intervalo: float = _VIGIA_INTERVALO,
+) -> None:
+    """Fica com o espelho até ele fechar — e o traz de volta se a rede caiu.
+
+    `medir` e `reabrir` entram por parâmetro para o vigia inteiro ser testado
+    sem aparelho, sem adb e sem janela.
+    """
+    medir = medir or (lambda: estado(rodar=_rodar))
+    reabrir = reabrir or (lambda **opcoes: espelhar(rodar=_rodar, _automatico=True, **opcoes))
+    with _ESPELHO_TRAVA:
+        processo = _ESPELHO["processo"]
+        linhas = _ESPELHO["linhas"]
+        visto = _ESPELHO["visto"]
+    while True:
+        novas = linhas[visto:]
+        visto += len(novas)
+        _marcar_espelho(geracao, visto=visto)
+        for linha in novas:
+            _absorver_linha(geracao, linha)
+        if not _ainda_e_o_espelho(geracao):
+            return
+        with _ESPELHO_TRAVA:
+            saude = _ESPELHO["saude"]
+        if saude == "degradado":
+            break
+        if processo is None or processo.poll() is not None:
+            break
+        dormir(0.5)
+
+    with _ESPELHO_TRAVA:
+        saude = _ESPELHO["saude"] if _ESPELHO["geracao"] == geracao else "fechado"
+        motivo = _ESPELHO["motivo"]
+        perfil = _ESPELHO["perfil"]
+        degradados = _ESPELHO["degradados"]
+
+    if saude == "degradado":
+        with _ESPELHO_TRAVA:
+            _ESPELHO["degradados"] = degradados + 1
+        if degradados + 1 > _VIGIA_MAX_DEGRADADOS:
+            _marcar_espelho(
+                geracao, saude="desistiu",
+                motivo=(
+                    "A imagem do espelho continuou falhando mesmo depois de eu reabrir "
+                    "mais leve (" + motivo + "). O celular está sem fôlego para o jogo: "
+                    "me mande um print desta tela."
+                ),
+            )
+            return
+        # A janela que mostra a imagem quebrada sai da frente; a nova abre leve.
+        try:
+            if processo is not None and processo.poll() is None:
+                processo.kill()
+        except Exception:  # noqa: BLE001
+            pass
+        _recuperar_espelho(
+            geracao,
+            motivo="A imagem do espelho falhou (" + motivo + ").",
+            perfil="jogo" if perfil != "jogo" else "leve",
+            dormir=dormir, relogio=relogio, reabrir=reabrir, limite=limite, intervalo=intervalo,
+        )
+        return
+
+    if saude != "caido":
+        # Sem accuse de queda no console: ou o dono fechou a janela, ou o scrcpy
+        # morreu calado. Só o segundo caso vira "caiu" — e só se o celular não
+        # está mais na lista do adb.
+        try:
+            medido = medir()
+        except Exception:  # noqa: BLE001
+            medido = {}
+        pronto = any(a.get("estado") == "device" for a in (medido.get("aparelhos") or []))
+        if pronto:
+            _marcar_espelho(geracao, saude="fechado", motivo="A janela do espelho foi fechada.")
+            return
+        motivo = "O celular não está mais conectado."
+    _recuperar_espelho(
+        geracao, motivo=motivo + ".", perfil=perfil,
+        dormir=dormir, relogio=relogio, reabrir=reabrir, limite=limite, intervalo=intervalo,
+    )
+
+
+def estado_do_espelho() -> dict[str, Any]:
+    """O que o `celular.status` conta sobre o espelho aberto."""
+    with _ESPELHO_TRAVA:
+        r = {k: (list(v) if isinstance(v, list) else v) for k, v in _ESPELHO.items()}
+    processo = r.get("processo")
+    vivo = bool(processo is not None and getattr(processo, "poll", lambda: 1)() is None)
+    saude = r["saude"]
+    if saude in {"ok", "degradado"} and not vivo:
+        saude = "fechado"
+    return {
+        "aberto": vivo and saude == "ok",
+        "saude": saude,
+        "motivo": r["motivo"],
+        "serial": r["serial"],
+        "perfil": r["perfil"],
+        "reaberturas": r["reaberturas"],
+        "desde": r["desde"],
+        "qps": [f["qps"] for f in r["fps"][-30:]],
+        "pulados": [f["pulados"] for f in r["fps"][-30:]],
+        "saida": [str(linha).rstrip() for linha in r["linhas"][-12:]],
+    }
 
 
 def _aparelhos_prontos(
@@ -2897,8 +3166,10 @@ def espelhar(
     modo: str = "auto",
     memoria_total: float | None = None,
     teclado: str | None = None,
+    perfil: str = "",
     rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
     abrir: Callable[[list[str]], Any] | None = None,
+    _automatico: bool = False,
 ) -> dict[str, Any]:
     """Abre o aparelho numa janela do Windows — a tela física deixa de importar."""
     _exigir_ligado()
@@ -2919,7 +3190,14 @@ def espelhar(
     # parar aqui e mandar o dono digitar comando. Uma tentativa, sem laço: se a
     # rede não responde agora, insistir só faz ele esperar.
     reconectou = False
-    if rodar is not None and listados is not None and not listados:
+    # 0.103.0 — a sonda vale também para o aparelho **listado e não pronto**
+    # (`offline` é o estado em que a conexão de rede cai e fica): antes, só a
+    # lista vazia tentava reconectar, e o `offline` caía direto na recusa — ou
+    # num scrcpy sem `-s`, que abre e morre sem dizer nada ao dono.
+    prontos = (
+        [a for a in listados if a.get("estado") == "device"] if listados is not None else None
+    )
+    if rodar is not None and prontos is not None and not prontos:
         try:
             from . import sem_fio as _sem_fio  # noqa: PLC0415
 
@@ -2930,12 +3208,23 @@ def espelhar(
             reconectou = True
             medido = estado(rodar=rodar)
             listados = medido.get("aparelhos")
-        else:
+            prontos = [a for a in (listados or []) if a.get("estado") == "device"]
+            if not prontos:
+                tentativa = {"ok": False, "motivo": ""}
+        if not tentativa.get("ok"):
             motivo = str(tentativa.get("motivo") or "").strip()
+            estados = ", ".join(sorted({str(a.get("estado") or "?") for a in (listados or [])}))
             raise CelularError(
-                "O celular não está conectado agora e eu tentei reconectar sozinho, sem "
-                "sucesso. Confira na tela do celular: Ajustes → Opções do desenvolvedor → "
-                "**Depuração por Wi-Fi** ligada, e o celular no mesmo Wi-Fi do PC."
+                (
+                    f"O celular está na lista do adb, mas não está pronto (estado: {estados}). "
+                    "Eu tentei reconectar sozinho e ele não voltou. Se for `unauthorized`, "
+                    "desbloqueie o celular e toque em Permitir; se for `offline`, a conexão "
+                    "de rede caiu — tente de novo em alguns segundos."
+                    if estados
+                    else "O celular não está conectado agora e eu tentei reconectar sozinho, sem "
+                    "sucesso. Confira na tela do celular: Ajustes → Opções do desenvolvedor → "
+                    "**Depuração por Wi-Fi** ligada, e o celular no mesmo Wi-Fi do PC."
+                )
                 + (f"\n\nO que o adb respondeu: {motivo}" if motivo else "")
                 + "\n\nSe preferir, peça \"como está o sem fio\" para eu mostrar o estado."
             )
@@ -3109,10 +3398,23 @@ def espelhar(
     decisao_de_modo = _decidir_modo_do_espelho(
         modo, str(info["scrcpy"]), memoria_total=memoria_total
     )
-    if decisao_de_modo["modo"] == "leve":
+    # 0.103.0 — o perfil. Vazio é "o que este PC pede" (como antes); `jogo` é o
+    # que o vigia usa ao reabrir depois de a imagem falhar.
+    perfil = (perfil or "").strip().lower()
+    if perfil not in _PERFIS_DO_ESPELHO:
+        raise CelularError(f"Perfil de imagem inválido: {perfil!r}. Use `leve` ou `jogo`.")
+    perfil_escolhido = perfil or decisao_de_modo["modo"]
+    if perfil_escolhido == "jogo":
+        argumentos.append(f"--max-size={_MODO_JOGO['max_size']}")
+        argumentos.append(f"--max-fps={_MODO_JOGO['max_fps']}")
+        argumentos.append(f"--video-bit-rate={_MODO_JOGO['bitrate']}")
+    elif perfil_escolhido == "leve":
         argumentos.append(f"--max-size={_MODO_LEVE['max_size']}")
         argumentos.append(f"--max-fps={_MODO_LEVE['max_fps']}")
         argumentos.append(f"--video-bit-rate={_MODO_LEVE['bitrate']}")
+    # 0.103.0 — os quadros por segundo no console: é o que transforma "a taxa de
+    # quadros caiu" em número, para o vigia e para o dono.
+    argumentos.append("--print-fps")
     # 0.99.30 — se este PC já mostrou qual renderizador desenha, abre **direto**
     # com ele. Sem isto, cada clique repetia o teatro: 3 s de janela preta,
     # matar, reabrir. Descobrir uma vez; depois, acertar de primeira.
@@ -3124,6 +3426,8 @@ def espelhar(
     # ia embora: a janela preta chegava ao dono e a resposta dizia "abri".
     saida_do_scrcpy = ""
     renderizador = ""
+    processo: Any = None
+    linhas_do_console: list[str] = []
     if abrir is not None:
         try:
             abrir(argumentos)
@@ -3133,7 +3437,6 @@ def espelhar(
         # `rodar is None` = caminho de produção (o handler passa `celular._rodar`).
         # Em teste ninguém quer abrir janela de verdade nem esperar 4 s.
         ouvir = rodar is None or rodar is _rodar
-        processo = None
         try:
             processo = subprocess.Popen(
                 argumentos,
@@ -3151,7 +3454,7 @@ def espelhar(
             # A janela preta do dono aparecia depois de o scrcpy *dizer* que não
             # conseguia desenhar. Ler 3 s é barato e dá a diferença entre
             # "abri" e "abri e não tem imagem".
-            saida_do_scrcpy, morreu = _ler_a_saida(processo)
+            saida_do_scrcpy, morreu = _ler_a_saida(processo, destino=linhas_do_console)
             if _saida_indica_quadro_falho(saida_do_scrcpy):
                 if lembrado:
                     # O que desenhava antes não desenha mais: procurar de novo.
@@ -3168,6 +3471,8 @@ def espelhar(
                     renderizador = tentativa["renderizador"]
                     saida_do_scrcpy += "\n" + tentativa.get("saida", "")
                     comando = tentativa["comando"]
+                    processo = tentativa.get("processo") or processo
+                    linhas_do_console = tentativa.get("linhas") or linhas_do_console
                     # Achou o que desenha neste PC: o próximo clique abre direto.
                     _lembrar_renderizador(str(info["scrcpy"]), renderizador)
                 else:
@@ -3203,8 +3508,27 @@ def espelhar(
     # o dono pedir nada.
     if saida_do_scrcpy:
         _aprender_do_console(str(info["scrcpy"]), saida_do_scrcpy)
+    # 0.103.0 — só o processo de verdade é vigiado; dublê de teste não tem
+    # console para ler nem janela para fechar.
+    classe_popen = getattr(subprocess, "Popen", None)
+    if isinstance(classe_popen, type) and isinstance(processo, classe_popen):
+        geracao = _registrar_espelho(
+            processo,
+            linhas=linhas_do_console,
+            serial=str(bons[0]["serial"]) if bons else "",
+            perfil=perfil_escolhido,
+            opcoes={
+                "gravar": gravar, "desligar_painel": desligar_painel, "codec": codec,
+                "som": som, "modo": modo, "teclado": teclado_escolhido,
+            },
+            automatico=_automatico,
+        )
+        threading.Thread(
+            target=_vigiar_espelho, args=(geracao,), daemon=True, name="vigia-do-espelho"
+        ).start()
     return {
         "comando": comando,
+        "perfil": perfil_escolhido,
         "serial": str(bons[0]["serial"]) if bons else "",
         "gravando": gravar,
         "aberto": True,

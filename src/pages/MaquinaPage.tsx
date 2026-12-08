@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import type { SkillExecution } from '../lib/api';
 import { useApp } from '../context/AppContext';
-import { lerOpcoesDoEspelho, type Orientacao, type Teclado } from '../lib/opcoesEspelho';
+import { lerOpcoesDoEspelho, lerSaudeDoEspelho, type EstadoDoEspelho, type Orientacao, type Teclado } from '../lib/opcoesEspelho';
 import '../maquina.css';
 
 type Veredito = 'essencial' | 'driver' | 'sobra' | 'cuidado' | 'proprio';
@@ -238,6 +238,8 @@ export function MaquinaPage() {
     nota?: string;
   } | null>(null);
   const [conectando, setConectando] = useState('');
+  /** 0.103.0 — a saúde do espelho: taxa de quadros, quedas e reaberturas. */
+  const [saudeEspelho, setSaudeEspelho] = useState<EstadoDoEspelho | null>(null);
   const [qr, setQr] = useState<{ imagem: string; passos: string; aviso: string; texto: string } | null>(null);
 
   // Quem o `adb` alcança e quem está no roteador. Uma varredura de mDNS leva
@@ -280,6 +282,7 @@ export function MaquinaPage() {
         const opcoes = lerOpcoesDoEspelho(dados);
         if (opcoes.orientacao) setOrientacao(opcoes.orientacao);
         if (opcoes.teclado && !tecladoEscolhidoNaTela.current) setTeclado(opcoes.teclado);
+        setSaudeEspelho(lerSaudeDoEspelho(dados));
       })
       .catch(() => undefined);
   }, [executeSkill]);
@@ -557,6 +560,14 @@ export function MaquinaPage() {
   useEffect(() => {
     if (painel === 'celular' && backendOnline) lerFerramentasDoCelular();
   }, [painel, backendOnline, lerFerramentasDoCelular]);
+  // 0.103.0 — com o espelho aberto, a saúde é relida a cada 5 s enquanto a
+  // aba está aberta: é ela que mostra a queda de quadros acontecendo. Sem
+  // espelho aberto não há o que vigiar, e a leitura para.
+  useEffect(() => {
+    if (painel !== 'celular' || !backendOnline || !saudeEspelho?.aberto) return undefined;
+    const id = window.setInterval(lerFerramentasDoCelular, 5000);
+    return () => window.clearInterval(id);
+  }, [painel, backendOnline, saudeEspelho?.aberto, lerFerramentasDoCelular]);
   const [qrErro, setQrErro] = useState('');
   const [qrBusy, setQrBusy] = useState(false);
   // 0.99.16 — o andamento do pareamento, perguntado ao servidor. Antes a tela
@@ -1447,6 +1458,17 @@ export function MaquinaPage() {
                           {teclado === 'jogos' &&
                             ' Na primeira vez, aperte Alt+K na janela do celular para conferir o layout.'}
                         </p>
+                        {saudeEspelho && (
+                          <div
+                            className={
+                              saudeEspelho.atencao ? 'aparelho-espelho-saude atencao' : 'aparelho-espelho-saude'
+                            }
+                            role="status"
+                          >
+                            <strong>{saudeEspelho.titulo}</strong>
+                            {saudeEspelho.detalhe && <span>{saudeEspelho.detalhe}</span>}
+                          </div>
+                        )}
                         <div className="aparelho-opcoes-mapa">
                           <button
                             className="button"

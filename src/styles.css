@@ -318,6 +318,8 @@ kbd { display: inline-flex; align-items: center; gap: 2px; padding: 3px 5px; bor
 .mic-button { color: var(--muted); }
 .mic-button:hover, .mic-button.active { color: var(--accent); background: rgba(var(--accent-rgb), .07); }
 .mic-button.active { animation: soft-pulse 1.5s infinite; }
+.escuta-status { display: flex; align-items: center; gap: 6px; margin: 0 2px 5px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-size: 10px; line-height: 1.4; }
+.escuta-status.ouvindo { border-color: rgba(var(--accent-rgb), .45); color: var(--accent); animation: soft-pulse 1.5s infinite; }
 .send-button { background: var(--accent); color: var(--accent-ink); }
 .send-button:disabled { background: #29312c; color: #657068; opacity: 1; }
 .composer-hint { display: flex; justify-content: center; gap: 5px; margin-top: 8px; color: #4c5750; font-size: 6.5px; }

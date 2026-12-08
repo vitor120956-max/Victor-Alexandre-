@@ -1,19 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Expand, Mic, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowUp, Ear, Expand, Mic, Sparkles, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
+import { useEscutaContinua } from '../hooks/useEscutaContinua';
 import { useSpeechInput } from '../hooks/useSpeechInput';
 import { useNow } from '../hooks/useNow';
 import { avisoDaSituacao, formatarDecorrido, situacao } from '../lib/progresso';
 import { classNames } from '../lib/utils';
 
 export function ChatPanel({ full = false }: { full?: boolean }) {
-  const { messages, sendMessage, clearMessages, pushToast, processing, etapa, cancelarProcessamento, backendOnline, aiStatus, preferences } = useApp();
+  const { messages, sendMessage, enviarPorVoz, falando, clearMessages, pushToast, processing, etapa, cancelarProcessamento, backendOnline, aiStatus, preferences } = useApp();
   // O relógio só corre enquanto há pedido: parado, não consome render.
   const agora = useNow(processing ? 1000 : 60_000);
   const [input, setInput] = useState('');
   const messageEndRef = useRef<HTMLDivElement>(null);
   const voice = useSpeechInput();
+  // 0.103.0 — chamar o JARVIS pelo nome, como um assistente: a escuta fica
+  // ligada, o dono diz "Jarvis" e o pedido vai para a conversa.
+  const escuta = useEscutaContinua({
+    aoComando: enviarPorVoz,
+    falando,
+    ocupado: Boolean(processing),
+  });
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -27,6 +35,10 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
   useEffect(() => {
     if (voice.error) pushToast('Não foi possível usar o microfone', voice.error, 'warning');
   }, [pushToast, voice.error]);
+
+  useEffect(() => {
+    if (escuta.erro) pushToast('Não foi possível ligar a escuta', escuta.erro, 'warning');
+  }, [escuta.erro, pushToast]);
 
   const submit = () => {
     const value = input.trim();
@@ -51,10 +63,30 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
       );
       return;
     }
+    if (escuta.ativa) escuta.desligar();
     voice.toggle((text) => {
       setInput('');
       sendMessage(text);
     });
+  };
+
+  const alternarEscuta = () => {
+    if (escuta.ativa) {
+      escuta.desligar();
+      return;
+    }
+    if (semMicrofoneAqui) {
+      pushToast(
+        'Microfone indisponível neste endereço',
+        'O navegador só libera o microfone em conexão segura (ou em localhost). ' +
+          'Este endereço é `http://` numa rede. Abra o JARVIS pelo túnel: Máquina → ' +
+          '“Abrir no celular (com voz)” → `http://localhost:8000`. Ali a voz funciona.',
+        'warning',
+      );
+      return;
+    }
+    if (voice.listening) voice.stop();
+    escuta.toggle();
   };
 
   return (
@@ -111,7 +143,17 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
           <button onClick={() => sendMessage('Resumo do dia')}>Resumo do dia</button>
           <button onClick={() => sendMessage('O que você pode fazer?')}>Explorar comandos</button>
         </div>
-        <div className={classNames('chat-composer', voice.listening && 'is-listening')}>
+        {escuta.ativa && (
+          <div className={classNames('escuta-status', escuta.estado === 'ouvindo' && 'ouvindo')} role="status">
+            <Ear size={13} />
+            <span>
+              {escuta.estado === 'ouvindo'
+                ? 'Ouvindo o comando… pode falar.'
+                : 'Diga “Jarvis” para chamar. A resposta vem em voz alta.'}
+            </span>
+          </div>
+        )}
+        <div className={classNames('chat-composer', (voice.listening || escuta.estado === 'ouvindo') && 'is-listening')}>
           <textarea
             value={input}
             onChange={(event) => setInput(event.target.value)}
@@ -128,6 +170,15 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
           />
           <button className={classNames('mic-button', voice.listening && 'active')} onClick={startVoice} aria-label={voice.listening ? 'Parar de ouvir' : 'Falar com o JARVIS'} title="Comando por voz">
             <Mic size={17} />
+          </button>
+          <button
+            className={classNames('mic-button', escuta.ativa && 'active')}
+            onClick={alternarEscuta}
+            aria-label={escuta.ativa ? 'Parar a escuta' : 'Chamar o JARVIS pelo nome'}
+            aria-pressed={escuta.ativa}
+            title={escuta.ativa ? 'Escuta ligada: diga “Jarvis”' : 'Chamar o JARVIS pelo nome (diga “Jarvis”)'}
+          >
+            <Ear size={17} />
           </button>
           <button className="send-button" onClick={submit} disabled={!input.trim() || Boolean(processing)} aria-label="Enviar mensagem"><ArrowUp size={18} /></button>
         </div>
