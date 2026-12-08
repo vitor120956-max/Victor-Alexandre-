@@ -49,6 +49,7 @@ describe('lerSaudeDoEspelho', () => {
       titulo: 'Espelho aberto e estável',
       detalhe: '28 quadros por segundo · perfil leve',
       atencao: false,
+      eventos: [],
     });
   });
 
@@ -77,7 +78,45 @@ describe('lerSaudeDoEspelho', () => {
     expect(recuperando?.atencao).toBe(false);
     expect(recuperando?.detalhe).toBe('reaberto 1×');
     expect(desistiu?.atencao).toBe(true);
-    expect(desistiu?.detalhe).toBe('reaberto 2×');
+    // 0.103.3 — "reaberto 2×" sozinho não dizia por quê: o motivo vem junto.
+    expect(desistiu?.detalhe).toBe('reaberto 2× — Invalid NAL');
+  });
+
+  it('o espelho que travou ou morreu sozinho pede atenção e diz o que o Windows registrou', () => {
+    const travado = lerSaudeDoEspelho({
+      espelho: {
+        aberto: false,
+        saude: 'travado',
+        motivo: 'O scrcpy parou de responder: nenhuma linha no console dele há 15 s.',
+        travamentos: 1,
+        eventos: ['Application Hang (evento 1002): O programa scrcpy.exe parou de interagir com o Windows.'],
+      },
+    });
+    const morreu = lerSaudeDoEspelho({ espelho: { aberto: false, saude: 'morreu', motivo: 'O scrcpy morreu sozinho (código de saída 1).' } });
+
+    expect(travado?.atencao).toBe(true);
+    expect(travado?.titulo).toBe('O espelho travou');
+    expect(travado?.detalhe).toContain('travou 1×');
+    expect(travado?.detalhe).toContain('parou de responder');
+    expect(travado?.eventos).toEqual(['Application Hang (evento 1002): O programa scrcpy.exe parou de interagir com o Windows.']);
+    expect(morreu?.atencao).toBe(true);
+    expect(morreu?.titulo).toBe('O espelho fechou sozinho');
+    expect(morreu?.eventos).toEqual([]);
+  });
+
+  it('o aviso de imagem ruim aparece junto da taxa de quadros', () => {
+    const estado = lerSaudeDoEspelho({
+      espelho: { aberto: true, saude: 'ok', qps: [30], pulados: [0], perfil: 'leve', motivo: '1 aviso(s) de imagem ruim: concealing 1 DC' },
+    });
+
+    expect(estado?.detalhe).toBe('30 quadros por segundo · perfil leve — 1 aviso(s) de imagem ruim: concealing 1 DC');
+    expect(estado?.atencao).toBe(false);
+  });
+
+  it('evento que não é texto não entra na lista', () => {
+    const estado = lerSaudeDoEspelho({ espelho: { aberto: false, saude: 'desistiu', eventos: ['ok', 7, null, '  ', { a: 1 }] } });
+
+    expect(estado?.eventos).toEqual(['ok']);
   });
 
   it('saúde desconhecida não vira valor inventado', () => {

@@ -97,7 +97,12 @@ class AdbFalso:
 
     def __init__(self, *, giro="0", tamanho="Physical size: 1080x2340", janelas=EM_PE,
                  acordado=True, bolinha="0", jar_no_aparelho=True, falhar_push=False,
-                 falhar_forward=False, falhar_bolinha=False, scrcpy="scrcpy 5.0.1"):
+                 falhar_forward=False, falhar_bolinha=False, scrcpy="scrcpy 5.0.1",
+                 estado_adb="device", tunel=True, logcat=""):
+        # 0.103.3 — o que a evidência da conexão caída pergunta ao adb.
+        self.estado_adb = estado_adb
+        self.tunel = tunel
+        self.logcat = logcat
         self.giro = giro
         self.tamanho = tamanho
         self.janelas = janelas
@@ -126,6 +131,9 @@ class AdbFalso:
             self.jar_no_aparelho = True
             return 0, "1 file pushed", ""
         if cauda[:1] == ["forward"]:
+            if "--list" in cauda:
+                lista = f"{SERIAL} tcp:51234 localabstract:scrcpy_2aac2880\n" if self.tunel else ""
+                return 0, lista, ""
             if "--remove" in cauda:
                 return 0, "", ""
             if self.falhar_forward:
@@ -138,6 +146,10 @@ class AdbFalso:
         if cauda[:3] == ["shell", "dumpsys", "power"]:
             estado = "Awake" if self.acordado else "Asleep"
             return 0, f"Power Manager State:\n  mDirty=0\n  mWakefulness={estado}\n", ""
+        if cauda[:1] == ["get-state"]:
+            return 0, self.estado_adb + "\n", ""
+        if cauda[:1] == ["logcat"] or cauda[:2] == ["shell", "logcat"]:
+            return 0, self.logcat, ""
         if cauda[:3] == ["shell", "settings", "get"]:
             if cauda[4] == "user_rotation":
                 return 0, self.giro, ""
@@ -537,6 +549,78 @@ def test_servidor_que_morre_antes_de_conectar_diz_o_que_ele_falou(tmp_path, par_
     assert "SecurityException" in str(erro.value)
 
 
+# ── 4. a conexão que cai no meio do envio (0.103.3) ──────────────────────────
+#
+# O relatório da 0.102.0 no aparelho do dono: "[WinError 10053] Uma conexão
+# estabelecida foi anulada pelo software no computador host" — e o console do
+# servidor não chegava ao relatório. Sem isso a causa ficava entre três coisas
+# que só o aparelho separa: o servidor de toque morreu, o túnel do adb sumiu
+# (outro adb reiniciou o servidor do PC) ou o aparelho desconectou.
+
+def test_a_conexao_que_cai_no_envio_mede_o_que_ficou_de_pe(tmp_path, par_de_soquetes):
+    a, b = par_de_soquetes
+    b.close()  # o adb fecha a conexão: o próximo envio falha
+    adb = AdbFalso(
+        tunel=False,
+        logcat="01-01 00:00:00.000  1234  1234 E scrcpy  : Control protocol error\n"
+               "01-01 00:00:00.001  1234  1234 I chatty  : uid=2000 identical 3 lines\n",
+    )
+    s = _sessao(_jar(tmp_path), a, adb=adb)
+    s.abrir()
+
+    with pytest.raises(mapeamento.MapeamentoError) as erro:
+        s.arrastar(mapeamento.PRIMEIRO_PONTEIRO, 540, 1170, 720, 1170)
+
+    texto = str(erro.value)
+    assert texto.startswith("A conexão de toque caiu no meio do envio:")
+    assert "O que eu medi logo depois:" in texto
+    assert "servidor de toque no celular: continua rodando" in texto
+    assert "adb: device" in texto
+    assert "túnel adb: sumiu" in texto
+    assert "Control protocol error" in texto
+    assert "chatty" not in texto, "o logcat entra filtrado: só o que fala do scrcpy"
+    assert "console do servidor:" in texto
+    assert erro.value.log == "\n".join(texto.split("\n")[2:])
+
+
+def test_a_evidencia_diz_quando_o_servidor_de_toque_morreu(tmp_path, par_de_soquetes):
+    a, b = par_de_soquetes
+    b.close()
+    s = _sessao(_jar(tmp_path), a, adb=AdbFalso())
+    s.abrir()
+    s.processo.morto = True  # o `app_process` do servidor caiu
+
+    with pytest.raises(mapeamento.MapeamentoError) as erro:
+        s.descer(mapeamento.PRIMEIRO_PONTEIRO, 540, 1170)
+
+    texto = str(erro.value)
+    assert "servidor de toque no celular: morreu (código de saída 0)" in texto
+    assert "túnel adb: continua aberto" in texto
+    assert "logcat do aparelho: (nada sobre o scrcpy)" in texto
+
+
+def test_a_evidencia_nao_derruba_o_relatorio_quando_o_adb_falha(tmp_path, par_de_soquetes):
+    a, b = par_de_soquetes
+    b.close()
+
+    class AdbQuebrado(AdbFalso):
+        def __call__(self, argumentos, timeout=45):
+            cauda = argumentos[3:]
+            if cauda[:1] == ["get-state"] or cauda[:2] == ["forward", "--list"] or cauda[:1] == ["logcat"]:
+                raise RuntimeError("adb: device offline")
+            return super().__call__(argumentos, timeout)
+
+    s = _sessao(_jar(tmp_path), a, adb=AdbQuebrado())
+    s.abrir()
+    with pytest.raises(mapeamento.MapeamentoError) as erro:
+        s.descer(mapeamento.PRIMEIRO_PONTEIRO, 540, 1170)
+
+    texto = str(erro.value)
+    assert "adb: não respondeu" in texto
+    assert "túnel adb: não consegui conferir" in texto
+    assert "logcat: não consegui ler" in texto
+
+
 # ── 5. o teste de ponta a ponta ──────────────────────────────────────────────
 
 def _preparar(monkeypatch, tmp_path):
@@ -610,6 +694,24 @@ def test_o_teste_que_nao_passa_nao_inventa_sucesso(monkeypatch, tmp_path, par_de
     assert "Me mande esta tela" in relatorio["resposta"], (
         "sem isso o dono não tem como me passar o que houve"
     )
+
+
+def test_o_relatorio_de_falha_traz_o_que_foi_medido(monkeypatch, tmp_path, par_de_soquetes):
+    """A resposta é uma linha; o que o JARVIS mediu vai no `log` — e a tela mostra."""
+    _preparar(monkeypatch, tmp_path)
+    a, b = par_de_soquetes
+
+    def fechar_ao_conectar(endereco, timeout):
+        b.close()
+        return a
+
+    relatorio = _testar(a, AdbFalso(tunel=False), conectar=fechar_ao_conectar)
+
+    assert relatorio["ok"] is False
+    assert relatorio["resposta"].endswith("Me mande esta tela — com ela eu sei onde parar."), relatorio["resposta"]
+    assert "O que eu medi" not in relatorio["resposta"], "a resposta não pode terminar no meio"
+    assert "túnel adb: sumiu" in relatorio["log"]
+    assert "servidor de toque no celular:" in relatorio["log"]
 
 
 def test_tela_apagada_para_antes_de_subir_o_servidor(monkeypatch, tmp_path, par_de_soquetes):

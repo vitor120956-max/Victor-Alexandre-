@@ -57,12 +57,24 @@ export function lerOpcoesDoEspelho(dados: unknown): OpcoesDoEspelho {
  * Devolve `null` quando não há espelho nem história para contar — a página
  * não mostra um bloco vazio.
  */
-export type SaudeDoEspelho = 'ok' | 'caido' | 'degradado' | 'recuperando' | 'desistiu' | 'fechado';
+export type SaudeDoEspelho =
+  | 'ok'
+  | 'caido'
+  | 'degradado'
+  /** 0.103.3 — o scrcpy está vivo, mas a janela não responde. */
+  | 'travado'
+  /** 0.103.3 — o scrcpy morreu sozinho (o dono não fechou). */
+  | 'morreu'
+  | 'recuperando'
+  | 'desistiu'
+  | 'fechado';
 
 export const SAUDES_DO_ESPELHO: readonly SaudeDoEspelho[] = [
   'ok',
   'caido',
   'degradado',
+  'travado',
+  'morreu',
   'recuperando',
   'desistiu',
   'fechado',
@@ -73,14 +85,18 @@ export interface EstadoDoEspelho {
   saude: SaudeDoEspelho;
   titulo: string;
   detalhe: string;
-  /** O dono precisa saber: caiu, a imagem quebrou ou o JARVIS desistiu. */
+  /** O dono precisa saber: caiu, a imagem quebrou, travou ou o JARVIS desistiu. */
   atencao: boolean;
+  /** 0.103.3 — o que o Windows registrou sobre o scrcpy quando ele travou ou morreu. */
+  eventos: string[];
 }
 
 const TITULOS: Record<SaudeDoEspelho, string> = {
   ok: 'Espelho aberto e estável',
   caido: 'A conexão do espelho caiu',
   degradado: 'A imagem do espelho está com erro',
+  travado: 'O espelho travou',
+  morreu: 'O espelho fechou sozinho',
   recuperando: 'O JARVIS está reabrindo o espelho',
   desistiu: 'O JARVIS não conseguiu reabrir o espelho',
   fechado: 'Nenhum espelho aberto',
@@ -107,8 +123,12 @@ export function lerSaudeDoEspelho(dados: unknown): EstadoDoEspelho | null {
   const puladosLista = numeros(espelho.pulados);
   const pulados = puladosLista.length ? puladosLista.reduce((soma, item) => soma + item, 0) : 0;
   const reaberturas = typeof espelho.reaberturas === 'number' ? espelho.reaberturas : 0;
+  const travamentos = typeof espelho.travamentos === 'number' ? espelho.travamentos : 0;
   const perfil = typeof espelho.perfil === 'string' ? espelho.perfil : '';
   const motivo = typeof espelho.motivo === 'string' ? espelho.motivo : '';
+  const eventos = Array.isArray(espelho.eventos)
+    ? espelho.eventos.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    : [];
 
   const ultimo = qps.length ? qps[qps.length - 1] : null;
   const minimo = qps.length ? Math.min(...qps) : null;
@@ -117,13 +137,17 @@ export function lerSaudeDoEspelho(dados: unknown): EstadoDoEspelho | null {
     pulados ? `${pulados} quadros pulados` : null,
     perfil ? `perfil ${perfil}` : null,
     reaberturas ? `reaberto ${reaberturas}×` : null,
+    travamentos ? `travou ${travamentos}×` : null,
   ].filter((item): item is string => Boolean(item));
 
   return {
     aberto,
     saude,
     titulo: TITULOS[saude],
-    detalhe: medidas.join(' · ') || motivo,
-    atencao: saude === 'caido' || saude === 'degradado' || saude === 'desistiu',
+    // 0.103.3 — o motivo sempre aparece: "reaberto 2×" sozinho não dizia por quê.
+    detalhe: [medidas.join(' · '), motivo].filter(Boolean).join(' — '),
+    atencao:
+      saude === 'caido' || saude === 'degradado' || saude === 'travado' || saude === 'morreu' || saude === 'desistiu',
+    eventos,
   };
 }

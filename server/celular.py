@@ -2717,6 +2717,21 @@ _VIGIA_MAX_DEGRADADOS = 2
 # o fluxo inteiro quebrado, e aí os avisos vêm em fila. Três avisos desde que
 # o espelho abriu é o limite entre um tropeço e um espelho que não presta.
 _VIGIA_RUINS_PARA_DEGRADAR = 3
+# 0.103.3 — o scrcpy que **trava**. O print do dono mostrava o diálogo do
+# Windows "scrcpy.exe parou de funcionar" e a janela com "(Não está
+# respondendo)" no título: o processo continua vivo, mas a janela não responde
+# — e o vigia, que só olhava `poll()`, achava que estava tudo bem.
+#
+# Quem sabe disso é o Windows (`IsHungAppWindow`, a mesma função que põe
+# "(Não está respondendo)" no título). Quando não dá para olhar a janela, o
+# que resta é o console: com `--print-fps` o scrcpy escreve uma linha por
+# segundo (no Windows ele desliga o buffer de saída de propósito), mesmo com a
+# tela do celular apagada ("0 fps"). 15 s sem nenhuma linha é um scrcpy
+# travado, não um espelho lento; antes da primeira linha a paciência é maior,
+# porque a partida pode demorar.
+_VIGIA_SILENCIO_MAXIMO = 15.0
+_VIGIA_SILENCIO_INICIAL = 45.0
+_VIGIA_MAX_TRAVAMENTOS = 2
 
 _ESPELHO: dict[str, Any] = {
     "geracao": 0,
@@ -2733,6 +2748,11 @@ _ESPELHO: dict[str, Any] = {
     "reaberturas": 0,
     "degradados": 0,
     "ruins": 0,
+    # 0.103.3 — quantas vezes o scrcpy travou ou morreu sozinho nesta sessão,
+    # o que o Windows registrou sobre ele e com que código ele saiu.
+    "travamentos": 0,
+    "eventos": [],
+    "codigo_de_saida": None,
 }
 _ESPELHO_TRAVA = threading.Lock()
 
@@ -2761,9 +2781,13 @@ def _registrar_espelho(
         _ESPELHO.update(
             processo=processo, serial=serial, perfil=perfil, opcoes=dict(opcoes),
             linhas=linhas, visto=0, fps=[], saude="ok", motivo="", desde=time.time(), ruins=0,
+            codigo_de_saida=None,
         )
         if not automatico:
-            _ESPELHO.update(reaberturas=0, degradados=0)
+            # O dono abrindo de novo zera tudo: é um espelho novo, não uma
+            # reabertura. A reabertura automática guarda os travamentos — é a
+            # mesma sessão, e a contagem é o que faz o vigia desistir.
+            _ESPELHO.update(reaberturas=0, degradados=0, travamentos=0, eventos=[])
         return _ESPELHO["geracao"]
 
 
@@ -2822,6 +2846,191 @@ def _recuperar_espelho(
     )
 
 
+_RE_EVENTO_DO_WINDOWS = re.compile(r"^Event\[\d+\]:\s*$", re.MULTILINE)
+_CHAVES_FONTE = {"source", "fonte"}
+_CHAVES_EVENTO = {"event id", "id do evento"}
+_CABECALHOS_DE_FIM = ("binary event data:", "words:", "dados binários do evento:", "palavras:")
+
+
+def _resumir_eventos_do_windows(texto: str, *, limite: int = 3) -> list[str]:
+    """Os eventos do log Aplicativo que falam do `scrcpy.exe` — e só eles.
+
+    O texto é o do `wevtutil /f:text`: blocos `Event[N]:` com campos
+    `chave: valor` e, no fim, a `Description:` seguida de texto livre. Os nomes
+    dos campos vêm no idioma do Windows (no do dono, "Fonte", "ID do Evento",
+    "Descrição"), então o que identifica a descrição é a forma — um cabeçalho
+    sozinho na linha, sem valor — e não o nome.
+    """
+    achados: list[str] = []
+    for bloco in _RE_EVENTO_DO_WINDOWS.split(texto or ""):
+        if "scrcpy" not in bloco.lower():
+            continue
+        campos: list[tuple[str, str]] = []
+        descricao: list[str] = []
+        dentro_da_descricao = False
+        descricao_terminou = False
+        for linha in bloco.splitlines():
+            limpa = linha.strip()
+            if not limpa or descricao_terminou:
+                continue
+            if dentro_da_descricao and limpa.lower().startswith(_CABECALHOS_DE_FIM):
+                # O despejo binário vem depois da descrição e não é descrição.
+                dentro_da_descricao = False
+                descricao_terminou = True
+                continue
+            if not dentro_da_descricao and limpa.endswith(":"):
+                dentro_da_descricao = True
+                continue
+            if dentro_da_descricao:
+                descricao.append(limpa)
+            elif ":" in limpa:
+                chave, _, valor = limpa.partition(":")
+                campos.append((chave.strip().lower(), valor.strip()))
+        fonte = next((v for k, v in campos if k in _CHAVES_FONTE), None)
+        ident = next((v for k, v in campos if k in _CHAVES_EVENTO), None)
+        if ident is None:
+            ident = next((v for _k, v in campos if v.isdigit()), "?")
+        if fonte is None:
+            # A ordem do `wevtutil` é fixa: nome do log, fonte, data, ID…
+            fonte = campos[1][1] if len(campos) > 1 else "Windows"
+        corpo = " ".join(descricao) or " ".join(f"{k}: {v}" for k, v in campos[:4])
+        achados.append(f"{fonte} (evento {ident}): {corpo}"[:420])
+        if len(achados) >= limite:
+            break
+    return achados
+
+
+def janela_do_scrcpy_respondendo(pid: int | None) -> bool | None:
+    """A janela do scrcpy está respondendo ao Windows?
+
+    `True` = está; `False` = o Windows a considera travada — é o que põe
+    "(Não está respondendo)" no título da janela; `None` = não há como saber
+    (fora do Windows, sem janela visível ou sem `pid`).
+
+    0.103.3 — o print do dono mostrava a janela `SM-A346M (Não está
+    respondendo)` ao lado do diálogo "scrcpy.exe parou de funcionar". O console
+    do scrcpy não diz nada disso e `poll()` diz que o processo está vivo: só o
+    Windows sabe. `IsHungAppWindow` é a mesma função que o shell usa para o
+    título — é leitura, não mexe na janela.
+    """
+    if os.name != "nt" or not pid:
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        usuario = ctypes.WinDLL("user32", use_last_error=True)  # type: ignore[attr-defined]
+        enumera = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        usuario.EnumWindows.argtypes = [enumera, wintypes.LPARAM]
+        usuario.EnumWindows.restype = wintypes.BOOL
+        usuario.IsWindowVisible.argtypes = [wintypes.HWND]
+        usuario.IsWindowVisible.restype = wintypes.BOOL
+        usuario.IsHungAppWindow.argtypes = [wintypes.HWND]
+        usuario.IsHungAppWindow.restype = wintypes.BOOL
+        usuario.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        usuario.GetWindowThreadProcessId.restype = wintypes.DWORD
+
+        janelas: list[int] = []
+
+        def olhar(janela: int, _param: int) -> bool:
+            if usuario.IsWindowVisible(janela):
+                dono = wintypes.DWORD()
+                usuario.GetWindowThreadProcessId(janela, ctypes.byref(dono))
+                if int(dono.value) == int(pid):
+                    janelas.append(int(janela))
+            return True
+
+        usuario.EnumWindows(enumera(olhar), 0)
+        if not janelas:
+            return None
+        return not any(usuario.IsHungAppWindow(janela) for janela in janelas)
+    except Exception:  # noqa: BLE001 - sem Win32 não há como saber; não é erro do dono
+        return None
+
+
+def eventos_do_windows_do_scrcpy(
+    *, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
+    limite: int = 3, minutos: int = 15,
+) -> list[str]:
+    """O que o Windows registrou de erro com o `scrcpy.exe` nos últimos minutos.
+
+    0.103.3 — o console do scrcpy não diz nada de um travamento: quem diz é o
+    Visualizador de Eventos (Aplicativo → "Erro do Aplicativo" com o módulo que
+    falhou e o código da exceção, ou "Travamento do Aplicativo"). Ler isso é
+    **só leitura** e é o que separa "travou desenhando" de "travou decodificando".
+
+    Fora do Windows devolve `[]` — e quem chama diz que não tinha como saber.
+    """
+    if os.name != "nt":
+        return []
+    executar = rodar or _rodar
+    milissegundos = max(1, minutos) * 60_000
+    consulta = (
+        "*[System[(Level=2 or Level=3) and "
+        f"TimeCreated[timediff(@SystemTime) <= {milissegundos}]]]"
+    )
+    try:
+        codigo, saida, _erro = executar(  # type: ignore[call-arg]
+            ["wevtutil", "qe", "Application", f"/q:{consulta}", "/c:40", "/rd:true", "/f:text"],
+            timeout=10,
+        )
+    except Exception:  # noqa: BLE001 - sem `wevtutil`, sem leitura: não é erro do dono
+        return []
+    if codigo != 0:
+        return []
+    return _resumir_eventos_do_windows(saida or "", limite=limite)
+
+
+def _tratar_travamento(
+    geracao: int, *, motivo: str, perfil: str, processo: Any,
+    dormir: Any, relogio: Any, reabrir: Any, limite: float, intervalo: float,
+    eventos: Callable[[], list[str]],
+) -> None:
+    """O scrcpy travou ou morreu sozinho: fecha a janela, lê o Windows e reabre.
+
+    No máximo `_VIGIA_MAX_TRAVAMENTOS` vezes. Na primeira, com o que o dono
+    tinha; na segunda, mais leve (perfil `jogo`). Na terceira, desiste e conta
+    o que o Windows registrou — é o que o dono manda no print.
+    """
+    if processo is not None and processo.poll() is None:
+        try:
+            processo.kill()
+        except Exception:  # noqa: BLE001
+            pass
+    # O Windows registra o travamento quando o processo é encerrado: ler depois
+    # do `kill` é o que pega o evento.
+    dormir(1.0)
+    try:
+        registrados = [str(item) for item in eventos()]
+    except Exception:  # noqa: BLE001 - o vigia nunca derruba o servidor
+        registrados = []
+    with _ESPELHO_TRAVA:
+        if _ESPELHO["geracao"] != geracao:
+            return  # o dono já abriu outro: este vigia não manda mais
+        _ESPELHO["travamentos"] += 1
+        quantos = _ESPELHO["travamentos"]
+        _ESPELHO["eventos"] = registrados
+        ultimas = [str(item).rstrip() for item in _ESPELHO["linhas"][-3:] if str(item).strip()]
+    if ultimas:
+        motivo = motivo + " Últimas linhas do scrcpy: " + " | ".join(ultimas)[:260]
+    prova = f" O Windows registrou: {registrados[0]}" if registrados else ""
+    if quantos > _VIGIA_MAX_TRAVAMENTOS:
+        _marcar_espelho(
+            geracao, saude="desistiu",
+            motivo=(
+                f"{motivo} Foi a {quantos}ª vez nesta sessão e eu parei de reabrir."
+                + prova
+                + " Me mande um print desta tela."
+            ),
+        )
+        return
+    _recuperar_espelho(
+        geracao, motivo=motivo + prova,
+        perfil="jogo" if quantos >= 2 and perfil != "jogo" else perfil,
+        dormir=dormir, relogio=relogio, reabrir=reabrir, limite=limite, intervalo=intervalo,
+    )
+
+
 def _vigiar_espelho(
     geracao: int,
     *,
@@ -2829,26 +3038,42 @@ def _vigiar_espelho(
     relogio: Callable[[], float] = time.monotonic,
     medir: Callable[[], dict[str, Any]] | None = None,
     reabrir: Callable[..., dict[str, Any]] | None = None,
+    eventos: Callable[[], list[str]] | None = None,
+    janela: Callable[[int | None], bool | None] | None = None,
     limite: float = _VIGIA_LIMITE,
     intervalo: float = _VIGIA_INTERVALO,
 ) -> None:
     """Fica com o espelho até ele fechar — e o traz de volta se a rede caiu.
 
-    `medir` e `reabrir` entram por parâmetro para o vigia inteiro ser testado
-    sem aparelho, sem adb e sem janela.
+    `medir`, `reabrir`, `eventos` e `janela` entram por parâmetro para o vigia
+    inteiro ser testado sem aparelho, sem adb, sem janela e sem Windows.
+
+    0.103.3 — além da queda e da imagem ruim, o vigia agora pega o scrcpy que
+    **travou** (a janela que o Windows marca como "Não está respondendo"; sem
+    janela para olhar, o console calado por `_VIGIA_SILENCIO_MAXIMO` s) e o que
+    **morreu sozinho** (código de saída diferente de zero, com o celular ainda
+    no adb). Os dois viram `travamento`: a janela morta sai da frente, o
+    Windows é lido e o espelho reabre — até `_VIGIA_MAX_TRAVAMENTOS` vezes.
     """
     medir = medir or (lambda: estado(rodar=_rodar))
     reabrir = reabrir or (lambda **opcoes: espelhar(rodar=_rodar, _automatico=True, **opcoes))
+    eventos = eventos or eventos_do_windows_do_scrcpy
+    janela = janela or janela_do_scrcpy_respondendo
     with _ESPELHO_TRAVA:
         processo = _ESPELHO["processo"]
         linhas = _ESPELHO["linhas"]
         visto = _ESPELHO["visto"]
+    ultima_linha = relogio()
+    ja_viu_linha = False
     while True:
         novas = linhas[visto:]
-        visto += len(novas)
-        _marcar_espelho(geracao, visto=visto)
-        for linha in novas:
-            _absorver_linha(geracao, linha)
+        if novas:
+            visto += len(novas)
+            ultima_linha = relogio()
+            ja_viu_linha = True
+            _marcar_espelho(geracao, visto=visto)
+            for linha in novas:
+                _absorver_linha(geracao, linha)
         if not _ainda_e_o_espelho(geracao):
             return
         with _ESPELHO_TRAVA:
@@ -2857,7 +3082,36 @@ def _vigiar_espelho(
             break
         if processo is None or processo.poll() is not None:
             break
+        resposta = janela(getattr(processo, "pid", None))
+        if resposta is False:
+            _marcar_espelho(
+                geracao, saude="travado",
+                motivo=(
+                    "A janela do scrcpy parou de responder: o Windows a marca como "
+                    "“Não está respondendo”."
+                ),
+            )
+            break
+        if resposta is None:
+            paciencia = _VIGIA_SILENCIO_MAXIMO if ja_viu_linha else _VIGIA_SILENCIO_INICIAL
+            if relogio() - ultima_linha >= paciencia:
+                _marcar_espelho(
+                    geracao, saude="travado",
+                    motivo=(
+                        "O scrcpy parou de responder: nenhuma linha no console dele há "
+                        f"{paciencia:.0f} s e não deu para olhar a janela."
+                    ),
+                )
+                break
         dormir(0.5)
+
+    codigo: Any = None
+    if processo is not None:
+        try:
+            codigo = processo.poll()
+        except Exception:  # noqa: BLE001
+            codigo = None
+    _marcar_espelho(geracao, codigo_de_saida=codigo)
 
     with _ESPELHO_TRAVA:
         saude = _ESPELHO["saude"] if _ESPELHO["geracao"] == geracao else "fechado"
@@ -2892,19 +3146,48 @@ def _vigiar_espelho(
         )
         return
 
+    if saude == "travado":
+        _tratar_travamento(
+            geracao, motivo=motivo, perfil=perfil, processo=processo,
+            dormir=dormir, relogio=relogio, reabrir=reabrir, limite=limite, intervalo=intervalo,
+            eventos=eventos,
+        )
+        return
+
     if saude != "caido":
         # Sem accuse de queda no console: ou o dono fechou a janela, ou o scrcpy
-        # morreu calado. Só o segundo caso vira "caiu" — e só se o celular não
-        # está mais na lista do adb.
+        # morreu sozinho. O que separa os dois é o **código de saída**: fechar a
+        # janela é `0` (o scrcpy sai com `SCRCPY_EXIT_SUCCESS`); erro do
+        # decodificador, do controlador ou do demuxer é `1`; desconexão é `2`;
+        # e um travamento que o Windows encerrou vem como `0xC0000005` ou `1`.
         try:
             medido = medir()
         except Exception:  # noqa: BLE001
             medido = {}
         pronto = any(a.get("estado") == "device" for a in (medido.get("aparelhos") or []))
-        if pronto:
+        if pronto and codigo not in (None, 0, 2):
+            motivo = f"O scrcpy morreu sozinho (código de saída {codigo})."
+            _marcar_espelho(geracao, saude="morreu", motivo=motivo)
+            _tratar_travamento(
+                geracao,
+                motivo=motivo,
+                perfil=perfil, processo=processo,
+                dormir=dormir, relogio=relogio, reabrir=reabrir, limite=limite, intervalo=intervalo,
+                eventos=eventos,
+            )
+            return
+        if pronto and codigo == 2:
+            # `SCRCPY_EXIT_DISCONNECTED`: o aparelho caiu e já voltou ao adb. É
+            # queda de rede, não janela fechada — o console só não acusou.
+            _marcar_espelho(
+                geracao, saude="caido",
+                motivo="O scrcpy terminou porque o aparelho desconectou (código 2).",
+            )
+        elif pronto:
             _marcar_espelho(geracao, saude="fechado", motivo="A janela do espelho foi fechada.")
             return
-        motivo = "O celular não está mais conectado."
+        else:
+            motivo = "O celular não está mais conectado."
     _recuperar_espelho(
         geracao, motivo=motivo + ".", perfil=perfil,
         dormir=dormir, relogio=relogio, reabrir=reabrir, limite=limite, intervalo=intervalo,
@@ -2927,6 +3210,9 @@ def estado_do_espelho() -> dict[str, Any]:
         "serial": r["serial"],
         "perfil": r["perfil"],
         "reaberturas": r["reaberturas"],
+        "travamentos": int(r.get("travamentos") or 0),
+        "eventos": [str(item) for item in (r.get("eventos") or [])],
+        "codigo_de_saida": r.get("codigo_de_saida"),
         "desde": r["desde"],
         "qps": [f["qps"] for f in r["fps"][-30:]],
         "pulados": [f["pulados"] for f in r["fps"][-30:]],

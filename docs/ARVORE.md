@@ -5913,3 +5913,80 @@ mudo). Skills: **380**.
 
 **Não testado:** nada rodou no Galaxy A34 do dono. A causa do microfone mudo
 continua sem prova no aparelho.
+
+## 0.103.3 — a tela que se fechou na horizontal
+
+O dono: *"o celular tava na horizontal ai quando fui entrar no jogo a tela se
+fechou"*. Os prints de 08/12 (`v0.103.1`): 07:53 e 07:57 com o diálogo do
+Windows "scrcpy.exe parou de funcionar" e a janela `SM-A346M (Não está
+respondendo)` preta; 07:54 com o Testar o toque parando em `[WinError 10053]
+Uma conexão estabelecida foi anulada pelo software no computador host`.
+
+O que os prints provam é que o scrcpy travou ou morreu e que o socket de toque
+foi abortado do lado do PC. O que não provam é a causa: o console do scrcpy
+não diz nada de um travamento (e `poll()` diz que o processo está vivo), e o
+log do servidor de toque não chegava ao relatório. A leitura do código do
+scrcpy 5.0.1 e do JARVIS não achou defeito conhecido que case "horizontal +
+travamento" — a 0.103.3 não afirma causa: dá ao JARVIS os dois instrumentos
+que faltavam.
+
+### 1. O vigia que enxerga a janela travada (`server/celular.py`)
+
+- `janela_do_scrcpy_respondendo(pid)` — `True` (responde), `False` (o Windows
+  a considera travada) ou `None` (não há como saber). É `IsHungAppWindow`, a
+  mesma função do shell que põe "(Não está respondendo)" no título; só leitura,
+  por `ctypes`, fora do Windows devolve `None`.
+- Sem janela para olhar, o console decide: com `--print-fps` o scrcpy escreve
+  uma linha por segundo (no Windows ele desliga o buffer de saída de propósito,
+  e o contador imprime mesmo sem quadro novo, "0 fps"), então
+  `_VIGIA_SILENCIO_MAXIMO` (15 s) sem nenhuma linha é travamento;
+  `_VIGIA_SILENCIO_INICIAL` (45 s) é a paciência antes da primeira linha.
+- `_vigiar_espelho` ganhou `eventos` e `janela` por parâmetro (o resto do
+  vigia é testado sem Windows). O scrcpy que **morre sozinho** — código de
+  saída diferente de zero com o aparelho ainda `device` — entra no mesmo
+  caminho (`saude="morreu"`); a janela que o dono fechou (código 0) continua
+  não sendo reaberta; o código 2 sem accuse no console é queda.
+- `_tratar_travamento` fecha a janela morta, espera 1 s, lê
+  `eventos_do_windows_do_scrcpy` (`wevtutil qe Application`, erros e avisos dos
+  últimos 15 min, no máximo 40, só o que fala do scrcpy;
+  `_resumir_eventos_do_windows` identifica a descrição pela forma — um
+  cabeçalho sozinho na linha — e por isso funciona com o Windows em português)
+  e reabre: 1ª vez com as mesmas opções, 2ª no perfil `jogo`, na 3ª
+  (`_VIGIA_MAX_TRAVAMENTOS` = 2) desiste e mostra o que o Windows registrou.
+  O dono abrindo de novo zera a contagem.
+- `estado_do_espelho()` devolve `travamentos`, `eventos` e `codigo_de_saida`.
+
+### 2. A conexão de toque que cai (`server/mapeamento.py`)
+
+`SessaoDeToque.evidencias()` mede, na hora em que o envio falha, o que ficou de
+pé: se o servidor de toque do aparelho continua rodando (e com que código
+morreu), o estado do aparelho no adb, se o túnel `adb forward` continua aberto,
+as linhas do `logcat` que falam do scrcpy e o console do servidor — cada
+pergunta com o seu prazo (`_PRAZO_DA_EVIDENCIA` = 4 s) e sem derrubar o
+relatório quando o adb não responde. `_enviar` e `testar` põem isso no erro e
+em `log`, e a tela mostra em "O que eu medi logo depois". É o que separa
+"o servidor de toque morreu", "o túnel sumiu (outro adb reiniciou o servidor do
+PC)" e "o aparelho desconectou".
+
+### 3. Tela
+
+`opcoesEspelho.ts`: saúde `travado` e `morreu` (pedem atenção), `eventos` do
+Windows, e o motivo sempre junto das medições. `MaquinaPage.tsx` mostra os
+eventos e o `log` do teste do toque; `maquina.css` estiliza os dois.
+
+### Testes
+
+`test_celular_espelho.py` (**42**, +16): a janela que não responde é fechada e
+reaberta (e o pid certo é perguntado); a que responde com o console calado não
+é morta; a partida lenta não é travamento; o scrcpy que morre sozinho não é
+tratado como janela fechada; a segunda vez reabre mais leve; a terceira desiste
+com o que o Windows registrou; o código de desconexão é queda; o resumo dos
+eventos em inglês e em português; fora do Windows (e sem Win32) não há como
+saber. `test_mapeamento.py` (**45**, +4): a conexão que cai no envio mede o
+que ficou de pé, a evidência diz quando o servidor de toque morreu, o adb que
+falha não derruba o relatório, e o relatório de falha traz o que foi medido.
+Web: **385** (+3 em `opcoesEspelho`). Skills: **380**.
+
+**Não testado:** nada rodou em Windows de verdade nem no Galaxy A34 do dono —
+`IsHungAppWindow` e `wevtutil` foram testados com dublês. A causa do travamento
+continua sem prova.

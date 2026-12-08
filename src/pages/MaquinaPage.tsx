@@ -427,7 +427,13 @@ export function MaquinaPage() {
   // mapeamento pronto: ele roda o teste do toque e mostra o relatório inteiro,
   // para o dono me mandar a tela se algo parar.
   const [testandoMapa, setTestandoMapa] = useState(false);
-  const [mapa, setMapa] = useState<{ ok: boolean; resposta: string; passos: PassoDoTeste[] } | null>(null);
+  const [mapa, setMapa] = useState<{
+    ok: boolean;
+    resposta: string;
+    passos: PassoDoTeste[];
+    /** 0.103.3 — o que o JARVIS mediu quando a conexão de toque caiu. */
+    log: string;
+  } | null>(null);
 
   const testarMapeamento = useCallback(() => {
     setTestandoMapa(true);
@@ -439,6 +445,7 @@ export function MaquinaPage() {
             ok: false,
             resposta: resposta.error?.message ?? 'Não consegui rodar o teste do toque.',
             passos: [],
+            log: '',
           });
           return;
         }
@@ -446,11 +453,13 @@ export function MaquinaPage() {
           ok?: boolean;
           resposta?: string;
           passos?: PassoDoTeste[];
+          log?: string;
         };
         setMapa({
           ok: dados.ok !== false,
           resposta: String(dados.resposta ?? '').replace(/\*\*/g, ''),
           passos: dados.passos ?? [],
+          log: String(dados.log ?? ''),
         });
       })
       .catch((erro: unknown) =>
@@ -458,6 +467,7 @@ export function MaquinaPage() {
           ok: false,
           resposta: erro instanceof Error ? erro.message : 'Falha no teste do toque.',
           passos: [],
+          log: '',
         }),
       )
       .finally(() => setTestandoMapa(false));
@@ -1467,6 +1477,13 @@ export function MaquinaPage() {
                           >
                             <strong>{saudeEspelho.titulo}</strong>
                             {saudeEspelho.detalhe && <span>{saudeEspelho.detalhe}</span>}
+                            {!!saudeEspelho.eventos.length && (
+                              <ul className="aparelho-espelho-eventos">
+                                {saudeEspelho.eventos.map((evento, indice) => (
+                                  <li key={indice}>{evento}</li>
+                                ))}
+                              </ul>
+                            )}
                           </div>
                         )}
                         <div className="aparelho-opcoes-mapa">
@@ -1501,6 +1518,9 @@ export function MaquinaPage() {
                                     </li>
                                   ))}
                                 </ol>
+                              )}
+                              {!!mapa.log && (
+                                <pre className="aparelho-mapa-log">{mapa.log}</pre>
                               )}
                             </div>
                           )}

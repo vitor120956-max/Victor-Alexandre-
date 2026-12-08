@@ -70,6 +70,8 @@ MAX_PONTEIROS = 10
 PRIMEIRO_PONTEIRO = 100
 """Os ids 100..109 são os dedos do JARVIS. O scrcpy reserva -1 para o mouse e
 -2/-3 para os dedos dele; ids próprios evitam qualquer confusão."""
+# 0.103.3 — o prazo de cada pergunta da evidência, em segundos.
+_PRAZO_DA_EVIDENCIA = 4
 
 # O formato acima foi conferido **nesta** versão. Em outra, o scrcpy pode mudar
 # um campo e o toque silenciosamente não acontece — por isso o módulo recusa
@@ -441,15 +443,75 @@ class SessaoDeToque:
                 f"({PRIMEIRO_PONTEIRO}..{PRIMEIRO_PONTEIRO + MAX_PONTEIROS - 1})."
             )
 
+    def evidencias(self) -> list[str]:
+        """O que ficou de pé quando a conexão caiu — medido **na hora**.
+
+        0.103.3 — o relatório da 0.102.0 no aparelho do dono parou em
+        "[WinError 10053] Uma conexão estabelecida foi anulada pelo software no
+        computador host", e o console do servidor não chegou ao relatório: sem
+        isso, a causa ficava entre três coisas que só o aparelho separa — o
+        servidor de toque morreu, o túnel do adb sumiu (o servidor adb do PC
+        foi reiniciado por outro adb) ou o aparelho desconectou. Estas linhas
+        são a diferença entre elas.
+        """
+        linhas: list[str] = []
+        vivo = self.processo is not None and self.processo.poll() is None
+        codigo = None if vivo or self.processo is None else self.processo.poll()
+        linhas.append(
+            "servidor de toque no celular: "
+            + ("continua rodando" if vivo else f"morreu (código de saída {codigo})")
+        )
+        # Cada pergunta tem o seu próprio prazo: quando a causa é o servidor
+        # adb do PC reiniciando, é ele que demora — e o relatório não pode
+        # demorar mais do que o teste.
+        try:
+            _c, estado, _e = self.executar(
+                [self.adb, "-s", self.serial, "get-state"], timeout=_PRAZO_DA_EVIDENCIA
+            )
+            linhas.append(f"adb: {(_ultimo_token(estado) or '(sem resposta)').strip()}")
+        except Exception as exc:  # noqa: BLE001 - a evidência nunca derruba o relatório
+            linhas.append(f"adb: não respondeu ({exc})")
+        try:
+            _c, lista, _e = self.executar(
+                [self.adb, "-s", self.serial, "forward", "--list"], timeout=_PRAZO_DA_EVIDENCIA
+            )
+            tem = f"tcp:{self.porta}" in (lista or "")
+            linhas.append(
+                "túnel adb: "
+                + ("continua aberto" if tem else "sumiu (o adb do PC foi reiniciado ou o aparelho desconectou)")
+            )
+        except Exception as exc:  # noqa: BLE001
+            linhas.append(f"túnel adb: não consegui conferir ({exc})")
+        try:
+            _c, log, _e = self.executar(
+                [self.adb, "-s", self.serial, "logcat", "-d", "-t", "200"], timeout=_PRAZO_DA_EVIDENCIA
+            )
+            achadas = [
+                linha.strip()
+                for linha in (log or "").splitlines()
+                if re.search(r"scrcpy|AndroidRuntime|FATAL|app_process", linha, re.IGNORECASE)
+            ]
+            linhas.append(
+                "logcat do aparelho: " + (" | ".join(achadas[-4:])[:400] if achadas else "(nada sobre o scrcpy)")
+            )
+        except Exception as exc:  # noqa: BLE001
+            linhas.append(f"logcat: não consegui ler ({exc})")
+        console = " | ".join(self.linhas[-6:])[:400]
+        linhas.append("console do servidor: " + (console or "(nada)"))
+        return linhas
+
     def _enviar(self, mensagem: bytes) -> None:
         self._exigir_aberta()
         try:
             self.soquete.sendall(mensagem)
         except OSError as exc:
-            raise MapeamentoError(
+            medido = self.evidencias()
+            erro = MapeamentoError(
                 "A conexão de toque caiu no meio do envio: "
-                f"{exc}. O que o servidor disse:\n" + (self._log() or "(nada)")
-            ) from exc
+                f"{exc}.\nO que eu medi logo depois:\n" + "\n".join(medido)
+            )
+            erro.log = "\n".join(medido)
+            raise erro from exc
 
     def ponto(self, fracao_x: float, fracao_y: float) -> tuple[int, int]:
         """Um ponto da tela em fração (0..1), para o mapa valer em qualquer
@@ -598,6 +660,7 @@ def testar(
     que o dono me manda; sem ele, o próximo passo seria chute.
     """
     sessao: SessaoDeToque | None = None
+    log = ""
     try:
         celular._exigir_ligado()  # noqa: SLF001
         info = celular.ferramentas()
@@ -677,6 +740,9 @@ def testar(
                 "ms": ms,
             })
             passos = list(sessao.passos)
+            # O servidor fechou depois do arrasto: o que ficou de pé é o que
+            # diz por quê — e isso tem de chegar ao relatório do dono.
+            log = "" if vivo else "\n".join(sessao.evidencias())
         finally:
             sessao.fechar()
     except MapeamentoError as exc:
@@ -726,6 +792,7 @@ def testar(
         "tela": {"largura": sessao.largura, "altura": sessao.altura},
         "toque": {"x": x, "y": y, "x_final": xf, "y_final": y, "ms": ms, "servidor_vivo": vivo},
         "passos": passos,
+        "log": log,
         "resposta": resposta,
     }
 
