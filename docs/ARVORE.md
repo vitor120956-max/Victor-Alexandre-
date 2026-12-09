@@ -6196,8 +6196,11 @@ raio, raio_fy, desvio, grande}], resposta, tempo_s}`; bytes inválidos →
 `diagnostico_de_audio_do_celular` agora roda **dois** `dumpsys` (ambos só
 leitura): `audio` e `sensor_privacy`. O `foco` decide o que o resumo conta:
 `"microfone"` (o que explica o microfone mudo), `"voz"` (o volume de mídia, por
-onde a fala sai) ou `"tudo"` (a skill `celular.audio`); a rota `/api/voz/falha`
-usa `causa == "voz-muda"` para escolher, e o cache de 15 s é por foco.
+onde a fala sai), `"chamada"` (o modo do áudio durante o teste do modo chamada)
+ou `"tudo"` (a skill `celular.audio`); a rota `/api/voz/falha` usa
+`causa == "voz-muda"` para escolher, e o cache de 15 s é por foco. A causa
+`chamada-de-teste` **não** usa o cache: a leitura tem de ser do momento do
+teste, e o teste seguinte não pode herdar o modo do anterior.
 
 - `_volume_da_midia`: o bloco `- STREAM_MUSIC` (`Muted:`, `Max:`, `Current:`,
   `Devices:`); o volume que vale é o do aparelho do fluxo (`Devices: speaker(2)`
@@ -6212,6 +6215,45 @@ usa `causa == "voz-muda"` para escolher, e o cache de 15 s é por foco.
   relatório pede para o dono conferir o botão, em vez de dizer que está tudo bem.
 - O passo "Grave 5 segundos no Gravador de Voz da Samsung" virou "Grave um
   áudio de 5 segundos no WhatsApp": o dono não tem aquele app.
+- Quando o aparelho acusa fone/áudio externo, o passo distingue os dois casos:
+  sem fone nenhum é fone fantasma (tirar e limpar a porta USB-C); com o fone
+  colocado de propósito, o microfone do fone é o que os apps vão ouvir.
+
+### 6. O teste do modo chamada (`src/lib/chamadaDeTeste.ts`)
+
+O dono: *"mas nao tem como fazer o jarvis usar a funçao de chamada ou de
+ligaçao? q e oq faz o audio pegar?"*. Numa ligação de verdade não dá: o áudio
+vai do chip do aparelho para a operadora e o Android não deixa um app comum
+colocar som dentro dela nem ouvir o que passa por ela. O que a página pode é
+abrir uma **chamada de internet consigo mesma**, que põe o aparelho em modo de
+comunicação — o modo das chamadas de internet, com o volume da chamada.
+
+- `testarChamada({preferencia, aoFase, …})`: abre o microfone (com o
+  `deviceId` do auscultador ou do viva-voz, quando o navegador oferece),
+  liga dois `RTCPeerConnection` da página para ela mesma, envia a faixa de um
+  bip (`MediaStreamAudioDestinationNode`, 880 Hz, 3 bips de 300 ms) e a faixa
+  do microfone; a faixa do bip que chega é tocada por um `<audio>`; a faixa do
+  microfone que chega é medida com `medirCom`. No fim — e em qualquer erro —
+  fecha os pares, para as faixas e fecha o contexto, para o aparelho sair do
+  modo chamada. Devolve `{ok, motivo, dispositivos, dispositivoUsado, bips,
+  microfoneMedido, picoMicrofone}`.
+- `escolherDispositivo(dispositivos, preferencia)`: rótulo do auscultador
+  (`Earpiece`, `Receiver`, `Handset`, `Auricular`…) ou do viva-voz
+  (`Speakerphone`, `Viva-voz`…); "Speaker phone" é viva-voz; sem o rótulo
+  pedido, quem escolhe é o navegador.
+- Por que funciona no Chrome do Android (conferido na fonte do Chromium, não
+  num aparelho): ao abrir um fluxo de entrada com efeitos, o
+  `AudioManagerAndroid` liga `MODE_IN_COMMUNICATION`; o fluxo de saída de baixa
+  latência passa a usar `AAUDIO_USAGE_VOICE_COMMUNICATION`
+  (`SL_ANDROID_STREAM_VOICE`); e o `deviceId` do microfone escolhe o
+  "communication device" (o par entrada/saída) de todos os fluxos de
+  comunicação. Sem efeitos (como em `medirMicrofone`) o modo não muda.
+- `RelatorioDeVoz.tsx` ganhou o bloco do teste ("Testar no ouvido" / "Testar no
+  viva-voz", "Você ouviu o bip?", o microfone dentro da chamada e o modo lido
+  do aparelho por `lerModoDeChamadaDoAparelho`, em `src/lib/api.ts`).
+- O que **não** faz: tocar a voz do JARVIS por dentro da chamada. A voz do
+  navegador sai pelo canal de mídia, que o modo chamada não muda; isso exigiria
+  gerar a voz como áudio e enviá-la pela chamada.
 
 **Não testado:** nada rodou no Galaxy A34 nem em Windows de verdade. A leitura
 do `sensor_privacy` foi conferida na fonte do AOSP (Android 14), não num

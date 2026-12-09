@@ -349,6 +349,37 @@ export async function registrarFalhaDeVoz(falha: FalhaDeVoz): Promise<LeituraDoA
   }
 }
 
+/** 0.105.0 — o que o aparelho respondeu durante o teste do modo chamada. */
+export interface ModoDoAparelho {
+  lido: boolean;
+  modo_de_chamada: boolean;
+  fone_conectado: boolean;
+}
+
+/**
+ * 0.105.0 — o teste do modo chamada pergunta ao servidor se o aparelho entrou
+ * em modo de chamada enquanto a página tocava o bip. É a leitura que separa
+ * "o som não saiu" de "o aparelho nem chegou a entrar em modo chamada".
+ *
+ * Nunca estoura: sem servidor, sem aparelho ou com erro, devolve `null`.
+ */
+export async function lerModoDeChamadaDoAparelho(): Promise<ModoDoAparelho | null> {
+  try {
+    const resposta = await apiFetch<Partial<ModoDoAparelho>>('/api/voz/falha', {
+      method: 'POST',
+      body: JSON.stringify({ causa: 'chamada-de-teste' }),
+    });
+    if (!resposta || resposta.lido !== true) return null;
+    return {
+      lido: true,
+      modo_de_chamada: resposta.modo_de_chamada === true,
+      fone_conectado: resposta.fone_conectado === true,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export class ApiError extends Error {
   constructor(message: string, public status: number, public code = 'API_ERROR') {
     super(message);

@@ -213,6 +213,37 @@ def test_medida_fora_da_escala_e_recusada(cliente: TestClient):
     assert cliente.post("/api/voz/falha", json={"causa": "m" * 200}).status_code == 422
 
 
+def test_o_teste_do_modo_chamada_le_o_modo_na_hora(cliente: TestClient, monkeypatch):
+    """0.105.0 — a leitura do modo chamada é nova e não mexe no cache das outras.
+
+    O cache de 15 s traria o modo de **antes** do teste; e o teste que vem
+    depois leria o modo do teste anterior.
+    """
+    focos: list[str] = []
+
+    def diagnostico(*_args: Any, **kwargs: Any) -> dict[str, Any]:
+        focos.append(str(kwargs.get("foco") or ""))
+        return {
+            "ok": True,
+            "resumo": "O áudio está em **modo de chamada**.",
+            "passos": [],
+            "modo_de_chamada": True,
+            "fone_conectado": False,
+        }
+
+    monkeypatch.setattr(celular, "diagnostico_de_audio_do_celular", diagnostico)
+
+    primeiro = cliente.post("/api/voz/falha", json={"causa": "mudo"}).json()
+    chamada = cliente.post("/api/voz/falha", json={"causa": "chamada-de-teste"}).json()
+    segunda = cliente.post("/api/voz/falha", json={"causa": "chamada-de-teste"}).json()
+    depois = cliente.post("/api/voz/falha", json={"causa": "mudo"}).json()
+
+    assert focos == ["microfone", "chamada", "chamada"]
+    assert chamada["lido"] is True and chamada["modo_de_chamada"] is True
+    assert segunda["lido"] is True
+    assert primeiro["lido"] is True and depois["lido"] is True
+
+
 def test_duas_falhas_em_sequencia_nao_viram_dois_adb_shell(cliente: TestClient, monkeypatch):
     chamadas: list[str] = []
     monkeypatch.setattr(
@@ -267,6 +298,19 @@ def test_o_diagnostico_acusa_o_modo_de_chamada_preso():
     assert leitura["modo_de_chamada"] is True
     assert leitura["fone_conectado"] is False
     assert "modo de chamada" in leitura["resumo"]
+
+
+def test_o_foco_da_chamada_le_o_modo_do_audio():
+    """0.105.0 — o teste do modo chamada pergunta pelo modo, não pelo microfone."""
+    def rodar(_argumentos: list[str]) -> tuple[int, str, str]:
+        return (0, DUMPSYS_EM_CHAMADA, "")
+
+    leitura = celular.diagnostico_de_audio_do_celular("SERIAL", rodar=rodar, foco="chamada")
+
+    assert leitura["ok"] is True
+    assert leitura["modo_de_chamada"] is True
+    assert "modo de chamada" in leitura["resumo"]
+    assert isinstance(leitura["linhas"], list)
 
 
 def test_o_formato_antigo_continua_valendo():

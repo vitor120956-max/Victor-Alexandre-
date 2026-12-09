@@ -878,9 +878,16 @@ def create_app(
             return {"ok": True, "lido": False, "resumo": "", "passos": [], "linhas": []}
         # `voz-muda` é a fala que não saiu: o que interessa é o volume de mídia.
         foco = "voz" if payload.causa == "voz-muda" else "microfone"
+        # 0.105.0 — `chamada-de-teste` é o teste do modo chamada: o que interessa
+        # é o modo do áudio **durante** o teste. A leitura não pode vir do cache
+        # de 15 s (seria o modo de antes do teste) nem entrar nele (o teste
+        # seguinte leria o modo do teste anterior).
+        leitura_nova = payload.causa == "chamada-de-teste"
+        if leitura_nova:
+            foco = "chamada"
         agora = time.monotonic()
         cache = _voz_falha_ultima
-        if agora - cache["em"] < 15 and cache["corpo"] and cache["foco"] == foco:
+        if not leitura_nova and agora - cache["em"] < 15 and cache["corpo"] and cache["foco"] == foco:
             return dict(cache["corpo"])
         try:
             leitura = await asyncio.wait_for(
@@ -902,9 +909,10 @@ def create_app(
             "modo_de_chamada": bool(leitura.get("modo_de_chamada")),
             "fone_conectado": bool(leitura.get("fone_conectado")),
         }
-        cache["em"] = agora
-        cache["corpo"] = corpo
-        cache["foco"] = foco
+        if not leitura_nova:
+            cache["em"] = agora
+            cache["corpo"] = corpo
+            cache["foco"] = foco
         return dict(corpo)
 
     @application.get("/api/vigia/avisos")

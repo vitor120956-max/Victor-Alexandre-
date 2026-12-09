@@ -67,11 +67,15 @@ separa "é o aparelho" de "é o app" passou a ser um áudio de 5 segundos no
 **WhatsApp**.
 
 Você confirmou depois: **no seu celular o áudio só funciona em chamada; em app
-normal, não.** Isso bate com o que o JARVIS mediu (pico 0% para os apps) e com
-o que o relatório já dizia (a ligação usa os dois microfones; a gravação usa só
-o de baixo). Então o "não ouve" é do aparelho — não há o que consertar no
-JARVIS, e o relatório do microfone vai continuar aparecendo até o celular ser
-consertado. Duas saídas enquanto isso:
+normal, não.** Isso bate com o que o JARVIS mediu (pico 0% para os apps). A
+ligação e os apps usam caminhos de áudio diferentes do aparelho: na ligação o
+som sai pelo auscultador (o alto-falante do ouvido) ou pelo viva-voz, e entra
+pelo microfone da chamada; nos apps o som sai pelo alto-falante principal e
+entra pelo microfone principal — no A34 os dois ficam na parte de baixo, junto
+da porta USB-C.
+Então o "não ouve" é do aparelho — não há o que consertar no JARVIS, e o
+relatório do microfone vai continuar aparecendo até o celular ser consertado.
+Duas saídas enquanto isso:
 
 - **um fone com microfone** (Bluetooth ou USB-C): o aparelho passa a gravar pelo
   microfone do fone, e o JARVIS ouve. O relatório deixa de mandar tirar um fone
@@ -82,6 +86,33 @@ consertado. Duas saídas enquanto isso:
 O "não fala" ainda pode ter duas causas, e o relatório da 0.105.0 separa: o
 volume de mídia mudo ou em zero (aí é só aumentar) ou o volume normal e mesmo
 assim sem som (aí é o aparelho, como no microfone).
+
+**"Não tem como o JARVIS usar a função de chamada?"** Numa **ligação de
+verdade, não**: o áudio da ligação vai do chip do aparelho direto para a
+operadora, e o Android não deixa um app comum — nem uma página — colocar som
+dentro dela nem ouvir o que passa por ela.
+
+Mas o aparelho tem um **modo chamada que não precisa de ligação**. Quando uma
+página abre uma chamada de internet com o microfone, o Chrome do Android põe o
+aparelho em modo de comunicação — o modo das chamadas de internet, com o
+volume da chamada — e toca o som no auscultador ou no viva-voz, conforme o
+microfone escolhido. É o que o teste novo faz. No cartão da voz, toque em
+**Testar no ouvido** ou **Testar no viva-voz**: o JARVIS abre uma chamada da
+página para ela mesma, sem ligar para ninguém, envia 3 bips e depois mede o
+microfone dentro da chamada. O volume que vale é o da chamada.
+
+O que o teste mostra:
+
+- **Você ouviu o bip?** Se sim, o caminho da chamada funciona para a página — e
+  o próximo passo é fazer a voz do JARVIS passar por dentro dele. A voz de hoje
+  sai pelo canal de mídia, que o modo chamada não muda.
+- **O microfone dentro da chamada** — o pico medido. Se continuar 0%, o
+  microfone não entrega som nem em modo chamada.
+- **O aparelho estava em modo chamada?** O JARVIS lê do aparelho durante o
+  teste. Se disser que não, feche a escuta do microfone do JARVIS e repita.
+
+Esse teste não rodou no seu celular — aqui só há um navegador de mentira. E o
+comportamento do Chrome foi conferido na fonte dele, não num Samsung.
 
 ## 4. O que não foi testado
 
@@ -96,6 +127,10 @@ assim sem som (aí é o aparelho, como no microfone).
   conferida na fonte do Android 14, não num Samsung. Se o aparelho não responder
   a essa leitura, o relatório diz que não leu e pede para você conferir o botão
   no painel rápido.
+- **O teste do modo chamada**: rodou só com um navegador de mentira, e o
+  comportamento do Chrome foi conferido na fonte do Chromium, não num Samsung.
+  Se o bip não sair, pode ser o aparelho — ou o navegador que não deixa a página
+  escolher o auscultador.
 
 ## 5. O que eu preciso de você
 
@@ -106,7 +141,10 @@ assim sem som (aí é o aparelho, como no microfone).
 3. Clique em **Ligar controles** e teste: W, A, S, D no analógico e as teclas dos
    botões. Se algo não responder, me diga qual tecla e o que acontece.
 4. No celular, toque em **Testar voz do navegador** (Configurações → Voz e
-   respostas). Se aparecer o cartão, me mande o print.
+   respostas). Se aparecer o cartão, me mande o print. No mesmo cartão, toque
+   em **Testar no ouvido** e depois em **Testar no viva-voz** e me diga: ouviu
+   o bip em algum dos dois? O que apareceu em "microfone dentro da chamada" e
+   em "o aparelho estava em modo chamada"?
 5. Opcional, só por causa do "Acesso ao microfone": toque no microfone. Se o
    relatório disser que o botão está desligado, é só ligá-lo no painel rápido;
    se disser que está ligado, o silêncio é o problema do aparelho que você já
@@ -123,8 +161,8 @@ assim sem som (aí é o aparelho, como no microfone).
 | `test_mapeamento.py` | 47 | o servidor de toque sobe com `exec env CLASSPATH=…`; a conexão morta é percebida e tentada de novo |
 | `test_teclado_do_pc.py` | 53 | a tecla do numérico com o NumLock desligado; o gancho só engole as teclas do jogo |
 | `test_toque_do_aparelho.py` | 31 | a leitura do arrasto do dedo (onde encostou e onde parou) |
-| `test_voz_falha.py` | 45 | a leitura do volume de mídia, do modo de toque, do microfone mudo e do "Acesso ao microfone"; o relatório da fala não recebe a conclusão do microfone; sem leitura, o JARVIS não inventa |
-| tela (web) | 464 | a fala que não começa vira relatório; a tabela de causas da voz; o editor do layout; a leitura do analógico |
+| `test_voz_falha.py` | 47 | a leitura do volume de mídia, do modo de toque, do microfone mudo e do "Acesso ao microfone"; o relatório da fala não recebe a conclusão do microfone; sem leitura, o JARVIS não inventa; a leitura do modo chamada durante o teste é nova e não mexe no cache |
+| tela (web) | 484 | a fala que não começa vira relatório; a tabela de causas da voz; o editor do layout; a leitura do analógico; o teste do modo chamada (o microfone pedido, os três bips, a medição dentro da chamada e tudo solto no fim) |
 
 Skills: 381.
 
