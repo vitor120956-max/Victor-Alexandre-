@@ -290,6 +290,11 @@ def test_usb_de_audio_conectado_conta_como_fone():
 
     assert leitura["fone_conectado"] is True
     assert "usb" in leitura["resumo"].lower()
+    # 0.105.0 — o fone com microfone é a saída no aparelho cujo áudio só
+    # funciona em chamada: o relatório não pode mandar tirar um fone que o
+    # dono colocou de propósito.
+    assert any("não** colocou fone" in passo for passo in leitura["passos"])
+    assert any("de propósito" in passo for passo in leitura["passos"])
 
 
 def test_o_que_o_aparelho_suporta_nao_vira_fone_fantasma():

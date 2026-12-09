@@ -5260,9 +5260,17 @@ def _interpretar_audio(dados: dict[str, Any], *, foco: str = "tudo") -> dict[str
             f"O aparelho acha que há um **fone/áudio externo** ativo: `{dados.get('dispositivos')}`."
         )
         passos.append(
-            "Tire o fone do conector (e limpe a porta USB-C com uma luz e um palito "
-            "sem ponta). Com fiapo lá dentro, o Android manda a gravação para um "
-            "microfone que não existe — e a ligação continua, porque usa outro caminho."
+            "Se você **não** colocou fone nenhum: tire o que estiver no conector e "
+            "limpe a porta USB-C com uma luz e um palito sem ponta. Com fiapo lá "
+            "dentro, o Android manda a gravação para um microfone que não existe — "
+            "e a ligação continua, porque usa outro caminho."
+        )
+        # 0.105.0 — o dono confirmou que no A34 o áudio só funciona em chamada.
+        # Num aparelho assim, o fone com microfone é a saída, não o problema:
+        # mandar tirar um fone que ele colocou de propósito seria conselho errado.
+        passos.append(
+            "Se você colocou o fone **de propósito** (para usar o microfone dele), o "
+            "aparelho está certo em usá-lo: é o microfone do fone que os apps vão ouvir."
         )
 
     # 0.105.0 — o que a 0.103.2 não olhava: o "Acesso ao microfone" do painel

@@ -66,6 +66,23 @@ no painel rápido. Como você não tem o Gravador de Voz da Samsung, o teste que
 separa "é o aparelho" de "é o app" passou a ser um áudio de 5 segundos no
 **WhatsApp**.
 
+Você confirmou depois: **no seu celular o áudio só funciona em chamada; em app
+normal, não.** Isso bate com o que o JARVIS mediu (pico 0% para os apps) e com
+o que o relatório já dizia (a ligação usa os dois microfones; a gravação usa só
+o de baixo). Então o "não ouve" é do aparelho — não há o que consertar no
+JARVIS, e o relatório do microfone vai continuar aparecendo até o celular ser
+consertado. Duas saídas enquanto isso:
+
+- **um fone com microfone** (Bluetooth ou USB-C): o aparelho passa a gravar pelo
+  microfone do fone, e o JARVIS ouve. O relatório deixa de mandar tirar um fone
+  que você colocou de propósito;
+- **falar com o JARVIS pelo PC**: a mesma página, no Chrome ou no Edge, usa o
+  microfone e a caixa de som do PC.
+
+O "não fala" ainda pode ter duas causas, e o relatório da 0.105.0 separa: o
+volume de mídia mudo ou em zero (aí é só aumentar) ou o volume normal e mesmo
+assim sem som (aí é o aparelho, como no microfone).
+
 ## 4. O que não foi testado
 
 - **Nada disso rodou no seu Galaxy A34 nem em um Windows de verdade.** Aqui não
@@ -90,8 +107,10 @@ separa "é o aparelho" de "é o app" passou a ser um áudio de 5 segundos no
    botões. Se algo não responder, me diga qual tecla e o que acontece.
 4. No celular, toque em **Testar voz do navegador** (Configurações → Voz e
    respostas). Se aparecer o cartão, me mande o print.
-5. Toque no microfone e fale. Se aparecer o relatório, me mande o print: agora
-   ele diz se o "Acesso ao microfone" está desligado.
+5. Opcional, só por causa do "Acesso ao microfone": toque no microfone. Se o
+   relatório disser que o botão está desligado, é só ligá-lo no painel rápido;
+   se disser que está ligado, o silêncio é o problema do aparelho que você já
+   conhece.
 6. Me diga o **nome do jogo**.
 
 ## Testes

@@ -1,6 +1,6 @@
 {
  "versao": "0.105.0",
- "gerado": "2026-12-08T23:54:54+00:00",
+ "gerado": "2026-12-09T00:26:19+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -43,8 +43,8 @@
    "bytes": 6028
   },
   "NOVO-0.105.0.md": {
-   "sha256": "4ed1f201f49e524b6cd5e75f9835b2ccac1948bd031ccbb85d12f654388dd5fc",
-   "bytes": 6953
+   "sha256": "66d4422ed654dae669e8587c8e58bf6a6c12dd96fcc35d9d1e29ecef4b1ce7b2",
+   "bytes": 8056
   },
   "NOVO-0.49.0.md": {
    "sha256": "fe82f7d8d25033c8b4e063023807d3b0c0c1e048b13d66687be4fd783708638d",
@@ -1495,8 +1495,8 @@
    "bytes": 17612
   },
   "server/celular.py": {
-   "sha256": "1fc11c800b989f8e3ce7c23c0302dd5b0fb645a50a95495937694f3b2a43ac12",
-   "bytes": 240960
+   "sha256": "3a92d36da62a2a0ee4104fe1fa58d09f54b7f4560ef283443c145dbf25cd8932",
+   "bytes": 241484
   },
   "server/chave_web.py": {
    "sha256": "bebad58cdf18ef94344795b38cb521dc5810c3209b15dfd04d49680567fdddbd",
@@ -2439,8 +2439,8 @@
    "bytes": 3056
   },
   "server/tests/test_voz_falha.py": {
-   "sha256": "2d3a600240a5cad63c49d461338cbed5de2a887394cb6b2967b8ff6f38fd0812",
-   "bytes": 29425
+   "sha256": "c520c9eda811b7db5617eacd315f20f4262be9badf5b50571ee78a70737e4fc7",
+   "bytes": 29765
   },
   "server/texto.py": {
    "sha256": "b1d0720625b8f4ea6bf875b06e86a59cbe416020d9763f713febd9f307123c40",
