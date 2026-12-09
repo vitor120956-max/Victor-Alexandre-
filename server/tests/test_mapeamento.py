@@ -17,8 +17,10 @@ o relatório volta.
 from __future__ import annotations
 
 import asyncio
+import os
 import socket
 import struct
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -341,6 +343,72 @@ def test_o_servidor_e_iniciado_so_com_controle_e_sem_mexer_no_aparelho(sessao):
     assert "power_on=false" in comando
     # `echo $$; exec` dá o PID remoto para o JARVIS poder encerrar.
     assert comando.startswith("echo $$; exec ")
+    # O `CLASSPATH` é argumento do `env`, nunca o nome do comando do `exec`.
+    assert f"exec env CLASSPATH={JAR} app_process" in comando
+
+
+def test_o_comando_do_servidor_roda_num_shell_de_verdade(tmp_path):
+    """O que o JARVIS manda ao `sh` do celular tem de funcionar num `sh` real.
+
+    0.105.0 — o print do dono no Testar o toque da 0.104.0:
+    `/system/bin/sh: CLASSPATH=/data/local/tmp/scrcpy-server-jarvis-mapa.jar:
+    inaccessible or not found`. `exec CLASSPATH=… app_process …` faz o `exec`
+    procurar um comando chamado `CLASSPATH=…` — nenhum servidor de toque sobe,
+    nenhuma tecla funciona. Aqui o comando roda de verdade, com um `app_process`
+    de mentira no `PATH`; e o conserto é provado junto com o defeito.
+    """
+    pasta = tmp_path / "bin"
+    pasta.mkdir()
+    falso = pasta / "app_process"
+    falso.write_text(
+        "#!/bin/sh\necho \"servidor no ar: CLASSPATH=$CLASSPATH\"\necho \"args: $*\"\n",
+        encoding="utf-8",
+    )
+    falso.chmod(0o755)
+    ambiente = {**os.environ, "PATH": f"{pasta}{os.pathsep}{os.environ.get('PATH', '')}"}
+    sessao = _sessao(_jar(tmp_path), None)
+
+    def rodar(comando: str) -> str:
+        feito = subprocess.run(
+            ["sh", "-c", comando], capture_output=True, text=True, timeout=30, env=ambiente
+        )
+        return feito.stdout + feito.stderr
+
+    certo = rodar(sessao._comando_do_servidor())
+    assert f"servidor no ar: CLASSPATH={JAR}" in certo
+    assert "args: / com.genymobile.scrcpy.Server 5.0.1" in certo
+    assert "not found" not in certo
+
+    # O defeito da 0.104.0, com o mesmo `app_process` de mentira: não roda.
+    quebrado = sessao._comando_do_servidor().replace("exec env CLASSPATH=", "exec CLASSPATH=")
+    assert "servidor no ar" not in rodar(quebrado)
+
+
+def test_o_tunel_que_aceita_e_fecha_nao_conta_como_conexao(tmp_path):
+    """O `adb forward` aceita a conexão do PC mesmo sem servidor no aparelho.
+
+    0.105.0 — sem esta prova, `abrir()` voltava com a conexão morta e a tela
+    dizia "Controles ligados" sem nada funcionar (foi o que o dono viu).
+    """
+    tentativas = {"n": 0}
+
+    def tunel(_endereco, _timeout):
+        tentativas["n"] += 1
+        lado_do_pc, lado_do_aparelho = socket.socketpair()
+        lado_do_aparelho.close()  # o adb fecha logo depois: não há servidor lá
+        return lado_do_pc
+
+    s = mapeamento.SessaoDeToque(
+        SERIAL, adb="adb", versao="5.0.1", jar_local=_jar(tmp_path), rodar=AdbFalso(),
+        abrir_processo=lambda argumentos, **kw: ProcessoFalso(argumentos),
+        conectar=tunel, dormir=lambda _s: None, relogio=_Relogio(),
+    )
+    with pytest.raises(mapeamento.MapeamentoError) as erro:
+        s.abrir()
+    assert "não atendeu" in str(erro.value)
+    assert "o túnel do adb aceitou a conexão" in str(erro.value)
+    assert tentativas["n"] > 1, "o JARVIS desistiu na primeira conexão morta"
+    assert s.soquete is None
 
 
 def test_o_jar_e_copiado_so_quando_falta(tmp_path, par_de_soquetes):
@@ -559,7 +627,6 @@ def test_servidor_que_morre_antes_de_conectar_diz_o_que_ele_falou(tmp_path, par_
 
 def test_a_conexao_que_cai_no_envio_mede_o_que_ficou_de_pe(tmp_path, par_de_soquetes):
     a, b = par_de_soquetes
-    b.close()  # o adb fecha a conexão: o próximo envio falha
     adb = AdbFalso(
         tunel=False,
         logcat="01-01 00:00:00.000  1234  1234 E scrcpy  : Control protocol error\n"
@@ -567,6 +634,7 @@ def test_a_conexao_que_cai_no_envio_mede_o_que_ficou_de_pe(tmp_path, par_de_soqu
     )
     s = _sessao(_jar(tmp_path), a, adb=adb)
     s.abrir()
+    b.close()  # o adb fecha a conexão: o próximo envio falha
 
     with pytest.raises(mapeamento.MapeamentoError) as erro:
         s.arrastar(mapeamento.PRIMEIRO_PONTEIRO, 540, 1170, 720, 1170)
@@ -585,9 +653,9 @@ def test_a_conexao_que_cai_no_envio_mede_o_que_ficou_de_pe(tmp_path, par_de_soqu
 
 def test_a_evidencia_diz_quando_o_servidor_de_toque_morreu(tmp_path, par_de_soquetes):
     a, b = par_de_soquetes
-    b.close()
     s = _sessao(_jar(tmp_path), a, adb=AdbFalso())
     s.abrir()
+    b.close()
     s.processo.morto = True  # o `app_process` do servidor caiu
 
     with pytest.raises(mapeamento.MapeamentoError) as erro:
@@ -601,7 +669,6 @@ def test_a_evidencia_diz_quando_o_servidor_de_toque_morreu(tmp_path, par_de_soqu
 
 def test_a_evidencia_nao_derruba_o_relatorio_quando_o_adb_falha(tmp_path, par_de_soquetes):
     a, b = par_de_soquetes
-    b.close()
 
     class AdbQuebrado(AdbFalso):
         def __call__(self, argumentos, timeout=45):
@@ -612,6 +679,7 @@ def test_a_evidencia_nao_derruba_o_relatorio_quando_o_adb_falha(tmp_path, par_de
 
     s = _sessao(_jar(tmp_path), a, adb=AdbQuebrado())
     s.abrir()
+    b.close()
     with pytest.raises(mapeamento.MapeamentoError) as erro:
         s.descer(mapeamento.PRIMEIRO_PONTEIRO, 540, 1170)
 
@@ -636,6 +704,25 @@ def _preparar(monkeypatch, tmp_path):
         {"serial": SERIAL, "estado": "device", "model": "SM_A346M"},
     ]})
     monkeypatch.setattr(celular, "extra_do_windows", lambda: {})
+
+
+class AdbQueFechaNoMeio(AdbFalso):
+    """O `adb` de mentira que fecha a conexão depois de ela ter sido aceita.
+
+    0.105.0 — com a prova de vida na conexão, um par já fechado na hora de
+    conectar é um túnel sem servidor (e tem teste próprio). Aqui o que se quer é
+    o outro caso: a conexão estava de pé e o servidor a fechou antes do toque.
+    """
+
+    def __init__(self, fechar, **k):
+        super().__init__(**k)
+        self._fechar = fechar
+
+    def __call__(self, argumentos, timeout=45):
+        cauda = argumentos[3:]
+        if cauda[:3] == ["shell", "settings", "get"]:
+            self._fechar()  # o passo depois da conexão: a bolinha de toque
+        return super().__call__(argumentos, timeout)
 
 
 def _testar(a, adb, **k):
@@ -682,11 +769,8 @@ def test_o_teste_que_nao_passa_nao_inventa_sucesso(monkeypatch, tmp_path, par_de
     _preparar(monkeypatch, tmp_path)
     a, b = par_de_soquetes
 
-    def fechar_ao_conectar(endereco, timeout):
-        b.close()  # o servidor não gostou da mensagem e fechou
-        return a
-
-    relatorio = _testar(a, AdbFalso(), conectar=fechar_ao_conectar)
+    # O servidor não gostou da mensagem e fechou — depois de a conexão passar.
+    relatorio = _testar(a, AdbQueFechaNoMeio(b.close))
     assert relatorio["ok"] is False
     assert relatorio["passos"][-1]["nome"] == "toque de teste"
     assert relatorio["passos"][-1]["ok"] is False
@@ -701,11 +785,7 @@ def test_o_relatorio_de_falha_traz_o_que_foi_medido(monkeypatch, tmp_path, par_d
     _preparar(monkeypatch, tmp_path)
     a, b = par_de_soquetes
 
-    def fechar_ao_conectar(endereco, timeout):
-        b.close()
-        return a
-
-    relatorio = _testar(a, AdbFalso(tunel=False), conectar=fechar_ao_conectar)
+    relatorio = _testar(a, AdbQueFechaNoMeio(b.close, tunel=False))
 
     assert relatorio["ok"] is False
     assert relatorio["resposta"].endswith("Me mande esta tela — com ela eu sei onde parar."), relatorio["resposta"]

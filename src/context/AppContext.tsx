@@ -5,11 +5,13 @@ import { evaluateExpression, formatCalculation } from '../lib/calculator';
 import { autorizacaoParaConfirmar } from '../lib/confirmacao';
 import { helpText, parseCommand } from '../lib/jarvisEngine';
 import { conferirDia, contagemPara, resumoDeAmanha, resumoDoDia } from '../lib/calendario';
-import { ApiError, ensinarAgente, esquecerAgente, executePythonSkill, getAIStatus, getBackendHealth, listPythonSkills, listarLembretes, listarSkillsLocais, pesquisarAgente, requestCalendario,
+import { ApiError, ensinarAgente, esquecerAgente, executePythonSkill, getAIStatus, getBackendHealth, listPythonSkills, listarLembretes, listarSkillsLocais, pesquisarAgente, registrarFalhaDeVoz, requestCalendario,
   requestJogos,
   requestJogosWeb,
   requestJogoAnalisar, requestAgenteLocal, requestAIChat, requestPesquisa, requestTempo } from '../lib/api';
 import { dividirParaFalar } from '../lib/fala';
+import { juntarPassos, limparMarcacao } from '../lib/vozDiagnostico';
+import { falarCom, mereceLeituraDoAparelho as mereceLeituraDaVoz, relatorioDaVoz, type RelatorioDaVoz } from '../lib/vozSaida';
 import { rotuloDoPedido, type Etapa } from '../lib/progresso';
 import type { AIStatus, JogoLista, PythonSkill, SkillExecution } from '../lib/api';
 import { montarRespostaAgente, respostaVeioDeSkill } from '../lib/agenteResposta';
@@ -94,6 +96,11 @@ interface AppContextValue {
   enviarPorVoz: (text: string) => void;
   /** O JARVIS está falando uma resposta agora. */
   falando: boolean;
+  /** O que aconteceu quando a voz do JARVIS não saiu (0.105.0). */
+  relatorioDeVoz: RelatorioDaVoz | null;
+  /** Fala uma frase de teste, mesmo com "Responder por voz" desligado. */
+  testarVoz: () => void;
+  fecharRelatorioDeVoz: () => void;
   clearMessages: () => void;
   updatePreferences: (patch: Partial<Preferences>) => void;
   toggleAutomation: (id: string) => void;
@@ -226,48 +233,68 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const vozDoProximo = useRef(false);
   const [falando, setFalando] = useState(false);
 
-  const speak = useCallback((text: string) => {
-    if (!(preferences.voiceResponse || pedidoPorVoz.current) || typeof speechSynthesis === 'undefined') return;
-    const pedacos = dividirParaFalar(text);
-    if (!pedacos.length) return;
-    speechSynthesis.cancel();
-    const id = (falaIdRef.current += 1);
-    const voices = speechSynthesis.getVoices();
-    const portugueseVoice = voices.find((voice) => voice.lang.toLowerCase().startsWith('pt'));
-    let indice = 0;
+  // 0.105.0 — a voz que não sai vira relatório. A 0.103.0 já quebrava a
+  // resposta em pedaços; o que faltava era saber quando o navegador não
+  // começou a falar (nenhum `onstart` no prazo) e dizer isso ao dono, em vez
+  // de o JARVIS ficar "falando" mudo. O servidor lê o volume de mídia do
+  // aparelho — é por ele que a fala sai.
+  const [relatorioDeVoz, setRelatorioDeVoz] = useState<RelatorioDaVoz | null>(null);
 
-    const proximo = () => {
+  const relatarFalhaDeVoz = useCallback((codigo: string, vozes: number) => {
+    const novo = relatorioDaVoz({ codigo, vozes });
+    setRelatorioDeVoz(novo);
+    if (!mereceLeituraDaVoz(novo.causa)) return;
+    void registrarFalhaDeVoz({ codigo: novo.codigo, causa: 'voz-muda', nivel: 0, pico: 0, medido: false })
+      .then((leitura) => {
+        if (!leitura) return;
+        setRelatorioDeVoz((atual) => {
+          // Uma falha mais nova já tomou o lugar desta.
+          if (!atual || atual.codigo !== novo.codigo || atual.causa !== novo.causa) return atual;
+          return {
+            ...atual,
+            passos: juntarPassos(atual.passos, leitura.passos),
+            aparelho: {
+              resumo: limparMarcacao(leitura.resumo),
+              passos: leitura.passos.map(limparMarcacao),
+              linhas: leitura.linhas,
+            },
+          };
+        });
+      });
+  }, []);
+
+  const falar = useCallback((text: string, teste = false) => {
+    if (!teste && !(preferences.voiceResponse || pedidoPorVoz.current)) return;
+    if (typeof speechSynthesis === 'undefined' || typeof SpeechSynthesisUtterance === 'undefined') {
+      relatarFalhaDeVoz('sem-suporte', 0);
+      return;
+    }
+    if (!dividirParaFalar(text).length) return;
+    const id = (falaIdRef.current += 1);
+    void falarCom(speechSynthesis, (pedaco) => new SpeechSynthesisUtterance(pedaco), text, {
+      taxa: preferences.voiceRate,
+      ativo: () => falaIdRef.current === id,
+      aoEstado: setFalando,
+    }).then((resultado) => {
       if (falaIdRef.current !== id) return;
-      if (indice >= pedacos.length) {
-        setFalando(false);
+      if (resultado.falha) {
+        relatarFalhaDeVoz(resultado.falha, resultado.vozes);
         return;
       }
-      const pedaco = pedacos[indice];
-      const utterance = new SpeechSynthesisUtterance(pedaco);
-      utterance.lang = 'pt-BR';
-      utterance.rate = preferences.voiceRate;
-      if (portugueseVoice) utterance.voice = portugueseVoice;
-      let avancou = false;
-      let prazo: number | undefined;
-      const avancar = () => {
-        if (avancou) return;
-        avancou = true;
-        window.clearTimeout(prazo);
-        indice += 1;
-        proximo();
-      };
-      utterance.onend = avancar;
-      utterance.onerror = avancar;
-      setFalando(true);
-      speechSynthesis.speak(utterance);
-      prazo = window.setTimeout(() => {
-        if (avancou || falaIdRef.current !== id) return;
-        speechSynthesis.cancel();
-        avancar();
-      }, Math.max(4000, pedaco.length * 160));
-    };
-    proximo();
-  }, [preferences.voiceRate, preferences.voiceResponse]);
+      if (!resultado.terminou) return;
+      // A voz saiu: um relatório de falha antigo não tem mais o que dizer.
+      setRelatorioDeVoz(null);
+      if (teste) pushToast('A voz funcionou', 'O JARVIS falou no aparelho.', 'success');
+    });
+  }, [preferences.voiceRate, preferences.voiceResponse, pushToast, relatarFalhaDeVoz]);
+
+  const speak = useCallback((text: string) => falar(text), [falar]);
+
+  const testarVoz = useCallback(() => {
+    falar(`Olá, ${preferences.name}. Este é um teste de voz do JARVIS.`, true);
+  }, [falar, preferences.name]);
+
+  const fecharRelatorioDeVoz = useCallback(() => setRelatorioDeVoz(null), []);
 
   const appendJarvisMessage = useCallback((content: string, source: 'local' | 'python' | 'ai' | 'tempo' | 'calendario' | 'jogo' = 'local') => {
     const message: ChatMessage = {
@@ -1505,6 +1532,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     sendMessage,
     enviarPorVoz,
     falando,
+    relatorioDeVoz,
+    testarVoz,
+    fecharRelatorioDeVoz,
     clearMessages,
     updatePreferences,
     toggleAutomation,

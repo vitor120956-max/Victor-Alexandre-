@@ -3,6 +3,7 @@ import { ArrowUpRight, AudioLines, CheckSquare2, Clock3, Mic, Sparkles } from 'l
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { useSpeechInput } from '../hooks/useSpeechInput';
+import { RelatorioDeVoz } from './RelatorioDeVoz';
 import { motivoDoNavegador } from '../lib/vozDiagnostico';
 import { skills } from '../data/skills';
 import { classNames } from '../lib/utils';
@@ -85,6 +86,7 @@ export function CommandCenter() {
           </div>
         </div>
       )}
+      <RelatorioDeVoz classe="voice-report" />
       <div className="voice-wave" aria-hidden="true">
         {Array.from({ length: 32 }, (_, index) => <i key={index} style={{ animationDelay: `${index * -0.07}s` }} />)}
       </div>

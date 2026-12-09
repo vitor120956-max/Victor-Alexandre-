@@ -69,6 +69,7 @@ tela do celular) para o dono corrigir.
 
 from __future__ import annotations
 
+import math
 import re
 import time
 from typing import Any, Callable
@@ -432,6 +433,8 @@ def capturar_toque(
     de base. O ponto é o **último** lugar onde esse dedo esteve: num botão, é
     onde ele apertou; no direcional, é onde ele parou depois de arrastar. A
     leitura acaba quando o dedo solta ou fica parado por `parado` segundos.
+    `inicio` é onde o dedo encostou e `arrasto` é o caminho até o ponto — é o
+    que o analógico precisa (centro e borda).
 
     Como o `dumpsys input` só publica o toque **enquanto o dedo está na tela**
     (depois de soltar, `pointerCount=0`), um toque rápido demais pode passar
@@ -452,6 +455,7 @@ def capturar_toque(
     inicio = relogio()
     leituras = 1
     visto: dict[str, float] | None = None
+    encostou: dict[str, float] | None = None
     visto_com: dict[str, Any] = base
     parado_desde = inicio
     while relogio() - inicio < espera:
@@ -466,6 +470,10 @@ def capturar_toque(
         agora = relogio()
         if visto is None or _distancia(dedo, visto) > TOLERANCIA_DO_PARADO:
             # Apareceu, ou se mexeu: o ponto é este e o relógio do parado zera.
+            if encostou is None:
+                # A primeira leitura em que o dedo aparece — para o analógico,
+                # é o centro; o `visto` final é a borda.
+                encostou = dict(dedo)
             parado_desde = agora
             visto = dict(dedo)
             visto_com = atual
@@ -488,12 +496,31 @@ def capturar_toque(
         )
     x = min(max(x, 0), largura - 1)
     y = min(max(y, 0), altura - 1)
+    # Onde o dedo **encostou** (a primeira leitura em que ele aparece), no mesmo
+    # espaço da tela de agora. Num botão é o próprio ponto; no analógico é o
+    # centro, e o `arrasto` diz até onde ele foi.
+    if encostou is None:
+        encostou = visto
+    ix, iy = para_logica(encostou["x"], encostou["y"], giro, largura, altura)
+    ix = min(max(ix, 0), largura - 1)
+    iy = min(max(iy, 0), altura - 1)
     return {
         "ok": True,
         "x": x,
         "y": y,
         "fx": round(x / max(1, largura - 1), 4),
         "fy": round(y / max(1, altura - 1), 4),
+        "inicio": {
+            "x": ix,
+            "y": iy,
+            "fx": round(ix / max(1, largura - 1), 4),
+            "fy": round(iy / max(1, altura - 1), 4),
+        },
+        "arrasto": {
+            "dx": x - ix,
+            "dy": y - iy,
+            "distancia": round(math.hypot(x - ix, y - iy), 1),
+        },
         "tela": {"largura": largura, "altura": altura, "giro": giro},
         "dispositivo": str(visto_com["dispositivo"]),
         "natural": {"x": float(visto["x"]), "y": float(visto["y"])},

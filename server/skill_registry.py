@@ -2581,7 +2581,8 @@ class CelularMapeamentoInput(BaseModel):
 class CelularJogoInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     acao: Literal[
-        "reconhecer", "listar", "aprender", "salvar", "esquecer", "ligar", "desligar", "tocar", "explicar"
+        "reconhecer", "listar", "aprender", "salvar", "esquecer", "ligar", "desligar", "tocar",
+        "layout", "montar", "explicar",
     ] = Field(
         default="reconhecer",
         title="Ação",
@@ -2590,10 +2591,14 @@ class CelularJogoInput(BaseModel):
                 "`reconhecer` (padrão, só leitura): qual app está na frente da tela do celular e se "
                 "já há controles para ele. `listar`: os jogos com controles aprendidos. `aprender`: "
                 "espera o dono tocar (e segurar um segundo) no botão do jogo e lê onde o dedo "
-                "encostou. `salvar`: liga o último ponto aprendido à tecla dita. `esquecer`: apaga "
-                "uma tecla (com `tecla`) ou o jogo inteiro (sem ela). `ligar`/`desligar`: os "
-                "controles que transformam tecla do PC em toque. `tocar`: um toque de teste numa "
-                "tecla. `explicar`: o que esta skill faz e o que ela não faz."
+                "encostou (e até onde arrastou, se for o analógico). `salvar`: liga o último ponto "
+                "aprendido à tecla dita. `esquecer`: apaga uma tecla (com `tecla`) ou o jogo inteiro "
+                "(sem ela). `ligar`/`desligar`: os controles que transformam tecla do PC em toque. "
+                "`tocar`: um toque de teste numa tecla. `layout` (só leitura): tira uma foto da "
+                "tela do jogo, vê onde estão o analógico e os botões e devolve as teclas que o "
+                "JARVIS montaria — não grava nada. `montar`: grava essas teclas (as de `teclas`, "
+                "que o dono pode ter mudado); o que não está na lista fica como está. `explicar`: "
+                "o que esta skill faz e o que ela não faz."
             )
         },
     )
@@ -2614,6 +2619,17 @@ class CelularJogoInput(BaseModel):
         max_length=60,
         title="Nome do jogo",
         json_schema_extra={"description": "Como o dono quer chamar o jogo na tela. Opcional."},
+    )
+    teclas: list[dict[str, Any]] = Field(
+        default_factory=list,
+        max_length=40,
+        title="Teclas do layout",
+        json_schema_extra={
+            "description": (
+                "Só para `montar`: a lista devolvida por `layout` (cada item com `tecla`, `tipo`, "
+                "`fx`, `fy` e, no analógico, `destino`), com o que o dono tiver mudado."
+            )
+        },
     )
 
 
@@ -5218,6 +5234,21 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
             partes.append(f"Atenção: {estado['erro']}")
         return " ".join(partes)
 
+    def _mensagem_do_layout(proposta: dict[str, Any]) -> str:
+        teclas = proposta.get("teclas") or []
+        analogicas = [str(item["tecla"]) for item in teclas if item.get("tipo") == "analogico"]
+        botoes = [str(item["tecla"]) for item in teclas if item.get("tipo") != "analogico"]
+        partes = [str(proposta.get("resposta") or "")]
+        if analogicas:
+            partes.append("O analógico fica com " + ", ".join(analogicas) + ".")
+        if botoes:
+            partes.append("Os botões ficam com " + ", ".join(botoes) + ".")
+        partes.append(
+            "Nada foi gravado. Confira na tela (Máquina → Jogo no celular → “Montar sozinho”), "
+            "mude o que quiser e aplique — ou diga “aplica o layout”."
+        )
+        return " ".join(partes)
+
     def celular_jogo_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
         assert isinstance(data, CelularJogoInput)
         modulo = jogo_celular_mod
@@ -5247,6 +5278,10 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
                 "faria": acao,
                 "mensagem": f"Simulação: eu faria “{acao}”. Nada foi enviado ao aparelho nem gravado.",
             }
+        if acao == "layout":
+            # Só leitura: a foto da tela é lida aqui e não sai daqui.
+            proposta = modulo.propor_layout(rodar=celular._rodar)  # noqa: SLF001
+            return {**proposta, "fonte": "celular.jogo", "mensagem": _mensagem_do_layout(proposta)}
         try:
             if acao == "aprender":
                 aprendido = modulo.aprender(rodar=celular._rodar, espera=25.0)  # noqa: SLF001
@@ -5265,6 +5300,18 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
                     f"toca o ponto ({salvo['ponto']['fx']:.0%}, {salvo['ponto']['fy']:.0%}) da tela."
                 )
                 return {**salvo, "fonte": "celular.jogo", "mensagem": texto}
+            if acao == "montar":
+                feito = modulo.montar(data.pacote, data.teclas, nome=data.nome or None)
+                rotulos = ", ".join(
+                    modulo.teclado_do_pc.rotulo(str(item["tecla"])) for item in feito["teclas"]
+                )
+                return {
+                    **feito, "fonte": "celular.jogo",
+                    "mensagem": (
+                        f"Montei o layout do jogo {feito['nome']} ({feito['pacote']}): "
+                        f"as teclas {rotulos}. As teclas que não estavam na lista continuam como estavam."
+                    ),
+                }
             if acao == "esquecer":
                 if data.tecla:
                     removida = modulo.esquecer_tecla(data.pacote, data.tecla)
@@ -7421,13 +7468,14 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
             side_effects=True,
             dry_run_supported=True,
             requires_confirmation=True,
-            acoes_que_confirmam=("aprender", "salvar", "esquecer", "ligar", "desligar", "tocar"),
+            acoes_que_confirmam=("aprender", "salvar", "esquecer", "ligar", "desligar", "tocar", "montar"),
             timeout_seconds=60,
             keywords=(
                 "reconhecer o jogo", "reconhece o jogo", "qual jogo", "que jogo", "adaptar os controles",
                 "adaptar ao jogo", "aprender do meu toque", "aprende o botao", "controles do jogo",
                 "teclas do jogo", "ligar os controles", "desligar os controles", "jogar no celular",
-                "botao do jogo",
+                "botao do jogo", "montar o layout", "monta o layout", "ver o layout",
+                "layout do jogo", "analogo", "analogico",
             ),
         ),
         SkillDefinition(

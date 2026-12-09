@@ -18,6 +18,7 @@ teclado”.
 
 from __future__ import annotations
 
+import json
 import socket
 import struct
 import subprocess
@@ -32,6 +33,7 @@ from server import celular
 from server import jogo_no_celular as jogo
 from server import mapeamento
 from server import teclado_do_pc
+from server.tests.test_layout_do_jogo import tela_de_mentira
 from server.tests.test_teclado_do_pc import _Win32Falso
 from server.tests.test_toque_do_aparelho import _despejo
 
@@ -238,16 +240,22 @@ def test_salvar_e_listar(tmp_path: Path):
     assert salvo == {
         "pacote": PACOTE,
         "nome": "Luta 3D",
-        "teclas": [{"tecla": "J", "rotulo": "J", "codigos": ["KeyJ"], "fx": 0.9, "fy": 0.5}],
+        "teclas": [
+            {"tecla": "J", "rotulo": "J", "codigos": ["KeyJ"], "tipo": "botao", "fx": 0.9, "fy": 0.5}
+        ],
         "tecla": "J",
         "ponto": {"fx": 0.9, "fy": 0.5},
+        "tipo": "botao",
+        "destino": None,
     }
     # A lista da tela não tem o "recado" de quem salvou: só o jogo e as teclas.
     assert jogo.listar(tmp_path) == [
         {
             "pacote": PACOTE,
             "nome": "Luta 3D",
-            "teclas": [{"tecla": "J", "rotulo": "J", "codigos": ["KeyJ"], "fx": 0.9, "fy": 0.5}],
+            "teclas": [
+                {"tecla": "J", "rotulo": "J", "codigos": ["KeyJ"], "tipo": "botao", "fx": 0.9, "fy": 0.5}
+            ],
         }
     ]
     # O que está no disco é o que volta: o mapa sobrevive a fechar e abrir.
@@ -329,7 +337,7 @@ def test_salvar_sem_ponto_usa_o_ultimo_aprendido(tmp_path: Path):
     salvo = jogo.salvar_tecla("", "k", raiz=tmp_path)
     assert salvo["pacote"] == PACOTE
     assert salvo["teclas"][0] == {
-        "tecla": "K", "rotulo": "K", "codigos": ["KeyK"], "fx": 0.75, "fy": 0.25,
+        "tecla": "K", "rotulo": "K", "codigos": ["KeyK"], "tipo": "botao", "fx": 0.75, "fy": 0.25,
     }
     jogo._PONTO_PENDENTE.clear()
     with pytest.raises(jogo.JogoError) as erro:
@@ -418,7 +426,13 @@ def test_aprender_pega_o_ponto_do_app_que_estava_na_tela(sem_aparelho, tmp_path:
     assert aprendido["pacote"] == PACOTE
     assert aprendido["ponto"]["x"] == 1139 and aprendido["ponto"]["y"] == 500
     assert "mira" in aprendido["resposta"]
-    assert jogo._PONTO_PENDENTE == {"pacote": PACOTE, "fx": aprendido["ponto"]["fx"], "fy": aprendido["ponto"]["fy"]}
+    assert aprendido["sugestao"] == "botao", "um dedo parado é um botão"
+    pendente = jogo._PONTO_PENDENTE
+    assert pendente["pacote"] == PACOTE
+    assert (pendente["fx"], pendente["fy"]) == (aprendido["ponto"]["fx"], aprendido["ponto"]["fy"])
+    assert (pendente["inicio"]["fx"], pendente["inicio"]["fy"]) == (
+        aprendido["ponto"]["fx"], aprendido["ponto"]["fy"],
+    )
 
 
 def test_aprender_recusa_a_barra_do_sistema(sem_aparelho):
@@ -1005,9 +1019,9 @@ def test_a_skill_so_pede_confirmacao_para_o_que_mexe(tmp_path):
     from server.skill_registry import precisa_confirmar
 
     definicao = _registro(tmp_path).get("celular.jogo")
-    for acao in ("aprender", "salvar", "esquecer", "ligar", "desligar", "tocar"):
+    for acao in ("aprender", "salvar", "esquecer", "ligar", "desligar", "tocar", "montar"):
         assert precisa_confirmar(definicao, {"acao": acao}) is True
-    for acao in ("reconhecer", "listar", "explicar"):
+    for acao in ("reconhecer", "listar", "layout", "explicar"):
         assert precisa_confirmar(definicao, {"acao": acao}) is False
     assert precisa_confirmar(definicao, {}) is False, "sem ação, o padrão é reconhecer"
 
@@ -1045,3 +1059,376 @@ def test_o_chat_mostra_a_mensagem_pronta_do_jogo():
     assert agente_local.formatar_resultado(resultado) == resultado["mensagem"]
     # Sem a marca da skill, o formatador genérico continua o de sempre.
     assert "Luta 3D" not in agente_local.formatar_resultado({"ok": True, "pacote": PACOTE})
+
+
+# ── 9. o analógico e o layout que o JARVIS monta (0.105.0) ───────────────────
+# O que o dono pediu: *"foi meio ruim para configurar o analógico"* e *"a ideia
+# é o jarvis ver o layout q o jogo dá e ele mesmo montar as configurações, ai
+# se eu quiser mudar o botão ou arrumar a posição vc deixa disponível"*.
+
+def test_salvar_analogico_guarda_centro_e_direcao(tmp_path: Path):
+    salvo = jogo.salvar_tecla(
+        PACOTE, "W", 0.2, 0.7, tipo="analogico", destino={"fx": 0.2, "fy": 0.55}, raiz=tmp_path,
+    )
+    assert salvo["tipo"] == "analogico"
+    assert salvo["destino"] == {"fx": 0.2, "fy": 0.55}
+    assert salvo["teclas"][0] == {
+        "tecla": "W", "rotulo": "W", "codigos": ["KeyW"], "tipo": "analogico",
+        "fx": 0.2, "fy": 0.7, "destino": {"fx": 0.2, "fy": 0.55},
+    }
+    # O que está no disco é o que volta.
+    assert jogo.listar(tmp_path)[0]["teclas"][0]["destino"] == {"fx": 0.2, "fy": 0.55}
+
+
+def test_analogico_sem_direcao_nao_pode(tmp_path: Path):
+    with pytest.raises(jogo.JogoError) as erro:
+        jogo.salvar_tecla(PACOTE, "W", 0.2, 0.7, tipo="analogico", raiz=tmp_path)
+    assert "precisa da direção" in str(erro.value)
+    with pytest.raises(jogo.JogoError) as erro:
+        jogo.salvar_tecla(
+            PACOTE, "W", 0.2, 0.7, tipo="analogico", destino={"fx": 0.2, "fy": 0.7}, raiz=tmp_path,
+        )
+    assert "diferentes" in str(erro.value)
+    with pytest.raises(jogo.JogoError) as erro:
+        jogo.salvar_tecla(PACOTE, "W", 0.2, 0.7, tipo="manivela", raiz=tmp_path)
+    assert "analogico" in str(erro.value)
+    assert jogo.listar(tmp_path) == []
+
+
+def test_analogico_sem_direcao_no_arquivo_volta_a_ser_botao(tmp_path: Path):
+    """Um mapa salvo por uma versão errada não pode virar um analógico que
+    não sabe para onde ir."""
+    jogo.caminho(tmp_path).parent.mkdir(parents=True, exist_ok=True)
+    jogo.caminho(tmp_path).write_text(
+        json.dumps({"jogos": {PACOTE: {"teclas": {
+            "W": {"fx": 0.2, "fy": 0.7, "tipo": "analogico"},
+            "A": {"fx": 0.2, "fy": 0.7, "tipo": "analogico", "destino": {"fx": 0.1, "fy": 0.7}},
+            "S": {"fx": 0.2, "fy": 0.7, "tipo": "analogico", "destino": {"fx": 5, "fy": 0.7}},
+        }}}}),
+        encoding="utf-8",
+    )
+    teclas = {item["tecla"]: item for item in jogo.listar(tmp_path)[0]["teclas"]}
+    assert teclas["W"]["tipo"] == "botao" and "destino" not in teclas["W"]
+    assert teclas["A"]["tipo"] == "analogico" and teclas["A"]["destino"] == {"fx": 0.1, "fy": 0.7}
+    assert teclas["S"]["tipo"] == "botao"
+
+
+def test_aprender_reconhece_o_arrasto_do_analogico(sem_aparelho, tmp_path: Path):
+    encostou = _despejo(cozido=((7, 500.0, 1900.0),))
+    arrastou = _despejo(cozido=((7, 500.0, 2100.0),))
+    adb = _AdbFalso(janelas=[FOCO_JOGO + DEITADA], despejos=[_despejo(), encostou, arrastou, arrastou])
+    aprendido = jogo.aprender(rodar=adb, dormir=lambda _s: None, relogio=_Relogio(0.3), espera=30.0)
+    assert aprendido["sugestao"] == "analogico"
+    assert "arrastou" in aprendido["resposta"]
+    assert jogo._PONTO_PENDENTE["sugestao"] == "analogico"
+    assert jogo._PONTO_PENDENTE["inicio"] == aprendido["ponto"]["inicio"]
+
+    # No chat o dono diz só a tecla: o centro é onde o dedo encostou e a
+    # direção é onde ele parou.
+    salvo = jogo.salvar_tecla("", "W", raiz=tmp_path)
+    assert salvo["tipo"] == "analogico"
+    assert salvo["ponto"] == {
+        "fx": aprendido["ponto"]["inicio"]["fx"], "fy": aprendido["ponto"]["inicio"]["fy"],
+    }
+    assert salvo["destino"] == {"fx": aprendido["ponto"]["fx"], "fy": aprendido["ponto"]["fy"]}
+    assert salvo["destino"] != salvo["ponto"]
+
+
+def test_montar_grava_varias_teclas_sem_apagar_as_outras(tmp_path: Path):
+    jogo.salvar_tecla(PACOTE, "J", 0.9, 0.5, raiz=tmp_path)
+    feito = jogo.montar(
+        PACOTE,
+        [
+            {"tecla": "W", "tipo": "analogico", "fx": 0.2, "fy": 0.7, "destino": {"fx": 0.2, "fy": 0.55}},
+            {"tecla": "NUMPAD_1", "fx": 0.87, "fy": 0.54},
+        ],
+        nome="Luta 3D",
+        raiz=tmp_path,
+    )
+    assert feito["ok"] is True
+    assert feito["salvas"] == 2
+    assert feito["removidas"] == []
+    teclas = {item["tecla"]: item for item in jogo.listar(tmp_path)[0]["teclas"]}
+    assert set(teclas) == {"J", "W", "NUMPAD_1"}
+    assert teclas["W"]["tipo"] == "analogico"
+    assert teclas["W"]["destino"] == {"fx": 0.2, "fy": 0.55}
+    assert teclas["NUMPAD_1"]["tipo"] == "botao"
+
+
+def test_montar_troca_o_nome_da_tecla(tmp_path: Path):
+    jogo.salvar_tecla(PACOTE, "J", 0.9, 0.5, raiz=tmp_path)
+    feito = jogo.montar(
+        PACOTE, [{"tecla": "K", "fx": 0.9, "fy": 0.5, "substitui": "J"}], raiz=tmp_path,
+    )
+    assert feito["removidas"] == ["J"]
+    assert [item["tecla"] for item in jogo.listar(tmp_path)[0]["teclas"]] == ["K"]
+
+
+def test_montar_recusa_o_que_nao_presta_e_nao_grava_nada(tmp_path: Path):
+    with pytest.raises(jogo.JogoError):
+        jogo.montar(PACOTE, [], raiz=tmp_path)
+    with pytest.raises(jogo.JogoError):
+        jogo.montar(PACOTE, [{"tecla": "Escape", "fx": 0.5, "fy": 0.5}], raiz=tmp_path)
+    with pytest.raises(jogo.JogoError) as erro:
+        jogo.montar(
+            PACOTE,
+            [{"tecla": "J", "fx": 0.5, "fy": 0.5}, {"tecla": "KeyJ", "fx": 0.6, "fy": 0.5}],
+            raiz=tmp_path,
+        )
+    assert "duas vezes" in str(erro.value)
+    with pytest.raises(jogo.JogoError):
+        jogo.montar(PACOTE, [{"tecla": "J", "fx": 1.5, "fy": 0.5}], raiz=tmp_path)
+    with pytest.raises(jogo.JogoError):
+        jogo.montar(PACOTE, [{"tecla": "W", "tipo": "analogico", "fx": 0.5, "fy": 0.5}], raiz=tmp_path)
+    with pytest.raises(jogo.JogoError):
+        jogo.montar("nao é pacote", [{"tecla": "J", "fx": 0.5, "fy": 0.5}], raiz=tmp_path)
+    assert jogo.listar(tmp_path) == []
+
+
+# O layout da luta do dono, como o `layout_do_jogo` leu da tela dele.
+DETECCAO = {
+    "analogico": {"fx": 0.18, "fy": 0.72, "raio": 0.11, "raio_fy": 0.22},
+    "botoes": [
+        {"fx": 0.87, "fy": 0.53, "raio": 0.048, "raio_fy": 0.09},
+        {"fx": 0.80, "fy": 0.69, "raio": 0.041, "raio_fy": 0.089},
+        {"fx": 0.90, "fy": 0.74, "raio": 0.045, "raio_fy": 0.094},
+        {"fx": 0.83, "fy": 0.89, "raio": 0.044, "raio_fy": 0.091},
+    ],
+}
+# E o que ele tinha ensinado à mão, do print de 08/12: W, S e D como pontos
+# soltos em volta do analógico (não funcionavam) e as quatro teclas do numérico
+# nos botões.
+CHAVES_DO_DONO = {
+    "W": {"fx": 0.22, "fy": 0.56, "tipo": "botao"},
+    "S": {"fx": 0.22, "fy": 0.81, "tipo": "botao"},
+    "D": {"fx": 0.29, "fy": 0.68, "tipo": "botao"},
+    "NUMPAD_0": {"fx": 0.80, "fy": 0.82, "tipo": "botao"},
+    "NUMPAD_1": {"fx": 0.86, "fy": 0.71, "tipo": "botao"},
+    "NUMPAD_2": {"fx": 0.84, "fy": 0.53, "tipo": "botao"},
+    "NUMPAD_3": {"fx": 0.78, "fy": 0.65, "tipo": "botao"},
+}
+
+
+def test_a_proposta_monta_o_analogico_e_guarda_as_teclas_do_dono():
+    itens = jogo.montar_proposta(DETECCAO, CHAVES_DO_DONO)
+    por_tecla = {item["tecla"]: item for item in itens}
+    assert set(por_tecla) == {"W", "A", "S", "D", "NUMPAD_0", "NUMPAD_1", "NUMPAD_2", "NUMPAD_3"}
+    for nome in ("W", "A", "S", "D"):
+        assert por_tecla[nome]["tipo"] == "analogico"
+        assert (por_tecla[nome]["fx"], por_tecla[nome]["fy"]) == (0.18, 0.72)
+    # A direção fica a 80% do raio do anel, para o lado da tecla.
+    assert por_tecla["W"]["destino"] == {"fx": 0.18, "fy": 0.544}
+    assert por_tecla["S"]["destino"] == {"fx": 0.18, "fy": 0.896}
+    assert por_tecla["A"]["destino"] == {"fx": 0.092, "fy": 0.72}
+    assert por_tecla["D"]["destino"] == {"fx": 0.268, "fy": 0.72}
+    # O que ele já tinha colocado continua onde estava.
+    assert por_tecla["W"]["origem"] == "mantida"
+    assert por_tecla["A"]["origem"] == "sugerida"
+    for nome in ("NUMPAD_0", "NUMPAD_1", "NUMPAD_2", "NUMPAD_3"):
+        assert por_tecla[nome]["origem"] == "mantida"
+        assert por_tecla[nome]["tipo"] == "botao"
+    assert por_tecla["NUMPAD_0"]["fy"] == 0.89
+
+
+def test_a_proposta_sem_nada_salvo_sugere_j_k_l_i():
+    itens = jogo.montar_proposta(DETECCAO, {})
+    assert [item["tecla"] for item in itens if item["tipo"] == "analogico"] == ["W", "A", "S", "D"]
+    assert [item["tecla"] for item in itens if item["tipo"] == "botao"] == ["J", "K", "L", "I"]
+    assert all(item["origem"] == "sugerida" for item in itens)
+
+
+def test_a_proposta_com_wasd_em_botoes_usa_as_setas():
+    itens = jogo.montar_proposta(DETECCAO, {"W": {"fx": 0.87, "fy": 0.53, "tipo": "botao"}})
+    assert [item["tecla"] for item in itens if item["tipo"] == "analogico"] == [
+        "UP", "LEFT", "DOWN", "RIGHT",
+    ]
+    w = next(item for item in itens if item["tecla"] == "W")
+    assert w["tipo"] == "botao" and w["origem"] == "mantida"
+
+
+def test_a_proposta_sem_analogico():
+    itens = jogo.montar_proposta({"analogico": None, "botoes": DETECCAO["botoes"]}, {})
+    assert [item["tecla"] for item in itens] == ["J", "K", "L", "I"]
+
+
+def test_a_proposta_de_botao_novo_segue_o_numerico_do_dono():
+    chaves = dict(CHAVES_DO_DONO)
+    chaves["NUMPAD_4"] = {"fx": 0.5, "fy": 0.5, "tipo": "botao"}
+    deteccao = {**DETECCAO, "botoes": [*DETECCAO["botoes"], {"fx": 0.68, "fy": 0.83, "raio": 0.03, "raio_fy": 0.06}]}
+    itens = jogo.montar_proposta(deteccao, chaves)
+    novo = next(item for item in itens if item["fx"] == 0.68)
+    assert novo["tecla"] == "NUMPAD_5" and novo["origem"] == "sugerida"
+
+
+def test_propor_layout_le_a_tela_e_nao_grava(sem_aparelho, tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(
+        jogo, "capturar_tela",
+        lambda **k: (tela_de_mentira(largura=2340, altura=1080), {"largura": 2340, "altura": 1080}),
+    )
+    adb = _AdbFalso(janelas=[FOCO_JOGO + DEITADA])
+    proposta = jogo.propor_layout(rodar=adb, raiz=tmp_path)
+    assert proposta["ok"] is True
+    assert proposta["pacote"] == PACOTE
+    assert proposta["tela"] == {"largura": 2340, "altura": 1080}
+    assert proposta["analogico"]["fx"] == pytest.approx(0.2, abs=0.01)
+    assert len(proposta["botoes"]) == 4
+    assert [item["tecla"] for item in proposta["teclas"] if item["tipo"] == "analogico"] == [
+        "W", "A", "S", "D",
+    ]
+    assert jogo.listar(tmp_path) == [], "propor não grava nada"
+
+
+def test_propor_layout_recusa_a_barra_do_sistema(sem_aparelho, tmp_path: Path):
+    adb = _AdbFalso(janelas=["  mCurrentFocus=Window{1 u0 com.android.systemui/com.android.systemui.ImageWallpaper}\n"])
+    with pytest.raises(jogo.JogoError) as erro:
+        jogo.propor_layout(rodar=adb, raiz=tmp_path)
+    assert "barra do sistema" in str(erro.value)
+
+
+def test_propor_layout_sem_app_aberto(sem_aparelho, tmp_path: Path):
+    with pytest.raises(jogo.JogoError) as erro:
+        jogo.propor_layout(rodar=_AdbFalso(janelas=["  mCurrentFocus=null\n"]), raiz=tmp_path)
+    assert "nenhum app aberto" in str(erro.value)
+
+
+def test_analogico_desce_no_centro_e_desliza_ate_a_direcao(sem_aparelho, tmp_path, par_de_soquetes):
+    a, b = par_de_soquetes
+    jogo.salvar_tecla(
+        PACOTE, "W", 0.5, 0.5, tipo="analogico", destino={"fx": 0.5, "fy": 0.4}, raiz=tmp_path,
+    )
+    sessao = _sessao(tmp_path, a, plataforma="posix")
+    sessao.ligar()
+    try:
+        feito = sessao.apertar(PACOTE, "W")
+        assert feito == {
+            "ok": True, "tecla": "W", "x": 540, "y": 1170, "destino": {"x": 540, "y": 936},
+        }
+        eventos = [_toque(b.recv(32)) for _ in range(4)]
+        assert [evento[0] for evento in eventos] == [
+            mapeamento.ACAO_DOWN, mapeamento.ACAO_MOVE, mapeamento.ACAO_MOVE, mapeamento.ACAO_MOVE,
+        ]
+        assert eventos[0][2:4] == (540, 1170), "desce no centro do analógico"
+        assert eventos[-1][2:4] == (540, 936), "e vai até a direção"
+        alturas = [evento[3] for evento in eventos[1:]]
+        assert alturas == sorted(alturas, reverse=True) and len(set(alturas)) == 3, "em três passos"
+
+        sessao.soltar(PACOTE, "W")
+        soltou = _toque(b.recv(32))
+        assert soltou[0] == mapeamento.ACAO_UP
+        assert soltou[2:4] == (540, 936), "solta de onde o dedo estava"
+        assert sessao.estado()["abaixadas"] == []
+    finally:
+        sessao.desligar()
+
+
+def test_duas_direcoes_do_mesmo_analogico_viram_a_diagonal(sem_aparelho, tmp_path, par_de_soquetes):
+    a, b = par_de_soquetes
+    jogo.salvar_tecla(PACOTE, "W", 0.5, 0.5, tipo="analogico", destino={"fx": 0.5, "fy": 0.4}, raiz=tmp_path)
+    jogo.salvar_tecla(PACOTE, "D", 0.5, 0.5, tipo="analogico", destino={"fx": 0.6, "fy": 0.5}, raiz=tmp_path)
+    sessao = _sessao(tmp_path, a, plataforma="posix")
+    sessao.ligar()
+    try:
+        sessao.apertar(PACOTE, "W")
+        for _ in range(4):
+            _toque(b.recv(32))
+        sessao.apertar(PACOTE, "D")
+        eventos = [_toque(b.recv(32)) for _ in range(5)]
+        assert eventos[0][0] == mapeamento.ACAO_DOWN
+        assert all(evento[0] == mapeamento.ACAO_MOVE for evento in eventos[1:])
+        # W + D: para cima e para a direita, a 45°, no alcance da maior direção.
+        diagonal = (705, 1005)
+        assert eventos[1][2:4] == diagonal, "o W já na tela vai para a diagonal"
+        assert eventos[-1][2:4] == diagonal
+
+        sessao.soltar(PACOTE, "W")
+        soltou = _toque(b.recv(32))
+        assert soltou[0] == mapeamento.ACAO_UP and soltou[2:4] == diagonal
+        voltou = _toque(b.recv(32))
+        assert voltou[0] == mapeamento.ACAO_MOVE
+        assert voltou[2:4] == (648, 1170), "o D que ficou volta para a direção dele"
+    finally:
+        sessao.desligar()
+
+
+def test_o_teste_de_um_analogico_mostra_o_dedo_andando(sem_aparelho, tmp_path, par_de_soquetes):
+    a, b = par_de_soquetes
+    jogo.salvar_tecla(
+        PACOTE, "W", 0.5, 0.5, tipo="analogico", destino={"fx": 0.5, "fy": 0.4}, raiz=tmp_path,
+    )
+    sessao = _sessao(tmp_path, a, plataforma="posix")
+    sessao.ligar()
+    try:
+        feito = sessao.tocar(PACOTE, "W")
+        assert feito["destino"] == {"x": 540, "y": 936}
+        eventos = [_toque(b.recv(32)) for _ in range(5)]
+        assert [evento[0] for evento in eventos] == [
+            mapeamento.ACAO_DOWN, mapeamento.ACAO_MOVE, mapeamento.ACAO_MOVE,
+            mapeamento.ACAO_MOVE, mapeamento.ACAO_UP,
+        ]
+    finally:
+        sessao.desligar()
+
+
+def test_analogicos_de_direcionais_diferentes_nao_se_misturam(sem_aparelho, tmp_path, par_de_soquetes):
+    """Dois analógicos em lados opostos da tela (jogo de duas alavancas): cada
+    um mexe só o seu."""
+    a, b = par_de_soquetes
+    jogo.salvar_tecla(PACOTE, "W", 0.2, 0.5, tipo="analogico", destino={"fx": 0.2, "fy": 0.4}, raiz=tmp_path)
+    jogo.salvar_tecla(PACOTE, "UP", 0.8, 0.5, tipo="analogico", destino={"fx": 0.8, "fy": 0.4}, raiz=tmp_path)
+    sessao = _sessao(tmp_path, a, plataforma="posix")
+    sessao.ligar()
+    try:
+        sessao.apertar(PACOTE, "W")
+        for _ in range(4):
+            _toque(b.recv(32))
+        sessao.apertar(PACOTE, "UP")
+        eventos = [_toque(b.recv(32)) for _ in range(4)]
+        assert eventos[0][2:4] == (864, 1170)
+        assert eventos[-1][2:4] == (864, 936)
+        assert all(evento[2] == 864 for evento in eventos[1:]), "o segundo analógico só mexe o dele"
+        b.settimeout(0.2)
+        with pytest.raises(socket.timeout):
+            b.recv(32)  # o dedo do W, que já está onde devia, não recebe nada
+    finally:
+        sessao.desligar()
+
+
+def test_a_skill_layout_propoe_e_montar_grava(sem_aparelho, monkeypatch, tmp_path):
+    """0.105.0 — no chat: “vê o layout” propõe (sem gravar); “aplica o layout”
+    grava o que o dono revisou."""
+    monkeypatch.setattr(jogo.dados, "raiz", lambda: tmp_path)
+    monkeypatch.setattr(celular, "_rodar", _AdbFalso(janelas=[FOCO_JOGO + DEITADA]))
+    monkeypatch.setattr(
+        jogo, "capturar_tela",
+        lambda **k: (tela_de_mentira(largura=2340, altura=1080), {"largura": 2340, "altura": 1080}),
+    )
+    proposta = _executar(_registro(tmp_path), {"acao": "layout"})
+    assert proposta["ok"] is True
+    assert proposta["pacote"] == PACOTE
+    assert "W, A, S, D" in proposta["mensagem"]
+    assert "J, K, L, I" in proposta["mensagem"]
+    assert "Nada foi gravado" in proposta["mensagem"]
+    assert jogo.listar(tmp_path) == []
+
+    # Em simulação, nem a foto da tela é tirada.
+    simulado = _executar(_registro(tmp_path), {"acao": "layout"}, dry_run=True)
+    assert simulado["simulacao"] is True
+
+    # O dono muda uma tecla da proposta e aplica.
+    teclas = [dict(item) for item in proposta["teclas"]]
+    teclas[-1]["tecla"] = "NUMPAD_1"
+    feito = _executar(_registro(tmp_path), {"acao": "montar", "pacote": PACOTE, "teclas": teclas})
+    assert feito["ok"] is True and feito["salvas"] == len(teclas)
+    assert "NUM 1" in feito["mensagem"], "a mensagem usa o rótulo da tela"
+    salvas = {item["tecla"]: item for item in jogo.listar(tmp_path)[0]["teclas"]}
+    assert set(salvas) == {"W", "A", "S", "D", "J", "K", "L", "NUMPAD_1"}
+    assert salvas["W"]["tipo"] == "analogico"
+
+
+def test_a_skill_montar_sem_teclas_recusa(sem_aparelho, monkeypatch, tmp_path):
+    from server.skill_registry import SkillError
+
+    monkeypatch.setattr(jogo.dados, "raiz", lambda: tmp_path)
+    with pytest.raises(SkillError):
+        _executar(_registro(tmp_path), {"acao": "montar", "pacote": PACOTE})
+    assert jogo.listar(tmp_path) == []

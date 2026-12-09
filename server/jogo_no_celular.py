@@ -39,6 +39,7 @@ servidor do `adb`.
 from __future__ import annotations
 
 import json
+import math
 import os
 import queue
 import re
@@ -53,6 +54,7 @@ from typing import Any, Callable
 from . import celular
 from . import dados
 from . import diagnostico_celular
+from . import layout_do_jogo
 from . import mapeamento
 from . import teclado_do_pc
 from . import toque_do_aparelho
@@ -66,6 +68,26 @@ _RE_LINHA_DO_ADB = re.compile(r"^(\S+)\s+device\b")
 # mais, para o dono ver a bolinha.
 _TOQUE_MINIMO = 0.05
 _TOQUE_DE_TESTE = 0.09
+
+# 0.105.0 — os dois tipos de tecla. **Botão**: o dedo desce no ponto e solta.
+# **Analógico**: o dedo desce no centro, desliza até a direção e fica lá
+# enquanto a tecla estiver apertada; solta a tecla, o dedo sai.
+TIPOS_DE_TECLA = ("botao", "analogico")
+# Centro e direção precisam ficar a pelo menos esta fração da tela um do
+# outro: com a mesma coordenada, o analógico não teria para onde ir.
+_DISTANCIA_MINIMA = 0.01
+# Dois analógicos com os centros a menos disto (fração do menor lado da tela)
+# são o mesmo direcional: W e D apertados juntos viram a diagonal.
+_TOLERANCIA_DO_ANALOGICO = 0.06
+# De quanto em quanto tempo o dedo do analógico desliza do centro até a borda.
+_PASSOS_DO_ANALOGICO = (0.34, 0.67, 1.0)
+_PAUSA_DO_ANALOGICO = 0.008
+# O analógico é aprendido por arrasto: um dedo que andou isto (em px da tela)
+# não estava apertando um botão, estava mexendo o direcional.
+_ARRASCO_MINIMO = 40.0
+# O analógico do layout: até onde a tecla empurra o direcional (fração do raio
+# do anel que o JARVIS achou).
+_ALCANCE_DO_ANALOGICO = 0.8
 
 # De quanto em quanto tempo o vigia relê o app que está na frente da tela do
 # celular. É esse vigia que liga e desliga as teclas do gancho: com o jogo na
@@ -130,11 +152,25 @@ def _normalizar(bruto: Any) -> dict[str, Any]:
                 continue
             if not (0.0 <= fx <= 1.0 and 0.0 <= fy <= 1.0):
                 continue
-            teclas[canonica] = {
+            tecla = {
                 "fx": round(fx, 4),
                 "fy": round(fy, 4),
+                "tipo": "botao",
                 "quando": str(ponto.get("quando") or ""),
             }
+            # Um analógico sem direção (ou com direção fora da tela) não sabe
+            # para onde empurrar: volta a ser um botão, que é o que ele faz.
+            destino = ponto.get("destino")
+            if str(ponto.get("tipo") or "").strip().lower() == "analogico" and isinstance(destino, dict):
+                try:
+                    dx = float(destino["fx"])
+                    dy = float(destino["fy"])
+                except (KeyError, TypeError, ValueError):
+                    dx = dy = -1.0
+                if 0.0 <= dx <= 1.0 and 0.0 <= dy <= 1.0:
+                    tecla["tipo"] = "analogico"
+                    tecla["destino"] = {"fx": round(dx, 4), "fy": round(dy, 4)}
+            teclas[canonica] = tecla
         jogos[pacote] = {
             "nome": str(jogo.get("nome") or "").strip()[:60],
             "teclas": teclas,
@@ -163,16 +199,20 @@ def guardar(mapa: dict[str, Any], raiz: Path | None = None) -> None:
 
 
 def _jogo_para_tela(pacote: str, jogo: dict[str, Any]) -> dict[str, Any]:
-    teclas = [
-        {
+    teclas = []
+    for nome, ponto in sorted((jogo.get("teclas") or {}).items()):
+        item = {
             "tecla": nome,
             "rotulo": teclado_do_pc.rotulo(nome),
             "codigos": teclado_do_pc.codigos_do_navegador(nome),
+            "tipo": str(ponto.get("tipo") or "botao"),
             "fx": float(ponto["fx"]),
             "fy": float(ponto["fy"]),
         }
-        for nome, ponto in sorted((jogo.get("teclas") or {}).items())
-    ]
+        destino = ponto.get("destino")
+        if item["tipo"] == "analogico" and isinstance(destino, dict):
+            item["destino"] = {"fx": float(destino["fx"]), "fy": float(destino["fy"])}
+        teclas.append(item)
     return {
         "pacote": pacote,
         "nome": str(jogo.get("nome") or "").strip() or pacote,
@@ -199,6 +239,36 @@ def _fracao(valor: Any, lado: str) -> float:
     return round(numero, 4)
 
 
+def _tipo(valor: Any) -> str:
+    tipo = str(valor or "botao").strip().lower()
+    if tipo not in TIPOS_DE_TECLA:
+        raise JogoError(f"O tipo de tecla tem de ser “botao” ou “analogico”; veio {valor!r}.")
+    return tipo
+
+
+def _destino(valor: Any, tecla: str) -> dict[str, float]:
+    """A direção de um analógico: um ponto da tela, diferente do centro."""
+    if not isinstance(valor, dict):
+        raise JogoError(
+            f"A tecla {tecla} é um analógico e precisa da direção (`destino`): "
+            "o ponto até onde o dedo desliza."
+        )
+    destino = {"fx": _fracao(valor.get("fx"), "x"), "fy": _fracao(valor.get("fy"), "y")}
+    return destino
+
+
+def _ponto_da_tecla(fx: float, fy: float, tipo: str, destino: dict[str, float] | None) -> dict[str, Any]:
+    ponto: dict[str, Any] = {"fx": fx, "fy": fy, "tipo": tipo}
+    if tipo == "analogico" and destino is not None:
+        if math.hypot(destino["fx"] - fx, destino["fy"] - fy) < _DISTANCIA_MINIMA:
+            raise JogoError(
+                "O analógico precisa de um centro e de uma direção diferentes: "
+                "o ponto para onde o dedo desliza está em cima do centro."
+            )
+        ponto["destino"] = destino
+    return ponto
+
+
 def salvar_tecla(
     pacote: str,
     tecla: str,
@@ -206,12 +276,19 @@ def salvar_tecla(
     fy: Any = None,
     *,
     nome: str | None = None,
+    tipo: Any = None,
+    destino: Any = None,
     raiz: Path | None = None,
 ) -> dict[str, Any]:
     """Guarda que a tecla `tecla` é o ponto (`fx`, `fy`) do jogo `pacote`.
 
+    `tipo` é `"botao"` (o padrão) ou `"analogico"` — neste caso `destino` é o
+    ponto até onde o dedo desliza a partir do centro.
+
     Sem `fx`/`fy`, usa o último ponto aprendido por `aprender` — é o caminho do
-    chat, em que o dono diz só a tecla depois de tocar.
+    chat, em que o dono diz só a tecla depois de tocar. Se o toque aprendido
+    foi um arrasto, o centro é onde o dedo encostou, a direção é onde parou, e
+    a tecla já nasce como analógico.
     """
     pacote = (pacote or "").strip()
     if not pacote and _PONTO_PENDENTE:
@@ -230,23 +307,98 @@ def salvar_tecla(
     if fx is None or fy is None:
         if not _PONTO_PENDENTE:
             raise JogoError("Não há nenhum ponto aprendido para salvar. Use “Aprender do meu toque”.")
-        fx = _PONTO_PENDENTE.get("fx")
-        fy = _PONTO_PENDENTE.get("fy")
+        if tipo is None:
+            tipo = _PONTO_PENDENTE.get("sugestao") or "botao"
+        inicio = _PONTO_PENDENTE.get("inicio") or {}
+        fx = inicio.get("fx", _PONTO_PENDENTE.get("fx"))
+        fy = inicio.get("fy", _PONTO_PENDENTE.get("fy"))
+        if tipo == "analogico" and destino is None:
+            # O arrasto aprendido: o centro é onde o dedo encostou e a direção
+            # é onde ele parou.
+            destino = {"fx": _PONTO_PENDENTE.get("fx"), "fy": _PONTO_PENDENTE.get("fy")}
     fx = _fracao(fx, "x")
     fy = _fracao(fy, "y")
+    tipo = _tipo(tipo)
+    if tipo == "analogico":
+        destino = _destino(destino, canonica)
 
     mapa = carregar(raiz)
     jogo = mapa["jogos"].setdefault(pacote, {"nome": "", "teclas": {}})
     if nome is not None and str(nome).strip():
         jogo["nome"] = str(nome).strip()[:60]
     jogo["teclas"][canonica] = {
-        "fx": fx,
-        "fy": fy,
+        **_ponto_da_tecla(fx, fy, tipo, destino),
         "quando": datetime.now().isoformat(timespec="seconds"),
     }
     guardar(mapa, raiz)
     _recarregar_sessao()
-    return {**_jogo_para_tela(pacote, jogo), "tecla": canonica, "ponto": {"fx": fx, "fy": fy}}
+    return {
+        **_jogo_para_tela(pacote, jogo),
+        "tecla": canonica,
+        "ponto": {"fx": fx, "fy": fy},
+        "tipo": tipo,
+        "destino": destino if tipo == "analogico" else None,
+    }
+
+
+def montar(
+    pacote: str,
+    teclas: Any,
+    *,
+    nome: str | None = None,
+    raiz: Path | None = None,
+) -> dict[str, Any]:
+    """Grava várias teclas de uma vez — o layout que o JARVIS montou.
+
+    Cada item é `{"tecla", "tipo", "fx", "fy", "destino"?, "substitui"?}`. As
+    teclas que não estão na lista **ficam como estão**: montar nunca apaga o
+    que o dono ensinou à mão. `substitui` é a tecla que sai quando o dono
+    trocou o nome (mudar a tecla de um botão).
+    """
+    pacote = (pacote or "").strip()
+    if not _RE_PACOTE.match(pacote):
+        raise JogoError("Não sei de qual jogo é esse layout. Abra o jogo no celular e tente de novo.")
+    if not isinstance(teclas, list) or not teclas:
+        raise JogoError("Nenhuma tecla para montar.")
+    if len(teclas) > 40:
+        raise JogoError("São teclas demais para um jogo (o teto é 40).")
+
+    mapa = carregar(raiz)
+    jogo = mapa["jogos"].setdefault(pacote, {"nome": "", "teclas": {}})
+    if nome is not None and str(nome).strip():
+        jogo["nome"] = str(nome).strip()[:60]
+    agora = datetime.now().isoformat(timespec="seconds")
+    vistas: set[str] = set()
+    removidas: list[str] = []
+    for item in teclas:
+        if not isinstance(item, dict):
+            raise JogoError("Cada tecla do layout precisa ser um objeto com a tecla e o ponto.")
+        canonica = teclado_do_pc.canonicalizar(str(item.get("tecla") or ""))
+        if not canonica:
+            raise JogoError(
+                f"A tecla {item.get('tecla')!r} não pode ser usada no jogo. As teclas dos atalhos "
+                "do Windows (Esc, Alt, Ctrl, Delete, Backspace) ficam de fora."
+            )
+        if canonica in vistas:
+            raise JogoError(f"A tecla {canonica} aparece duas vezes no layout.")
+        vistas.add(canonica)
+        fx = _fracao(item.get("fx"), "x")
+        fy = _fracao(item.get("fy"), "y")
+        tipo = _tipo(item.get("tipo"))
+        destino = _destino(item.get("destino"), canonica) if tipo == "analogico" else None
+        jogo["teclas"][canonica] = {**_ponto_da_tecla(fx, fy, tipo, destino), "quando": agora}
+        antiga = teclado_do_pc.canonicalizar(str(item.get("substitui") or ""))
+        if antiga and antiga != canonica and antiga in jogo["teclas"]:
+            del jogo["teclas"][antiga]
+            removidas.append(antiga)
+    guardar(mapa, raiz)
+    _recarregar_sessao()
+    return {
+        "ok": True,
+        **_jogo_para_tela(pacote, jogo),
+        "salvas": len(vistas),
+        "removidas": removidas,
+    }
 
 
 def esquecer_tecla(pacote: str, tecla: str, *, raiz: Path | None = None) -> bool:
@@ -448,20 +600,42 @@ def aprender(
         )
     except toque_do_aparelho.ToqueError as exc:
         raise JogoError(str(exc)) from exc
+    arrasto = ponto.get("arrasto") or {}
+    # Um dedo que andou não estava apertando um botão: estava mexendo o
+    # analógico. A tela já abre com “analógico” marcado quando é o caso.
+    analogico = float(arrasto.get("distancia") or 0.0) >= _ARRASCO_MINIMO
     _PONTO_PENDENTE.clear()
-    _PONTO_PENDENTE.update({"pacote": foco["pacote"], "fx": ponto["fx"], "fy": ponto["fy"]})
+    _PONTO_PENDENTE.update({
+        "pacote": foco["pacote"],
+        "fx": ponto["fx"],
+        "fy": ponto["fy"],
+        "inicio": dict(ponto.get("inicio") or {"fx": ponto["fx"], "fy": ponto["fy"]}),
+        "sugestao": "analogico" if analogico else "botao",
+    })
+    if analogico:
+        inicio = ponto["inicio"]
+        resposta = (
+            f"Você encostou em ({inicio['x']}, {inicio['y']}) e arrastou até "
+            f"({ponto['x']}, {ponto['y']}) da tela de {ponto['tela']['largura']}×"
+            f"{ponto['tela']['altura']}: parece o analógico. O centro é onde o dedo "
+            "encostou e a direção é onde ele parou. Confira na imagem da tela do "
+            "celular antes de salvar a tecla."
+        )
+    else:
+        resposta = (
+            f"Achei o toque em ({ponto['x']}, {ponto['y']}) da tela de "
+            f"{ponto['tela']['largura']}×{ponto['tela']['altura']} (giro "
+            f"{ponto['tela']['giro']}°), no app {foco['pacote']}. Confira a mira na "
+            "imagem da tela do celular antes de salvar a tecla."
+        )
     return {
         "ok": True,
         "serial": serial_atual,
         "pacote": foco["pacote"],
         "atividade": foco["atividade"],
         "ponto": ponto,
-        "resposta": (
-            f"Achei o toque em ({ponto['x']}, {ponto['y']}) da tela de "
-            f"{ponto['tela']['largura']}×{ponto['tela']['altura']} (giro "
-            f"{ponto['tela']['giro']}°), no app {foco['pacote']}. Confira a mira na "
-            "imagem da tela do celular antes de salvar a tecla."
-        ),
+        "sugestao": "analogico" if analogico else "botao",
+        "resposta": resposta,
     }
 
 
@@ -497,6 +671,181 @@ def capturar_tela(
         )
     largura, altura = struct.unpack(">II", dados_png[16:24])
     return dados_png, {"largura": int(largura), "altura": int(altura)}
+
+
+# ── o layout que o JARVIS monta sozinho ──────────────────────────────────────
+# As quatro direções do analógico: a tecla e o sentido (em fração da tela).
+_DIRECOES_DO_ANALOGICO = (("W", 0.0, -1.0), ("A", -1.0, 0.0), ("S", 0.0, 1.0), ("D", 1.0, 0.0))
+_DIRECOES_ALTERNATIVAS = (("UP", 0.0, -1.0), ("LEFT", -1.0, 0.0), ("DOWN", 0.0, 1.0), ("RIGHT", 1.0, 0.0))
+# As teclas que o JARVIS sugere para um botão novo quando o dono ainda não
+# escolheu nenhuma: a mão direita fica em J, K, L e I.
+_TECLAS_SUGERIDAS = ("J", "K", "L", "I", "U", "O", "H", "Y", "N", "M", "SPACE", "ENTER")
+# Uma tecla guardada a menos disto (fração da tela) do botão achado é a
+# mesma tecla: o dono já tinha colocado ela ali.
+_PERTO_DO_BOTAO = 0.06
+
+
+def _limitar(valor: float) -> float:
+    return round(min(1.0, max(0.0, valor)), 4)
+
+
+def _distancia(a: dict[str, float], b: dict[str, float]) -> float:
+    return math.hypot(float(a["fx"]) - float(b["fx"]), float(a["fy"]) - float(b["fy"]))
+
+
+def _dentro_do_botao(ponto: dict[str, Any], guardado: dict[str, Any], botao: dict[str, Any]) -> bool:
+    """A tecla guardada cai dentro do anel do botão achado (com 20% de folga)?
+
+    O dono tocou onde o polegar dele caiu, não no centro do anel: o ponto dele
+    pode estar em qualquer lugar do botão.
+    """
+    raio_x = float(botao.get("raio") or 0.0) or _PERTO_DO_BOTAO
+    raio_y = float(botao.get("raio_fy") or 0.0) or _PERTO_DO_BOTAO
+    return (
+        abs(float(ponto["fx"]) - float(guardado["fx"])) <= raio_x * 1.2
+        and abs(float(ponto["fy"]) - float(guardado["fy"])) <= raio_y * 1.2
+    )
+
+
+def _teclas_do_numerico(teclas: dict[str, Any]) -> list[str]:
+    """As teclas do numérico que ainda não foram usadas, na ordem 4…9, 0…3."""
+    return [
+        nome for nome in (*(f"NUMPAD_{n}" for n in range(4, 10)), *(f"NUMPAD_{n}" for n in range(4)))
+        if nome not in teclas
+    ]
+
+
+def montar_proposta(deteccao: dict[str, Any], existentes: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """As teclas que o JARVIS montaria para o layout lido da tela.
+
+    O que ele decide sozinho:
+
+    - **o analógico** vira quatro teclas de direção (`W`, `A`, `S`, `D`; as
+      setas, se alguma delas já for um botão longe do direcional). O centro é
+      o do anel; a direção fica a 80% do raio;
+    - **cada botão** que ele achou perto de uma tecla já guardada fica com
+      aquela tecla — o dono não perde o que ensinou;
+    - **um botão novo** ganha a próxima tecla livre: primeiro as do numérico
+      que o dono já usa neste jogo, depois `J`, `K`, `L`…
+
+    Cada item traz `origem`: `"mantida"` (a tecla já era desse controle) ou
+    `"sugerida"`. A tela mostra tudo isso antes de gravar, e o dono muda o que
+    quiser.
+    """
+    salvas = dict(existentes or {})
+    itens: list[dict[str, Any]] = []
+    usadas: set[str] = set()
+    analogico = deteccao.get("analogico")
+    if analogico:
+        centro = {"fx": float(analogico["fx"]), "fy": float(analogico["fy"])}
+        raio_x = float(analogico.get("raio") or 0.0)
+        raio_y = float(analogico.get("raio_fy") or raio_x)
+        alcance = {"fx": raio_x * 1.5, "fy": raio_y * 1.5}
+
+        def dentro_do_analogico(ponto: dict[str, Any]) -> bool:
+            return (
+                abs(float(ponto["fx"]) - centro["fx"]) <= alcance["fx"]
+                and abs(float(ponto["fy"]) - centro["fy"]) <= alcance["fy"]
+            )
+
+        # Se W, A, S ou D já é um botão longe do direcional, o dono usa as
+        # setas para o analógico e fica com as letras nos botões.
+        conjunto = _DIRECOES_DO_ANALOGICO
+        if any(
+            nome in salvas
+            and str(salvas[nome].get("tipo") or "botao") == "botao"
+            and not dentro_do_analogico(salvas[nome])
+            for nome, _dx, _dy in _DIRECOES_DO_ANALOGICO
+        ):
+            conjunto = _DIRECOES_ALTERNATIVAS
+        for nome, dx, dy in conjunto:
+            destino = {"fx": _limitar(centro["fx"] + dx * raio_x * _ALCANCE_DO_ANALOGICO),
+                       "fy": _limitar(centro["fy"] + dy * raio_y * _ALCANCE_DO_ANALOGICO)}
+            ja = nome in salvas and dentro_do_analogico(salvas[nome])
+            itens.append({
+                "tecla": nome,
+                "tipo": "analogico",
+                "fx": centro["fx"],
+                "fy": centro["fy"],
+                "destino": destino,
+                "origem": "mantida" if ja else "sugerida",
+            })
+            usadas.add(nome)
+
+    botoes = sorted(
+        deteccao.get("botoes") or [],
+        key=lambda botao: (-float(botao["fx"]), float(botao["fy"])),
+    )
+    livres = dict(salvas)
+    for nome in usadas:
+        livres.pop(nome, None)
+    for botao in botoes:
+        ponto = {"fx": float(botao["fx"]), "fy": float(botao["fy"])}
+        perto = [
+            (dist, nome)
+            for nome, guardado in livres.items()
+            if str(guardado.get("tipo") or "botao") == "botao"
+            and _dentro_do_botao(ponto, guardado, botao)
+            and (dist := _distancia(ponto, guardado)) <= 1e9
+        ]
+        if perto:
+            _dist, nome = min(perto)
+            livres.pop(nome, None)
+            origem = "mantida"
+        else:
+            numerico = _teclas_do_numerico(livres)
+            candidatas = numerico if any(chave.startswith("NUMPAD_") for chave in salvas) else []
+            candidatas = [nome for nome in (*candidatas, *_TECLAS_SUGERIDAS) if nome not in usadas]
+            if not candidatas:
+                continue
+            nome = candidatas[0]
+            origem = "sugerida"
+        usadas.add(nome)
+        itens.append({"tecla": nome, "tipo": "botao", "fx": ponto["fx"], "fy": ponto["fy"], "origem": origem})
+    return itens
+
+
+def propor_layout(
+    *,
+    rodar: Callable[..., tuple[int, str, str]] | None = None,
+    serial: str | None = None,
+    raiz: Path | None = None,
+) -> dict[str, Any]:
+    """Lê a tela do celular, vê o layout do jogo e monta a proposta de teclas.
+
+    Só **propõe**: nada é gravado sem o dono aplicar (pela tela ou pelo chat).
+    """
+    serial_atual, _adb, _executar = aparelho_atual(rodar, serial)
+    janelas = _janelas_do_aparelho(serial_atual, _adb, _executar)
+    foco = app_em_foco(janelas)
+    if not foco["pacote"]:
+        raise JogoError(
+            "Não há nenhum app aberto na tela do celular. Abra o jogo e tente de novo."
+        )
+    if foco["do_sistema"]:
+        raise JogoError(
+            "O que está na frente da tela é a barra do sistema (ou o teclado), não o "
+            "jogo. Deixe o jogo aberto e tente de novo."
+        )
+    foto, tamanho = capturar_tela(rodar=rodar, serial=serial)
+    try:
+        deteccao = layout_do_jogo.detectar(foto)
+    except layout_do_jogo.LayoutError as exc:
+        raise JogoError(str(exc)) from exc
+    jogo = carregar(raiz)["jogos"].get(foco["pacote"]) or {}
+    teclas = montar_proposta(deteccao, jogo.get("teclas") or {})
+    return {
+        "ok": True,
+        "serial": serial_atual,
+        "pacote": foco["pacote"],
+        "atividade": foco["atividade"],
+        "nome": str(jogo.get("nome") or "").strip(),
+        "tela": tamanho,
+        "analogico": deteccao.get("analogico"),
+        "botoes": deteccao.get("botoes") or [],
+        "teclas": teclas,
+        "resposta": deteccao.get("resposta") or "",
+    }
 
 
 # ── a sessão de jogo: tecla → toque ──────────────────────────────────────────
@@ -555,6 +904,8 @@ class SessaoDeJogo:
         self._tela: dict[str, Any] | None = None
         self._teclas_ativas: list[str] = []
         self._abaixadas: dict[str, tuple[int, int, int, float]] = {}
+        # Os analógicos com o dedo na tela: centro e direção de cada um.
+        self._analogicos: dict[str, dict[str, Any]] = {}
         self._pagina_em_foco_ate = 0.0
         self._falhas_do_vigia = 0
         self._teclado_erro = ""
@@ -658,6 +1009,7 @@ class SessaoDeJogo:
             except Exception as exc:  # noqa: BLE001 - desligar nunca falha por isso
                 self._erro = f"A conexão de toque não fechou direito: {exc}"
         self._abaixadas.clear()
+        self._analogicos.clear()
         self._teclas_ativas = []
         self._pacote_ativo = ""
         return self.estado()
@@ -744,7 +1096,7 @@ class SessaoDeJogo:
                 if tipo == "parar":
                     break
                 if tipo == "tecla":
-                    self._tecla_do_gancho(int(item[1]), bool(item[2]))
+                    self._tecla_do_gancho(item[1], bool(item[2]))
                     continue
                 pacote, tecla, pedido = item[1], item[2], item[3]
                 try:
@@ -771,6 +1123,7 @@ class SessaoDeJogo:
         sessao, self._sessao = self._sessao, None
         self._caiu = True
         self._abaixadas.clear()
+        self._analogicos.clear()
         if sessao is not None:
             try:
                 sessao.fechar()
@@ -778,8 +1131,18 @@ class SessaoDeJogo:
                 pass
         self._definir_teclas_ativas()
 
-    def _tecla_do_gancho(self, vk: int, abaixada: bool) -> None:
-        nome = teclado_do_pc.nome_de(vk)
+    def _tecla_do_gancho(self, tecla: Any, abaixada: bool) -> None:
+        """A tecla que o gancho do Windows engoliu.
+
+        O gancho já resolve o nome (é ele que sabe o código de varredura, o que
+        separa `NUMPAD_2` da seta para baixo com o NumLock desligado). Um número
+        aqui ainda é aceito, e vale o código virtual.
+        """
+        nome = (
+            teclado_do_pc.nome_de(tecla)
+            if isinstance(tecla, int) and not isinstance(tecla, bool)
+            else str(tecla or "")
+        )
         pacote = self._pacote_ativo
         if not nome or not pacote:
             return
@@ -801,21 +1164,7 @@ class SessaoDeJogo:
         if largura > 0 and altura > 0 and (largura, altura) != (sessao.largura, sessao.altura):
             sessao.largura, sessao.altura = largura, altura
 
-    def _apertar(self, pacote: str, tecla: str) -> dict[str, int] | None:
-        """Desce o dedo no ponto da tecla. `None` quando ela já estava na tela."""
-        sessao = self._sessao
-        if sessao is None:
-            raise JogoError("A conexão de toque não está aberta.")
-        jogo = self._mapas.get(pacote)
-        ponto = (jogo or {}).get("teclas", {}).get(tecla)
-        if not ponto:
-            raise JogoError(
-                f"O jogo {pacote or '(nenhum)'} não tem a tecla {tecla} aprendida."
-            )
-        if tecla in self._abaixadas:
-            return None  # o teclado repete a tecla enquanto ela fica apertada
-        self._sincronizar_tela()
-        x, y = sessao.ponto(float(ponto["fx"]), float(ponto["fy"]))
+    def _novo_ponteiro(self) -> int:
         usados = {item[0] for item in self._abaixadas.values()}
         ponteiro = next(
             (
@@ -829,13 +1178,110 @@ class SessaoDeJogo:
         )
         if ponteiro is None:
             raise JogoError("Já há dez dedos do JARVIS na tela; solte uma tecla.")
+        return ponteiro
+
+    def _apertar(self, pacote: str, tecla: str) -> dict[str, Any] | None:
+        """Desce o dedo no ponto da tecla. `None` quando ela já estava na tela.
+
+        Num **analógico**, o dedo desce no centro e desliza até a direção; o
+        `_mover_analogicos` cuida do resto (inclusive da diagonal, quando duas
+        direções do mesmo direcional estão apertadas).
+        """
+        sessao = self._sessao
+        if sessao is None:
+            raise JogoError("A conexão de toque não está aberta.")
+        jogo = self._mapas.get(pacote)
+        ponto = (jogo or {}).get("teclas", {}).get(tecla)
+        if not ponto:
+            raise JogoError(
+                f"O jogo {pacote or '(nenhum)'} não tem a tecla {tecla} aprendida."
+            )
+        if tecla in self._abaixadas:
+            return None  # o teclado repete a tecla enquanto ela fica apertada
+        self._sincronizar_tela()
+        x, y = sessao.ponto(float(ponto["fx"]), float(ponto["fy"]))
+        ponteiro = self._novo_ponteiro()
         sessao.descer(ponteiro, x, y)
         self._abaixadas[tecla] = (ponteiro, x, y, self._relogio())
-        return {"x": x, "y": y}
+        if str(ponto.get("tipo") or "botao") != "analogico":
+            return {"x": x, "y": y}
+        destino = ponto.get("destino") or {}
+        ax, ay = sessao.ponto(
+            float(destino.get("fx", ponto["fx"])), float(destino.get("fy", ponto["fy"]))
+        )
+        self._analogicos[tecla] = {
+            "ponteiro": ponteiro,
+            "centro": (x, y),
+            "direcao": (ax - x, ay - y),
+        }
+        self._mover_analogicos(novo=tecla)
+        return {"x": x, "y": y, "destino": {"x": ax, "y": ay}}
+
+    def _mover_analogicos(self, *, novo: str = "") -> None:
+        """Leva os dedos dos analógicos até a direção que as teclas pedem.
+
+        Direções do mesmo direcional (centros a menos de 6% da tela um do
+        outro) se somam: `W` + `D` empurram para a diagonal. `novo` é a tecla
+        que acabou de descer: o dedo dela vai do centro até a borda em três
+        passos, como um polegar de verdade.
+        """
+        sessao = self._sessao
+        if sessao is None or not self._analogicos:
+            return
+        tolerancia = _TOLERANCIA_DO_ANALOGICO * min(sessao.largura, sessao.altura)
+        pendentes = dict(self._analogicos)
+        while pendentes:
+            primeira = next(iter(pendentes.values()))
+            grupo = [
+                (tecla, item)
+                for tecla, item in pendentes.items()
+                if math.hypot(item["centro"][0] - primeira["centro"][0],
+                              item["centro"][1] - primeira["centro"][1]) <= tolerancia
+            ]
+            for tecla, _item in grupo:
+                pendentes.pop(tecla, None)
+            soma_x = soma_y = 0.0
+            alcance = 0.0
+            for _tecla, item in grupo:
+                dx, dy = item["direcao"]
+                norma = math.hypot(dx, dy)
+                if norma <= 0:
+                    continue
+                soma_x += dx / norma
+                soma_y += dy / norma
+                alcance = max(alcance, norma)
+            norma = math.hypot(soma_x, soma_y)
+            centro = primeira["centro"]
+            if norma <= 1e-6:
+                alvo = centro  # W e S juntos: o direcional volta para o centro
+            else:
+                alvo = (
+                    round(centro[0] + soma_x / norma * alcance),
+                    round(centro[1] + soma_y / norma * alcance),
+                )
+            for tecla, item in grupo:
+                atual = self._abaixadas.get(tecla)
+                if atual is None:
+                    continue
+                ponteiro = item["ponteiro"]
+                if tecla == novo and alvo != centro:
+                    for fracao in _PASSOS_DO_ANALOGICO:
+                        self._dormir(_PAUSA_DO_ANALOGICO)
+                        sessao.mover(
+                            ponteiro,
+                            round(centro[0] + (alvo[0] - centro[0]) * fracao),
+                            round(centro[1] + (alvo[1] - centro[1]) * fracao),
+                        )
+                elif (atual[1], atual[2]) != alvo:
+                    # Só mexe quem precisa: um analógico que já está onde
+                    # devia não recebe evento nenhum.
+                    sessao.mover(ponteiro, alvo[0], alvo[1])
+                self._abaixadas[tecla] = (ponteiro, alvo[0], alvo[1], atual[3])
 
     def _soltar(self, tecla: str) -> dict[str, int] | None:
         """Solta o dedo da tecla. `None` quando ela não estava na tela."""
         baixo = self._abaixadas.pop(tecla, None)
+        era_analogico = self._analogicos.pop(tecla, None)
         sessao = self._sessao
         if baixo is None or sessao is None:
             return None
@@ -844,9 +1290,12 @@ class SessaoDeJogo:
         if falta > 0:
             self._dormir(falta)
         sessao.soltar(ponteiro, x, y)
+        if era_analogico is not None:
+            # Quem ficou apertado volta para a direção que sobrou.
+            self._mover_analogicos()
         return {"x": x, "y": y}
 
-    def _tocar(self, pacote: str, tecla: str) -> dict[str, int] | None:
+    def _tocar(self, pacote: str, tecla: str) -> dict[str, Any] | None:
         """Um toque completo: desce, espera um instante e solta."""
         feito = self._apertar(pacote, tecla)
         self._dormir(_TOQUE_DE_TESTE)

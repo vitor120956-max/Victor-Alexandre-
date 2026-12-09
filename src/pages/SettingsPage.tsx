@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, BrainCircuit, Check, Database, Globe, Inbox, Link2, Download, Eye, EyeOff, KeyRound, Mic2, Palette, RotateCcw, ShieldCheck, Trash2, UserRound, Volume2, Zap } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { RelatorioDeVoz } from '../components/RelatorioDeVoz';
 import { useApp } from '../context/AppContext';
 import { apagarChavesIA, esquecerConectorToken, esquecerEmailConector, getChavesIA, getConectores, getConectoresToken, getModelosIA, listarModelosDisponiveis, salvarChavesIA, salvarConectorToken, salvarEmailConector, salvarModeloIA, testarChavesIA, testarConectorToken, testarEmailConector, trocarProvedorIA } from '../lib/api';
 import type { ChaveTesteResultado, ChavesIA, ConectoresIA, ConectoresToken, ModelosDescobertos, ModelosIA } from '../lib/api';
 import type { Preferences } from '../types';
 
 export function SettingsPage() {
-  const { preferences, updatePreferences, exportBackup, resetWorkspace, pushToast, aiStatus, backendOnline, backendVersion, refreshBackend } = useApp();
+  const { preferences, updatePreferences, exportBackup, resetWorkspace, pushToast, aiStatus, backendOnline, backendVersion, refreshBackend, testarVoz } = useApp();
   const [resetOpen, setResetOpen] = useState(false);
 
   // --- chaves de IA -------------------------------------------------------
@@ -301,18 +302,6 @@ export function SettingsPage() {
     } finally {
       setSalvandoChaves(false);
     }
-  };
-
-  const testVoice = () => {
-    if (typeof speechSynthesis === 'undefined') {
-      pushToast('Voz não suportada neste navegador', undefined, 'warning');
-      return;
-    }
-    speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(`Olá, ${preferences.name}. Este é um teste de voz do seu núcleo pessoal.`);
-    utterance.lang = 'pt-BR';
-    utterance.rate = preferences.voiceRate;
-    speechSynthesis.speak(utterance);
   };
 
   return (
@@ -715,7 +704,8 @@ export function SettingsPage() {
             <div className="settings-section-heading"><span><Mic2 size={19} /></span><div><h2>Voz e respostas</h2><p>Controle quando o JARVIS fala em voz alta.</p></div></div>
             <div className="setting-row"><div><strong>Responder por voz</strong><p>As respostas da conversa serão faladas após seus comandos.</p></div><button className={`switch ${preferences.voiceResponse ? 'switch-on' : ''}`} role="switch" aria-checked={preferences.voiceResponse} onClick={() => updatePreferences({ voiceResponse: !preferences.voiceResponse })}><span /></button></div>
             <div className="setting-row voice-rate-row"><div><strong>Velocidade da fala</strong><p>Ajuste entre mais pausada e mais rápida.</p></div><div className="rate-control"><input type="range" min="0.7" max="1.4" step="0.1" value={preferences.voiceRate} onChange={(event) => updatePreferences({ voiceRate: Number(event.target.value) })} aria-label="Velocidade da fala" /><span>{preferences.voiceRate.toFixed(1)}×</span></div></div>
-            <button className="button button-secondary test-voice-button" onClick={testVoice}><Volume2 size={16} /> Testar voz do navegador</button>
+            <button className="button button-secondary test-voice-button" onClick={testarVoz}><Volume2 size={16} /> Testar voz do navegador</button>
+            <RelatorioDeVoz classe="chat-voice-report" />
           </section>
           <section className="panel settings-section">
             <div className="settings-section-heading"><span><Palette size={19} /></span><div><h2>Aparência</h2><p>Escolha o sinal visual do seu núcleo.</p></div></div>

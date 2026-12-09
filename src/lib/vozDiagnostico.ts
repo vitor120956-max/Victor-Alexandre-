@@ -227,7 +227,11 @@ function textoDaCausa(causa: CausaDaFalha, entrada: EntradaDaFalha, medicao: Med
         titulo: 'O microfone não entregou som',
         texto: `Durante o teste o microfone ficou em silêncio (pico ${pico}). Se você estava falando, o microfone de gravação do aparelho está mudo para os apps.`,
         passos: [
-          'Grave 5 segundos no Gravador de Voz da Samsung e ouça. Se sair mudo, é o aparelho — não o JARVIS.',
+          // 0.105.0 — o dono não tem o Gravador de Voz da Samsung, e o botão
+          // “Acesso ao microfone” do painel rápido é a causa mais comum de
+          // silêncio em todos os apps (o JARVIS lê esse botão pelo `adb`).
+          'No painel rápido do celular, confira se “Acesso ao microfone” está ligado. Com ele desligado, todo app recebe silêncio.',
+          'Grave um áudio de 5 segundos no WhatsApp e ouça. Se sair mudo, é o aparelho — não o JARVIS.',
           'A ligação e a câmera usam os dois microfones; a gravação usa só o de baixo. Por isso a ligação funciona e o app não.',
           'Na dúvida, toque em **Testar de novo** e fale durante a barra.',
         ],

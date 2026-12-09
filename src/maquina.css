@@ -1275,7 +1275,9 @@
   position: relative;
   display: inline-block;
   align-self: flex-start;
-  max-width: 260px;
+  /* 0.105.0 — a foto ficou maior: agora é ela que mostra o layout inteiro, e
+     o clique na imagem é o ajuste fino da posição. */
+  max-width: min(420px, 100%);
   border: 1px solid var(--line-strong);
   border-radius: 8px;
   overflow: hidden;
@@ -1299,6 +1301,63 @@
   pointer-events: none;
 }
 .maquina-aparelhos .aparelho-jogo-mira.nova { border-color: var(--warning, #fbbf24); color: #fbbf24; }
+.maquina-aparelhos .aparelho-jogo-mira.selecionada { box-shadow: 0 0 0 3px rgba(251, 191, 36, .45); }
+
+/* 0.105.0 — o analógico: a linha do centro até a direção e o ponto da direção. */
+.maquina-aparelhos .aparelho-jogo-setas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.maquina-aparelhos .aparelho-jogo-setas line {
+  stroke: #fff;
+  stroke-width: 2px;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+  opacity: .9;
+}
+.maquina-aparelhos .aparelho-jogo-setas line.nova { stroke: var(--warning, #fbbf24); }
+.maquina-aparelhos .aparelho-jogo-destino {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, .55);
+  pointer-events: none;
+}
+.maquina-aparelhos .aparelho-jogo-destino.nova { border-color: var(--warning, #fbbf24); }
+
+/* 0.105.0 — o editor do layout: uma linha por controle. */
+.maquina-aparelhos .aparelho-jogo-rascunho { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.maquina-aparelhos .aparelho-jogo-rascunho li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+}
+.maquina-aparelhos .aparelho-jogo-rascunho li.selecionado { border-color: var(--warning, #fbbf24); }
+.maquina-aparelhos .aparelho-jogo-rascunho small { color: var(--muted); }
+.maquina-aparelhos .aparelho-jogo-campo { display: inline-flex; flex: 1 1 200px; align-items: center; gap: 6px; min-width: 0; }
+.maquina-aparelhos .aparelho-jogo-campo input {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 6px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  outline: 0;
+  background: #101512;
+  color: var(--text-soft);
+  font-size: 10.5px;
+}
+.maquina-aparelhos .aparelho-jogo-campo input:focus { border-color: rgba(var(--accent-rgb), .35); }
 .maquina-aparelhos .aparelho-jogo-salvar {
   display: flex;
   flex-direction: column;

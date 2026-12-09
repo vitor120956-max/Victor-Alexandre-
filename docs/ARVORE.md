@@ -6109,3 +6109,111 @@ reassume). `src/maquina.css` estiliza o painel.
 do toque foi testada com despejos sintéticos, e a igualdade entre o ponto lido
 e o ponto injetado não foi medida no aparelho. A coexistência da sessão de
 toque com o espelho aberto não foi medida.
+
+## 0.105.0 — o layout que o JARVIS monta, o analógico e a voz que não sai
+
+O dono: *"foi meio ruim para configurar o analógico e o teclado não funcionou, e
+o som tb não funcionou"* e *"a ideia e o jarvis ver o layout q o jogo da e ele
+mesmo montar as configurações, ai se eu quiser mudar o botão ou arrumar a
+posição vc deixa disponível"*. Perguntado, o som é a voz do JARVIS no celular:
+**não fala** e **não ouve**.
+
+### 1. Ver o layout do jogo (`server/layout_do_jogo.py`)
+
+`detectar(bytes)` devolve `{ok, largura, altura, analogico|None, botoes[{fx, fy,
+raio, raio_fy, desvio, grande}], resposta, tempo_s}`; bytes inválidos →
+`LayoutError`. Pillow puro (o projeto não tem `numpy`):
+
+- a foto é reduzida para 640 px de largura; o traço fino dos controles sai por
+  **top-hat** (9 px) com limiar 28, e saturação ≤ 50 corta o cenário;
+- os componentes são 8-vizinhos; um botão é o que tem área ≥ 20, raio entre 0,03
+  e 0,13 da largura e é redondo (o anel do analógico e o ícone de dentro não
+  podem se mesclar: por isso **não** há dilatação);
+- o analógico é o anel de raio 0,13 a 0,5 abaixo de `TOPO_DOS_CONTROLES` (0,2);
+  a tela girada 180° põe os controles no topo e eles são ignorados — a foto
+  precisa estar na rotação atual;
+- testado no recorte da tela de luta do dono (`/tmp/arena-edit/arena_luta.png`:
+  analógico em 0,177 × 0,718; botões em 0,871 × 0,534, 0,800 × 0,687, 0,898 ×
+  0,736, 0,829 × 0,887) e em brilho ×0,8/×1,2, JPEG q60/q30, resize, espelho e
+  ruído. Brilho ×1,2 perde o analógico; JPEG q30 cria um falso botão — a tela
+  deixa o dono tirar.
+
+### 2. O analógico e o layout (`server/jogo_no_celular.py`)
+
+- `TIPOS_DE_TECLA = ("botao", "analogico")`; a tecla tem `tipo` e, no analógico,
+  `destino` (`{fx, fy}`). Sem destino válido, o analógico volta a botão.
+- `salvar_tecla(..., tipo=None, destino=None)`: sem `fx/fy` usa o ponto
+  pendente; a `sugestao` do ponto pendente (arrasto ≥ 40 px) vira o tipo; no
+  analógico, o destino é o ponto final do arrasto.
+- `montar(pacote, teclas, *, nome, raiz)`: até 40 itens
+  `{tecla, tipo, fx, fy, destino?, substitui?}`; valida tudo antes de gravar;
+  tecla repetida → "duas vezes"; não apaga o que ficou de fora; devolve
+  `salvas` e `removidas`.
+- `montar_proposta(deteccao, existentes)`: o analógico vira W/A/S/D (setas se W
+  já for botão longe do direcional) com destino a 80% do raio; o botão que
+  **contém** a tecla guardada (`_dentro_do_botao`, raio × 1,2) mantém a tecla;
+  o botão novo ganha um numérico livre (se o jogo já usa numérico) ou
+  `J,K,L,I,U,O,H,Y,N,M,SPACE,ENTER`.
+- `propor_layout(*, rodar, serial, raiz)` só lê: `{ok, serial, pacote,
+  atividade, nome, tela, analogico, botoes, teclas, resposta}`; foco em
+  `systemui` → "barra do sistema"; sem app → "nenhum app aberto".
+- A sessão: desce no centro, três `MOVE` até a direção
+  (`_PASSOS_DO_ANALOGICO = (0.34, 0.67, 1.0)`), direções do mesmo direcional
+  somam (diagonal), só move quem precisa, e ao soltar sai de onde o dedo estava.
+
+### 3. Os consertos da 0.104.0
+
+- `server/mapeamento.py`: `echo $$; exec env CLASSPATH=… app_process …` (o
+  `CLASSPATH=…` sem `env` era executado como comando); `_soquete_vivo`
+  (`recv(1, MSG_PEEK)` com 0,15 s) e nova tentativa em `_conectar`.
+- `server/teclado_do_pc.py`: `nome_de(vk, *, scan, estendida)` — com o NumLock
+  desligado o Windows entrega o VK de navegação das teclas do numérico, e o
+  código de varredura desambigua (`nome_de(0x28, scan=0x50) == "NUMPAD_2"`); o
+  gancho enfileira `("tecla", nome, abaixada)`.
+- `server/toque_do_aparelho.py`: `capturar_toque` devolve `inicio` e `arrasto`
+  (`{dx, dy, distancia}`); o `Last Cooked Touch` vem no espaço natural e a
+  sessão injeta no espaço atual.
+
+### 4. A voz que não sai (`src/lib/vozSaida.ts`, `src/components/RelatorioDeVoz.tsx`)
+
+- `falarCom(sintetizador, criar, texto, opcoes)`: os pedaços de `fala.ts` são
+  falados em ordem; sem `onstart` em `PRAZO_DE_INICIO_MS` (4 s) a promise volta
+  com `falha: "nao-iniciou"` e o sintetizador é cancelado (uma fala atrasada
+  não toca depois do relatório); `onerror` vira falha com o código;
+  `canceled`/`interrupted` que o próprio JARVIS pediu não vira nada; a fala só
+  começa `PAUSA_APOS_CANCELAR_MS` (120 ms) depois de `cancel()`.
+- `relatorioDaVoz({codigo, vozes})`: `sem-suporte`, `sem-vozes` (nenhuma voz no
+  aparelho), `nao-iniciou`, `sem-motor` (`language-unavailable`,
+  `voice-unavailable`, `synthesis-unavailable`, `synthesis-failed`),
+  `sem-permissao`, `ocupado`, `rede`, `erro`. Só as que o aparelho explica
+  pedem a leitura (`/api/voz/falha` com `causa: "voz-muda"`).
+- `AppContext`: `relatorioDeVoz`, `testarVoz` (fala mesmo com "Responder por
+  voz" desligado) e `fecharRelatorioDeVoz`; o cartão aparece no painel, na
+  conversa e nas Configurações.
+
+### 5. O que a leitura do aparelho passou a ver (`server/celular.py`)
+
+`diagnostico_de_audio_do_celular` agora roda **dois** `dumpsys` (ambos só
+leitura): `audio` e `sensor_privacy`. O `foco` decide o que o resumo conta:
+`"microfone"` (o que explica o microfone mudo), `"voz"` (o volume de mídia, por
+onde a fala sai) ou `"tudo"` (a skill `celular.audio`); a rota `/api/voz/falha`
+usa `causa == "voz-muda"` para escolher, e o cache de 15 s é por foco.
+
+- `_volume_da_midia`: o bloco `- STREAM_MUSIC` (`Muted:`, `Max:`, `Current:`,
+  `Devices:`); o volume que vale é o do aparelho do fluxo (`Devices: speaker(2)`
+  → `2 (speaker): 7`), não o de um fone da tabela. Sem o bloco, `None`.
+- `_modo_do_toque` (`mode (internal) = SILENT|VIBRATE|NORMAL`) e
+  `_microfone_mudo_no_sistema` (`mic mute … from system=`).
+- `_privacidade_do_microfone`: no Android 12+ o texto sai em blocos `sensor=1`
+  (microfone; `2` é a câmera) com `toggles` (`toggle_type=1` é o botão "Acesso
+  ao microfone" do painel rápido, `2` a chave física) e `state_type` (`1` =
+  ENABLED = privacidade ligada = microfone bloqueado; `2` = liberado). Outro
+  usuário (perfil de trabalho) não decide. Sem bloco de microfone, `None` — e o
+  relatório pede para o dono conferir o botão, em vez de dizer que está tudo bem.
+- O passo "Grave 5 segundos no Gravador de Voz da Samsung" virou "Grave um
+  áudio de 5 segundos no WhatsApp": o dono não tem aquele app.
+
+**Não testado:** nada rodou no Galaxy A34 nem em Windows de verdade. A leitura
+do `sensor_privacy` foi conferida na fonte do AOSP (Android 14), não num
+Samsung; a detecção do layout foi testada no recorte da tela do dono e em
+variações sintéticas.

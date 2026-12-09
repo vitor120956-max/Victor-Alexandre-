@@ -229,8 +229,13 @@ def test_duas_falhas_em_sequencia_nao_viram_dois_adb_shell(cliente: TestClient, 
     assert chamadas == ["chamou"]
 
 
-def test_o_diagnostico_le_so_o_dumpsys_audio():
-    """A leitura do aparelho não pode escrever nada: o único comando é o `dumpsys`."""
+def test_o_diagnostico_le_so_o_dumpsys():
+    """A leitura do aparelho não pode escrever nada: só há `dumpsys`.
+
+    0.105.0 — a leitura passou a ter dois `dumpsys` (o de áudio e o da
+    privacidade dos sensores, que diz se o "Acesso ao microfone" do painel
+    rápido está desligado). Continua sendo só leitura.
+    """
     comandos: list[list[str]] = []
 
     def rodar(argumentos: list[str]) -> tuple[int, str, str]:
@@ -242,10 +247,13 @@ def test_o_diagnostico_le_so_o_dumpsys_audio():
     assert leitura["ok"] is True
     assert leitura["fone_conectado"] is True
     assert leitura["modo_de_chamada"] is False
-    assert len(comandos) == 1
+    assert len(comandos) == 2
     assert comandos[0][-3:] == ["shell", "dumpsys", "audio"]
+    assert comandos[1][-3:] == ["shell", "dumpsys", "sensor_privacy"]
     proibidos = {"put", "am", "reboot", "install", "uninstall", "push", "pull", "rm", "setprop"}
-    assert not (set(comandos[0]) & proibidos)
+    for comando in comandos:
+        assert not (set(comando) & proibidos)
+        assert comando[-2] == "dumpsys"
 
 
 def test_o_diagnostico_acusa_o_modo_de_chamada_preso():
@@ -457,3 +465,331 @@ def test_sem_leitura_a_rota_nao_inventa_linhas(cliente: TestClient, monkeypatch)
 
     assert corpo["lido"] is False
     assert corpo["linhas"] == []
+
+
+# ---------------------------------------------------------------------------
+# 0.105.0 — a voz do JARVIS no celular: o volume de mídia (por onde a fala
+# sai), o modo de toque, o microfone mudo no sistema e o "Acesso ao microfone"
+# do painel rápido (que faz todo app receber silêncio, sem erro nenhum).
+# ---------------------------------------------------------------------------
+
+# O `dumpsys audio` do Android 14, com os blocos de volume como o aparelho
+# imprime (três espaços de recuo) e a linha `mic mute`.
+DUMPSYS_COM_VOLUME = """Audio Manager State:
+  mUseFixedVolume=false
+Stream volumes (device: index)
+- STREAM_VOICE_CALL (aliased to: STREAM_MUSIC):
+   Muted: false
+   Min: 0
+   Max: 100
+   streamVolume:3
+   Current: 1 (earpiece): 5, 2 (speaker): 3, 40000000 (default): 3
+   Devices: speaker(2)
+   Volume Group: voice_call
+- STREAM_MUSIC:
+   Muted: false
+   Min: 0
+   Max: 15
+   streamVolume:7
+   Current: 2 (speaker): 7, 4 (headset): 7, 80 (bt_a2dp): 7, 40000000 (default): 5
+   Devices: speaker(2)
+   Volume Group: music
+
+- mute affected streams = 0x6f
+Ringer mode:
+- mode (internal) = NORMAL
+- mode (external) = NORMAL
+- zen mode:ZEN_MODE_OFF
+Other state:
+  mic mute FromSwitch=false FromRestrictions=false FromApi=false from system=false
+  mAudioModeOwner: AudioModeInfo: mMode=MODE_NORMAL, mPid=0, mUid=0
+mBluetoothName=null
+mBluetoothHeadsetDevice: null
+mScoAudioState: SCO_STATE_INACTIVE
+mDeviceInventory:
+Connected devices:
+"""
+
+# O `dumpsys sensor_privacy` do Android 14: `sensor=1` é o microfone, `2` a
+# câmera; `toggle_type=1` é o botão do painel rápido, `2` a chave física;
+# `state_type=1` é a privacidade **ligada** (microfone bloqueado), `2` liberada.
+PRIVACIDADE_COM_MICROFONE_BLOQUEADO = """SENSOR PRIVACY MANAGER STATE (dumpsys sensor_privacy)
+{
+  storage_implementation=com.android.server.sensorprivacy.SensorPrivacyStateControllerImpl
+  users={
+    user_id=0
+    sensors={
+      sensor=1
+      toggles=[
+        {
+          toggle_type=1
+          state_type=1
+          last_change=1700000000000
+        }
+        {
+          toggle_type=2
+          state_type=2
+          last_change=1700000000000
+        }
+      ]
+    }
+    sensors={
+      sensor=2
+      toggles={
+        toggle_type=1
+        state_type=2
+        last_change=1700000000000
+      }
+    }
+  }
+}
+"""
+
+PRIVACIDADE_COM_MICROFONE_LIBERADO = PRIVACIDADE_COM_MICROFONE_BLOQUEADO.replace(
+    "toggle_type=1\n          state_type=1",
+    "toggle_type=1\n          state_type=2",
+)
+
+
+def _rodar_por_comando(audio: str, privacidade: str = "", codigo: int = 0):
+    """Um `adb` de mentira: `dumpsys audio` e `dumpsys sensor_privacy`."""
+    def rodar(argumentos: list[str]) -> tuple[int, str, str]:
+        if argumentos[-1] == "audio":
+            return (0, audio, "")
+        if argumentos[-1] == "sensor_privacy":
+            return (codigo, privacidade, "")
+        return (0, "", "")
+
+    return rodar
+
+
+def test_volume_da_midia_usa_o_aparelho_do_fluxo():
+    """`Current:` traz todos os aparelhos; o que vale é o do `Devices:`."""
+    midia = celular._volume_da_midia(DUMPSYS_COM_VOLUME)
+
+    assert midia["muda"] is False
+    assert midia["volume"] == 7
+    assert midia["max"] == 15
+
+
+def test_volume_zero_de_um_fone_que_nao_esta_ligado_nao_e_o_volume_atual():
+    """O `0` do `bt_a2dp` na tabela não pode virar "mídia em zero"."""
+    texto = DUMPSYS_COM_VOLUME.replace("80 (bt_a2dp): 7", "80 (bt_a2dp): 0")
+
+    assert celular._volume_da_midia(texto)["volume"] == 7
+
+
+def test_midia_muda_ou_em_zero_e_acusada():
+    """A voz do JARVIS sai pelo volume de mídia: mudo ou zero é o motivo."""
+    leitura = celular.diagnostico_de_audio_do_celular(
+        "SERIAL", rodar=_rodar_por_comando(DUMPSYS_COM_VOLUME.replace("   Muted: false\n   Min: 0\n   Max: 15", "   Muted: true\n   Min: 0\n   Max: 15"))
+    )
+
+    assert leitura["ok"] is True
+    assert leitura["midia_muda"] is True
+    assert "volume de mídia" in leitura["resumo"].lower()
+    assert any("Multimídia" in passo for passo in leitura["passos"])
+
+    em_zero = celular.diagnostico_de_audio_do_celular(
+        "SERIAL", rodar=_rodar_por_comando(DUMPSYS_COM_VOLUME.replace("2 (speaker): 7", "2 (speaker): 0"))
+    )
+    assert em_zero["midia_volume"] == 0
+    assert "volume de mídia" in em_zero["resumo"].lower()
+
+
+def test_midia_em_volume_normal_nao_e_acusada():
+    leitura = celular.diagnostico_de_audio_do_celular(
+        "SERIAL", rodar=_rodar_por_comando(DUMPSYS_COM_VOLUME)
+    )
+
+    assert leitura["midia_volume"] == 7
+    assert "volume de mídia" not in leitura["resumo"].lower()
+
+
+def test_sem_bloco_de_midia_a_leitura_nao_diz_que_esta_mudo():
+    assert celular._volume_da_midia("Audio Manager State:\n  mUseFixedVolume=false\n") == {
+        "muda": None,
+        "volume": None,
+        "max": None,
+    }
+
+
+def test_modo_silencioso_entra_nos_passos():
+    leitura = celular.diagnostico_de_audio_do_celular(
+        "SERIAL", rodar=_rodar_por_comando(DUMPSYS_COM_VOLUME.replace("= NORMAL", "= SILENT"))
+    )
+
+    assert leitura["ok"] is True
+    assert any("silencioso" in passo.lower() for passo in leitura["passos"])
+
+
+def test_microfone_mudo_no_sistema_e_acusado():
+    leitura = celular.diagnostico_de_audio_do_celular(
+        "SERIAL", rodar=_rodar_por_comando(DUMPSYS_COM_VOLUME.replace("from system=false", "from system=true"))
+    )
+
+    assert leitura["microfone_mudo"] is True
+    assert "mudo no sistema" in leitura["resumo"].lower()
+
+
+def test_acesso_ao_microfone_desligado_e_acusado():
+    """O botão do painel rápido: todo app recebe silêncio, sem erro nenhum."""
+    leitura = celular.diagnostico_de_audio_do_celular(
+        "SERIAL",
+        rodar=_rodar_por_comando(DUMPSYS_COM_VOLUME, PRIVACIDADE_COM_MICROFONE_BLOQUEADO),
+    )
+
+    assert leitura["ok"] is True
+    assert leitura["microfone_bloqueado"] is True
+    assert "acesso ao microfone está desligado" in leitura["resumo"].lower()
+    assert any("painel rápido" in passo for passo in leitura["passos"])
+    # A prova do `sensor_privacy` é o que o dono vê no relatório.
+    assert any("state_type=1" in linha for linha in leitura["linhas"])
+    assert len(leitura["linhas"]) <= 4
+
+
+def test_acesso_ao_microfone_ligado_nao_e_acusado():
+    leitura = celular.diagnostico_de_audio_do_celular(
+        "SERIAL",
+        rodar=_rodar_por_comando(DUMPSYS_COM_VOLUME, PRIVACIDADE_COM_MICROFONE_LIBERADO),
+    )
+
+    assert leitura["microfone_bloqueado"] is False
+    assert "acesso ao microfone está desligado" not in leitura["resumo"].lower()
+    assert not any("confira se" in passo and "Acesso ao microfone" in passo for passo in leitura["passos"])
+
+
+def test_a_camera_bloqueada_nao_bloqueia_o_microfone():
+    texto = PRIVACIDADE_COM_MICROFONE_LIBERADO.replace(
+        "sensor=2\n      toggles={\n        toggle_type=1\n        state_type=2",
+        "sensor=2\n      toggles={\n        toggle_type=1\n        state_type=1",
+    )
+
+    estado, linhas = celular._privacidade_do_microfone(texto)
+
+    assert estado is False
+    assert all("sensor=1" in linha for linha in linhas)
+
+
+def test_perfil_de_trabalho_bloqueado_nao_decide_o_microfone_do_dono():
+    texto = PRIVACIDADE_COM_MICROFONE_BLOQUEADO.replace("user_id=0", "user_id=10")
+
+    assert celular._privacidade_do_microfone(texto) == (None, [])
+
+
+def test_sem_sensor_privacy_a_leitura_manda_conferir_o_botao():
+    """Sem ler, o certo é pedir para o dono conferir — não dizer que está tudo bem."""
+    leitura = celular.diagnostico_de_audio_do_celular(
+        "SERIAL", rodar=_rodar_por_comando(DUMPSYS_COM_VOLUME, "", codigo=1)
+    )
+
+    assert leitura["ok"] is True
+    assert leitura["microfone_bloqueado"] is None
+    assert "acesso ao microfone está desligado" not in leitura["resumo"].lower()
+    assert any("Acesso ao microfone" in passo and "confira" in passo for passo in leitura["passos"])
+
+
+def test_o_diagnostico_do_dono_troca_o_gravador_pelo_whatsapp():
+    """O dono não tem o Gravador de Voz da Samsung; o WhatsApp ele tem."""
+    leitura = celular.diagnostico_de_audio_do_celular(
+        "SERIAL", rodar=_rodar_por_comando(DUMPSYS_COM_VOLUME)
+    )
+
+    assert any("WhatsApp" in passo for passo in leitura["passos"])
+    assert not any("Gravador de Voz" in passo for passo in leitura["passos"])
+
+
+def test_o_relatorio_da_fala_fala_do_volume_de_midia():
+    """A voz que não sai não pode receber a conclusão do microfone."""
+    leitura = celular.diagnostico_de_audio_do_celular(
+        "SERIAL", rodar=_rodar_por_comando(DUMPSYS_COM_VOLUME), foco="voz"
+    )
+
+    assert leitura["ok"] is True
+    assert "volume de mídia" in leitura["resumo"].lower()
+    assert "não está mudo" in leitura["resumo"]
+    assert "microfone de gravação" not in leitura["resumo"].lower()
+    assert all(linha.startswith("STREAM_MUSIC") for linha in leitura["linhas"])
+    assert any("Current:" in linha for linha in leitura["linhas"])
+
+
+def test_o_relatorio_da_fala_acusa_a_midia_muda():
+    leitura = celular.diagnostico_de_audio_do_celular(
+        "SERIAL",
+        rodar=_rodar_por_comando(DUMPSYS_COM_VOLUME.replace("2 (speaker): 7", "2 (speaker): 0")),
+        foco="voz",
+    )
+
+    assert "mudo ou em zero" in leitura["resumo"]
+    assert any("Multimídia" in passo for passo in leitura["passos"])
+
+
+def test_o_relatorio_da_fala_diz_quando_nao_leu_o_volume():
+    leitura = celular.diagnostico_de_audio_do_celular(
+        "SERIAL", rodar=_rodar_por_comando("Audio Manager State:\n  mUseFixedVolume=false\n"), foco="voz"
+    )
+
+    assert leitura["ok"] is True
+    assert "não consegui ler o volume" in leitura["resumo"].lower()
+
+
+def test_o_relatorio_do_microfone_nao_fala_do_volume_de_midia():
+    """No relatório do microfone, o volume de mídia é ruído."""
+    leitura = celular.diagnostico_de_audio_do_celular(
+        "SERIAL",
+        rodar=_rodar_por_comando(DUMPSYS_COM_VOLUME.replace("2 (speaker): 7", "2 (speaker): 0")),
+        foco="microfone",
+    )
+
+    assert leitura["ok"] is True
+    assert "volume de mídia" not in leitura["resumo"].lower()
+    assert not any("Multimídia" in passo for passo in leitura["passos"])
+
+
+def test_a_voz_muda_chama_a_leitura_do_aparelho(cliente: TestClient, monkeypatch):
+    """A fala que não sai também quer saber do volume de mídia do aparelho."""
+    focos: list[str] = []
+
+    def diagnostico(*_args: Any, **kwargs: Any) -> dict[str, Any]:
+        focos.append(str(kwargs.get("foco")))
+        return {"ok": True, "resumo": "O volume de mídia está mudo.", "passos": []}
+
+    monkeypatch.setattr(celular, "diagnostico_de_audio_do_celular", diagnostico)
+
+    corpo = cliente.post("/api/voz/falha", json={"codigo": "nao-iniciou", "causa": "voz-muda"}).json()
+
+    assert corpo["lido"] is True
+    assert focos == ["voz"]
+
+
+def test_o_cache_nao_mistura_a_fala_com_o_microfone(cliente: TestClient, monkeypatch):
+    """Duas falhas em 15 s, uma de cada tipo, são duas leituras."""
+    focos: list[str] = []
+
+    def diagnostico(*_args: Any, **kwargs: Any) -> dict[str, Any]:
+        foco = str(kwargs.get("foco"))
+        focos.append(foco)
+        return {"ok": True, "resumo": f"resumo de {foco}", "passos": []}
+
+    monkeypatch.setattr(celular, "diagnostico_de_audio_do_celular", diagnostico)
+
+    microfone = cliente.post("/api/voz/falha", json={"causa": "mudo"}).json()
+    fala = cliente.post("/api/voz/falha", json={"causa": "voz-muda"}).json()
+
+    assert focos == ["microfone", "voz"]
+    assert microfone["resumo"] == "resumo de microfone"
+    assert fala["resumo"] == "resumo de voz"
+
+
+def test_navegador_sem_voz_nao_chama_o_adb(cliente: TestClient, monkeypatch):
+    chamadas: list[str] = []
+    monkeypatch.setattr(
+        celular,
+        "diagnostico_de_audio_do_celular",
+        _duble({"ok": True, "resumo": "x"}, chamadas),
+    )
+
+    corpo = cliente.post("/api/voz/falha", json={"codigo": "sem-suporte", "causa": "voz-sem-suporte"}).json()
+
+    assert corpo["lido"] is False
+    assert chamadas == []

@@ -132,8 +132,14 @@ def test_o_ditado_e_a_fala_continuam_no_navegador():
     """O documento diz que voz é do navegador — não de um modelo de áudio."""
     hook = (RAIZ / "src" / "hooks" / "useSpeechInput.ts").read_text(encoding="utf-8")
     assert "webkitSpeechRecognition" in hook or "SpeechRecognition" in hook
+    # 0.105.0 — a fala saiu do `testVoice` de SettingsPage (um `speak()` sem
+    # retorno) para `falarCom`, no contexto: o JARVIS agora sabe quando a voz
+    # não sai. Continua no navegador — `speechSynthesis`, não um modelo de
+    # áudio no servidor — e o botão de testar continua na tela.
+    contexto = (RAIZ / "src" / "context" / "AppContext.tsx").read_text(encoding="utf-8")
+    assert "speechSynthesis" in contexto
     ajustes = (RAIZ / "src" / "pages" / "SettingsPage.tsx").read_text(encoding="utf-8")
-    assert "speechSynthesis" in ajustes
+    assert "testarVoz" in ajustes
 
 
 def test_o_obb_e_a_analise_de_apk_continuam_entrando():

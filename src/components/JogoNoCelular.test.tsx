@@ -14,6 +14,7 @@ describe('JogoNoCelular', () => {
   it('aparece com o que o dono precisa ver antes de o celular responder', () => {
     const html = renderToString(<JogoNoCelular />);
     expect(html).toContain('Jogo no celular');
+    expect(html).toContain('Montar sozinho');
     expect(html).toContain('Aprender do meu toque');
     expect(html).toContain('Ver a tela do celular');
     expect(html).toContain('Ligar controles');

@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { useEscutaContinua } from '../hooks/useEscutaContinua';
 import { useSpeechInput } from '../hooks/useSpeechInput';
+import { RelatorioDeVoz } from './RelatorioDeVoz';
 import { motivoDoNavegador } from '../lib/vozDiagnostico';
 import { useNow } from '../hooks/useNow';
 import { avisoDaSituacao, formatarDecorrido, situacao } from '../lib/progresso';
@@ -183,6 +184,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
             </div>
           </div>
         )}
+        <RelatorioDeVoz classe="chat-voice-report" />
         <div className={classNames('chat-composer', (voice.listening || escuta.estado === 'ouvindo') && 'is-listening')}>
           <textarea
             value={input}

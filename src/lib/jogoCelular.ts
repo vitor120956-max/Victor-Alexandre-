@@ -16,13 +16,60 @@
  */
 import { ApiError } from './api';
 
+/**
+ * 0.105.0 — os dois tipos de tecla.
+ *
+ * - `botao`: o dedo desce no ponto e solta.
+ * - `analogico`: o dedo desce no centro (`fx`, `fy`), desliza até a direção
+ *   (`destino`) e fica lá enquanto a tecla estiver apertada.
+ */
+export type TipoDeTecla = 'botao' | 'analogico';
+
+export interface PontoNaTela {
+  fx: number;
+  fy: number;
+}
+
 export interface TeclaAprendida {
   tecla: string;
   rotulo: string;
   /** Os `KeyboardEvent.code` que o navegador manda para esta tecla. */
   codigos: string[];
+  tipo: TipoDeTecla;
   fx: number;
   fy: number;
+  /** Só no analógico: até onde o dedo desliza. */
+  destino?: PontoNaTela;
+}
+
+/** Uma tecla do layout que o JARVIS montou — o que a tela revisa antes de aplicar. */
+export interface TeclaProposta extends PontoNaTela {
+  tecla: string;
+  tipo: TipoDeTecla;
+  destino?: PontoNaTela;
+  /** `mantida`: a tecla já era desse controle; `sugerida`: o JARVIS escolheu. */
+  origem: string;
+  /** A tecla que sai quando o dono troca o nome desta. */
+  substitui?: string;
+}
+
+export interface ControleLido extends PontoNaTela {
+  /** O raio do anel, em fração da largura e da altura da tela. */
+  raio: number;
+  raioFy: number;
+  /** `true` quando o anel é grande demais para botão (um segundo analógico). */
+  grande: boolean;
+}
+
+export interface PropostaDeLayout {
+  ok: boolean;
+  pacote: string;
+  nome: string;
+  tela: { largura: number; altura: number } | null;
+  analogico: ControleLido | null;
+  botoes: ControleLido[];
+  teclas: TeclaProposta[];
+  resposta: string;
 }
 
 export interface JogoSalvo {
@@ -66,13 +113,17 @@ export interface RelatorioDoJogo {
   sessao: EstadoDaSessao;
 }
 
-export interface PontoAprendido {
+export interface PontoAprendido extends PontoNaTela {
   pacote: string;
   x: number;
   y: number;
-  fx: number;
-  fy: number;
   tela: TelaDoCelular | null;
+  /** Onde o dedo encostou (o centro, no analógico). */
+  inicio: PontoNaTela;
+  /** O caminho do dedo até o ponto. */
+  arrasto: { dx: number; dy: number; distancia: number };
+  /** O que o JARVIS acha que é: um arrasto longo é o analógico. */
+  sugestao: TipoDeTecla;
 }
 
 export interface Retangulo {
@@ -112,17 +163,34 @@ function lerTela(valor: unknown): TelaDoCelular | null {
   return { largura, altura, giro: numero(bruto.giro), fonte: texto(bruto.fonte) };
 }
 
+function lerPonto(valor: unknown): PontoNaTela | undefined {
+  const bruto = objeto(valor);
+  if (typeof bruto.fx !== 'number' || typeof bruto.fy !== 'number') return undefined;
+  return { fx: fracao(bruto.fx), fy: fracao(bruto.fy) };
+}
+
+function lerTipo(valor: unknown): TipoDeTecla {
+  return valor === 'analogico' ? 'analogico' : 'botao';
+}
+
 function lerTeclas(valor: unknown): TeclaAprendida[] {
   return lista(valor)
     .map((item) => objeto(item))
     .filter((item) => texto(item.tecla).length > 0)
-    .map((item) => ({
-      tecla: texto(item.tecla),
-      rotulo: texto(item.rotulo) || texto(item.tecla),
-      codigos: lista(item.codigos).filter((codigo): codigo is string => typeof codigo === 'string' && codigo.length > 0),
-      fx: fracao(item.fx),
-      fy: fracao(item.fy),
-    }));
+    .map((item) => {
+      const destino = lerPonto(item.destino);
+      const base = {
+        tecla: texto(item.tecla),
+        rotulo: texto(item.rotulo) || texto(item.tecla),
+        codigos: lista(item.codigos).filter((codigo): codigo is string => typeof codigo === 'string' && codigo.length > 0),
+        fx: fracao(item.fx),
+        fy: fracao(item.fy),
+      };
+      // Um analógico sem direção não sabe para onde ir: vira botão.
+      return lerTipo(item.tipo) === 'analogico' && destino
+        ? { ...base, tipo: 'analogico' as const, destino }
+        : { ...base, tipo: 'botao' as const };
+    });
 }
 
 function lerJogos(valor: unknown): JogoSalvo[] {
@@ -205,6 +273,70 @@ export interface EventoDeTecla {
 export function deveInterceptar(evento: EventoDeTecla, teclas: TeclaAprendida[]): boolean {
   if (evento.repeat || evento.ctrlKey || evento.altKey || evento.metaKey) return false;
   return teclas.some((tecla) => tecla.codigos.includes(evento.code));
+}
+
+/**
+ * Para onde uma tecla empurra o analógico, por nome — o padrão quando o dono
+ * transforma um botão em analógico. `W` e `UP` vão para cima; o resto sobe.
+ */
+export function direcaoDaTecla(tecla: string): { dx: number; dy: number } {
+  const nome = (tecla || '').trim().toUpperCase();
+  if (nome === 'W' || nome === 'UP' || nome === 'ARROWUP') return { dx: 0, dy: -1 };
+  if (nome === 'S' || nome === 'DOWN' || nome === 'ARROWDOWN') return { dx: 0, dy: 1 };
+  if (nome === 'A' || nome === 'LEFT' || nome === 'ARROWLEFT') return { dx: -1, dy: 0 };
+  if (nome === 'D' || nome === 'RIGHT' || nome === 'ARROWRIGHT') return { dx: 1, dy: 0 };
+  return { dx: 0, dy: -1 };
+}
+
+/** O ponto de destino de um analógico a partir do centro e da tecla. */
+export function destinoPadrao(tecla: string, fx: number, fy: number, alcance = 0.08): PontoNaTela {
+  const { dx, dy } = direcaoDaTecla(tecla);
+  const limitar = (valor: number) => Math.round(Math.min(1, Math.max(0, valor)) * 10000) / 10000;
+  return { fx: limitar(fx + dx * alcance), fy: limitar(fy + dy * alcance) };
+}
+
+/**
+ * O nome canônico de uma tecla, para a tela saber que `KeyJ` e `J` (ou
+ * `Numpad1` e `NUMPAD_1`) são a mesma tecla. Quem manda no nome é o servidor;
+ * isto é só para o recado ficar certo.
+ */
+export function nomeDaTecla(texto: string): string {
+  const limpo = (texto || '').trim().toUpperCase();
+  const letra = /^KEY([A-Z])$/.exec(limpo);
+  if (letra) return letra[1];
+  const digito = /^DIGIT(\d)$/.exec(limpo);
+  if (digito) return digito[1];
+  const numerico = /^NUMPAD_?(\d)$/.exec(limpo);
+  if (numerico) return `NUMPAD_${numerico[1]}`;
+  const seta = /^ARROW(LEFT|RIGHT|UP|DOWN)$/.exec(limpo);
+  if (seta) return seta[1];
+  return limpo;
+}
+
+/**
+ * O que falta para o rascunho poder ser gravado — `''` quando está tudo certo.
+ *
+ * É a mesma conta que o servidor faz; aqui é só para o dono ver o motivo na
+ * hora, sem um pedido que volta com erro.
+ */
+export function validarRascunho(itens: TeclaProposta[]): string {
+  if (itens.length === 0) return 'Não há nenhuma tecla para salvar.';
+  if (itens.length > 40) return 'São teclas demais para um jogo (o teto é 40).';
+  const vistas = new Set<string>();
+  for (const item of itens) {
+    const tecla = nomeDaTecla(item.tecla);
+    if (!tecla) return 'Falta escolher a tecla de um dos controles.';
+    if (vistas.has(tecla)) return `A tecla ${tecla} está em dois controles.`;
+    vistas.add(tecla);
+    if (item.tipo === 'analogico') {
+      const longe = item.destino
+        && Math.hypot(item.destino.fx - item.fx, item.destino.fy - item.fy) >= 0.01;
+      if (!longe) {
+        return `O analógico ${tecla} precisa de uma direção: marque “direção” e clique na imagem.`;
+      }
+    }
+  }
+  return '';
 }
 
 /** A tecla aprendida que este `code` aciona — ou `null`. */
@@ -378,13 +510,15 @@ export async function lerJogo(): Promise<RelatorioDoJogo> {
   return lerRelatorio(await pedir<unknown>('/api/celular/jogo'));
 }
 
-/** Espera o dono tocar (e segurar) num botão do jogo. */
+/** Espera o dono tocar (e segurar) num botão do jogo — ou arrastar o analógico. */
 export async function aprenderToque(espera = 25): Promise<PontoAprendido> {
   const bruto = objeto(await pedir<unknown>('/api/celular/jogo/aprender', {
     method: 'POST',
     body: JSON.stringify({ espera }),
   }));
   const ponto = objeto(bruto.ponto);
+  const arrasto = objeto(ponto.arrasto);
+  const inicio = lerPonto(ponto.inicio) ?? { fx: fracao(ponto.fx), fy: fracao(ponto.fy) };
   return {
     pacote: texto(bruto.pacote),
     x: numero(ponto.x),
@@ -392,6 +526,9 @@ export async function aprenderToque(espera = 25): Promise<PontoAprendido> {
     fx: fracao(ponto.fx),
     fy: fracao(ponto.fy),
     tela: lerTela(ponto.tela),
+    inicio,
+    arrasto: { dx: numero(arrasto.dx), dy: numero(arrasto.dy), distancia: numero(arrasto.distancia) },
+    sugestao: lerTipo(bruto.sugestao),
   };
 }
 
@@ -401,12 +538,88 @@ export async function salvarTecla(entrada: {
   fx: number;
   fy: number;
   nome?: string;
+  tipo?: TipoDeTecla;
+  destino?: PontoNaTela;
 }): Promise<{ pacote: string; nome: string; tecla: string }> {
   const bruto = objeto(await pedir<unknown>('/api/celular/jogo/salvar', {
     method: 'POST',
     body: JSON.stringify(entrada),
   }));
   return { pacote: texto(bruto.pacote), nome: texto(bruto.nome), tecla: texto(bruto.tecla) };
+}
+
+function lerProposta(valor: unknown): PropostaDeLayout {
+  const bruto = objeto(valor);
+  const tela = objeto(bruto.tela);
+  const analogico = objeto(bruto.analogico);
+  const temAnalogico = typeof analogico.fx === 'number' && typeof analogico.fy === 'number';
+  const lerControle = (item: unknown) => {
+    const controle = objeto(item);
+    return {
+      fx: fracao(controle.fx),
+      fy: fracao(controle.fy),
+      raio: numero(controle.raio),
+      raioFy: numero(controle.raio_fy),
+      grande: controle.grande === true,
+    };
+  };
+  const teclas = lista(bruto.teclas)
+    .map((item) => objeto(item))
+    .filter((item) => texto(item.tecla).length > 0)
+    .map((item) => {
+      const destino = lerPonto(item.destino);
+      const base = {
+        tecla: texto(item.tecla),
+        fx: fracao(item.fx),
+        fy: fracao(item.fy),
+        origem: texto(item.origem) || 'sugerida',
+      };
+      // Sem destino, o analógico não sabe para onde ir: vira botão.
+      return lerTipo(item.tipo) === 'analogico' && destino
+        ? { ...base, tipo: 'analogico' as const, destino }
+        : { ...base, tipo: 'botao' as const };
+    });
+  return {
+    ok: bruto.ok === true,
+    pacote: texto(bruto.pacote),
+    nome: texto(bruto.nome),
+    tela: numero(tela.largura) > 0 && numero(tela.altura) > 0
+      ? { largura: numero(tela.largura), altura: numero(tela.altura) }
+      : null,
+    analogico: temAnalogico ? lerControle(bruto.analogico) : null,
+    botoes: lista(bruto.botoes).map(lerControle),
+    teclas,
+    resposta: texto(bruto.resposta),
+  };
+}
+
+/**
+ * Tira uma foto da tela do jogo, vê onde estão o analógico e os botões e
+ * devolve as teclas que o JARVIS montaria. **Não grava nada.**
+ */
+export async function verLayout(): Promise<PropostaDeLayout> {
+  return lerProposta(await pedir<unknown>('/api/celular/jogo/layout', { method: 'POST' }));
+}
+
+/**
+ * Grava as teclas do layout (o que o dono revisou). As teclas que não estão na
+ * lista continuam como estão.
+ */
+export async function montarLayout(
+  pacote: string,
+  teclas: Omit<TeclaProposta, 'origem'>[],
+  nome?: string,
+): Promise<{ pacote: string; nome: string; salvas: number; teclas: TeclaAprendida[] }> {
+  const bruto = objeto(await pedir<unknown>('/api/celular/jogo/montar', {
+    method: 'POST',
+    body: JSON.stringify({ pacote, teclas, ...(nome ? { nome } : {}) }),
+  }));
+  return {
+    pacote: texto(bruto.pacote),
+    nome: texto(bruto.nome),
+    salvas: numero(bruto.salvas),
+    teclas: lerTeclas(bruto.teclas),
+  };
 }
 
 /** Sem `tecla`, apaga o jogo inteiro. */

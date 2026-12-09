@@ -181,9 +181,32 @@ def vk_de(nome: str) -> int | None:
     return _NOME_PARA_VK.get((nome or "").strip().upper())
 
 
-def nome_de(vk: int) -> str:
-    """O nome canônico de um código virtual — `""` se o JARVIS não mapeia."""
-    return _VK_PARA_NOME.get(int(vk), "")
+# O teclado numérico com o **NumLock desligado**: o Windows entrega o código
+# virtual da tecla de navegação (Insert, End, seta para baixo, Page Down…), mas
+# o código de varredura continua sendo o do numérico — e a tecla não vem marcada
+# como estendida, ao contrário das setas de verdade. É por aí que o JARVIS sabe
+# que `NUMPAD_2` é `NUMPAD_2` com o NumLock ligado ou desligado (0.105.0: o dono
+# gravou as teclas do numérico e elas "não funcionaram").
+_SCAN_DO_NUMERICO = {
+    0x52: "NUMPAD_0", 0x4F: "NUMPAD_1", 0x50: "NUMPAD_2", 0x51: "NUMPAD_3",
+    0x4B: "NUMPAD_4", 0x4C: "NUMPAD_5", 0x4D: "NUMPAD_6",
+    0x47: "NUMPAD_7", 0x48: "NUMPAD_8", 0x49: "NUMPAD_9",
+}
+_LLKHF_EXTENDED = 0x01
+
+
+def nome_de(vk: int, *, scan: int = 0, estendida: bool = False) -> str:
+    """O nome canônico de um código virtual — `""` se o JARVIS não mapeia.
+
+    `scan` (o código de varredura do Windows) e `estendida` (a flag de tecla
+    estendida) só mudam a resposta do teclado numérico: com o NumLock desligado
+    o código virtual muda, o de varredura não. Sem `scan` (zero), vale o código
+    virtual, como antes.
+    """
+    vk = int(vk)
+    if not estendida and int(scan) in _SCAN_DO_NUMERICO:
+        return _SCAN_DO_NUMERICO[int(scan)]
+    return _VK_PARA_NOME.get(vk, "")
 
 
 def rotulo(nome: str) -> str:
@@ -282,8 +305,9 @@ class OuvinteDeTeclas:
     """O gancho de teclado, vivo enquanto o dono estiver com os controles ligados.
 
     `fila` é a fila de comandos da sessão de jogo: cada tecla engolida vira um
-    item `("tecla", vk, abaixada)`. Quem lê a fila e aperta o toque é a thread
-    da sessão — nunca a thread do gancho.
+    item `("tecla", nome, abaixada)`, com o **nome** canônico da tecla (é ele
+    que a sessão sabe apertar). Quem lê a fila e aperta o toque é a thread da
+    sessão — nunca a thread do gancho.
     """
 
     def __init__(
@@ -299,7 +323,7 @@ class OuvinteDeTeclas:
         self._win32 = win32
         self._api: Any = win32
         self._relogio = relogio
-        self._vk_ativos: frozenset[int] = frozenset()
+        self._nomes_ativos: frozenset[str] = frozenset()
         self._ultima: dict[str, Any] | None = None
         self._id = 0
         self._tid = 0
@@ -350,7 +374,7 @@ class OuvinteDeTeclas:
             thread.join(2.0)
         self._id = 0
         self._thread = None
-        self._vk_ativos = frozenset()
+        self._nomes_ativos = frozenset()
 
     def _laco(self) -> None:
         try:
@@ -397,13 +421,16 @@ class OuvinteDeTeclas:
     def definir_teclas(self, nomes: Any) -> None:
         """Quais teclas o gancho engole. `None` ou vazio = nenhuma."""
         if not nomes:
-            self._vk_ativos = frozenset()
+            self._nomes_ativos = frozenset()
             return
-        codigos = {vk_de(str(nome)) for nome in nomes}
-        self._vk_ativos = frozenset(vk for vk in codigos if vk is not None)
+        self._nomes_ativos = frozenset(
+            canonica
+            for canonica in (canonicalizar(str(nome)) for nome in nomes)
+            if canonica
+        )
 
     def teclas_ativas(self) -> list[str]:
-        return sorted(nome_de(vk) for vk in self._vk_ativos)
+        return sorted(self._nomes_ativos)
 
     def _modificador_preso(self) -> bool:
         """`Ctrl` ou `Alt` estão apertados agora? Atalho do sistema não se engole."""
@@ -418,20 +445,21 @@ class OuvinteDeTeclas:
             return False
         return False
 
-    def _decidir(self, vk: int, abaixada: bool) -> bool:
+    def _decidir(self, vk: int, abaixada: bool, scan: int = 0, estendida: bool = False) -> bool:
         """`True` = engolir a tecla. Só olhar o conjunto e pôr na fila."""
+        nome = nome_de(vk, scan=scan, estendida=estendida)
         self._ultima = {
             "vk": int(vk),
-            "tecla": nome_de(vk),
+            "tecla": nome,
             "abaixada": bool(abaixada),
             "quando": self._relogio(),
         }
-        if int(vk) not in self._vk_ativos:
+        if nome not in self._nomes_ativos:
             return False
         if self._modificador_preso():
             return False
         try:
-            self._fila.put_nowait(("tecla", int(vk), bool(abaixada)))
+            self._fila.put_nowait(("tecla", nome, bool(abaixada)))
         except Exception:  # noqa: BLE001 - fila cheia: a tecla passa
             return False
         return True
@@ -444,7 +472,12 @@ class OuvinteDeTeclas:
                     ctypes.c_void_p(int(lparam)), ctypes.POINTER(_EventoDeTecla)
                 ).contents
                 abaixada = int(wparam) in (WM_KEYDOWN, WM_SYSKEYDOWN)
-                if self._decidir(int(evento.vkCode), abaixada):
+                if self._decidir(
+                    int(evento.vkCode),
+                    abaixada,
+                    int(evento.scanCode),
+                    bool(int(evento.flags) & _LLKHF_EXTENDED),
+                ):
                     return 1
         except Exception:  # noqa: BLE001 - o gancho nunca derruba o teclado
             pass

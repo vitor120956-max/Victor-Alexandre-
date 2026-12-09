@@ -30,7 +30,9 @@ from server import celular
 from server import jogo_no_celular as jogo
 from server import mapeamento
 from server.skill_registry import build_registry
+from server.tests.test_layout_do_jogo import tela_de_mentira
 from server.tests.test_jogo_no_celular import (
+    DEITADA,
     EM_PE,
     FOCO_JOGO,
     PACOTE,
@@ -84,7 +86,7 @@ def test_a_pagina_le_o_app_da_tela_e_os_controles(cliente: TestClient, sem_apare
     assert corpo["reconhecido"] is True
     assert corpo["nome"] == "Luta 3D"
     assert corpo["teclas"] == [
-        {"tecla": "J", "rotulo": "J", "codigos": ["KeyJ"], "fx": 0.9, "fy": 0.5}
+        {"tecla": "J", "rotulo": "J", "codigos": ["KeyJ"], "tipo": "botao", "fx": 0.9, "fy": 0.5}
     ]
     assert [j["pacote"] for j in corpo["jogos"]] == [PACOTE]
     assert corpo["sessao"]["ligado"] is False
@@ -206,8 +208,46 @@ def test_salvar_grava_a_tecla_no_ponto(cliente: TestClient, monkeypatch, tmp_pat
         "/api/celular/jogo/salvar",
         json={"pacote": PACOTE, "tecla": "KeyJ", "fx": 0.9, "fy": 0.5, "nome": "Luta 3D"},
     ).json()
-    assert corpo["teclas"] == [{"tecla": "J", "rotulo": "J", "codigos": ["KeyJ"], "fx": 0.9, "fy": 0.5}]
+    assert corpo["teclas"] == [
+        {"tecla": "J", "rotulo": "J", "codigos": ["KeyJ"], "tipo": "botao", "fx": 0.9, "fy": 0.5}
+    ]
     assert jogo.listar(tmp_path)[0]["nome"] == "Luta 3D"
+
+
+def test_salvar_analogico_pede_a_direcao(cliente: TestClient, monkeypatch, tmp_path):
+    """0.105.0 — o analógico: centro e direção. Sem direção, a rota diz o que
+    falta (400) e não grava."""
+    monkeypatch.setattr(jogo.dados, "raiz", lambda: tmp_path)
+    sem = cliente.post(
+        "/api/celular/jogo/salvar",
+        json={"pacote": PACOTE, "tecla": "W", "fx": 0.2, "fy": 0.7, "tipo": "analogico"},
+    )
+    assert sem.status_code == 400
+    assert "precisa da direção" in sem.json()["detail"]
+
+    corpo = cliente.post(
+        "/api/celular/jogo/salvar",
+        json={
+            "pacote": PACOTE, "tecla": "W", "fx": 0.2, "fy": 0.7, "tipo": "analogico",
+            "destino": {"fx": 0.2, "fy": 0.55},
+        },
+    ).json()
+    assert corpo["tipo"] == "analogico"
+    assert corpo["destino"] == {"fx": 0.2, "fy": 0.55}
+    assert jogo.listar(tmp_path)[0]["teclas"][0]["destino"] == {"fx": 0.2, "fy": 0.55}
+
+    # Campo a mais (ou tipo inventado) é recusado antes de chegar ao servidor.
+    assert cliente.post(
+        "/api/celular/jogo/salvar",
+        json={"pacote": PACOTE, "tecla": "W", "fx": 0.2, "fy": 0.7, "tipo": "manivela"},
+    ).status_code == 422
+    assert cliente.post(
+        "/api/celular/jogo/salvar",
+        json={
+            "pacote": PACOTE, "tecla": "W", "fx": 0.2, "fy": 0.7, "tipo": "analogico",
+            "destino": {"fx": 0.2, "fy": 0.55, "extra": 1},
+        },
+    ).status_code == 422
 
 
 def test_salvar_com_um_lado_so_e_recusado(cliente: TestClient):
@@ -450,3 +490,68 @@ def test_pagina_de_fora_nao_dispara_o_fluxo(cliente: TestClient):
     )
     assert resposta.status_code == 403
     assert resposta.json()["error"]["code"] == "ORIGEM_RECUSADA"
+
+
+# ── o layout que o JARVIS monta (0.105.0) ────────────────────────────────────
+def test_layout_devolve_a_proposta_sem_gravar(cliente: TestClient, sem_aparelho, monkeypatch, tmp_path):
+    monkeypatch.setattr(jogo.dados, "raiz", lambda: tmp_path)
+    monkeypatch.setattr(celular, "_rodar", _AdbFalso(janelas=[FOCO_JOGO + DEITADA]))
+    monkeypatch.setattr(
+        jogo, "capturar_tela",
+        lambda **k: (tela_de_mentira(largura=2340, altura=1080), {"largura": 2340, "altura": 1080}),
+    )
+    corpo = cliente.post("/api/celular/jogo/layout").json()
+    assert corpo["ok"] is True
+    assert corpo["pacote"] == PACOTE
+    assert corpo["analogico"]["fx"] == pytest.approx(0.2, abs=0.01)
+    assert [item["tecla"] for item in corpo["teclas"] if item["tipo"] == "analogico"] == [
+        "W", "A", "S", "D",
+    ]
+    assert jogo.listar(tmp_path) == [], "ver o layout não grava nada"
+
+
+def test_layout_sem_jogo_na_tela_responde_409(cliente: TestClient, sem_aparelho, monkeypatch):
+    monkeypatch.setattr(celular, "_rodar", _AdbFalso(janelas=["  mCurrentFocus=null\n"]))
+    resposta = cliente.post("/api/celular/jogo/layout")
+    assert resposta.status_code == 409
+    assert "nenhum app aberto" in resposta.json()["detail"]
+
+
+def test_montar_grava_o_layout_revisado(cliente: TestClient, monkeypatch, tmp_path):
+    monkeypatch.setattr(jogo.dados, "raiz", lambda: tmp_path)
+    jogo.salvar_tecla(PACOTE, "J", 0.9, 0.5, raiz=tmp_path)
+    resposta = cliente.post(
+        "/api/celular/jogo/montar",
+        json={
+            "pacote": PACOTE,
+            "nome": "Luta 3D",
+            "teclas": [
+                {"tecla": "W", "tipo": "analogico", "fx": 0.2, "fy": 0.7, "destino": {"fx": 0.2, "fy": 0.55}},
+                {"tecla": "NUMPAD_1", "fx": 0.87, "fy": 0.54},
+            ],
+        },
+    )
+    assert resposta.status_code == 200, resposta.text
+    corpo = resposta.json()
+    assert corpo["ok"] is True and corpo["salvas"] == 2
+    teclas = {item["tecla"]: item for item in jogo.listar(tmp_path)[0]["teclas"]}
+    assert set(teclas) == {"J", "W", "NUMPAD_1"}, "o que não estava na lista ficou"
+    assert teclas["W"]["destino"] == {"fx": 0.2, "fy": 0.55}
+
+
+def test_montar_recusa_o_que_nao_presta(cliente: TestClient, monkeypatch, tmp_path):
+    monkeypatch.setattr(jogo.dados, "raiz", lambda: tmp_path)
+    sem_teclas = cliente.post("/api/celular/jogo/montar", json={"pacote": PACOTE, "teclas": []})
+    assert sem_teclas.status_code == 422
+    analogico_sem_direcao = cliente.post(
+        "/api/celular/jogo/montar",
+        json={"pacote": PACOTE, "teclas": [{"tecla": "W", "tipo": "analogico", "fx": 0.2, "fy": 0.7}]},
+    )
+    assert analogico_sem_direcao.status_code == 400
+    assert "precisa da direção" in analogico_sem_direcao.json()["detail"]
+    tecla_do_sistema = cliente.post(
+        "/api/celular/jogo/montar",
+        json={"pacote": PACOTE, "teclas": [{"tecla": "Escape", "fx": 0.5, "fy": 0.5}]},
+    )
+    assert tecla_do_sistema.status_code == 400
+    assert jogo.listar(tmp_path) == []

@@ -352,9 +352,18 @@ class SessaoDeToque:
     def _comando_do_servidor(self) -> str:
         # `echo $$` dá o PID do shell; o `exec` faz o app_process ocupar o mesmo
         # PID. É com ele que o JARVIS encerra o servidor se ele não sair sozinho.
+        #
+        # 0.105.0 — o `CLASSPATH=…` tem de vir **depois** do `exec`, como
+        # argumento do `env`. Em `exec CLASSPATH=… app_process …` o shell procura
+        # um comando chamado `CLASSPATH=…` e não acha: foi o que o aparelho do
+        # dono respondeu no Testar o toque da 0.104.0
+        # (`/system/bin/sh: CLASSPATH=/data/local/tmp/scrcpy-server-jarvis-mapa.jar:
+        # inaccessible or not found`) — nenhum servidor de toque, nenhuma tecla
+        # funcionando. O `env` do Android (toybox) põe a variável no ambiente e
+        # executa o `app_process` no mesmo PID.
         return (
             "echo $$; exec "
-            f"CLASSPATH={CAMINHO_NO_APARELHO} app_process / com.genymobile.scrcpy.Server "
+            f"env CLASSPATH={CAMINHO_NO_APARELHO} app_process / com.genymobile.scrcpy.Server "
             f"{self.versao} scid={self.scid:08x} log_level=info tunnel_forward=true "
             "video=false audio=false control=true send_device_meta=false "
             "send_dummy_byte=false clipboard_autosync=false cleanup=false power_on=false"
@@ -405,6 +414,31 @@ class SessaoDeToque:
                 f"O adb não devolveu a porta do túnel: {(saida or '').strip()[:200]!r}"
             ) from exc
 
+    @staticmethod
+    def _soquete_vivo(soquete: Any) -> bool:
+        """A conexão chegou ao servidor de toque do celular — ou só ao túnel do PC?
+
+        O `adb forward` aceita a conexão do PC **antes** de abrir o socket no
+        aparelho: se o servidor de toque não estiver lá, o adb fecha a conexão
+        logo em seguida. Um `recv` que volta vazio é esse "fechou"; um tempo
+        esgotado é "vivo e quieto" (o servidor não manda nada antes do primeiro
+        toque). Sem esta prova, `abrir()` voltava com a conexão morta e a tela
+        dizia "Controles ligados" sem nada funcionar — foi o que o dono viu na
+        0.104.0.
+        """
+        try:
+            soquete.settimeout(0.15)
+            return soquete.recv(1, socket.MSG_PEEK) != b""
+        except (socket.timeout, TimeoutError):
+            return True
+        except OSError:
+            return False
+        finally:
+            try:
+                soquete.settimeout(2.0)
+            except Exception:  # noqa: BLE001 - soquete de teste pode não ter
+                pass
+
     def _conectar(self) -> None:
         fim = self.relogio() + self.espera
         ultimo = ""
@@ -416,10 +450,22 @@ class SessaoDeToque:
                 )
             try:
                 self.soquete = self.conectar(("127.0.0.1", self.porta), 1.0)
-                break
             except OSError as exc:
                 ultimo = str(exc)
                 self.dormir(0.2)
+                continue
+            if self._soquete_vivo(self.soquete):
+                break
+            try:
+                self.soquete.close()
+            except Exception:  # noqa: BLE001
+                pass
+            self.soquete = None
+            ultimo = (
+                "o túnel do adb aceitou a conexão, mas o servidor de toque do "
+                "celular não atendeu"
+            )
+            self.dormir(0.2)
         else:
             raise MapeamentoError(
                 f"O servidor de toque não atendeu em {self.espera:.0f} s. "

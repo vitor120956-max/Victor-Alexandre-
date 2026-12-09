@@ -7,15 +7,18 @@ import {
   Gamepad2,
   Image as Imagem,
   Keyboard,
+  Pencil,
   Power,
   RefreshCw,
   Trash2,
+  Wand2,
   X,
 } from 'lucide-react';
 import {
   FluxoDeTeclas,
   aprenderToque,
   baixarFotoDaTela,
+  destinoPadrao,
   deveInterceptar,
   desligarControles,
   ehCampoDeTexto,
@@ -23,12 +26,17 @@ import {
   lerJogo,
   ligarControles,
   linhaDoEvento,
+  montarLayout,
   pontoDoClique,
-  salvarTecla,
   teclaDoCode,
   testarTeclado,
   tocarTecla,
+  validarRascunho,
+  verLayout,
+  type PontoNaTela,
   type RelatorioDoJogo,
+  type TeclaAprendida,
+  type TeclaProposta,
 } from '../lib/jogoCelular';
 
 /** De quanto em quanto tempo a tela relê o que está na frente do celular. */
@@ -40,6 +48,67 @@ function mensagem(falha: unknown): string {
   return falha instanceof Error ? falha.message : 'Não consegui falar com o servidor.';
 }
 
+/** Uma tecla em edição na tela: a proposta do JARVIS ou o que o dono mudou. */
+interface ItemRascunho extends TeclaProposta {
+  id: string;
+}
+
+interface Marca {
+  chave: string;
+  rotulo: string;
+  fx: number;
+  fy: number;
+  titulo: string;
+  /** `salva` (tecla já gravada), `nova` (rascunho) e `selecionada`. */
+  classe: string;
+  destino?: PontoNaTela;
+}
+
+/** O campo da tecla: apertar a tecla (o navegador dá o `code`) ou digitar o nome. */
+function CampoDeTecla({
+  valor,
+  aoMudar,
+  modo,
+  aoTrocarModo,
+}: {
+  valor: string;
+  aoMudar: (tecla: string) => void;
+  modo: 'capturar' | 'digitar';
+  aoTrocarModo: () => void;
+}) {
+  return (
+    <span className="aparelho-jogo-campo">
+      {modo === 'capturar' ? (
+        <input
+          value={valor}
+          readOnly
+          onKeyDown={(evento) => {
+            evento.preventDefault();
+            aoMudar(evento.code);
+          }}
+          placeholder="aperte a tecla (J, espaço, seta…)"
+          aria-label="Tecla do PC"
+        />
+      ) : (
+        <input
+          value={valor}
+          onChange={(evento) => aoMudar(evento.target.value)}
+          placeholder="ex.: J, espaço, seta para cima"
+          maxLength={40}
+          aria-label="Tecla do PC"
+        />
+      )}
+      <button
+        className="button"
+        onClick={aoTrocarModo}
+        title={modo === 'capturar' ? 'Prefiro digitar o nome da tecla.' : 'Prefiro apertar a tecla.'}
+      >
+        {modo === 'capturar' ? 'Digitar' : 'Apertar'}
+      </button>
+    </span>
+  );
+}
+
 /**
  * 0.104.0 — o jogo no celular: reconhecer o app da tela e adaptar os controles.
  *
@@ -47,34 +116,43 @@ function mensagem(falha: unknown): string {
  * escolheu como: a tecla do PC vira toque no botão do jogo, e as posições dos
  * botões são aprendidas do próprio toque dele no aparelho.
  *
- * Esta tela é o caminho para isso:
+ * 0.105.0 — o dono: *"foi meio ruim para configurar o analógico e os teclado
+ * nao funcionou"* e *"a ideia e o jarvis ver o layout q o jogo da e ele mesmo
+ * montar as configurações, ai se eu quiser mudar o botão ou arrumar a posição
+ * vc deixa disponível"*. Esta tela ganhou:
  *
- * 1. **Reconhecer**: mostra o app que está na frente da tela do celular e se já
- *    há controles aprendidos para ele (o servidor lê o aparelho; a tela só mostra).
- * 2. **Aprender do meu toque**: o dono toca (e segura um segundo) no botão do
- *    jogo; o servidor lê onde o dedo encostou. A mira aparece em cima da foto
- *    da tela do celular, e o dono pode clicar na imagem para ajustar.
- * 3. **Salvar**: liga aquele ponto a uma tecla do PC.
- * 4. **Ligar os controles**: abre a conexão de toque. No Windows, o JARVIS ouve
- *    o teclado do PC mesmo com a janela do espelho na frente. Com esta página em
- *    foco, é ela que cuida das teclas (por uma requisição longa, uma linha por
- *    tecla) — e o dono continua podendo digitar no chat.
+ * 1. **Montar sozinho**: o JARVIS lê a tela do jogo, vê o analógico e os
+ *    botões e propõe as teclas (W, A, S, D no analógico; o que o dono já usava
+ *    continua em cada botão). A proposta aparece em cima da foto.
+ * 2. **O editor**: cada controle pode ter a tecla trocada, o tipo trocado
+ *    (botão ↔ analógico), a posição arrastada para outro lugar com um clique
+ *    na imagem, e pode ser tirado. Só depois de **Aplicar** é que grava.
+ * 3. **O analógico**: tem centro e direção; aprende do arrasto do dedo do
+ *    dono, ou do layout lido da tela.
+ *
+ * Reconhecer, aprender do toque, salvar, ligar os controles e o fluxo de
+ * teclas continuam como antes.
  */
 export function JogoNoCelular() {
   const [relatorio, setRelatorio] = useState<RelatorioDoJogo | null>(null);
   const [erro, setErro] = useState('');
   const [ocupado, setOcupado] = useState('');
   const [aprendendo, setAprendendo] = useState(false);
-  const [ponto, setPonto] = useState<{ fx: number; fy: number } | null>(null);
-  const [pacoteDoPonto, setPacoteDoPonto] = useState('');
-  const [tecla, setTecla] = useState('');
-  const [modoDaTecla, setModoDaTecla] = useState<'capturar' | 'digitar'>('capturar');
-  const [nome, setNome] = useState('');
   const [foto, setFoto] = useState<{ url: string; vez: number } | null>(null);
   const [fotoErro, setFotoErro] = useState('');
   /** O endereço temporário da foto mostrada, para liberar quando trocar. */
   const fotoAtual = useRef<string | null>(null);
   const [recado, setRecado] = useState<{ texto: string; ok: boolean } | null>(null);
+
+  // O editor: o que está sendo montado (o layout inteiro ou uma tecla só).
+  const [rascunho, setRascunho] = useState<ItemRascunho[]>([]);
+  const [modo, setModo] = useState<'layout' | 'tecla' | null>(null);
+  const [pacoteDoRascunho, setPacoteDoRascunho] = useState('');
+  const [nome, setNome] = useState('');
+  const [selecionado, setSelecionado] = useState('');
+  const [ajuste, setAjuste] = useState<'centro' | 'destino'>('centro');
+  const [campo, setCampo] = useState<Record<string, 'capturar' | 'digitar'>>({});
+  const proximoId = useRef(0);
 
   const fluxo = useRef<FluxoDeTeclas | null>(null);
   if (fluxo.current === null) fluxo.current = new FluxoDeTeclas();
@@ -225,17 +303,168 @@ export function JogoNoCelular() {
     [],
   );
 
+  const verFoto = useCallback(async () => {
+    setFotoErro('');
+    try {
+      trocarFoto(await baixarFotoDaTela(Date.now()), Date.now());
+    } catch (falha) {
+      setFotoErro(mensagem(falha));
+    }
+  }, [trocarFoto]);
+
+  // ── o editor ──────────────────────────────────────────────────────────────
+  const abrirEditor = useCallback(
+    (itens: ItemRascunho[], novoModo: 'layout' | 'tecla', pacoteAlvo: string, nomeInicial = '') => {
+      setRascunho(itens);
+      setModo(novoModo);
+      setPacoteDoRascunho(pacoteAlvo);
+      setNome(nomeInicial);
+      setSelecionado(itens[0]?.id ?? '');
+      setAjuste('centro');
+      setCampo({});
+    },
+    [],
+  );
+
+  const fecharEditor = useCallback(() => {
+    setRascunho([]);
+    setModo(null);
+    setSelecionado('');
+    setNome('');
+  }, []);
+
+  const mudarItem = useCallback((id: string, mudanca: (item: ItemRascunho) => ItemRascunho) => {
+    setRascunho((atual) => atual.map((item) => (item.id === id ? mudanca(item) : item)));
+  }, []);
+
+  const trocarTipo = useCallback(
+    (id: string) => {
+      mudarItem(id, (item) => {
+        if (item.tipo === 'analogico') return { ...item, tipo: 'botao' as const, destino: undefined };
+        return { ...item, tipo: 'analogico' as const, destino: destinoPadrao(item.tecla, item.fx, item.fy) };
+      });
+      setAjuste('centro');
+    },
+    [mudarItem],
+  );
+
+  const tirarItem = useCallback(
+    (id: string) => {
+      const resto = rascunho.filter((item) => item.id !== id);
+      setRascunho(resto);
+      setSelecionado(resto[0]?.id ?? '');
+    },
+    [rascunho],
+  );
+
+  const acrescentar = useCallback(() => {
+    proximoId.current += 1;
+    const id = `novo-${proximoId.current}`;
+    setRascunho((atual) => [
+      ...atual,
+      { id, tecla: '', tipo: 'botao' as const, fx: 0.5, fy: 0.5, origem: 'acrescentada' },
+    ]);
+    setSelecionado(id);
+    setAjuste('centro');
+  }, []);
+
+  const clicarNaFoto = useCallback(
+    (evento: MouseEvent<HTMLImageElement>) => {
+      const retangulo = evento.currentTarget.getBoundingClientRect();
+      const ponto = pontoDoClique(evento.clientX, evento.clientY, retangulo);
+      if (rascunho.length > 0) {
+        // Com o editor aberto, o clique ajusta o controle selecionado: o
+        // centro, ou a direção do analógico.
+        mudarItem(selecionado, (item) =>
+          item.tipo === 'analogico' && ajuste === 'destino'
+            ? { ...item, destino: ponto }
+            : { ...item, fx: ponto.fx, fy: ponto.fy },
+        );
+        return;
+      }
+      if (!appNaTela) return;
+      // Sem editor, um clique na imagem começa um botão novo naquele ponto.
+      proximoId.current += 1;
+      const id = `novo-${proximoId.current}`;
+      abrirEditor(
+        [{ id, tecla: '', tipo: 'botao', fx: ponto.fx, fy: ponto.fy, origem: 'apontada' }],
+        'tecla',
+        pacote,
+      );
+    },
+    [appNaTela, abrirEditor, ajuste, mudarItem, pacote, rascunho.length, selecionado],
+  );
+
+  const aplicar = useCallback(async () => {
+    const problema = validarRascunho(rascunho);
+    if (problema) {
+      setRecado({ texto: problema, ok: false });
+      return;
+    }
+    setOcupado('montar');
+    try {
+      // A `origem` é só da tela: o servidor não a recebe.
+      const teclas = rascunho.map(({ tecla, tipo, fx, fy, destino, substitui }) => ({
+        tecla,
+        tipo,
+        fx,
+        fy,
+        ...(tipo === 'analogico' && destino ? { destino } : {}),
+        ...(substitui ? { substitui } : {}),
+      }));
+      const feito = await montarLayout(pacoteDoRascunho, teclas, nome.trim() || undefined);
+      const analogicas = feito.teclas.filter((item) => item.tipo === 'analogico').length;
+      setRecado({
+        texto:
+          modo === 'layout'
+            ? `Montei o layout de ${feito.nome}: ${feito.salvas} teclas, ${analogicas} delas no analógico. `
+              + 'As teclas que você já tinha e não entraram na lista continuam como estavam.'
+            : `Guardei: no jogo ${feito.nome}, a tecla ${feito.teclas.find((item) => item.tecla.toUpperCase() === teclas[0].tecla.trim().toUpperCase())?.rotulo ?? teclas[0].tecla} `
+              + `toca o ponto (${Math.round(teclas[0].fx * 100)}%, ${Math.round(teclas[0].fy * 100)}%) da tela.`,
+        ok: true,
+      });
+      fecharEditor();
+      await atualizar();
+    } catch (falha) {
+      setRecado({ texto: mensagem(falha), ok: false });
+    } finally {
+      setOcupado('');
+    }
+  }, [atualizar, fecharEditor, modo, nome, pacoteDoRascunho, rascunho]);
+
+  // ── o que o dono pede ─────────────────────────────────────────────────────
   const aprender = useCallback(async () => {
     setAprendendo(true);
     aprendendoRef.current = true;
     setRecado(null);
-    setPonto(null);
     setFotoErro('');
     try {
       const achado = await aprenderToque(25);
-      setPonto({ fx: achado.fx, fy: achado.fy });
-      setPacoteDoPonto(achado.pacote);
-      setRecado({ texto: 'Achei o toque. Confira a mira na imagem e escolha a tecla.', ok: true });
+      const analogico = achado.sugestao === 'analogico';
+      proximoId.current += 1;
+      abrirEditor(
+        [
+          {
+            id: `novo-${proximoId.current}`,
+            tecla: '',
+            tipo: achado.sugestao,
+            // No analógico, o centro é onde o dedo encostou e a direção é onde
+            // ele parou; num botão, é o próprio ponto.
+            fx: analogico ? achado.inicio.fx : achado.fx,
+            fy: analogico ? achado.inicio.fy : achado.fy,
+            ...(analogico ? { destino: { fx: achado.fx, fy: achado.fy } } : {}),
+            origem: 'aprendida',
+          },
+        ],
+        'tecla',
+        achado.pacote,
+      );
+      setRecado({
+        texto: analogico
+          ? 'Você arrastou: parece o analógico. O centro é onde o dedo encostou e a direção é onde ele parou. Confira na imagem e escolha a tecla.'
+          : 'Achei o toque. Confira a mira na imagem e escolha a tecla.',
+        ok: true,
+      });
       try {
         trocarFoto(await baixarFotoDaTela(Date.now()), Date.now());
       } catch (falha) {
@@ -248,52 +477,59 @@ export function JogoNoCelular() {
       setAprendendo(false);
       aprendendoRef.current = false;
     }
-  }, [trocarFoto]);
+  }, [abrirEditor, trocarFoto]);
 
-  const verFoto = useCallback(async () => {
+  const montarSozinho = useCallback(async () => {
+    setOcupado('layout');
+    setRecado(null);
     setFotoErro('');
     try {
-      trocarFoto(await baixarFotoDaTela(Date.now()), Date.now());
-    } catch (falha) {
-      setFotoErro(mensagem(falha));
-    }
-  }, [trocarFoto]);
-
-  const clicarNaFoto = useCallback(
-    (evento: MouseEvent<HTMLImageElement>) => {
-      if (!appNaTela) return;
-      const retangulo = evento.currentTarget.getBoundingClientRect();
-      setPonto(pontoDoClique(evento.clientX, evento.clientY, retangulo));
-      setPacoteDoPonto(pacote);
-    },
-    [appNaTela, pacote],
-  );
-
-  const salvar = useCallback(async () => {
-    if (!ponto || !pacoteDoPonto || !tecla.trim()) return;
-    setOcupado('salvar');
-    try {
-      const salvo = await salvarTecla({
-        pacote: pacoteDoPonto,
-        tecla: tecla.trim(),
-        fx: ponto.fx,
-        fy: ponto.fy,
-        ...(nome.trim() ? { nome: nome.trim() } : {}),
+      const proposta = await verLayout();
+      const itens: ItemRascunho[] = proposta.teclas.map((item) => {
+        proximoId.current += 1;
+        return { ...item, id: `layout-${proximoId.current}` };
       });
-      setRecado({
-        texto: `Guardei: a tecla ${salvo.tecla} toca o ponto (${Math.round(ponto.fx * 100)}%, ${Math.round(ponto.fy * 100)}%) da tela de ${salvo.nome}.`,
-        ok: true,
-      });
-      setPonto(null);
-      setTecla('');
-      setNome('');
-      await atualizar();
+      if (itens.length === 0) {
+        setRecado({ texto: proposta.resposta || 'Não achei nenhum controle na tela.', ok: false });
+        return;
+      }
+      abrirEditor(itens, 'layout', proposta.pacote, proposta.nome);
+      setRecado({ texto: proposta.resposta, ok: true });
+      try {
+        trocarFoto(await baixarFotoDaTela(Date.now()), Date.now());
+      } catch (falha) {
+        setFotoErro(mensagem(falha));
+      }
     } catch (falha) {
       setRecado({ texto: mensagem(falha), ok: false });
     } finally {
       setOcupado('');
     }
-  }, [ponto, pacoteDoPonto, tecla, nome, atualizar]);
+  }, [abrirEditor, trocarFoto]);
+
+  const editar = useCallback(
+    (item: TeclaAprendida) => {
+      proximoId.current += 1;
+      abrirEditor(
+        [
+          {
+            id: `editar-${proximoId.current}`,
+            tecla: item.tecla,
+            tipo: item.tipo,
+            fx: item.fx,
+            fy: item.fy,
+            ...(item.destino ? { destino: item.destino } : {}),
+            origem: 'salva',
+            substitui: item.tecla,
+          },
+        ],
+        'tecla',
+        pacote,
+      );
+      setRecado({ texto: `Mude o que quiser na tecla ${item.rotulo} e salve.`, ok: true });
+    },
+    [abrirEditor, pacote],
+  );
 
   const testar = useCallback(
     async (teclaAlvo: string) => {
@@ -379,17 +615,38 @@ export function JogoNoCelular() {
   }, []);
 
   const sessao = relatorio?.sessao;
-  const marcas = [
-    ...teclasDoJogo.map((item) => ({
-      chave: `tecla:${item.tecla}`,
-      rotulo: item.rotulo,
+  const itemSelecionado = rascunho.find((item) => item.id === selecionado);
+  // A tecla que o rascunho vai gravar por cima sai da lista das salvas: senão
+  // a imagem mostraria duas miras para a mesma tecla.
+  const emEdicao = new Set(
+    rascunho
+      .flatMap((item) => [item.substitui, item.tecla])
+      .filter((tecla): tecla is string => Boolean(tecla))
+      .map((tecla) => tecla.trim().toUpperCase()),
+  );
+  const marcas: Marca[] = [
+    ...teclasDoJogo
+      .filter((item) => !emEdicao.has(item.tecla.trim().toUpperCase()))
+      .map((item) => ({
+        chave: `tecla:${item.tecla}`,
+        rotulo: item.rotulo,
+        fx: item.fx,
+        fy: item.fy,
+        titulo: `Tecla ${item.rotulo}`,
+        classe: 'salva',
+        destino: item.destino,
+      })),
+    ...rascunho.map((item) => ({
+      chave: `rascunho:${item.id}`,
+      rotulo: item.tecla || '+',
       fx: item.fx,
       fy: item.fy,
-      titulo: `Tecla ${item.rotulo}`,
-      nova: false,
+      titulo: item.tipo === 'analogico' ? 'Analógico (centro)' : 'Botão',
+      classe: item.id === selecionado ? 'nova selecionada' : 'nova',
+      destino: item.tipo === 'analogico' ? item.destino : undefined,
     })),
-    ...(ponto ? [{ chave: 'nova', rotulo: '+', fx: ponto.fx, fy: ponto.fy, titulo: 'Ponto novo', nova: true }] : []),
   ];
+  const setas = marcas.filter((marca): marca is Marca & { destino: PontoNaTela } => Boolean(marca.destino));
 
   return (
     <section className="aparelho-jogo" aria-label="Jogo no celular">
@@ -407,7 +664,8 @@ export function JogoNoCelular() {
       </div>
       <p className="aparelho-opcoes-dica">
         O JARVIS reconhece o app que está na frente da tela do celular e adapta os controles a ele: cada
-        tecla do PC que você escolher vira um toque no botão do jogo.
+        tecla do PC que você escolher vira um toque no botão do jogo. Ele também vê o layout do jogo e monta
+        sozinho — e o que você quiser mudar, você muda.
       </p>
 
       {erro && (
@@ -440,10 +698,18 @@ export function JogoNoCelular() {
 
       <div className="aparelho-jogo-acoes">
         <button
+          className="button button-primary"
+          onClick={() => void montarSozinho()}
+          disabled={!appNaTela || aprendendo || Boolean(ocupado)}
+          title="Tira uma foto da tela do jogo, vê onde estão o analógico e os botões e monta as teclas para você conferir."
+        >
+          <Wand2 size={15} /> {ocupado === 'layout' ? 'Olhando a tela do jogo…' : 'Montar sozinho'}
+        </button>
+        <button
           className="button"
           onClick={() => void aprender()}
           disabled={!appNaTela || aprendendo || Boolean(ocupado)}
-          title="Espera você tocar num botão do jogo e lê onde o dedo encostou."
+          title="Espera você tocar num botão do jogo (ou arrastar o analógico) e lê o caminho do dedo."
         >
           <Crosshair size={15} /> {aprendendo ? 'Esperando o seu toque…' : 'Aprender do meu toque'}
         </button>
@@ -459,7 +725,8 @@ export function JogoNoCelular() {
       {aprendendo && (
         <p className="aparelho-jogo-espera" role="status">
           <RefreshCw size={14} className="girando" /> Estou de olho no aparelho: toque no botão do jogo e{' '}
-          <strong>segure por um segundo</strong>. O aparelho só me conta o toque enquanto o dedo está na tela.
+          <strong>segure por um segundo</strong> (no analógico, encoste no centro, arraste até a direção e
+          segure). O aparelho só me conta o toque enquanto o dedo está na tela.
         </p>
       )}
 
@@ -472,21 +739,45 @@ export function JogoNoCelular() {
               draggable={false}
               onClick={clicarNaFoto}
             />
+            {setas.length > 0 && (
+              <svg className="aparelho-jogo-setas" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                {setas.map((seta) => (
+                  <line
+                    key={seta.chave}
+                    x1={seta.fx * 100}
+                    y1={seta.fy * 100}
+                    x2={seta.destino.fx * 100}
+                    y2={seta.destino.fy * 100}
+                    className={seta.classe.includes('nova') ? 'nova' : 'salva'}
+                  />
+                ))}
+              </svg>
+            )}
             {marcas.map((marca) => (
               <span
                 key={marca.chave}
-                className={marca.nova ? 'aparelho-jogo-mira nova' : 'aparelho-jogo-mira'}
+                className={`aparelho-jogo-mira ${marca.classe}`}
                 style={{ left: `${marca.fx * 100}%`, top: `${marca.fy * 100}%` }}
                 title={marca.titulo}
               >
                 {marca.rotulo}
               </span>
             ))}
+            {setas.map((seta) => (
+              <span
+                key={`${seta.chave}:destino`}
+                className={`aparelho-jogo-destino ${seta.classe.includes('nova') ? 'nova' : 'salva'}`}
+                style={{ left: `${seta.destino.fx * 100}%`, top: `${seta.destino.fy * 100}%` }}
+                title="Direção do analógico"
+              />
+            ))}
           </div>
           <p className="aparelho-opcoes-dica">
-            {appNaTela
-              ? 'Clique na imagem para ajustar o ponto (ou para escolher um botão sem tocar no celular).'
-              : 'Abra o jogo no celular para poder apontar um botão.'}{' '}
+            {rascunho.length > 0
+              ? 'Clique na imagem para ajustar o controle selecionado.'
+              : appNaTela
+                ? 'Clique na imagem para marcar um botão (ou para escolher um botão sem tocar no celular).'
+                : 'Abra o jogo no celular para poder apontar um botão.'}{' '}
             <button className="button" onClick={fecharFoto}>
               <X size={13} /> Fechar a imagem
             </button>
@@ -499,49 +790,74 @@ export function JogoNoCelular() {
         </div>
       )}
 
-      {ponto && (
+      {rascunho.length > 0 && (
         <div className="aparelho-jogo-salvar">
-          <p>
-            Ponto em <strong>{Math.round(ponto.fx * 100)}%</strong> da largura e{' '}
-            <strong>{Math.round(ponto.fy * 100)}%</strong> da altura, no app <code>{pacoteDoPonto}</code>.
+          <h4>{modo === 'layout' ? 'O que o JARVIS montou' : 'Tecla do jogo'}</h4>
+          <p className="aparelho-opcoes-dica">
+            {modo === 'layout'
+              ? 'Confira na imagem: o que não for controle, tire; o que faltar, acrescente. O que você já usava continua na mesma tecla. Nada é gravado até você aplicar.'
+              : 'Escolha a tecla do PC e confira o ponto na imagem. Clique na imagem para ajustar.'}
           </p>
-          <div className="aparelho-jogo-acoes">
-            <button
-              className={modoDaTecla === 'capturar' ? 'button button-primary' : 'button'}
-              onClick={() => setModoDaTecla('capturar')}
-              title="Aperte a tecla e o JARVIS a captura."
-            >
-              Apertar a tecla
-            </button>
-            <button
-              className={modoDaTecla === 'digitar' ? 'button button-primary' : 'button'}
-              onClick={() => setModoDaTecla('digitar')}
-              title="Escreva o nome da tecla (ex.: seta para cima)."
-            >
-              Digitar o nome
-            </button>
-          </div>
-          <label className="field">
-            <span>Tecla do PC</span>
-            {modoDaTecla === 'capturar' ? (
-              <input
-                value={tecla}
-                readOnly
-                onKeyDown={(evento) => {
-                  evento.preventDefault();
-                  setTecla(evento.code);
-                }}
-                placeholder="aperte a tecla (J, espaço, seta…)"
-              />
-            ) : (
-              <input
-                value={tecla}
-                onChange={(evento) => setTecla(evento.target.value)}
-                placeholder="ex.: J, espaço, seta para cima"
-                maxLength={40}
-              />
-            )}
-          </label>
+          <ul className="aparelho-jogo-rascunho">
+            {rascunho.map((item) => (
+              <li key={item.id} className={item.id === selecionado ? 'selecionado' : ''}>
+                <button
+                  className="button"
+                  onClick={() => setSelecionado(item.id)}
+                  title="Selecionar este controle para ajustar na imagem."
+                >
+                  {item.id === selecionado ? <CheckCircle2 size={13} /> : <Crosshair size={13} />}
+                  {item.tipo === 'analogico' ? 'Analógico' : 'Botão'}
+                </button>
+                <CampoDeTecla
+                  valor={item.tecla}
+                  aoMudar={(tecla) => mudarItem(item.id, (atual) => ({ ...atual, tecla }))}
+                  modo={campo[item.id] ?? 'capturar'}
+                  aoTrocarModo={() =>
+                    setCampo((atual) => ({
+                      ...atual,
+                      [item.id]: (atual[item.id] ?? 'capturar') === 'capturar' ? 'digitar' : 'capturar',
+                    }))
+                  }
+                />
+                <button
+                  className="button"
+                  onClick={() => trocarTipo(item.id)}
+                  title="Um botão é um toque parado; um analógico desce no centro e desliza até a direção."
+                >
+                  {item.tipo === 'analogico' ? 'Virar botão' : 'Virar analógico'}
+                </button>
+                <small>
+                  {Math.round(item.fx * 100)}% × {Math.round(item.fy * 100)}%
+                  {item.origem === 'mantida' && ' · tecla que você já usava'}
+                  {item.origem === 'aprendida' && ' · do seu toque'}
+                  {item.origem === 'sugerida' && ' · sugerida'}
+                </small>
+                {modo === 'layout' && (
+                  <button className="button" onClick={() => tirarItem(item.id)} title="Tirar este controle.">
+                    <X size={13} /> Tirar
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {itemSelecionado?.tipo === 'analogico' && (
+            <div className="aparelho-jogo-acoes">
+              <span>O clique na imagem ajusta:</span>
+              <button
+                className={ajuste === 'centro' ? 'button button-primary' : 'button'}
+                onClick={() => setAjuste('centro')}
+              >
+                o centro
+              </button>
+              <button
+                className={ajuste === 'destino' ? 'button button-primary' : 'button'}
+                onClick={() => setAjuste('destino')}
+              >
+                a direção
+              </button>
+            </div>
+          )}
           <label className="field">
             <span>Nome do jogo (opcional)</span>
             <input
@@ -554,12 +870,18 @@ export function JogoNoCelular() {
           <div className="aparelho-jogo-acoes">
             <button
               className="button button-primary"
-              onClick={() => void salvar()}
-              disabled={!tecla.trim() || ocupado === 'salvar'}
+              onClick={() => void aplicar()}
+              disabled={ocupado === 'montar'}
             >
-              <CheckCircle2 size={15} /> {ocupado === 'salvar' ? 'Salvando…' : 'Salvar tecla'}
+              <CheckCircle2 size={15} />{' '}
+              {ocupado === 'montar' ? 'Gravando…' : modo === 'layout' ? 'Aplicar layout' : 'Salvar tecla'}
             </button>
-            <button className="button" onClick={() => setPonto(null)}>
+            {modo === 'layout' && (
+              <button className="button" onClick={acrescentar} title="Acrescenta um botão; depois clique na imagem para posicioná-lo.">
+                + Acrescentar botão
+              </button>
+            )}
+            <button className="button" onClick={fecharEditor}>
               Cancelar
             </button>
           </div>
@@ -575,6 +897,7 @@ export function JogoNoCelular() {
                 <Keyboard size={14} />
                 <strong>{item.rotulo}</strong>
                 <small>
+                  {item.tipo === 'analogico' ? 'analógico · ' : ''}
                   {Math.round(item.fx * 100)}% × {Math.round(item.fy * 100)}%
                 </small>
                 <button
@@ -584,6 +907,14 @@ export function JogoNoCelular() {
                   title={ligado ? 'Dá um toque nesse ponto.' : 'Ligue os controles para testar.'}
                 >
                   Testar
+                </button>
+                <button
+                  className="button"
+                  onClick={() => editar(item)}
+                  disabled={Boolean(ocupado) || aprendendo}
+                  title="Trocar a tecla, o tipo (botão ou analógico) ou a posição."
+                >
+                  <Pencil size={13} /> Mudar
                 </button>
                 <button
                   className="button"

@@ -74,7 +74,11 @@ MAX_UPLOAD_BODY_BYTES = MAX_DOCUMENT_BYTES + 1_000_000
 # 0.103.1 — causas que o aparelho não explica: o navegador não deu microfone,
 # a página não é contexto seguro, a permissão foi negada ou o serviço de voz
 # ficou sem rede. Nenhuma delas pede a leitura do `dumpsys audio`.
-_CAUSAS_SEM_LEITURA = frozenset({"sem-suporte", "inseguro", "sem-permissao", "sem-rede"})
+# 0.105.0 — `voz-sem-suporte` é a fala num navegador sem `speechSynthesis`: o
+# aparelho não explica nada. `voz-muda` (a fala não saiu) lê o volume de mídia.
+_CAUSAS_SEM_LEITURA = frozenset(
+    {"sem-suporte", "inseguro", "sem-permissao", "sem-rede", "voz-sem-suporte"}
+)
 
 
 class VozFalhaInput(BaseModel):
@@ -99,8 +103,21 @@ class JogoAprenderInput(BaseModel):
     espera: int = Field(default=25, ge=5, le=60)
 
 
+class JogoPontoInput(BaseModel):
+    """Um ponto da tela, em fração (0 a 1)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    fx: float = Field(ge=0.0, le=1.0)
+    fy: float = Field(ge=0.0, le=1.0)
+
+
 class JogoSalvarInput(BaseModel):
-    """A tecla que passa a tocar o ponto (`fx`, `fy`) do jogo `pacote`."""
+    """A tecla que passa a tocar o ponto (`fx`, `fy`) do jogo `pacote`.
+
+    0.105.0 — `tipo` é `"botao"` (o padrão) ou `"analogico"`; no analógico,
+    `destino` é o ponto até onde o dedo desliza a partir do centro.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -108,6 +125,31 @@ class JogoSalvarInput(BaseModel):
     tecla: str = Field(default="", max_length=40)
     fx: float | None = Field(default=None, ge=0.0, le=1.0)
     fy: float | None = Field(default=None, ge=0.0, le=1.0)
+    nome: str | None = Field(default=None, max_length=60)
+    tipo: Literal["botao", "analogico"] | None = None
+    destino: JogoPontoInput | None = None
+
+
+class JogoTeclaDoLayoutInput(BaseModel):
+    """Uma tecla do layout que o JARVIS montou (e que o dono revisou)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tecla: str = Field(min_length=1, max_length=40)
+    tipo: Literal["botao", "analogico"] = "botao"
+    fx: float = Field(ge=0.0, le=1.0)
+    fy: float = Field(ge=0.0, le=1.0)
+    destino: JogoPontoInput | None = None
+    substitui: str = Field(default="", max_length=40)
+
+
+class JogoMontarInput(BaseModel):
+    """As teclas que passam a valer para o jogo — o layout aplicado."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    pacote: str = Field(min_length=3, max_length=130)
+    teclas: list[JogoTeclaDoLayoutInput] = Field(min_length=1, max_length=40)
     nome: str | None = Field(default=None, max_length=60)
 
 
@@ -687,8 +729,45 @@ def create_app(
             raise HTTPException(status_code=400, detail="O ponto precisa dos dois lados: x e y.")
         try:
             return jogo_celular_mod.salvar_tecla(
-                payload.pacote, payload.tecla, payload.fx, payload.fy, nome=payload.nome
+                payload.pacote,
+                payload.tecla,
+                payload.fx,
+                payload.fy,
+                nome=payload.nome,
+                tipo=payload.tipo,
+                destino=payload.destino.model_dump() if payload.destino else None,
             )
+        except jogo_celular_mod.JogoError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @application.post("/api/celular/jogo/layout")
+    async def celular_jogo_layout() -> dict[str, Any]:
+        """Lê a tela do celular e diz o layout que o JARVIS montaria.
+
+        0.105.0 — o dono: *"a ideia é o jarvis ver o layout q o jogo dá e ele
+        mesmo montar as configurações"*. Só **propõe**: a tela mostra a
+        proposta em cima da foto, o dono muda o que quiser, e é o
+        `/montar` que grava.
+        """
+        from . import jogo_no_celular as jogo_celular_mod  # noqa: PLC0415
+
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(jogo_celular_mod.propor_layout), timeout=45
+            )
+        except jogo_celular_mod.JogoError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except asyncio.TimeoutError as exc:
+            raise HTTPException(status_code=504, detail="O aparelho não respondeu a tempo.") from exc
+
+    @application.post("/api/celular/jogo/montar")
+    def celular_jogo_montar(payload: JogoMontarInput) -> dict[str, Any]:
+        """Grava as teclas do layout. As teclas que não estão na lista ficam."""
+        from . import jogo_no_celular as jogo_celular_mod  # noqa: PLC0415
+
+        teclas = [item.model_dump() for item in payload.teclas]
+        try:
+            return jogo_celular_mod.montar(payload.pacote, teclas, nome=payload.nome)
         except jogo_celular_mod.JogoError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -777,7 +856,9 @@ def create_app(
 
     # A leitura do `dumpsys audio` custa um `adb shell`: uma falha repetida em
     # segundos reaproveita a última leitura em vez de chamar o aparelho de novo.
-    _voz_falha_ultima: dict[str, Any] = {"em": -1_000.0, "corpo": None}
+    # 0.105.0 — o cache é por foco: o relatório da fala e o do microfone leem a
+    # mesma foto do aparelho, mas cada um conta uma história diferente.
+    _voz_falha_ultima: dict[str, Any] = {"em": -1_000.0, "corpo": None, "foco": ""}
 
     @application.post("/api/voz/falha")
     async def voz_falha(payload: VozFalhaInput) -> dict[str, Any]:
@@ -795,12 +876,17 @@ def create_app(
 
         if payload.causa in _CAUSAS_SEM_LEITURA:
             return {"ok": True, "lido": False, "resumo": "", "passos": [], "linhas": []}
+        # `voz-muda` é a fala que não saiu: o que interessa é o volume de mídia.
+        foco = "voz" if payload.causa == "voz-muda" else "microfone"
         agora = time.monotonic()
-        if agora - _voz_falha_ultima["em"] < 15 and _voz_falha_ultima["corpo"]:
-            return dict(_voz_falha_ultima["corpo"])
+        cache = _voz_falha_ultima
+        if agora - cache["em"] < 15 and cache["corpo"] and cache["foco"] == foco:
+            return dict(cache["corpo"])
         try:
             leitura = await asyncio.wait_for(
-                asyncio.to_thread(celular_mod.diagnostico_de_audio_do_celular),
+                asyncio.to_thread(
+                    celular_mod.diagnostico_de_audio_do_celular, foco=foco
+                ),
                 timeout=20,
             )
         except Exception:  # noqa: BLE001 - o `adb` pode não existir, demorar ou falhar
@@ -816,8 +902,9 @@ def create_app(
             "modo_de_chamada": bool(leitura.get("modo_de_chamada")),
             "fone_conectado": bool(leitura.get("fone_conectado")),
         }
-        _voz_falha_ultima["em"] = agora
-        _voz_falha_ultima["corpo"] = corpo
+        cache["em"] = agora
+        cache["corpo"] = corpo
+        cache["foco"] = foco
         return dict(corpo)
 
     @application.get("/api/vigia/avisos")

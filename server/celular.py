@@ -4758,10 +4758,16 @@ def _audio_do_celular(
     texto = saida or ""
     modo = _modo_do_audio(texto)
     dispositivos = _dispositivos_do_audio(texto)
+    midia = _volume_da_midia(texto)
 
     saida_de_fone = _tem_saida_de_fone(dispositivos)
     # O Android 12+ imprime `MODE_NORMAL`; o formato antigo, `NORMAL`.
     em_modo_de_chamada = bool(modo) and modo.upper().removeprefix("MODE_") != "NORMAL"
+
+    # 0.105.0 — o "Acesso ao microfone" do painel rápido é outro `dumpsys`.
+    bloqueado, linhas_da_privacidade = _ler_privacidade_do_microfone(
+        alvo, adb=str(adb), executor=executor
+    )
 
     return {
         "ok": True,
@@ -4772,6 +4778,16 @@ def _audio_do_celular(
         "fone_conectado": saida_de_fone,
         "linhas": linhas_de_audio(texto),
         "leitura": texto[:6000],
+        # 0.105.0 — por onde a voz do JARVIS sai e por que o microfone cala.
+        # `None` é "não li", que é diferente de "está tudo bem".
+        "midia_muda": midia["muda"],
+        "midia_volume": midia["volume"],
+        "midia_max": midia["max"],
+        "modo_do_toque": _modo_do_toque(texto),
+        "microfone_mudo": _microfone_mudo_no_sistema(texto),
+        "microfone_bloqueado": bloqueado,
+        "linhas_da_privacidade": linhas_da_privacidade,
+        "linhas_da_midia": linhas_da_midia(texto),
     }
 
 
@@ -4866,6 +4882,210 @@ def _dispositivos_do_audio(texto: str) -> str:
     return ", ".join(achados)
 
 
+# 0.105.0 — a voz do JARVIS no celular não é só o microfone: a fala sai pelo
+# volume de **mídia**, e o "Acesso ao microfone" do painel rápido (privacidade
+# dos sensores) faz todo app receber silêncio sem erro nenhum — a medição da
+# 0.103.1 vê pico 0% e o dono não tem como saber que o botão existe. Estas
+# funções leem esses dois fatos; `_interpretar_audio` só afirma o que leu.
+
+_CHAVES_DO_FLUXO = (
+    "Muted:",
+    "Muted Internally:",
+    "Min:",
+    "Max:",
+    "streamVolume:",
+    "Current:",
+    "Devices:",
+    "Volume Group:",
+)
+_RE_MODO_DO_TOQUE = re.compile(r"mode \((?:internal|external)\) = ([A-Z_]+)")
+_RE_MIC_MUTE = re.compile(
+    r"mic mute FromSwitch=(\w+) FromRestrictions=(\w+) FromApi=(\w+) from system=(\w+)",
+    re.IGNORECASE,
+)
+_RE_MUDO_DO_FLUXO = re.compile(r"^Muted:\s*(true|false)", re.IGNORECASE)
+_RE_MAX_DO_FLUXO = re.compile(r"^Max:\s*(\d+)")
+_RE_VOLUME_DO_FLUXO = re.compile(r"^streamVolume:\s*(-?\d+)")
+_RE_PAR_DO_VOLUME = re.compile(r"([0-9a-fA-F]+)\s*\(([^)]*)\):\s*(-?\d+)")
+_RE_APARELHO_DO_FLUXO = re.compile(r"([A-Za-z0-9_]+)(?:\(([0-9a-fA-F]+)\))?")
+_CODIGO_DO_APARELHO_PADRAO = "40000000"
+
+
+def _modo_do_toque(texto: str) -> str:
+    """`NORMAL`, `SILENT` ou `VIBRATE`; vazio quando o `dumpsys` não trouxe."""
+    achado = _RE_MODO_DO_TOQUE.search(texto)
+    return achado.group(1).strip().upper() if achado else ""
+
+
+def _microfone_mudo_no_sistema(texto: str) -> bool | None:
+    """O microfone está mudo no sistema? (`mic mute … from system=true`)
+
+    `None` quando a linha não veio: no Android 12+ ela existe, mas um aparelho
+    que não a imprima não pode ser dado como "não mudo".
+    """
+    achado = _RE_MIC_MUTE.search(texto)
+    if not achado:
+        return None
+    return achado.group(4).strip().lower() == "true"
+
+
+def _bloco_do_fluxo(texto: str, fluxo: str) -> list[str]:
+    """As linhas de um fluxo de volume (`- STREAM_MUSIC:`) do `dumpsys audio`."""
+    bloco: list[str] = []
+    dentro = False
+    for linha in texto.splitlines():
+        limpo = linha.strip()
+        if limpo.startswith("- STREAM_"):
+            dentro = limpo.startswith(f"- {fluxo}")
+            continue
+        if not dentro:
+            continue
+        if not limpo.startswith(_CHAVES_DO_FLUXO):
+            break
+        bloco.append(limpo)
+    return bloco
+
+
+def _volume_da_midia(texto: str) -> dict[str, Any]:
+    """O volume de mídia do aparelho — por onde a voz do JARVIS sai.
+
+    O aparelho do fluxo manda: `Devices: speaker(2)` com `Current: 2 (speaker):
+    7` é o volume que vale. A linha `Current:` traz todos os aparelhos para os
+    quais o fluxo guarda volume (a 0.103.2 já aprendeu isso), então o índice do
+    aparelho errado não pode ser lido como o volume atual.
+    """
+    bloco = _bloco_do_fluxo(texto, "STREAM_MUSIC")
+    if not bloco:
+        return {"muda": None, "volume": None, "max": None}
+
+    muda: bool | None = None
+    maximo: int | None = None
+    do_fluxo: int | None = None
+    padrao: int | None = None
+    por_codigo: dict[str, int] = {}
+    por_nome: dict[str, int] = {}
+    aparelhos = ""
+    for linha in bloco:
+        achado = _RE_MUDO_DO_FLUXO.match(linha)
+        if achado:
+            # `Muted Internally:` não casa: a regex exige `Muted:` no início.
+            muda = achado.group(1).lower() == "true"
+            continue
+        achado = _RE_MAX_DO_FLUXO.match(linha)
+        if achado:
+            maximo = int(achado.group(1))
+            continue
+        achado = _RE_VOLUME_DO_FLUXO.match(linha)
+        if achado:
+            do_fluxo = int(achado.group(1))
+            continue
+        if linha.startswith("Devices:"):
+            aparelhos = linha.split(":", 1)[1].strip()
+            continue
+        if linha.startswith("Current:"):
+            for codigo, nome, indice in _RE_PAR_DO_VOLUME.findall(linha):
+                if codigo.lower() == _CODIGO_DO_APARELHO_PADRAO:
+                    padrao = int(indice)
+                else:
+                    por_codigo[codigo.lower()] = int(indice)
+                    por_nome[nome.strip().lower()] = int(indice)
+
+    volume: int | None = None
+    primeiro = _RE_APARELHO_DO_FLUXO.search(aparelhos)
+    if primeiro:
+        nome, codigo = primeiro.group(1).lower(), (primeiro.group(2) or "").lower()
+        if codigo and codigo in por_codigo:
+            volume = por_codigo[codigo]
+        elif nome in por_nome:
+            volume = por_nome[nome]
+    if volume is None:
+        volume = padrao if padrao is not None else do_fluxo
+    return {"muda": muda, "volume": volume, "max": maximo}
+
+
+_RE_SENSOR = re.compile(r"^sensor=(\d+|[A-Za-z_]+)$")
+_RE_TOGGLE = re.compile(r"^toggle_type=(\d+|[A-Za-z_]+)$")
+_RE_ESTADO = re.compile(r"^state_type=(\d+|[A-Za-z_]+)$")
+_RE_USUARIO = re.compile(r"^user_id=(-?\d+)$")
+_RE_HABILITADO = re.compile(r"^(?:mEnabled|enabled)=(true|false)$", re.IGNORECASE)
+_SENSORES_DE_MICROFONE = {"1", "microphone", "mic"}
+_TOGGLE_DO_PAINEL = "1"
+_TOGGLE_DE_HARDWARE = "2"
+_ESTADO_PRIVACIDADE_LIGADA = "1"
+
+
+def _privacidade_do_microfone(texto: str) -> tuple[bool | None, list[str]]:
+    """O `dumpsys sensor_privacy` diz se o microfone está bloqueado para os apps.
+
+    No Android 12+ o texto sai em blocos `sensor=1` (microfone; `2` é a câmera)
+    com um ou mais `toggles`: `toggle_type=1` é o botão "Acesso ao microfone"
+    do painel rápido, `2` é a chave física. O `state_type` de cada um é
+    `1` = ENABLED = **privacidade ligada** (o microfone está bloqueado) ou
+    `2` = DISABLED = liberado.
+
+    Devolve `(estado, linhas)`: `True` bloqueado, `False` liberado, `None` quando
+    o texto não trouxe nenhum bloco de microfone — e as linhas cruas que
+    decidiram, para o dono ver a prova.
+    """
+    sensor = ""
+    toggle = ""
+    usuario = ""
+    leu = False
+    bloqueado = False
+    linhas: list[str] = []
+    for linha in texto.splitlines():
+        limpo = linha.strip()
+        achado = _RE_USUARIO.match(limpo)
+        if achado:
+            usuario = achado.group(1)
+            continue
+        achado = _RE_SENSOR.match(limpo)
+        if achado:
+            sensor = achado.group(1).lower()
+            continue
+        achado = _RE_TOGGLE.match(limpo)
+        if achado:
+            toggle = achado.group(1).lower()
+            continue
+        achado = _RE_ESTADO.match(limpo)
+        if achado:
+            # Outro usuário (perfil de trabalho) não decide o do dono.
+            if sensor not in _SENSORES_DE_MICROFONE or usuario not in {"", "0"}:
+                continue
+            leu = True
+            ligado = achado.group(1).lower() == _ESTADO_PRIVACIDADE_LIGADA
+            if ligado:
+                bloqueado = True
+            linhas.append(f"sensor={sensor} toggle_type={toggle or '?'} state_type={achado.group(1)}")
+            continue
+        achado = _RE_HABILITADO.match(limpo)
+        if achado and sensor in _SENSORES_DE_MICROFONE and usuario in {"", "0"}:
+            # Formato antigo: `mEnabled=true` é a privacidade ligada.
+            leu = True
+            ligado = achado.group(1).lower() == "true"
+            if ligado:
+                bloqueado = True
+            linhas.append(f"sensor={sensor} enabled={achado.group(1).lower()}")
+    if not leu:
+        return None, []
+    return bloqueado, linhas[:3]
+
+
+def _ler_privacidade_do_microfone(
+    alvo: str, *, adb: str, executor: Callable[[list[str]], tuple[int, str, str]]
+) -> tuple[bool | None, list[str]]:
+    """Roda o `dumpsys sensor_privacy` (só leitura) e interpreta."""
+    try:
+        codigo, saida, _erro = executor(
+            [str(adb), "-s", alvo, "shell", "dumpsys", "sensor_privacy"]
+        )
+    except Exception:  # noqa: BLE001 - sem `adb`, sem aparelho, sem serviço
+        return None, []
+    if codigo != 0:
+        return None, []
+    return _privacidade_do_microfone(saida or "")
+
+
 def linhas_de_audio(texto: str, limite: int = 4) -> list[str]:
     """As linhas do `dumpsys audio` que a leitura usou — a prova do diagnóstico.
 
@@ -4894,6 +5114,20 @@ def linhas_de_audio(texto: str, limite: int = 4) -> list[str]:
     return achadas
 
 
+def linhas_da_midia(texto: str, limite: int = 3) -> list[str]:
+    """As linhas do fluxo de mídia do `dumpsys audio` — a prova da fala.
+
+    A voz do JARVIS sai pelo volume de mídia; quando o dono pergunta por que
+    o JARVIS não fala, é este bloco que responde.
+    """
+    bloco = _bloco_do_fluxo(texto, "STREAM_MUSIC")
+    achadas: list[str] = []
+    for linha in bloco:
+        if linha.startswith(("Muted:", "Current:", "Devices:")) and len(achadas) < limite:
+            achadas.append(f"STREAM_MUSIC {linha}"[:110])
+    return achadas
+
+
 def _tem_saida_de_fone(dispositivos: str) -> bool:
     """O que o aparelho listou como ligado tem fone, USB de áudio ou Bluetooth?"""
     baixo = dispositivos.lower()
@@ -4901,22 +5135,104 @@ def _tem_saida_de_fone(dispositivos: str) -> bool:
 
 
 def diagnostico_de_audio_do_celular(
-    serial: str = "", *, rodar: Callable[[list[str]], tuple[int, str, str]] | None = None
+    serial: str = "",
+    *,
+    rodar: Callable[[list[str]], tuple[int, str, str]] | None = None,
+    foco: str = "tudo",
 ) -> dict[str, Any]:
     """A leitura do `dumpsys audio` já interpretada — o que o dono lê.
 
     `audio_do_celular` devolve os campos crus; `_interpretar_audio` transforma
     em resumo e passos. Quem só quer o diagnóstico (a rota `/api/voz/falha`,
     0.103.1) chama esta. Continua sendo **só leitura**.
+
+    0.105.0 — `foco` diz a quem o resumo vai: `"microfone"` (o que explica o
+    microfone mudo), `"voz"` (o volume de mídia, por onde a fala sai) ou
+    `"tudo"` (a skill `celular.audio`). Sem isto, o relatório da fala receberia
+    a conclusão do microfone — "o problema está nos apps ou no microfone de
+    gravação" —, que não tem nada a ver com a voz que não sai.
     """
     dados = audio_do_celular(serial, rodar=rodar)
-    leitura = _interpretar_audio(dados)
-    leitura["linhas"] = list(dados.get("linhas") or [])
+    leitura = _interpretar_audio(dados, foco=foco)
+    if foco == "voz":
+        leitura["linhas"] = list(dados.get("linhas_da_midia") or [])
+        return leitura
+    linhas = list(dados.get("linhas") or [])
+    prova = list(dados.get("linhas_da_privacidade") or [])
+    if prova:
+        # A prova do `sensor_privacy` é a mais importante quando existe: é ela
+        # que diz por que o microfone cala. Fica dentro do limite de 4 linhas.
+        linhas = linhas[: max(0, 4 - len(prova))] + prova
+    leitura["linhas"] = linhas
     return leitura
 
 
-def _interpretar_audio(dados: dict[str, Any]) -> dict[str, Any]:
+def _interpretar_voz_de_saida(dados: dict[str, Any]) -> dict[str, Any]:
+    """O que o aparelho diz da **fala** do JARVIS: o volume de mídia.
+
+    A voz do navegador sai pelo canal de mídia. Mudo ou em zero é a causa; um
+    volume normal é o que o JARVIS afirma quando leu — e "não consegui ler"
+    quando o `dumpsys` não trouxe o bloco.
+    """
+    if not dados.get("ok"):
+        return {
+            "ok": False,
+            "resumo": (
+                "Não consegui ler o áudio do aparelho. Sem `adb` falando com ele, "
+                "não dá para dizer nada sobre o volume."
+            ),
+            "motivo": dados.get("motivo", ""),
+        }
+
+    achados: list[str] = []
+    passos: list[str] = []
+    muda = dados.get("midia_muda")
+    volume = dados.get("midia_volume")
+    maximo = dados.get("midia_max")
+    if muda is True or volume == 0:
+        achados.append(
+            "O **volume de mídia** do aparelho está mudo ou em zero — e é por ele "
+            "que a voz do JARVIS sai."
+        )
+        passos.append(
+            "Aumente o volume de mídia: botão de volume → ⋮ (três pontinhos) → "
+            "Multimídia."
+        )
+    elif volume is not None:
+        escala = f" de {maximo}" if isinstance(maximo, int) and maximo > 0 else ""
+        achados.append(
+            f"O volume de mídia do aparelho está em {volume}{escala} e não está mudo."
+        )
+    else:
+        achados.append("Não consegui ler o volume de mídia do aparelho.")
+
+    modo_do_toque = str(dados.get("modo_do_toque") or "").upper()
+    if modo_do_toque in {"SILENT", "VIBRATE"}:
+        achados.append("O aparelho está em modo silencioso ou vibrar.")
+        passos.append(
+            "Tire o aparelho do modo silencioso: botão de volume → modo de som."
+        )
+
+    return {
+        "ok": True,
+        "resumo": " ".join(achados),
+        "achados": achados,
+        "passos": passos,
+        "modo_de_chamada": bool(dados.get("modo_de_chamada")),
+        "fone_conectado": bool(dados.get("fone_conectado")),
+        "modo_lido": bool(str(dados.get("modo") or "").strip()),
+        "microfone_bloqueado": dados.get("microfone_bloqueado"),
+        "microfone_mudo": dados.get("microfone_mudo"),
+        "midia_muda": muda,
+        "midia_volume": volume,
+        "linhas": list(dados.get("linhas") or []),
+    }
+
+
+def _interpretar_audio(dados: dict[str, Any], *, foco: str = "tudo") -> dict[str, Any]:
     """Transforma a leitura do `dumpsys` em algo que o dono entende — sem inventar."""
+    if foco == "voz":
+        return _interpretar_voz_de_saida(dados)
     if not dados.get("ok"):
         return {
             "ok": False,
@@ -4949,36 +5265,83 @@ def _interpretar_audio(dados: dict[str, Any]) -> dict[str, Any]:
             "microfone que não existe — e a ligação continua, porque usa outro caminho."
         )
 
+    # 0.105.0 — o que a 0.103.2 não olhava: o "Acesso ao microfone" do painel
+    # rápido, o microfone mudo no sistema e o volume de mídia (por onde a voz
+    # do JARVIS sai). `None` é "não li" — e aí o passo de conferir o botão vai
+    # para a lista, em vez de a leitura fingir que está tudo bem.
+    bloqueado = dados.get("microfone_bloqueado")
+    if bloqueado is True:
+        achados.append(
+            "O **acesso ao microfone está desligado** no sistema do aparelho: o "
+            "botão “Acesso ao microfone” do painel rápido. Com ele desligado, "
+            "todo app recebe silêncio — é o que a medição do microfone mostra."
+        )
+        passos.append(
+            "Puxe o painel rápido do celular e ligue **Acesso ao microfone** "
+            "(ou Ajustes → Privacidade → Acesso ao microfone)."
+        )
+    if dados.get("microfone_mudo") is True:
+        achados.append(
+            "O microfone está **mudo no sistema** (`mic mute … from system=true`)."
+        )
+        passos.append(
+            "Se o aparelho tiver chave ou botão físico de mudo do microfone, "
+            "confira que está na posição de ligado."
+        )
+    midia_muda = dados.get("midia_muda")
+    midia_volume = dados.get("midia_volume")
+    modo_do_toque = str(dados.get("modo_do_toque") or "").upper()
+    # O volume de mídia é assunto da fala, não do microfone: no relatório do
+    # microfone ele só entraria como ruído.
+    if foco == "tudo":
+        if midia_muda is True or midia_volume == 0:
+            achados.append(
+                "O **volume de mídia** do aparelho está mudo ou em zero — e é por ele "
+                "que a voz do JARVIS sai."
+            )
+            passos.append(
+                "Aumente o volume de mídia: botão de volume → ⋮ (três pontinhos) → "
+                "Multimídia."
+            )
+        if modo_do_toque in {"SILENT", "VIBRATE"}:
+            passos.append(
+                "O aparelho está em modo silencioso ou vibrar; a voz do JARVIS sai "
+                "pelo canal de mídia, mas alguns aparelhos zeram a mídia junto."
+            )
+
     # "Normal" só vale quando o modo foi lido. Sem ele, o certo é dizer que não
     # deu para saber — a 0.99.16 dizia "está normal" com o modo vazio.
     leu_o_modo = bool(str(dados.get("modo") or "").strip())
+    # O que já foi achado acima explica a falha; o resto é o que ainda falta
+    # o dono conferir.
+    explicado = bool(achados)
     if not achados and leu_o_modo:
         achados.append(
             "Do lado do sistema, o áudio está normal: **não há fone fantasma nem "
             "modo de chamada preso**. O problema está dentro dos apps (permissão) "
             "ou no microfone de gravação."
         )
-        passos.append(
-            "Configurações → Privacidade → Gerenciador de permissões → Microfone: "
-            "confirme Chrome e WhatsApp em *Permitir*."
-        )
-        passos.append(
-            "Grave 5 segundos no **Gravador de Voz** da Samsung. Se sair mudo, é o "
-            "aparelho — não os apps."
-        )
     elif not achados:
         achados.append(
             "Não achei fone fantasma, mas **não consegui ler o modo de áudio** "
             "neste aparelho — então não posso dizer que está normal."
         )
+    if not explicado:
+        # 0.105.0 — o dono não tem o Gravador de Voz da Samsung: o teste que
+        # separa "é o aparelho" de "é o app" passa a ser um áudio no WhatsApp.
         passos.append(
-            "Grave 5 segundos no **Gravador de Voz** da Samsung. Se sair mudo, é o "
-            "aparelho — não os apps."
+            "Grave um áudio de 5 segundos no **WhatsApp** e ouça. Se sair mudo, é "
+            "o aparelho — não o JARVIS."
         )
         passos.append(
             "Configurações → Privacidade → Gerenciador de permissões → Microfone: "
             "confirme Chrome e WhatsApp em *Permitir*."
         )
+        if bloqueado is None:
+            passos.append(
+                "No painel rápido do celular, confira se **Acesso ao microfone** "
+                "está ligado."
+            )
 
     return {
         "ok": True,
@@ -4988,6 +5351,10 @@ def _interpretar_audio(dados: dict[str, Any]) -> dict[str, Any]:
         "modo_de_chamada": bool(dados.get("modo_de_chamada")),
         "fone_conectado": bool(dados.get("fone_conectado")),
         "modo_lido": leu_o_modo,
+        "microfone_bloqueado": bloqueado if bloqueado is None else bool(bloqueado),
+        "microfone_mudo": dados.get("microfone_mudo"),
+        "midia_muda": midia_muda,
+        "midia_volume": midia_volume,
         # 0.103.2 — a prova: as linhas do `dumpsys` que a leitura usou.
         "linhas": list(dados.get("linhas") or []),
     }

@@ -1492,7 +1492,9 @@ def test_audio_limpo_nao_inventa_culpado():
     assert leitura["fone_conectado"] is False
     assert leitura["modo_de_chamada"] is False
     assert "normal" in leitura["resumo"].lower()
-    assert any("Gravador de Voz" in p for p in leitura["passos"])
+    # 0.105.0 — o dono não tem o Gravador de Voz da Samsung: o teste que
+    # separa "é o aparelho" de "é o app" é um áudio no WhatsApp.
+    assert any("WhatsApp" in p for p in leitura["passos"])
 
 
 def test_audio_sem_adb_nao_promete_nada():

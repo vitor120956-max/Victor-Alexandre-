@@ -2,21 +2,27 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   FluxoDeTeclas,
   baixarFotoDaTela,
+  destinoPadrao,
   deveInterceptar,
+  direcaoDaTecla,
   ehCampoDeTexto,
   lerRelatorio,
   lerSessao,
   linhaDoEvento,
+  montarLayout,
   pontoDoClique,
   teclaDoCode,
   urlDaTela,
+  validarRascunho,
+  verLayout,
   type TeclaAprendida,
+  type TeclaProposta,
 } from './jogoCelular';
 
 const TECLAS: TeclaAprendida[] = [
-  { tecla: 'J', rotulo: 'J', codigos: ['KeyJ'], fx: 0.9, fy: 0.5 },
-  { tecla: 'SPACE', rotulo: 'ESPAÇO', codigos: ['Space'], fx: 0.5, fy: 0.9 },
-  { tecla: 'UP', rotulo: '↑', codigos: ['ArrowUp'], fx: 0.5, fy: 0.1 },
+  { tecla: 'J', rotulo: 'J', codigos: ['KeyJ'], tipo: 'botao', fx: 0.9, fy: 0.5 },
+  { tecla: 'SPACE', rotulo: 'ESPAÇO', codigos: ['Space'], tipo: 'botao', fx: 0.5, fy: 0.9 },
+  { tecla: 'UP', rotulo: '↑', codigos: ['ArrowUp'], tipo: 'botao', fx: 0.5, fy: 0.1 },
 ];
 
 const RELATORIO = {
@@ -83,14 +89,40 @@ describe('lerRelatorio', () => {
       sessao: { ligado: 'sim', teclado: 'voz', teclas_ativas: ['J', 3] },
     });
     // A tecla sem `codigos` não serve para interceptar: sai da lista.
-    expect(lido.teclas).toEqual([{ tecla: 'J', rotulo: 'J', codigos: [], fx: 1, fy: 0 }]);
+    expect(lido.teclas).toEqual([{ tecla: 'J', rotulo: 'J', codigos: [], tipo: 'botao', fx: 1, fy: 0 }]);
     expect(lido.jogos).toEqual([
-      { pacote: 'com.x', nome: 'com.x', teclas: [{ tecla: 'K', rotulo: 'K', codigos: ['KeyK'], fx: 0.5, fy: 0.5 }] },
+      {
+        pacote: 'com.x',
+        nome: 'com.x',
+        teclas: [{ tecla: 'K', rotulo: 'K', codigos: ['KeyK'], tipo: 'botao', fx: 0.5, fy: 0.5 }],
+      },
     ]);
     expect(lido.tela).toBeNull();
     expect(lido.sessao.ligado).toBe(false);
     expect(lido.sessao.teclado).toBe('indisponivel');
     expect(lido.sessao.teclasAtivas).toEqual(['J']);
+  });
+
+  it('lê o analógico com o seu destino', () => {
+    const lido = lerRelatorio({
+      ok: true,
+      teclas: [
+        { tecla: 'W', rotulo: 'W', codigos: ['KeyW'], tipo: 'analogico', fx: 0.2, fy: 0.7, destino: { fx: 0.2, fy: 0.55 } },
+        // Sem destino (ou com destino quebrado) não há para onde ir: é botão.
+        { tecla: 'A', rotulo: 'A', codigos: ['KeyA'], tipo: 'analogico', fx: 0.2, fy: 0.7 },
+        // Um destino fora da tela é trazido para a borda, nunca para fora dela.
+        { tecla: 'S', rotulo: 'S', codigos: ['KeyS'], tipo: 'analogico', fx: 0.2, fy: 0.7, destino: { fx: 9, fy: -3 } },
+        // Servidor velho, sem `tipo`: botão.
+        { tecla: 'J', rotulo: 'J', codigos: ['KeyJ'], fx: 0.9, fy: 0.5 },
+      ],
+    });
+    expect(lido.teclas[0]).toEqual({
+      tecla: 'W', rotulo: 'W', codigos: ['KeyW'], tipo: 'analogico', fx: 0.2, fy: 0.7,
+      destino: { fx: 0.2, fy: 0.55 },
+    });
+    expect(lido.teclas[1]).toEqual({ tecla: 'A', rotulo: 'A', codigos: ['KeyA'], tipo: 'botao', fx: 0.2, fy: 0.7 });
+    expect(lido.teclas[2].destino).toEqual({ fx: 1, fy: 0 });
+    expect(lido.teclas[3].tipo).toBe('botao');
   });
 
   it('servidor sem a sessão (versão antiga) devolve a sessão desligada', () => {
@@ -354,5 +386,118 @@ describe('baixarFotoDaTela', () => {
       }),
     );
     await expect(baixarFotoDaTela(1)).rejects.toThrow('A API Python não está acessível');
+  });
+});
+
+describe('o analógico', () => {
+  it('cada tecla de direção empurra para o seu lado', () => {
+    expect(direcaoDaTecla('W')).toEqual({ dx: 0, dy: -1 });
+    expect(direcaoDaTecla('s')).toEqual({ dx: 0, dy: 1 });
+    expect(direcaoDaTecla('A')).toEqual({ dx: -1, dy: 0 });
+    expect(direcaoDaTecla('D')).toEqual({ dx: 1, dy: 0 });
+    expect(direcaoDaTecla('ArrowUp')).toEqual({ dx: 0, dy: -1 });
+    expect(direcaoDaTecla('ArrowLeft')).toEqual({ dx: -1, dy: 0 });
+    // Uma tecla que não é de direção sobe, e nunca sai da tela.
+    expect(direcaoDaTecla('J')).toEqual({ dx: 0, dy: -1 });
+    expect(destinoPadrao('W', 0.5, 0.5)).toEqual({ fx: 0.5, fy: 0.42 });
+    expect(destinoPadrao('D', 0.95, 0.5)).toEqual({ fx: 1, fy: 0.5 });
+    expect(destinoPadrao('S', 0.5, 0.95)).toEqual({ fx: 0.5, fy: 1 });
+  });
+
+  const botao: TeclaProposta = { tecla: 'J', tipo: 'botao', fx: 0.9, fy: 0.5, origem: 'sugerida' };
+  const analogico: TeclaProposta = {
+    tecla: 'W', tipo: 'analogico', fx: 0.2, fy: 0.7, destino: { fx: 0.2, fy: 0.55 }, origem: 'sugerida',
+  };
+
+  it('o rascunho completo passa', () => {
+    expect(validarRascunho([botao, analogico])).toBe('');
+  });
+
+  it('o rascunho sem tecla, com tecla repetida ou sem direção não passa', () => {
+    expect(validarRascunho([])).toBe('Não há nenhuma tecla para salvar.');
+    expect(validarRascunho([{ ...botao, tecla: '  ' }])).toBe('Falta escolher a tecla de um dos controles.');
+    expect(validarRascunho([botao, { ...botao, tecla: 'KeyJ' }])).toBe('A tecla J está em dois controles.');
+    expect(validarRascunho([{ ...analogico, destino: undefined }])).toContain('precisa de uma direção');
+    expect(validarRascunho([{ ...analogico, destino: { fx: 0.2, fy: 0.7 } }])).toContain('precisa de uma direção');
+    expect(validarRascunho(Array.from({ length: 41 }, () => botao))).toContain('teclas demais');
+  });
+});
+
+describe('o layout que o JARVIS monta', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const PROPOSTA = {
+    ok: true,
+    pacote: 'com.jogo.luta',
+    nome: '',
+    tela: { largura: 2340, altura: 1080 },
+    analogico: { fx: 0.18, fy: 0.72, raio: 0.11, raio_fy: 0.22 },
+    botoes: [{ fx: 0.87, fy: 0.53, raio: 0.05, raio_fy: 0.09, grande: false }],
+    teclas: [
+      { tecla: 'W', tipo: 'analogico', fx: 0.18, fy: 0.72, destino: { fx: 0.18, fy: 0.544 }, origem: 'mantida' },
+      { tecla: 'J', tipo: 'botao', fx: 0.87, fy: 0.53, origem: 'sugerida' },
+    ],
+    resposta: 'Achei um analógico e 1 botão na tela do jogo.',
+  };
+
+  it('ver o layout devolve a proposta lida com desconfiança', async () => {
+    const fetchFalso = vi.fn(
+      async () => new Response(JSON.stringify(PROPOSTA), { headers: { 'Content-Type': 'application/json' } }),
+    );
+    vi.stubGlobal('fetch', fetchFalso);
+    const lido = await verLayout();
+    expect(fetchFalso).toHaveBeenCalledWith('/api/celular/jogo/layout', expect.objectContaining({ method: 'POST' }));
+    expect(lido.ok).toBe(true);
+    expect(lido.pacote).toBe('com.jogo.luta');
+    expect(lido.analogico).toEqual({ fx: 0.18, fy: 0.72, raio: 0.11, raioFy: 0.22, grande: false });
+    expect(lido.botoes[0].raioFy).toBe(0.09);
+    expect(lido.teclas[0].destino).toEqual({ fx: 0.18, fy: 0.544 });
+    expect(lido.teclas[1]).toEqual({ tecla: 'J', tipo: 'botao', fx: 0.87, fy: 0.53, origem: 'sugerida' });
+  });
+
+  it('resposta incompleta não inventa controle', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{"teclas": [{"tecla": "W", "tipo": "analogico", "fx": 0.2, "fy": 0.7}]}')),
+    );
+    const lido = await verLayout();
+    expect(lido.ok).toBe(false);
+    expect(lido.analogico).toBeNull();
+    expect(lido.botoes).toEqual([]);
+    // Sem destino, a tecla volta a ser botão.
+    expect(lido.teclas).toEqual([{ tecla: 'W', tipo: 'botao', fx: 0.2, fy: 0.7, origem: 'sugerida' }]);
+  });
+
+  it('montar manda as teclas revisadas e devolve o que ficou', async () => {
+    const fetchFalso = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            ok: true,
+            pacote: 'com.jogo.luta',
+            nome: 'Luta 3D',
+            salvas: 2,
+            teclas: [
+              { tecla: 'W', rotulo: 'W', codigos: ['KeyW'], tipo: 'analogico', fx: 0.18, fy: 0.72, destino: { fx: 0.18, fy: 0.544 } },
+              { tecla: 'K', rotulo: 'K', codigos: ['KeyK'], tipo: 'botao', fx: 0.87, fy: 0.53 },
+            ],
+          }),
+          { headers: { 'Content-Type': 'application/json' } },
+        ),
+    );
+    vi.stubGlobal('fetch', fetchFalso);
+    const teclas: TeclaProposta[] = [
+      { tecla: 'W', tipo: 'analogico', fx: 0.18, fy: 0.72, destino: { fx: 0.18, fy: 0.544 }, origem: 'mantida' },
+      { tecla: 'K', tipo: 'botao', fx: 0.87, fy: 0.53, origem: 'sugerida', substitui: 'J' },
+    ];
+    const feito = await montarLayout('com.jogo.luta', teclas, 'Luta 3D');
+    expect(fetchFalso).toHaveBeenCalledWith('/api/celular/jogo/montar', expect.objectContaining({ method: 'POST' }));
+    const corpo = JSON.parse(String((fetchFalso.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+    expect(corpo).toEqual({ pacote: 'com.jogo.luta', teclas, nome: 'Luta 3D' });
+    expect(feito.salvas).toBe(2);
+    expect(feito.teclas[0].destino).toEqual({ fx: 0.18, fy: 0.544 });
+    expect(feito.teclas[1].tipo).toBe('botao');
   });
 });

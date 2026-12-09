@@ -124,7 +124,10 @@ describe('relatorioDaFalha', () => {
     expect(relatorio.titulo).toBe('O microfone não entregou som');
     expect(relatorio.texto).toContain('pico 0%');
     expect(relatorio.texto).toContain('Se você estava falando');
-    expect(relatorio.passos.join(' ')).toContain('Gravador de Voz');
+    // 0.105.0 — o dono não tem o Gravador de Voz da Samsung: o teste é um
+    // áudio no WhatsApp, e o botão “Acesso ao microfone” vem primeiro.
+    expect(relatorio.passos.join(' ')).toContain('WhatsApp');
+    expect(relatorio.passos[0]).toContain('Acesso ao microfone');
   });
 
   it('microfone bom e sem texto diz as duas coisas', () => {

@@ -371,6 +371,30 @@ def test_pega_o_ultimo_ponto_do_arrasto():
     assert ponto["natural"] == {"x": 500.0, "y": 2100.0}
 
 
+def test_o_arrasto_devolve_onde_encostou_e_onde_parou():
+    """O analógico: o centro é onde o dedo encostou, a borda é onde parou.
+
+    0.105.0 — o dono: "foi meio ruim para configurar o analógico". Um ponto só
+    não chega: o analógico se aprende com o arrasto inteiro.
+    """
+    encostou = _despejo(cozido=((7, 500.0, 1900.0),))
+    arrastou = _despejo(cozido=((7, 500.0, 2100.0),))
+    ponto, _ = _capturar([_despejo(), encostou, arrastou, arrastou, arrastou])
+    # deitado (giro 90): natural (500, 1900) → (2339 - 1900, 500) = (439, 500)
+    assert (ponto["inicio"]["x"], ponto["inicio"]["y"]) == (439, 500)
+    assert (ponto["x"], ponto["y"]) == (239, 500)
+    assert ponto["inicio"]["fx"] == pytest.approx(439 / 2339, abs=1e-4)
+    assert ponto["inicio"]["fy"] == pytest.approx(500 / 1079, abs=1e-4)
+    assert ponto["arrasto"] == {"dx": -200, "dy": 0, "distancia": 200.0}
+
+
+def test_um_toque_sem_arrasto_tem_inicio_igual_ao_ponto():
+    parado = _despejo(cozido=((7, 500.0, 1200.0),))
+    ponto, _ = _capturar([_despejo(), parado, parado, parado])
+    assert ponto["inicio"]["x"] == ponto["x"] and ponto["inicio"]["y"] == ponto["y"]
+    assert ponto["arrasto"]["distancia"] == 0.0
+
+
 def test_soltar_o_dedo_encerra_a_captura():
     encostou = _despejo(cozido=((7, 500.0, 1900.0),))
     solto = _despejo()

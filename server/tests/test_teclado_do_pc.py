@@ -209,8 +209,8 @@ def test_o_gancho_engole_so_as_teclas_do_jogo():
 
         assert ouvinte._gancho(0, teclado.WM_KEYDOWN, _evento(0x4A)) == 1
         assert ouvinte._gancho(0, teclado.WM_KEYUP, _evento(0x4A)) == 1
-        assert ouvinte._fila.get_nowait() == ("tecla", 0x4A, True)
-        assert ouvinte._fila.get_nowait() == ("tecla", 0x4A, False)
+        assert ouvinte._fila.get_nowait() == ("tecla", "J", True)
+        assert ouvinte._fila.get_nowait() == ("tecla", "J", False)
         assert ouvinte._fila.empty()
 
         # `K` não é do jogo: passa para o programa em foco.
@@ -219,6 +219,49 @@ def test_o_gancho_engole_so_as_teclas_do_jogo():
         assert win32.proximos == 1
     finally:
         ouvinte.parar()
+
+
+def test_o_numerico_com_numlock_desligado_continua_sendo_o_numerico():
+    """`NUMPAD_2` com o NumLock desligado: o Windows entrega `VK_DOWN` (0x28).
+
+    0.105.0 — o dono gravou as teclas do numérico e elas "não funcionaram". O
+    código de varredura é o do numérico (0x50) e a tecla não é estendida; a seta
+    para baixo de verdade vem com a flag estendida e passa direto.
+    """
+    win32 = _Win32Falso()
+    ouvinte = _ouvinte(win32)
+    ouvinte.iniciar()
+    try:
+        ouvinte.definir_teclas({"NUMPAD_2"})
+        assert ouvinte.teclas_ativas() == ["NUMPAD_2"]
+
+        numerico = teclado._EventoDeTecla(vkCode=0x28, scanCode=0x50, flags=0, time=0, dwExtraInfo=0)
+        _EVENTOS.append(numerico)
+        assert ouvinte._gancho(0, teclado.WM_KEYDOWN, ctypes.addressof(numerico)) == 1
+        assert ouvinte._fila.get_nowait() == ("tecla", "NUMPAD_2", True)
+
+        seta = teclado._EventoDeTecla(vkCode=0x28, scanCode=0x50, flags=1, time=0, dwExtraInfo=0)
+        _EVENTOS.append(seta)
+        assert ouvinte._gancho(0, teclado.WM_KEYDOWN, ctypes.addressof(seta)) == 0
+        assert ouvinte._fila.empty()
+
+        # Com o NumLock ligado o código virtual é o do numérico: dá no mesmo.
+        ligado = teclado._EventoDeTecla(vkCode=0x62, scanCode=0x50, flags=0, time=0, dwExtraInfo=0)
+        _EVENTOS.append(ligado)
+        assert ouvinte._gancho(0, teclado.WM_KEYDOWN, ctypes.addressof(ligado)) == 1
+        assert ouvinte._fila.get_nowait() == ("tecla", "NUMPAD_2", True)
+    finally:
+        ouvinte.parar()
+
+
+def test_nome_de_com_codigo_de_varredura():
+    assert teclado.nome_de(0x28) == "DOWN"
+    assert teclado.nome_de(0x28, scan=0x50) == "NUMPAD_2"
+    assert teclado.nome_de(0x28, scan=0x50, estendida=True) == "DOWN"
+    assert teclado.nome_de(0x62) == "NUMPAD_2"
+    assert teclado.nome_de(0x62, scan=0x50) == "NUMPAD_2"
+    assert teclado.nome_de(0x4A, scan=0x24) == "J"
+    assert teclado.nome_de(0x4A, scan=0) == "J"
 
 
 def test_sem_teclas_definidas_o_gancho_nao_engole_nada():
