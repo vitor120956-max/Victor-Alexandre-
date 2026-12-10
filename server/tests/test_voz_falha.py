@@ -24,6 +24,7 @@ O que estes testes seguram:
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -470,14 +471,27 @@ def test_linhas_de_audio_respeita_o_limite_e_nao_repete():
 
 
 def test_o_diagnostico_devolve_as_linhas_da_leitura():
-    def rodar(_argumentos: list[str]) -> tuple[int, str, str]:
-        return (0, DUMPSYS_DO_DONO, "")
-
-    leitura = celular.diagnostico_de_audio_do_celular("SERIAL", rodar=rodar)
+    leitura = celular.diagnostico_de_audio_do_celular(
+        "SERIAL", rodar=_rodar_por_comando(DUMPSYS_DO_DONO)
+    )
 
     assert leitura["linhas"] == celular.linhas_de_audio(DUMPSYS_DO_DONO)
     assert leitura["linhas"]
     assert all(not linha.startswith("Current:") for linha in leitura["linhas"])
+
+
+def test_as_linhas_do_audio_trazem_o_modo_e_o_mudo_do_microfone():
+    """0.105.0 — a prova do que a conclusão diz: o modo e o microfone mudo."""
+    despejo = DUMPSYS_DO_DONO.replace(
+        "mBluetoothName=null\n",
+        "mBluetoothName=null\nmic mute FromSwitch=false FromRestrictions=false FromApi=false from system=false\n",
+    )
+    linhas = celular.linhas_de_audio(despejo)
+
+    assert "mMode=MODE_NORMAL" in linhas[0]
+    assert linhas[1].startswith("mic mute") and "from system=false" in linhas[1]
+    assert any(linha.startswith("Devices:") for linha in linhas)
+    assert len(linhas) <= 4
 
 
 def test_a_rota_devolve_as_linhas_da_prova(cliente: TestClient, monkeypatch):
@@ -706,6 +720,65 @@ def test_acesso_ao_microfone_ligado_nao_e_acusado():
     assert leitura["microfone_bloqueado"] is False
     assert "acesso ao microfone está desligado" not in leitura["resumo"].lower()
     assert not any("confira se" in passo and "Acesso ao microfone" in passo for passo in leitura["passos"])
+
+
+def test_a_privacidade_numa_linha_so_e_lida():
+    """0.105.0 — o aparelho pode entregar o bloco inteiro numa linha."""
+    numa_linha = (
+        "SENSOR PRIVACY MANAGER STATE (dumpsys sensor_privacy) { "
+        "storage_implementation=com.android.server.sensorprivacy.SensorPrivacyStateControllerImpl users={ "
+        "user_id=0 sensors={ sensor=1 toggles=[ { toggle_type=1 state_type=1 last_change=1700000000000 } "
+        "{ toggle_type=2 state_type=2 last_change=1700000000000 } ] } sensors={ sensor=2 toggles={ "
+        "toggle_type=1 state_type=2 last_change=1700000000000 } } } }"
+    )
+
+    estado, linhas = celular._privacidade_do_microfone(numa_linha)
+
+    assert estado is True
+    assert linhas == ["sensor=1 toggle_type=1 state_type=1", "sensor=1 toggle_type=2 state_type=2"]
+    assert celular._privacidade_do_microfone(numa_linha.replace("toggle_type=1 state_type=1", "toggle_type=1 state_type=2"))[0] is False
+
+
+def test_o_nome_do_estado_e_a_virgula_tambem_contam():
+    """0.105.0 — `ENABLED` é o mesmo que `1`; a pontuação não entra no valor."""
+    assert celular._privacidade_do_microfone("sensor=1 toggle_type=1 state_type=ENABLED")[0] is True
+    assert celular._privacidade_do_microfone("sensor=1 toggle_type=1 state_type=DISABLED")[0] is False
+    assert celular._privacidade_do_microfone("sensor=1, toggle_type=1, state_type=1,")[0] is True
+
+
+def test_sem_o_bloco_do_microfone_a_prova_crua_vai_para_o_relatorio():
+    """0.105.0 — o print do dono: o pedido de conferir o botão sem dizer por quê."""
+    leitura = celular.diagnostico_de_audio_do_celular(
+        "SERIAL", rodar=_rodar_por_comando(DUMPSYS_COM_VOLUME, "Can't find service: sensor_privacy\n")
+    )
+
+    assert leitura["microfone_bloqueado"] is None
+    assert "Não consegui ler o botão" in leitura["resumo"]
+    assert any(linha.startswith("sensor_privacy: Can't find service") for linha in leitura["linhas"])
+    assert len(leitura["linhas"]) <= 4
+    # E o que o aparelho respondeu não é accusado de estar desligado.
+    assert "acesso ao microfone está desligado" not in leitura["resumo"].lower()
+
+
+def test_o_dumpsys_da_privacidade_falhando_mostra_o_codigo():
+    leitura = celular.diagnostico_de_audio_do_celular(
+        "SERIAL", rodar=_rodar_por_comando(DUMPSYS_COM_VOLUME, "", codigo=1)
+    )
+
+    assert leitura["microfone_bloqueado"] is None
+    assert "sensor_privacy: dumpsys falhou (código 1)" in leitura["linhas"]
+
+
+def test_o_passo_do_botao_e_o_mesmo_da_tela():
+    """O passo vem do servidor e da tela; `juntarPassos` só funde texto igual."""
+    leitura = celular.diagnostico_de_audio_do_celular(
+        "SERIAL", rodar=_rodar_por_comando(DUMPSYS_COM_VOLUME)
+    )
+    passo = next(item for item in leitura["passos"] if "Acesso ao microfone" in item)
+    limpo = passo.replace("**", "")
+
+    tela = Path(__file__).resolve().parents[2] / "src" / "lib" / "vozDiagnostico.ts"
+    assert limpo in tela.read_text(encoding="utf-8")
 
 
 def test_a_camera_bloqueada_nao_bloqueia_o_microfone():

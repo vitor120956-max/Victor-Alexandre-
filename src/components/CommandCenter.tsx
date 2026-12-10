@@ -3,7 +3,7 @@ import { ArrowUpRight, AudioLines, CheckSquare2, Clock3, Mic, Sparkles } from 'l
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { useSpeechInput } from '../hooks/useSpeechInput';
-import { RelatorioDeVoz } from './RelatorioDeVoz';
+import { BlocoDaChamadaDoMicrofone, RelatorioDeVoz } from './RelatorioDeVoz';
 import { motivoDoNavegador } from '../lib/vozDiagnostico';
 import { skills } from '../data/skills';
 import { classNames } from '../lib/utils';
@@ -80,6 +80,7 @@ export function CommandCenter() {
               )}
             </div>
           )}
+          <BlocoDaChamadaDoMicrofone causa={voice.relatorio.causa} />
           <div className="voice-report-foot">
             <span>O navegador encerrou com: {motivoDoNavegador(voice.relatorio.codigo)}.</span>
             <button type="button" onClick={voice.medirDeNovo}>Testar de novo</button>

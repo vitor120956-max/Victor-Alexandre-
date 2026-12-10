@@ -47,7 +47,50 @@ Agora o analógico tem **centro e direção**: ele é aprendido do seu arrasto
 - **Configurar o analógico era ruim.** Agora a tela mostra o centro e a direção
   na imagem, e o "Aprender do meu toque" lê o caminho do dedo.
 
-## 3. O som
+## 3. O que mudou depois do seu print (09/12)
+
+Você mandou o print da tela **Máquina** com o jogo aberto e disse: *"o jarvis
+não tá montando os controles conectados com o teclado e tá funcionando muito
+mal: aperto S ou D, por exemplo, e ele pula — coisa que só deveria acontecer se
+eu apertar o W"*.
+
+**O que o print mostrava.** W, A, S e D estavam salvos como **quatro botões
+soltos** nos lados do anel do analógico (A em 14% × 70%, D em 27% × 69%), não
+como um analógico. E o **Montar sozinho** não tinha proposto analógico nenhum:
+no seu jogo o anel é um traço fino e transparente por cima do cenário, e o
+JARVIS não o enxergava.
+
+**O que mudou.**
+
+- O JARVIS agora procura o **disco** do analógico e o anel em volta dele. No
+  recorte da sua foto, o anel sai em 19% × 72% da tela — em cima do analógico.
+- Quando a foto não mostra o anel, o JARVIS usa as teclas **W, A, S e D que
+  você já ensinou**: se elas formam uma cruz (uma em cada lado do anel), o
+  meio das quatro é o centro do direcional e cada uma é a sua direção. A
+  proposta diz isso na tela.
+- **O dedo que podia ficar preso.** Para cada tecla apertada o JARVIS desce um
+  dedo na tela do celular e o tira quando a tecla é solta. Se você trocava de
+  janela (ou o jogo saía da frente da tela) com uma tecla ainda apertada, o
+  "soltar" nunca chegava e o dedo ficava na tela. Num direcional, o boneco
+  pula sem parar — e apertar S ou D parece causar o pulo. Agora o JARVIS tira
+  o dedo da tela sempre que a janela troca. Não tenho como ver o seu aparelho
+  para dizer se era isso o que você viu; se S ou D ainda fizerem o boneco pular,
+  me diga (o passo 3 lá embaixo diz como).
+- **Baixar a foto**: embaixo da imagem da tela do celular há um botão novo.
+  Se as marcas do Montar sozinho não caírem em cima dos controles, mande a
+  foto — é por ela que eu ajusto a leitura para o seu jogo.
+
+**O som.** No print do relatório do microfone (20:17), o passo "confira se
+Acesso ao microfone está ligado" aparecia **duas vezes** e havia uma frase
+errada ("a ligação e a câmera usam os dois microfones"). Os dois foram
+corrigidos. Além disso:
+
+- quando o JARVIS não consegue ler o botão "Acesso ao microfone" do seu
+  aparelho, o relatório agora **diz isso** e mostra o que o aparelho respondeu;
+- o **teste do modo chamada** agora aparece também no relatório do microfone
+  (antes só no cartão da voz que não sai): "O som só sai em chamada?".
+
+## 4. O som
 
 Você disse que o JARVIS **não fala** e **não ouve** no celular.
 
@@ -114,12 +157,18 @@ O que o teste mostra:
 Esse teste não rodou no seu celular — aqui só há um navegador de mentira. E o
 comportamento do Chrome foi conferido na fonte dele, não num Samsung.
 
-## 4. O que não foi testado
+## 5. O que não foi testado
 
 - **Nada disso rodou no seu Galaxy A34 nem em um Windows de verdade.** Aqui não
   há celular nem Windows. O que foi testado: os comandos e as leituras, com
   `adb`, processos e despejos de mentira; a detecção do layout, na foto da sua
   tela de luta e em variações dela (claro, escuro, JPEG, girada, espelhada).
+- **O anel transparente do seu jogo**: a leitura nova foi testada no recorte da
+  foto do seu print (com as miras por cima) e em telas desenhadas aqui, não na
+  foto de verdade da tela do celular. Se a proposta sair sem analógico, mande a
+  foto (botão **Baixar a foto**).
+- **O dedo que ficava preso**: o conserto foi testado com um `adb` e um socket
+  de mentira, não no seu PC.
 - **A detecção do layout** funciona melhor com a foto na rotação em que o jogo
   está. Em tela muito clara ou muito escura ela pode errar: por isso a proposta
   aparece para você conferir e tirar o que não for controle.
@@ -132,37 +181,38 @@ comportamento do Chrome foi conferido na fonte dele, não num Samsung.
   Se o bip não sair, pode ser o aparelho — ou o navegador que não deixa a página
   escolher o auscultador.
 
-## 5. O que eu preciso de você
+## 6. O que eu preciso de você
 
 1. Atualize o JARVIS e confira **`v0.105.0`** no topo da página.
-2. Abra o jogo, clique em **Montar sozinho** e veja a foto: o analógico e os
-   botões estão marcados? Me diga se as marcas caíram em cima dos controles.
-   Ajuste o que quiser e clique em **Aplicar layout**.
-3. Clique em **Ligar controles** e teste: W, A, S, D no analógico e as teclas dos
-   botões. Se algo não responder, me diga qual tecla e o que acontece.
-4. No celular, toque em **Testar voz do navegador** (Configurações → Voz e
-   respostas). Se aparecer o cartão, me mande o print. No mesmo cartão, toque
-   em **Testar no ouvido** e depois em **Testar no viva-voz** e me diga: ouviu
-   o bip em algum dos dois? O que apareceu em "microfone dentro da chamada" e
-   em "o aparelho estava em modo chamada"?
-5. Opcional, só por causa do "Acesso ao microfone": toque no microfone. Se o
-   relatório disser que o botão está desligado, é só ligá-lo no painel rápido;
-   se disser que está ligado, o silêncio é o problema do aparelho que você já
-   conhece.
-6. Me diga o **nome do jogo**.
+2. Abra o jogo, clique em **Montar sozinho** e veja a foto: o analógico aparece
+   marcado (W, A, S, D com as setas saindo do centro)? Ajuste o que quiser e
+   clique em **Aplicar layout**.
+3. Clique em **Ligar controles** e teste: **W** (pula), **S** (abaixa), **A** e
+   **D** (andam). Se S ou D ainda fizerem o boneco pular, clique em **Testar**
+   na linha do S e me diga **onde a bolinha branca do toque aparece** (em cima
+   do S, embaixo do anel?) e o que o boneco faz.
+4. Se as marcas do Montar sozinho não caírem em cima dos controles, clique em
+   **Baixar a foto** (embaixo da imagem) e me mande o arquivo.
+5. No celular, toque no microfone. No relatório, procure **"O som só sai em
+   chamada?"**, toque em **Testar no ouvido** e depois em **Testar no
+   viva-voz**, e me diga: ouviu o bip em algum dos dois? O que apareceu em
+   "microfone dentro da chamada" e em "o aparelho estava em modo chamada"?
+6. Grave um áudio de 5 segundos no **WhatsApp** e ouça: sai a sua voz ou sai
+   mudo?
+7. Se quiser, me diga o **nome do jogo**.
 
 ## Testes
 
 | Arquivo | Quantos | O que prova |
 |---|---|---|
-| `test_layout_do_jogo.py` | 11 | a detecção do analógico e dos botões na foto da sua tela de luta e em variações (brilho, JPEG, giro, espelho, ruído); o que não é controle não entra |
-| `test_jogo_no_celular.py` | 82 | o analógico com centro e direção; a sessão que desliza até a direção e solta; montar o layout inteiro sem apagar o que ficou de fora; a proposta que mantém a tecla que você já usava; a skill e o chat |
+| `test_layout_do_jogo.py` | 15 | a detecção do analógico e dos botões na foto da sua tela de luta e em variações (brilho, JPEG, giro, espelho, ruído); o que não é controle não entra; o anel transparente em volta do disco do analógico (e o disco sem anel, que não vira controle) |
+| `test_jogo_no_celular.py` | 91 | o analógico com centro e direção; a sessão que desliza até a direção e solta; montar o layout inteiro sem apagar o que ficou de fora; a proposta que mantém a tecla que você já usava; sem anel na foto, o direcional montado com as quatro teclas do dono; o dedo que sai da tela quando a janela troca; a skill e o chat |
 | `test_api_jogo.py` | 32 | as rotas novas (`layout` só leitura, `montar` valida tudo antes de gravar) e as da 0.104.0 |
 | `test_mapeamento.py` | 47 | o servidor de toque sobe com `exec env CLASSPATH=…`; a conexão morta é percebida e tentada de novo |
 | `test_teclado_do_pc.py` | 53 | a tecla do numérico com o NumLock desligado; o gancho só engole as teclas do jogo |
 | `test_toque_do_aparelho.py` | 31 | a leitura do arrasto do dedo (onde encostou e onde parou) |
-| `test_voz_falha.py` | 47 | a leitura do volume de mídia, do modo de toque, do microfone mudo e do "Acesso ao microfone"; o relatório da fala não recebe a conclusão do microfone; sem leitura, o JARVIS não inventa; a leitura do modo chamada durante o teste é nova e não mexe no cache |
-| tela (web) | 484 | a fala que não começa vira relatório; a tabela de causas da voz; o editor do layout; a leitura do analógico; o teste do modo chamada (o microfone pedido, os três bips, a medição dentro da chamada e tudo solto no fim) |
+| `test_voz_falha.py` | 53 | a leitura do volume de mídia, do modo de toque, do microfone mudo e do "Acesso ao microfone" (inclusive com o bloco numa linha só); sem o bloco do microfone, o relatório diz que não leu e mostra o que o aparelho respondeu; a prova traz o modo e o microfone mudo; o passo do botão é o mesmo da tela; o relatório da fala não recebe a conclusão do microfone; sem leitura, o JARVIS não inventa; a leitura do modo chamada durante o teste é nova e não mexe no cache |
+| tela (web) | 486 | a fala que não começa vira relatório; a tabela de causas da voz; o texto do microfone mudo sem a frase errada e com o passo do botão igual ao do servidor; as causas que mostram o teste do modo chamada; o editor do layout; a leitura do analógico; o teste do modo chamada (o microfone pedido, os três bips, a medição dentro da chamada e tudo solto no fim) |
 
 Skills: 381.
 

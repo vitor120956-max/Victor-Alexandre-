@@ -735,6 +735,117 @@ def test_com_outro_app_na_tela_o_gancho_nao_engole(sem_aparelho, tmp_path, par_d
         sessao.desligar()
 
 
+def test_a_pagina_ganhando_foco_com_a_tecla_presa_solta_o_dedo(sem_aparelho, tmp_path, par_de_soquetes):
+    """0.105.0 — o dono clica na página do JARVIS com uma tecla ainda apertada.
+
+    O gancho parou de engolir a tecla, então o "soltar" nunca chegaria: o dedo
+    ficaria para sempre no ponto dela. Num direcional, o boneco pula sem parar.
+    """
+    a, b = par_de_soquetes
+    jogo.salvar_tecla(PACOTE, "J", 0.5, 0.5, raiz=tmp_path)
+    sessao = _sessao_com_gancho(tmp_path, a)
+    try:
+        assert _esperar(lambda: sessao._ouvinte.teclas_ativas() == ["J"])
+        assert sessao._ouvinte._decidir(0x4A, True) is True
+        assert _toque(b.recv(32))[0] == mapeamento.ACAO_DOWN
+        assert sessao.estado()["abaixadas"] == ["J"]
+
+        sessao.relatar_foco_da_pagina(True)
+        assert _esperar(lambda: sessao.estado()["abaixadas"] == [])
+        assert _toque(b.recv(32))[0] == mapeamento.ACAO_UP
+        # O gancho já não engole o J: soltar de novo não manda nada.
+        assert sessao._ouvinte._decidir(0x4A, False) is False
+        b.settimeout(0.2)
+        with pytest.raises(socket.timeout):
+            b.recv(32)
+    finally:
+        sessao.desligar()
+
+
+def test_o_jogo_saindo_da_tela_com_a_tecla_presa_solta_o_dedo(sem_aparelho, tmp_path, par_de_soquetes):
+    """0.105.0 — o jogo sai da frente da tela (notificação, outro app) com uma
+    tecla apertada: o dedo sai da tela em vez de ficar preso."""
+    a, b = par_de_soquetes
+    jogo.salvar_tecla(PACOTE, "J", 0.5, 0.5, raiz=tmp_path)
+    adb = _AdbFalso(janelas=[FOCO_JOGO + EM_PE])
+    sessao = _sessao_com_gancho(tmp_path, a, adb)
+    try:
+        assert _esperar(lambda: sessao._ouvinte.teclas_ativas() == ["J"])
+        assert sessao._ouvinte._decidir(0x4A, True) is True
+        assert _toque(b.recv(32))[0] == mapeamento.ACAO_DOWN
+        assert sessao.estado()["abaixadas"] == ["J"]
+        # O jogo sai da frente da tela (uma notificação, outro app) com o J apertado.
+        adb.janelas = [FOCO_OUTRO + EM_PE]
+        assert _esperar(lambda: sessao._pacote_ativo == "")
+        assert _esperar(lambda: sessao.estado()["abaixadas"] == [])
+        assert _toque(b.recv(32))[0] == mapeamento.ACAO_UP
+        # E a tecla, que o gancho já não engole, não deixa outro dedo.
+        assert sessao._ouvinte._decidir(0x4A, True) is False
+    finally:
+        sessao.desligar()
+
+
+def test_a_tecla_engolida_antes_da_troca_nao_desce_o_dedo(sem_aparelho, tmp_path, par_de_soquetes):
+    """0.105.0 — o gancho engoliu a tecla um instante antes de a janela trocar:
+    o "soltar" não viria por ele, então o dedo não desce."""
+    a, b = par_de_soquetes
+    jogo.salvar_tecla(PACOTE, "J", 0.5, 0.5, raiz=tmp_path)
+    sessao = _sessao(tmp_path, a, plataforma="posix")
+    sessao.ligar()
+    try:
+        sessao._teclas_ativas = []  # a troca já aconteceu; a tecla ficou na fila
+        sessao._tecla_do_gancho("J", True)
+        assert sessao.estado()["abaixadas"] == []
+        b.settimeout(0.2)
+        with pytest.raises(socket.timeout):
+            b.recv(32)
+    finally:
+        sessao.desligar()
+
+
+def test_o_pedido_da_pagina_antes_da_troca_solta_o_dedo_logo_que_desce(sem_aparelho, tmp_path, par_de_soquetes):
+    """0.105.0 — o pedido de apertar foi feito antes de a janela trocar: o dedo
+    desce e já sai da tela, porque o "soltar" da página não viria."""
+    a, b = par_de_soquetes
+    jogo.salvar_tecla(PACOTE, "J", 0.5, 0.5, raiz=tmp_path)
+    sessao = _sessao(tmp_path, a, plataforma="posix")
+    sessao.ligar()
+    try:
+        epoca = sessao._epoca_das_teclas
+        sessao.apertar(PACOTE, "J")
+        assert _toque(b.recv(32))[0] == mapeamento.ACAO_DOWN
+        sessao._epoca_das_teclas = epoca + 1
+        sessao._soltar_se_mudou_o_contexto("J", epoca)
+        assert _toque(b.recv(32))[0] == mapeamento.ACAO_UP
+        assert sessao.estado()["abaixadas"] == []
+        # Com a época certa (ninguém trocou de janela), o dedo fica.
+        sessao.apertar(PACOTE, "J")
+        assert _toque(b.recv(32))[0] == mapeamento.ACAO_DOWN
+        sessao._soltar_se_mudou_o_contexto("J", sessao._epoca_das_teclas)
+        assert sessao.estado()["abaixadas"] == ["J"]
+    finally:
+        sessao.desligar()
+
+
+def test_salvar_o_layout_com_o_dedo_na_tela_solta_o_dedo(sem_aparelho, tmp_path, par_de_soquetes):
+    """0.105.0 — o layout mudou debaixo dos dedos: o que estava na tela era o antigo."""
+    a, b = par_de_soquetes
+    jogo.salvar_tecla(PACOTE, "J", 0.5, 0.5, raiz=tmp_path)
+    sessao = _sessao(tmp_path, a, plataforma="posix")
+    sessao.ligar()
+    try:
+        sessao.apertar(PACOTE, "J")
+        assert _toque(b.recv(32))[0] == mapeamento.ACAO_DOWN
+        jogo.salvar_tecla(PACOTE, "K", 0.6, 0.5, raiz=tmp_path)
+        sessao.recarregar()
+        assert _esperar(lambda: sessao.estado()["abaixadas"] == [])
+        assert _toque(b.recv(32))[0] == mapeamento.ACAO_UP
+        # E o que foi salvo depois continua funcionando.
+        assert sessao.tocar(PACOTE, "K")["ok"] is True
+    finally:
+        sessao.desligar()
+
+
 def test_a_conexao_caindo_solta_as_teclas(sem_aparelho, tmp_path, par_de_soquetes):
     a, b = par_de_soquetes
     jogo.salvar_tecla(PACOTE, "J", 0.5, 0.5, raiz=tmp_path)
@@ -1249,6 +1360,89 @@ def test_a_proposta_com_wasd_em_botoes_usa_as_setas():
 def test_a_proposta_sem_analogico():
     itens = jogo.montar_proposta({"analogico": None, "botoes": DETECCAO["botoes"]}, {})
     assert [item["tecla"] for item in itens] == ["J", "K", "L", "I"]
+
+
+# O layout do print de 09/12: o anel do analógico é fino e transparente por
+# cima do cenário, a leitura da tela não o vê, e o dono tinha ensinado as quatro
+# direções como botões soltos nos lados do anel.
+CHAVES_DO_DONO_SEM_ANEL = {
+    "W": {"fx": 0.20, "fy": 0.56, "tipo": "botao"},
+    "A": {"fx": 0.14, "fy": 0.70, "tipo": "botao"},
+    "S": {"fx": 0.20, "fy": 0.86, "tipo": "botao"},
+    "D": {"fx": 0.27, "fy": 0.69, "tipo": "botao"},
+    "NUMPAD_0": {"fx": 0.80, "fy": 0.82, "tipo": "botao"},
+}
+SEM_ANEL = {
+    "analogico": None,
+    "botoes": [{"fx": 0.69, "fy": 0.83, "raio": 0.028, "raio_fy": 0.05}],
+    "largura": 2400,
+    "altura": 1080,
+    "resposta": "Achei 1 botão na tela do jogo.",
+}
+
+
+def test_a_proposta_sem_anel_monta_o_direcional_com_as_teclas_do_dono():
+    """0.105.0 — sem anel na foto, as quatro teclas do dono viram o analógico."""
+    itens = jogo.montar_proposta(SEM_ANEL, CHAVES_DO_DONO_SEM_ANEL)
+    por_tecla = {item["tecla"]: item for item in itens}
+    assert set(por_tecla) == {"W", "A", "S", "D", "NUMPAD_4"}
+    for nome in ("W", "A", "S", "D"):
+        item = por_tecla[nome]
+        assert item["tipo"] == "analogico" and item["origem"] == "mantida"
+        # O centro é o meio das quatro; a direção é onde o dono já tocava.
+        assert (item["fx"], item["fy"]) == (pytest.approx(0.2025, abs=1e-4), pytest.approx(0.7025, abs=1e-4))
+        assert item["destino"] == {"fx": CHAVES_DO_DONO_SEM_ANEL[nome]["fx"], "fy": CHAVES_DO_DONO_SEM_ANEL[nome]["fy"]}
+    assert por_tecla["NUMPAD_4"]["tipo"] == "botao" and por_tecla["NUMPAD_4"]["origem"] == "sugerida"
+
+
+def test_a_proposta_sem_anel_aceita_as_setas():
+    chaves = {
+        "UP": {"fx": 0.20, "fy": 0.56, "tipo": "botao"},
+        "LEFT": {"fx": 0.14, "fy": 0.70, "tipo": "botao"},
+        "DOWN": {"fx": 0.20, "fy": 0.86, "tipo": "botao"},
+        "RIGHT": {"fx": 0.27, "fy": 0.69, "tipo": "botao"},
+    }
+    itens = jogo.montar_proposta({"analogico": None, "botoes": []}, chaves)
+    assert [item["tecla"] for item in itens] == ["UP", "LEFT", "DOWN", "RIGHT"]
+    assert all(item["tipo"] == "analogico" for item in itens)
+
+
+def test_a_proposta_sem_anel_so_monta_com_as_quatro_teclas_em_cruz():
+    sem_d = {nome: ponto for nome, ponto in CHAVES_DO_DONO_SEM_ANEL.items() if nome != "D"}
+    assert jogo.montar_proposta({"analogico": None, "botoes": []}, sem_d) == []
+    # W abaixo de S não é um direcional.
+    trocadas = dict(CHAVES_DO_DONO_SEM_ANEL)
+    trocadas["W"], trocadas["S"] = trocadas["S"], trocadas["W"]
+    assert jogo.montar_proposta({"analogico": None, "botoes": []}, trocadas) == []
+    # Um "direcional" que não é redondo na tela (muito estreito) também não.
+    estreito = {
+        "W": {"fx": 0.50, "fy": 0.40, "tipo": "botao"},
+        "S": {"fx": 0.50, "fy": 0.90, "tipo": "botao"},
+        "A": {"fx": 0.47, "fy": 0.65, "tipo": "botao"},
+        "D": {"fx": 0.53, "fy": 0.65, "tipo": "botao"},
+    }
+    assert jogo.montar_proposta({"analogico": None, "botoes": [], "largura": 2400, "altura": 1080}, estreito) == []
+    # Uma tecla que já é analógico não é convertida de novo.
+    ja_analogico = dict(CHAVES_DO_DONO_SEM_ANEL)
+    ja_analogico["W"] = {"fx": 0.20, "fy": 0.70, "tipo": "analogico", "destino": {"fx": 0.20, "fy": 0.56}}
+    assert jogo.montar_proposta({"analogico": None, "botoes": []}, ja_analogico) == []
+
+
+def test_propor_layout_sem_anel_conta_que_usou_as_teclas_do_dono(sem_aparelho, tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(
+        jogo, "capturar_tela",
+        lambda **k: (tela_de_mentira(largura=2340, altura=1080), {"largura": 2340, "altura": 1080}),
+    )
+    monkeypatch.setattr(jogo.layout_do_jogo, "detectar", lambda _png: dict(SEM_ANEL, largura=2340, altura=1080))
+    for nome, ponto in CHAVES_DO_DONO_SEM_ANEL.items():
+        jogo.salvar_tecla(PACOTE, nome, ponto["fx"], ponto["fy"], raiz=tmp_path)
+    proposta = jogo.propor_layout(rodar=_AdbFalso(janelas=[FOCO_JOGO + DEITADA]), raiz=tmp_path)
+    assert "Não vi o anel do analógico" in proposta["resposta"]
+    assert "W, A, S, D" in proposta["resposta"]
+    assert [item["tecla"] for item in proposta["teclas"] if item["tipo"] == "analogico"] == ["W", "A", "S", "D"]
+    # E o que o dono já tinha nos botões continua salvo: propor não grava nada.
+    salvas = {jogo.carregar(tmp_path)["jogos"][PACOTE]["teclas"][nome]["tipo"] for nome in ("W", "A", "S", "D")}
+    assert salvas == {"botao"}
 
 
 def test_a_proposta_de_botao_novo_segue_o_numerico_do_dono():

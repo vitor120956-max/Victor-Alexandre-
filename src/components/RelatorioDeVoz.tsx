@@ -8,7 +8,7 @@ import {
   type PreferenciaDeSaida,
   type ResultadoDaChamada,
 } from '../lib/chamadaDeTeste';
-import { LIMIAR_BAIXO } from '../lib/vozDiagnostico';
+import { LIMIAR_BAIXO, mereceTesteDaChamada, type CausaDaFalha } from '../lib/vozDiagnostico';
 
 /**
  * 0.105.0 — o cartão que aparece quando a voz do JARVIS não sai.
@@ -52,6 +52,19 @@ export function RelatorioDeVoz({ classe = 'voice-report' }: { classe?: string })
       </div>
     </div>
   );
+}
+
+/**
+ * 0.105.0 — o teste do modo chamada dentro do relatório do **microfone**.
+ *
+ * O dono cujo aparelho só tem som em ligação olha o relatório do microfone e
+ * não achava o teste: ele só aparecia no cartão da voz que não sai. Aqui ele
+ * aparece nos dois — mas nunca duas vezes na mesma tela.
+ */
+export function BlocoDaChamadaDoMicrofone({ causa }: { causa: CausaDaFalha }) {
+  const { relatorioDeVoz } = useApp();
+  if (relatorioDeVoz || !mereceTesteDaChamada(causa)) return null;
+  return <BlocoDaChamada />;
 }
 
 type EstadoDaChamada = FaseDaChamada | 'pronto';

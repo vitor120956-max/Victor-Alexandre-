@@ -683,6 +683,82 @@ _TECLAS_SUGERIDAS = ("J", "K", "L", "I", "U", "O", "H", "Y", "N", "M", "SPACE", 
 # Uma tecla guardada a menos disto (fração da tela) do botão achado é a
 # mesma tecla: o dono já tinha colocado ela ali.
 _PERTO_DO_BOTAO = 0.06
+# 0.105.0 — o direcional que as teclas do dono já desenham, quando o anel não
+# aparece na foto: o meio de W com S e o de A com D têm de cair no mesmo lugar
+# (a esta tolerância, em fração de cada lado da tela), e cada raio tem de ter
+# pelo menos este tamanho.
+_TOLERANCIA_DO_CENTRO = 0.05
+_RAIO_MINIMO_INFERIDO = 0.03
+
+
+def _analogico_das_teclas(
+    salvas: dict[str, Any], deteccao: dict[str, Any] | None = None
+) -> dict[str, Any] | None:
+    """O direcional que as teclas do dono já desenham — quando o anel não aparece.
+
+    0.105.0 — o print do dono mostrou o caso: no jogo dele o anel do analógico
+    é um traço fino e transparente por cima de um cenário cheio de cor, e a
+    leitura da tela não o vê. As teclas `W`, `A`, `S` e `D` (ou as setas) que
+    ele ensinou ficam nos quatro lados do anel: o meio delas **é** o centro do
+    direcional, e cada uma é a direção que o dedo deve alcançar. O JARVIS monta
+    o analógico em cima disso em vez de deixar quatro botões soltos.
+    """
+    for conjunto in (_DIRECOES_DO_ANALOGICO, _DIRECOES_ALTERNATIVAS):
+        pontos: dict[str, tuple[float, float]] = {}
+        for nome, _dx, _dy in conjunto:
+            guardado = salvas.get(nome)
+            if not isinstance(guardado, dict) or str(guardado.get("tipo") or "botao") != "botao":
+                pontos = {}
+                break
+            try:
+                pontos[nome] = (float(guardado["fx"]), float(guardado["fy"]))
+            except (KeyError, TypeError, ValueError):
+                pontos = {}
+                break
+        if not pontos:
+            continue
+        cima, esquerda, baixo, direita = (pontos[nome] for nome, _dx, _dy in conjunto)
+        if not (cima[1] < baixo[1] and esquerda[0] < direita[0]):
+            continue
+        meio_vertical = ((cima[0] + baixo[0]) / 2, (cima[1] + baixo[1]) / 2)
+        meio_horizontal = ((esquerda[0] + direita[0]) / 2, (esquerda[1] + direita[1]) / 2)
+        if (
+            abs(meio_vertical[0] - meio_horizontal[0]) > _TOLERANCIA_DO_CENTRO
+            or abs(meio_vertical[1] - meio_horizontal[1]) > _TOLERANCIA_DO_CENTRO
+        ):
+            continue
+        centro = {
+            "fx": round((meio_vertical[0] + meio_horizontal[0]) / 2, 4),
+            "fy": round((meio_vertical[1] + meio_horizontal[1]) / 2, 4),
+        }
+        raio_x = (abs(esquerda[0] - centro["fx"]) + abs(direita[0] - centro["fx"])) / 2
+        raio_y = (abs(cima[1] - centro["fy"]) + abs(baixo[1] - centro["fy"])) / 2
+        if raio_x < _RAIO_MINIMO_INFERIDO or raio_y < _RAIO_MINIMO_INFERIDO:
+            continue
+        if any(
+            math.hypot(px - centro["fx"], py - centro["fy"]) < _DISTANCIA_MINIMA * 2
+            for px, py in pontos.values()
+        ):
+            continue
+        # O anel é redondo na tela: com o tamanho da foto, os dois raios têm de
+        # ter quase o mesmo tamanho em pixels (um pode ser o dobro do outro).
+        try:
+            largura = float((deteccao or {}).get("largura") or 0)
+            altura = float((deteccao or {}).get("altura") or 0)
+        except (TypeError, ValueError):
+            largura = altura = 0.0
+        if largura > 0 and altura > 0:
+            em_x, em_y = raio_x * largura, raio_y * altura
+            if max(em_x, em_y) > 2 * min(em_x, em_y):
+                continue
+        return {
+            "conjunto": conjunto,
+            "centro": centro,
+            "raio_x": raio_x,
+            "raio_y": raio_y,
+            "pontos": pontos,
+        }
+    return None
 
 
 def _limitar(valor: float) -> float:
@@ -722,7 +798,9 @@ def montar_proposta(deteccao: dict[str, Any], existentes: dict[str, Any] | None 
 
     - **o analógico** vira quatro teclas de direção (`W`, `A`, `S`, `D`; as
       setas, se alguma delas já for um botão longe do direcional). O centro é
-      o do anel; a direção fica a 80% do raio;
+      o do anel; a direção fica a 80% do raio. Quando a foto não mostra o anel,
+      mas as teclas que o dono ensinou desenham um direcional (uma em cada
+      lado), o analógico é montado em cima delas;
     - **cada botão** que ele achou perto de uma tecla já guardada fica com
       aquela tecla — o dono não perde o que ensinou;
     - **um botão novo** ganha a próxima tecla livre: primeiro as do numérico
@@ -736,10 +814,16 @@ def montar_proposta(deteccao: dict[str, Any], existentes: dict[str, Any] | None 
     itens: list[dict[str, Any]] = []
     usadas: set[str] = set()
     analogico = deteccao.get("analogico")
-    if analogico:
-        centro = {"fx": float(analogico["fx"]), "fy": float(analogico["fy"])}
-        raio_x = float(analogico.get("raio") or 0.0)
-        raio_y = float(analogico.get("raio_fy") or raio_x)
+    inferido = None if analogico else _analogico_das_teclas(salvas, deteccao)
+    if analogico or inferido:
+        if analogico:
+            centro = {"fx": float(analogico["fx"]), "fy": float(analogico["fy"])}
+            raio_x = float(analogico.get("raio") or 0.0)
+            raio_y = float(analogico.get("raio_fy") or raio_x)
+        else:
+            centro = dict(inferido["centro"])
+            raio_x = float(inferido["raio_x"])
+            raio_y = float(inferido["raio_y"])
         alcance = {"fx": raio_x * 1.5, "fy": raio_y * 1.5}
 
         def dentro_do_analogico(ponto: dict[str, Any]) -> bool:
@@ -751,7 +835,9 @@ def montar_proposta(deteccao: dict[str, Any], existentes: dict[str, Any] | None 
         # Se W, A, S ou D já é um botão longe do direcional, o dono usa as
         # setas para o analógico e fica com as letras nos botões.
         conjunto = _DIRECOES_DO_ANALOGICO
-        if any(
+        if inferido:
+            conjunto = inferido["conjunto"]
+        elif any(
             nome in salvas
             and str(salvas[nome].get("tipo") or "botao") == "botao"
             and not dentro_do_analogico(salvas[nome])
@@ -761,6 +847,12 @@ def montar_proposta(deteccao: dict[str, Any], existentes: dict[str, Any] | None 
         for nome, dx, dy in conjunto:
             destino = {"fx": _limitar(centro["fx"] + dx * raio_x * _ALCANCE_DO_ANALOGICO),
                        "fy": _limitar(centro["fy"] + dy * raio_y * _ALCANCE_DO_ANALOGICO)}
+            if inferido:
+                # A direção é onde o dono já tocava: o dedo desliza até lá.
+                destino = {
+                    "fx": _limitar(inferido["pontos"][nome][0]),
+                    "fy": _limitar(inferido["pontos"][nome][1]),
+                }
             ja = nome in salvas and dentro_do_analogico(salvas[nome])
             itens.append({
                 "tecla": nome,
@@ -834,6 +926,15 @@ def propor_layout(
         raise JogoError(str(exc)) from exc
     jogo = carregar(raiz)["jogos"].get(foco["pacote"]) or {}
     teclas = montar_proposta(deteccao, jogo.get("teclas") or {})
+    resposta = str(deteccao.get("resposta") or "")
+    inferido = None if deteccao.get("analogico") else _analogico_das_teclas(jogo.get("teclas") or {}, deteccao)
+    if inferido:
+        nomes = ", ".join(nome for nome, _dx, _dy in inferido["conjunto"])
+        resposta = (resposta + " " if resposta else "") + (
+            f"Não vi o anel do analógico na tela, mas as teclas {nomes} que você já "
+            "ensinou ficam nos quatro lados de um direcional: montei o analógico em "
+            "cima delas — o centro é o meio das quatro, e cada uma é a sua direção."
+        )
     return {
         "ok": True,
         "serial": serial_atual,
@@ -844,7 +945,7 @@ def propor_layout(
         "analogico": deteccao.get("analogico"),
         "botoes": deteccao.get("botoes") or [],
         "teclas": teclas,
-        "resposta": deteccao.get("resposta") or "",
+        "resposta": resposta,
     }
 
 
@@ -855,6 +956,8 @@ class _Pedido:
     def __init__(self) -> None:
         self.evento = threading.Event()
         self.resultado: dict[str, Any] = {"ok": False, "erro": "A sessão não respondeu."}
+        # A época das teclas quando o pedido foi feito (ver `_definir_teclas_ativas`).
+        self.epoca = 0
 
 
 class SessaoDeJogo:
@@ -903,6 +1006,11 @@ class SessaoDeJogo:
         self._foco: dict[str, str] = {"pacote": "", "atividade": "", "janela": "", "do_sistema": ""}
         self._tela: dict[str, Any] | None = None
         self._teclas_ativas: list[str] = []
+        # Quem manda nas teclas agora (o jogo da frente; a página em foco). Quando
+        # muda, os dedos das teclas presas saem da tela — e a época avança, para
+        # que um pedido que ainda estava na fila também não deixe dedo.
+        self._contexto_das_teclas: tuple[str, bool] | None = None
+        self._epoca_das_teclas = 0
         self._abaixadas: dict[str, tuple[int, int, int, float]] = {}
         # Os analógicos com o dedo na tela: centro e direção de cada um.
         self._analogicos: dict[str, dict[str, Any]] = {}
@@ -980,6 +1088,15 @@ class SessaoDeJogo:
             self._ouvinte = None
             self._teclado_erro = str(exc)
 
+        # 0.105.0 — o contexto das teclas (que jogo está na frente; se a página
+        # está em foco) fica resolvido antes de `ligar` voltar. Sem isto, a
+        # primeira leitura do vigia contaria como troca de contexto e soltaria
+        # os dedos de quem apertou uma tecla logo depois de ligar os controles.
+        try:
+            self._atualizar_foco()
+        except Exception:  # noqa: BLE001 - o vigia tenta de novo daqui a pouco
+            self._definir_teclas_ativas()
+
         self._thread = threading.Thread(target=self._trabalhar, name="jogo-toque", daemon=True)
         self._thread.start()
         self._vigia = threading.Thread(target=self._vigiar, name="jogo-vigia", daemon=True)
@@ -1041,6 +1158,10 @@ class SessaoDeJogo:
     def recarregar(self) -> None:
         """Os mapas mudaram no disco (o dono salvou ou apagou uma tecla)."""
         self._mapas = carregar(self._raiz)["jogos"]
+        # O layout mudou debaixo dos dedos: o que estava na tela era o antigo.
+        presas = self._teclas_presas()
+        if presas:
+            self._fila.put(("soltar_presas", presas))
         self._definir_teclas_ativas()
 
     def relatar_foco_da_pagina(self, em_foco: bool) -> None:
@@ -1067,6 +1188,7 @@ class SessaoDeJogo:
         if not canonica:
             raise JogoError(f"A tecla {tecla!r} não é uma tecla de jogo.")
         pedido = _Pedido()
+        pedido.epoca = self._epoca_das_teclas
         self._fila.put((tipo, (pacote or "").strip(), canonica, pedido))
         if not pedido.evento.wait(espera):
             raise JogoError("A sessão de jogo não respondeu em 3 s. Tente de novo.")
@@ -1098,10 +1220,18 @@ class SessaoDeJogo:
                 if tipo == "tecla":
                     self._tecla_do_gancho(item[1], bool(item[2]))
                     continue
+                if tipo == "soltar_presas":
+                    self._soltar_presas(item[1])
+                    continue
                 pacote, tecla, pedido = item[1], item[2], item[3]
                 try:
                     if tipo == "apertar":
-                        feito = self._apertar(pacote, tecla)
+                        try:
+                            feito = self._apertar(pacote, tecla)
+                        finally:
+                            # Mesmo quando o apertar falha no meio, um dedo que
+                            # tenha descido não pode ficar preso na tela.
+                            self._soltar_se_mudou_o_contexto(tecla, pedido.epoca)
                     elif tipo == "soltar":
                         feito = self._soltar(tecla)
                     else:
@@ -1114,6 +1244,27 @@ class SessaoDeJogo:
                     pedido.evento.set()
             finally:
                 self._fila.task_done()
+
+    def _soltar_se_mudou_o_contexto(self, tecla: str, epoca: int) -> None:
+        """O pedido foi feito antes de a janela trocar: o "soltar" não viria.
+
+        O dedo desceu agora, mas quem o pediu já não está mais cuidando da
+        tecla — então ele sai da tela logo em seguida.
+        """
+        if epoca == self._epoca_das_teclas:
+            return
+        try:
+            self._soltar(tecla)
+        except Exception as exc:  # noqa: BLE001 - o erro vai para a tela
+            self._registrar_erro(exc)
+
+    def _soltar_presas(self, teclas: tuple[str, ...]) -> None:
+        """Tira da tela os dedos das teclas que ficaram sem quem as soltasse."""
+        for tecla in teclas:
+            try:
+                self._soltar(tecla)
+            except Exception as exc:  # noqa: BLE001 - o erro vai para a tela
+                self._registrar_erro(exc)
 
     def _registrar_erro(self, exc: Exception) -> None:
         """Só a queda da **conexão** derruba a sessão; o resto é recado."""
@@ -1145,6 +1296,11 @@ class SessaoDeJogo:
         )
         pacote = self._pacote_ativo
         if not nome or not pacote:
+            return
+        if abaixada and nome not in self._teclas_ativas:
+            # 0.105.0 — o gancho engoliu a tecla um instante antes de a janela
+            # trocar; o "soltar" não virá por ele. Sem isto, o dedo desceria
+            # depois da troca e ficaria preso na tela.
             return
         try:
             if abaixada:
@@ -1327,10 +1483,31 @@ class SessaoDeJogo:
         self._pacote_ativo = foco["pacote"] if jogo and jogo["teclas"] else ""
         self._definir_teclas_ativas()
 
+    def _teclas_presas(self) -> tuple[str, ...]:
+        """As teclas com o dedo na tela agora (a sessão mexe no mapa em outra thread)."""
+        for _ in range(3):
+            try:
+                return tuple(self._abaixadas)
+            except RuntimeError:  # o dedo desceu ou subiu bem na hora
+                continue
+        return ()
+
     def _definir_teclas_ativas(self) -> None:
+        em_foco = self.pagina_em_foco()
         teclas: set[str] = set()
-        if self._pacote_ativo and self._sessao is not None and not self.pagina_em_foco():
+        if self._pacote_ativo and self._sessao is not None and not em_foco:
             teclas = set(self._mapas[self._pacote_ativo]["teclas"])
+        contexto = (self._pacote_ativo, em_foco)
+        if contexto != self._contexto_das_teclas:
+            # 0.105.0 — o dono trocou de janela (ou o jogo saiu da frente) com
+            # uma tecla presa. Quem cuidava dela parou de engolir a tecla, e o
+            # "soltar" nunca chega: o dedo ficaria na tela para sempre — num
+            # direcional, o boneco pula sem parar. Solta antes de trocar.
+            self._epoca_das_teclas += 1
+            presas = self._teclas_presas()
+            if presas:
+                self._fila.put(("soltar_presas", presas))
+        self._contexto_das_teclas = contexto
         self._teclas_ativas = sorted(teclas)
         if self._ouvinte is not None:
             self._ouvinte.definir_teclas(teclas)

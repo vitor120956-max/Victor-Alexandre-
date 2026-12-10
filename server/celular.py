@@ -5003,15 +5003,16 @@ def _volume_da_midia(texto: str) -> dict[str, Any]:
     return {"muda": muda, "volume": volume, "max": maximo}
 
 
-_RE_SENSOR = re.compile(r"^sensor=(\d+|[A-Za-z_]+)$")
-_RE_TOGGLE = re.compile(r"^toggle_type=(\d+|[A-Za-z_]+)$")
-_RE_ESTADO = re.compile(r"^state_type=(\d+|[A-Za-z_]+)$")
-_RE_USUARIO = re.compile(r"^user_id=(-?\d+)$")
-_RE_HABILITADO = re.compile(r"^(?:mEnabled|enabled)=(true|false)$", re.IGNORECASE)
+# 0.105.0 — os campos são lidos em ordem (`campo=valor`), não por linha
+# inteira: o aparelho pode entregar o bloco todo numa linha só, e a leitura por
+# linha deixava o dono sem o estado do botão sem dizer por quê.
+_RE_CAMPO_DA_PRIVACIDADE = re.compile(
+    r"\b(user_id|sensor|toggle_type|state_type|mEnabled|enabled)=([^\s\]\}\[,;]+)"
+)
 _SENSORES_DE_MICROFONE = {"1", "microphone", "mic"}
 _TOGGLE_DO_PAINEL = "1"
 _TOGGLE_DE_HARDWARE = "2"
-_ESTADO_PRIVACIDADE_LIGADA = "1"
+_ESTADOS_DE_PRIVACIDADE_LIGADA = {"1", "enabled", "true"}
 
 
 def _privacidade_do_microfone(texto: str) -> tuple[bool | None, list[str]]:
@@ -5023,9 +5024,13 @@ def _privacidade_do_microfone(texto: str) -> tuple[bool | None, list[str]]:
     `1` = ENABLED = **privacidade ligada** (o microfone está bloqueado) ou
     `2` = DISABLED = liberado.
 
+    0.105.0 — os campos são lidos em ordem (`campo=valor`), não por linha
+    inteira: o bloco pode vir todo numa linha, e a leitura antiga devolvia
+    "não li" para um aparelho que tinha respondido tudo.
+
     Devolve `(estado, linhas)`: `True` bloqueado, `False` liberado, `None` quando
-    o texto não trouxe nenhum bloco de microfone — e as linhas cruas que
-    decidiram, para o dono ver a prova.
+    o texto não trouxe nenhum bloco de microfone — e as linhas que decidiram,
+    para o dono ver a prova.
     """
     sensor = ""
     toggle = ""
@@ -5033,57 +5038,83 @@ def _privacidade_do_microfone(texto: str) -> tuple[bool | None, list[str]]:
     leu = False
     bloqueado = False
     linhas: list[str] = []
-    for linha in texto.splitlines():
-        limpo = linha.strip()
-        achado = _RE_USUARIO.match(limpo)
-        if achado:
-            usuario = achado.group(1)
-            continue
-        achado = _RE_SENSOR.match(limpo)
-        if achado:
-            sensor = achado.group(1).lower()
-            continue
-        achado = _RE_TOGGLE.match(limpo)
-        if achado:
-            toggle = achado.group(1).lower()
-            continue
-        achado = _RE_ESTADO.match(limpo)
-        if achado:
+    for campo, valor in _RE_CAMPO_DA_PRIVACIDADE.findall(texto or ""):
+        campo, valor = campo.lower(), valor.strip("\"':").lower()
+        if campo == "user_id":
+            usuario = valor
+        elif campo == "sensor":
+            sensor = valor
+        elif campo == "toggle_type":
+            toggle = valor
+        elif campo in {"state_type", "menabled", "enabled"}:
             # Outro usuário (perfil de trabalho) não decide o do dono.
             if sensor not in _SENSORES_DE_MICROFONE or usuario not in {"", "0"}:
                 continue
             leu = True
-            ligado = achado.group(1).lower() == _ESTADO_PRIVACIDADE_LIGADA
-            if ligado:
+            if valor in _ESTADOS_DE_PRIVACIDADE_LIGADA:
                 bloqueado = True
-            linhas.append(f"sensor={sensor} toggle_type={toggle or '?'} state_type={achado.group(1)}")
-            continue
-        achado = _RE_HABILITADO.match(limpo)
-        if achado and sensor in _SENSORES_DE_MICROFONE and usuario in {"", "0"}:
-            # Formato antigo: `mEnabled=true` é a privacidade ligada.
-            leu = True
-            ligado = achado.group(1).lower() == "true"
-            if ligado:
-                bloqueado = True
-            linhas.append(f"sensor={sensor} enabled={achado.group(1).lower()}")
+            if campo == "state_type":
+                linhas.append(f"sensor={sensor} toggle_type={toggle or '?'} state_type={valor}")
+            else:
+                # Formato antigo: `mEnabled=true` é a privacidade ligada.
+                linhas.append(f"sensor={sensor} enabled={valor}")
     if not leu:
         return None, []
-    return bloqueado, linhas[:3]
+    # 0.105.0 — duas linhas bastam (o botão do painel e a chave física) e
+    # deixam lugar, no relatório, para a prova do modo de áudio.
+    return bloqueado, linhas[:2]
+
+
+_RE_SO_PONTUACAO = re.compile(r"^[\s{}\[\](),;]*$")
+_RE_CAMPO_SOLTO = re.compile(r"\b(user_id|sensor|toggle_type|state_type|enabled)=", re.IGNORECASE)
+
+
+def _linhas_cruas_da_privacidade(texto: str, limite: int = 2) -> list[str]:
+    """As linhas do que o aparelho respondeu — a prova de "não li".
+
+    0.105.0 — o print do dono mostrou o pedido de conferir o botão sem dizer por
+    que o JARVIS não tinha lido. Quando o bloco do microfone não aparece, o que
+    sobrou (a mensagem do `dumpsys`, os campos de outro sensor) vai para o
+    relatório: sem isso, o dono vê um pedido de conferência e não tem como saber
+    se o problema é do aparelho ou da leitura. As linhas com campo vêm primeiro;
+    depois, as primeiras que não são só pontuação.
+    """
+    campos: list[str] = []
+    outras: list[str] = []
+    for linha in (texto or "").splitlines():
+        limpo = " ".join(linha.split())
+        if not limpo or _RE_SO_PONTUACAO.match(limpo):
+            continue
+        alvo = campos if _RE_CAMPO_SOLTO.search(limpo) else outras
+        if limpo not in alvo:
+            alvo.append(limpo)
+    return [f"sensor_privacy: {linha}"[:110] for linha in (campos + outras)[:limite]]
 
 
 def _ler_privacidade_do_microfone(
     alvo: str, *, adb: str, executor: Callable[[list[str]], tuple[int, str, str]]
 ) -> tuple[bool | None, list[str]]:
-    """Roda o `dumpsys sensor_privacy` (só leitura) e interpreta."""
+    """Roda o `dumpsys sensor_privacy` (só leitura) e interpreta.
+
+    0.105.0 — quando o aparelho não traz o bloco do microfone (ou o `dumpsys`
+    falha), devolve as primeiras linhas cruas: o relatório mostra o que o
+    aparelho respondeu, em vez de só dizer que não leu.
+    """
     try:
-        codigo, saida, _erro = executor(
+        codigo, saida, erro = executor(
             [str(adb), "-s", alvo, "shell", "dumpsys", "sensor_privacy"]
         )
     except Exception:  # noqa: BLE001 - sem `adb`, sem aparelho, sem serviço
         return None, []
     if codigo != 0:
-        return None, []
-    return _privacidade_do_microfone(saida or "")
+        return None, [
+            f"sensor_privacy: dumpsys falhou (código {codigo})",
+            *_linhas_cruas_da_privacidade(erro or saida, 2),
+        ]
+    estado, linhas = _privacidade_do_microfone(saida or "")
+    if estado is None:
+        return None, _linhas_cruas_da_privacidade(saida or "")
+    return estado, linhas
 
 
 def linhas_de_audio(texto: str, limite: int = 4) -> list[str]:
@@ -5093,25 +5124,34 @@ def linhas_de_audio(texto: str, limite: int = 4) -> list[str]:
     da 0.103.1, só o texto do dono (`earpiece, speaker, bt_sco, bt_a2dp…`)
     permitia descobrir que a leitura tinha olhado a tabela de volumes.
     """
-    achadas: list[str] = []
+    modo: list[str] = []
+    microfone: list[str] = []
+    outros: list[str] = []
     for linha in texto.splitlines():
         limpo = linha.strip()
         if not limpo:
             continue
-        relevante = (
-            "mMode=" in limpo
-            or limpo.startswith("mode:")
-            or limpo.startswith("Devices:")
+        if "mMode=" in limpo or limpo.startswith("mode:"):
+            alvo = modo
+        elif limpo.startswith("mic mute"):
+            alvo = microfone
+        elif (
+            limpo.startswith("Devices:")
             or limpo.startswith("mBluetoothName=")
             or limpo.startswith("mBluetoothHeadsetDevice:")
             or limpo.startswith("mScoAudioState:")
             or "DeviceInfo:" in limpo
-        )
-        if relevante and limpo not in achadas:
-            achadas.append(limpo[:110])
-        if len(achadas) >= limite:
-            break
-    return achadas
+        ):
+            alvo = outros
+        else:
+            continue
+        if limpo not in modo and limpo not in microfone and limpo not in outros:
+            alvo.append(limpo[:110])
+    # 0.105.0 — o que prova a conclusão vem primeiro: o modo de áudio (normal,
+    # chamada ou comunicação) e o microfone mudo no sistema. No print do dono
+    # as quatro linhas da prova eram só `Devices:` e o nome do Bluetooth, e a
+    # frase "o áudio está normal" ficava sem a linha que a sustenta.
+    return (modo + microfone + outros)[:limite]
 
 
 def linhas_da_midia(texto: str, limite: int = 3) -> list[str]:
@@ -5346,9 +5386,16 @@ def _interpretar_audio(dados: dict[str, Any], *, foco: str = "tudo") -> dict[str
             "confirme Chrome e WhatsApp em *Permitir*."
         )
         if bloqueado is None:
+            achados.append(
+                "Não consegui ler o botão **“Acesso ao microfone”** do painel rápido "
+                "neste aparelho."
+            )
+            # 0.105.0 — o print do dono mostrou este passo duas vezes: a tela já
+            # traz o mesmo texto, e `juntarPassos` só tira repetição de texto
+            # igual. O texto aqui é o da tela, palavra por palavra.
             passos.append(
-                "No painel rápido do celular, confira se **Acesso ao microfone** "
-                "está ligado."
+                "No painel rápido do celular, confira se **“Acesso ao microfone”** "
+                "está ligado. Com ele desligado, todo app recebe silêncio."
             )
 
     return {

@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Crosshair,
+  Download,
   Gamepad2,
   Image as Imagem,
   Keyboard,
@@ -780,7 +781,13 @@ export function JogoNoCelular() {
                 : 'Abra o jogo no celular para poder apontar um botão.'}{' '}
             <button className="button" onClick={fecharFoto}>
               <X size={13} /> Fechar a imagem
-            </button>
+            </button>{' '}
+            {/* 0.105.0 — a foto inteira (a tela de verdade, sem as miras) para o
+                dono guardar ou mandar: é por ela que o JARVIS aprende a ver o
+                layout de um jogo novo. */}
+            <a className="button" href={foto.url} download="tela-do-celular.png">
+              <Download size={13} /> Baixar a foto
+            </a>
           </p>
           {fotoErro && (
             <p className="aparelho-jogo-aviso">

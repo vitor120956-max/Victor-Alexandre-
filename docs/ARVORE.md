@@ -6259,3 +6259,64 @@ comunicação — o modo das chamadas de internet, com o volume da chamada.
 do `sensor_privacy` foi conferida na fonte do AOSP (Android 14), não num
 Samsung; a detecção do layout foi testada no recorte da tela do dono e em
 variações sintéticas.
+
+### 7. O que os prints de 09/12 mudaram
+
+**O jogo** (print da página Máquina, 20:33). O dono: *"ele nao ta montando os
+controles conectados com o teclado e ta funcionando muito mal aperto S ou D por
+exemplo e ele pula"*. A lista mostrava `A 14% × 70%` e `D 27% × 69%` como
+**botões** (sem "analógico"): W, A, S e D eram quatro toques parados nos lados
+do anel, e `Montar sozinho` não propunha analógico nenhum.
+
+- **A segunda leitura do analógico** (`layout_do_jogo.py`): o anel do jogo é um
+  traço fino e transparente por cima de um cenário cheio de cor; o traço se
+  quebra e a leitura por componente (que exige um anel inteiro e redondo) não o
+  vê. Quando ela não acha analógico, o JARVIS procura o **disco** do analógico
+  (claro, sem cor, cheio; a abertura de 5 px apaga um talo por cima) e, em
+  volta dele, o raio em que o traço aparece em mais direções
+  (`_cobertura_do_anel`, 180 direções; cobertura ≥ 0,6 e ≥ 0,2 acima da mediana
+  dos raios; com a máscara larga — traço ≥ 18, saturação ≤ 110 — cobertura
+  ≥ 0,75, ≥ 0,3 acima da mediana e ≥ 0,35 na estreita). No recorte da foto do
+  dono (394×182) o anel sai em 0,187 × 0,717, raio 0,099 da largura — o mesmo
+  que o ajuste de círculo por mínimos quadrados (0,189 × 0,723, 0,102).
+- **O direcional pelas teclas do dono** (`_analogico_das_teclas`): sem anel na
+  foto, se W, A, S e D (ou as setas) já estão ensinadas como botões e formam
+  uma cruz — o meio de W com S e o de A com D no mesmo lugar, os dois raios
+  com o mesmo tamanho em pixels —, o analógico é montado em cima delas: o
+  centro é o meio das quatro e a direção de cada tecla é onde o dono já tocava.
+  `propor_layout` diz isso na resposta.
+- **O dedo que ficava preso** (`SessaoDeJogo`): o gancho parava de engolir a
+  tecla quando a janela trocava (a página ganhava o foco, o jogo saía da frente
+  da tela) e o "soltar" nunca chegava; o dedo ficava na tela. Agora
+  `_definir_teclas_ativas` solta os dedos presos e avança a **época** das
+  teclas: um pedido de apertar feito antes da troca solta o dedo logo que ele
+  desce, e a tecla que o gancho engoliu antes da troca não desce dedo nenhum.
+  `recarregar` (o layout mudou) também solta. `ligar` resolve o contexto antes
+  de voltar, para a primeira leitura do vigia não contar como troca.
+- **Baixar a foto** (`JogoNoCelular.tsx`): a foto inteira da tela, sem as
+  miras, para o dono mandar.
+
+**O som** (print do relatório do microfone, 20:17, v0.105.0): "O microfone não
+entregou som", pico 1%, "a sessão terminou sem aviso", e o passo "No painel
+rápido do celular, confira se Acesso ao microfone está ligado" **duas vezes** —
+o do servidor (`server/celular.py`) e o da tela (`vozDiagnostico.ts`), com
+textos diferentes, e `juntarPassos` só funde texto igual.
+
+- o passo do servidor passou a ser o da tela, palavra por palavra (um teste
+  confere os dois);
+- a frase "A ligação e a câmera usam os dois microfones; a gravação usa só o de
+  baixo" saiu: a ligação usa outro caminho de áudio e os apps usam o microfone
+  principal;
+- quando o `dumpsys sensor_privacy` não traz o bloco do microfone, o relatório
+  diz "Não consegui ler o botão" e mostra o que o aparelho respondeu
+  (`sensor_privacy: …`); a leitura dos campos passou a ser por ordem de
+  `campo=valor` (o bloco pode vir numa linha só; `ENABLED` vale como `1`);
+- a prova do `dumpsys audio` traz primeiro o modo (`mMode=…`) e o microfone
+  mudo (`mic mute … from system=…`), que sustentam a conclusão;
+- o teste do modo chamada aparece também no relatório do microfone
+  (`BlocoDaChamadaDoMicrofone`), nas causas `mudo`, `baixo` e `sem-audio`, e
+  nunca duas vezes na mesma tela.
+
+**Não testado:** a segunda leitura do anel e o conserto do dedo preso rodaram
+com imagens sintéticas, o recorte do print e um `adb` de mentira — não no
+aparelho nem no PC do dono.

@@ -7,6 +7,7 @@ import {
   juntarPassos,
   limparMarcacao,
   mereceLeituraDoAparelho,
+  mereceTesteDaChamada,
   motivoDoNavegador,
   relatorioDaFalha,
   type EntradaDaFalha,
@@ -128,6 +129,13 @@ describe('relatorioDaFalha', () => {
     // áudio no WhatsApp, e o botão “Acesso ao microfone” vem primeiro.
     expect(relatorio.passos.join(' ')).toContain('WhatsApp');
     expect(relatorio.passos[0]).toContain('Acesso ao microfone');
+    // 0.105.0 — a ligação usa outro caminho de áudio; a frase antiga ("a
+    // ligação e a câmera usam os dois microfones") saiu.
+    expect(relatorio.passos.join(' ')).toContain('outro caminho de áudio');
+    expect(relatorio.passos.join(' ')).not.toContain('os dois microfones');
+    // O passo do botão é o mesmo que o servidor manda: `juntarPassos` funde os dois.
+    const doServidor = 'No painel rápido do celular, confira se **“Acesso ao microfone”** está ligado. Com ele desligado, todo app recebe silêncio.';
+    expect(juntarPassos(relatorio.passos, [doServidor])).toEqual(relatorio.passos);
   });
 
   it('microfone bom e sem texto diz as duas coisas', () => {
@@ -192,6 +200,23 @@ describe('mereceLeituraDoAparelho', () => {
   it('as causas que o aparelho não explica não pedem', () => {
     for (const causa of ['sem-suporte', 'inseguro', 'sem-permissao', 'sem-rede', 'desconhecida'] as const) {
       expect(mereceLeituraDoAparelho(causa)).toBe(false);
+    }
+  });
+});
+
+describe('mereceTesteDaChamada', () => {
+  it('o microfone que abriu e não entregou som pede o teste do modo chamada', () => {
+    for (const causa of ['mudo', 'baixo', 'sem-audio'] as const) {
+      expect(mereceTesteDaChamada(causa)).toBe(true);
+    }
+  });
+
+  it('onde o teste não diz nada de novo, ele não aparece', () => {
+    for (const causa of [
+      'sem-suporte', 'inseguro', 'sem-permissao', 'microfone-ocupado', 'sem-microfone',
+      'sem-rede', 'nao-ouvi', 'sem-resposta', 'desconhecida',
+    ] as const) {
+      expect(mereceTesteDaChamada(causa)).toBe(false);
     }
   });
 });

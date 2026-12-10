@@ -232,7 +232,10 @@ function textoDaCausa(causa: CausaDaFalha, entrada: EntradaDaFalha, medicao: Med
           // silêncio em todos os apps (o JARVIS lê esse botão pelo `adb`).
           'No painel rápido do celular, confira se “Acesso ao microfone” está ligado. Com ele desligado, todo app recebe silêncio.',
           'Grave um áudio de 5 segundos no WhatsApp e ouça. Se sair mudo, é o aparelho — não o JARVIS.',
-          'A ligação e a câmera usam os dois microfones; a gravação usa só o de baixo. Por isso a ligação funciona e o app não.',
+          // 0.105.0 — o print do dono: a frase antiga ("a ligação e a câmera
+          // usam os dois microfones") não é verdade. A ligação usa outro
+          // caminho de áudio; os apps usam o microfone principal.
+          'A ligação usa outro caminho de áudio, e por isso continua funcionando. Nos apps, quem grava é o microfone principal, que na maioria dos aparelhos fica embaixo, junto da porta USB-C.',
           'Na dúvida, toque em **Testar de novo** e fale durante a barra.',
         ],
       };
@@ -311,4 +314,23 @@ export const CAUSAS_QUE_MERECEM_LEITURA_DO_APARELHO: ReadonlySet<CausaDaFalha> =
 
 export function mereceLeituraDoAparelho(causa: CausaDaFalha): boolean {
   return CAUSAS_QUE_MERECEM_LEITURA_DO_APARELHO.has(causa);
+}
+
+/**
+ * 0.105.0 — as causas em que o teste do "modo chamada" ajuda: o microfone
+ * abriu e não entregou som (ou quase). É o caso do dono cujo aparelho só tem
+ * som em ligação — e o teste do modo chamada é o que separa "o aparelho não
+ * tem microfone para app" de "o caminho da chamada funciona".
+ *
+ * Onde a permissão foi negada, o reconhecedor ficou sem rede ou não há
+ * microfone nenhum, o teste não diz nada de novo.
+ */
+export const CAUSAS_QUE_MERECEM_TESTE_DA_CHAMADA: ReadonlySet<CausaDaFalha> = new Set<CausaDaFalha>([
+  'mudo',
+  'baixo',
+  'sem-audio',
+]);
+
+export function mereceTesteDaChamada(causa: CausaDaFalha): boolean {
+  return CAUSAS_QUE_MERECEM_TESTE_DA_CHAMADA.has(causa);
 }

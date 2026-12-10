@@ -184,6 +184,100 @@ def test_anel_grande_demais_vira_o_analogico_mesmo_a_direita():
     assert grandes[0]["fx"] == pytest.approx(segundo[0], abs=0.01)
 
 
+# ── 1b. a segunda leitura: o disco do analógico e o anel em volta ────────────
+def tela_transparente(*, alfa: float = 0.35, traco: int = 3, risco_no_disco: bool = False) -> bytes:
+    """Um cenário de floresta com o anel do analógico e os botões transparentes.
+
+    É o caso do print de 09/12: o anel é um traço fino e translúcido por cima
+    de um cenário cheio de cor e de talos claros — a leitura por componente
+    (que exige um anel inteiro e redondo) não o vê; o disco do analógico, sim.
+    """
+    largura, altura = 2400, 1080
+    sorteio = random.Random(11)
+    imagem = Image.new("RGB", (largura, altura), (40, 70, 35))
+    desenho = ImageDraw.Draw(imagem)
+    for _ in range(1400):
+        x = sorteio.randrange(-60, largura)
+        y = sorteio.randrange(-60, altura)
+        w = sorteio.randrange(6, 120)
+        h = sorteio.randrange(6, 220)
+        desenho.rectangle(
+            (x, y, x + w, y + h),
+            fill=(sorteio.randrange(25, 120), sorteio.randrange(45, 150), sorteio.randrange(15, 100)),
+        )
+    for _ in range(500):  # talos finos e claros
+        x = sorteio.randrange(0, largura)
+        y = sorteio.randrange(0, altura)
+        desenho.line(
+            (x, y, x + sorteio.randrange(-8, 8), y + sorteio.randrange(40, 260)),
+            fill=(sorteio.randrange(150, 230), sorteio.randrange(160, 230), sorteio.randrange(90, 170)),
+            width=sorteio.randrange(2, 5),
+        )
+    camada = Image.new("RGBA", (largura, altura), (0, 0, 0, 0))
+    transparente = ImageDraw.Draw(camada)
+    centro_x, centro_y, raio = 0.2 * largura, 0.7 * altura, 0.1 * largura
+    transparente.ellipse(
+        (centro_x - raio, centro_y - raio, centro_x + raio, centro_y + raio),
+        outline=(255, 255, 255, int(255 * alfa)),
+        width=traco,
+    )
+    miolo = 0.032 * largura
+    transparente.ellipse(
+        (centro_x - miolo, centro_y - miolo, centro_x + miolo, centro_y + miolo),
+        fill=(205, 205, 205, 128),
+    )
+    for fx, fy in zip((0.87, 0.8, 0.9, 0.83), (0.54, 0.69, 0.74, 0.89)):
+        bx, by, rx = fx * largura, fy * altura, 0.045 * largura
+        transparente.ellipse(
+            (bx - rx, by - rx, bx + rx, by + rx), outline=(255, 255, 255, int(255 * alfa)), width=traco
+        )
+        transparente.ellipse((bx - rx * 0.3, by - rx * 0.3, bx + rx * 0.3, by + rx * 0.3), fill=(235, 235, 235, 200))
+    if risco_no_disco:  # um talo claro por cima do disco do analógico
+        desenho.line(
+            (centro_x - miolo * 1.6, centro_y - miolo * 1.2, centro_x + miolo * 1.6, centro_y + miolo * 1.3),
+            fill=(225, 225, 200),
+            width=4,
+        )
+    saida = io.BytesIO()
+    Image.alpha_composite(imagem.convert("RGBA"), camada).convert("RGB").save(saida, "PNG")
+    return saida.getvalue()
+
+
+def test_anel_transparente_sobre_cenario_colorido(monkeypatch):
+    """0.105.0 — o anel que a leitura por componente não vê: o disco do
+    analógico e o anel em volta dele."""
+    imagem = tela_transparente()
+    lido = layout.detectar(imagem)
+    analogico = lido["analogico"]
+    assert analogico is not None
+    assert analogico["fx"] == pytest.approx(0.2, abs=0.012)
+    assert analogico["fy"] == pytest.approx(0.7, abs=0.015)
+    assert analogico["raio"] == pytest.approx(0.1, abs=0.012)
+    # Sem a segunda leitura, esta tela não tem analógico nenhum.
+    monkeypatch.setattr(layout, "_discos", lambda *a, **k: [])
+    assert layout.detectar(imagem)["analogico"] is None
+
+
+def test_o_disco_com_um_risco_por_cima_continua_sendo_disco():
+    lido = layout.detectar(tela_transparente(risco_no_disco=True))
+    assert lido["analogico"] is not None
+    assert lido["analogico"]["fx"] == pytest.approx(0.2, abs=0.012)
+
+
+def test_disco_sem_anel_nao_vira_analogico():
+    """O miolo do analógico sozinho (sem anel em volta) não é um controle."""
+    lido = layout.detectar(tela_de_mentira(analogico=None, botoes=[]))
+    assert lido["analogico"] is None
+    assert lido["botoes"] == []
+
+
+def test_um_anel_qualquer_em_volta_do_disco_nao_basta(monkeypatch):
+    """Um risco que passa perto do disco não fecha um anel: a cobertura é baixa."""
+    monkeypatch.setattr(layout, "_cobertura_do_anel", lambda *a, **k: 0.3)
+    lido = layout.detectar(tela_de_mentira(analogico=None, botoes=[]))
+    assert lido["analogico"] is None
+
+
 # ── 2. o que ele não consegue ler ────────────────────────────────────────────
 def test_bytes_que_nao_sao_imagem():
     with pytest.raises(layout.LayoutError) as erro:
