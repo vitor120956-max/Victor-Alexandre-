@@ -1,0 +1,39 @@
+node_modules/
+dist/
+# `web-dist/` NÃO é ignorado: é a interface compilada que permite rodar sem Node.
+# Regenerada por `npm run build:embutido`.
+.vite/
+.venv/
+__pycache__/
+.pytest_cache/
+coverage/
+storage/
+*.local
+*.log
+*.tsbuildinfo
+.DS_Store
+
+# Credenciais, sessões e cofres nunca entram no repositório.
+.env
+.env.*
+!.env.example
+cofre/
+uploads/
+*.key
+*cookies*.txt
+*session*.json
+*sessao*.json
+
+# Pacotes e mídias temporárias do workspace legado.
+google_drive/
+*.zip
+/tmp-pr/
+
+# Relatório do diagnostico.py (dado da máquina, não do projeto).
+relatorio-lentidao.txt
+
+# relatório de leitura que o chave-no-navegador.py grava quando falha
+chave-leitura.txt
+
+# Perfil do Chrome próprio do JARVIS (chrome-cdp.bat): dados de login, não do projeto.
+perfil-cdp/
