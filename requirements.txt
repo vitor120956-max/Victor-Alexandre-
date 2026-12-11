@@ -1,0 +1,19 @@
+fastapi>=0.115,<1.0
+# Sem `[standard]` de propósito: o extra `standard` arrasta o PyYAML, que não tem
+# wheel para Python 3.15 no Windows e exige Visual C++ Build Tools para compilar.
+# O servidor não usa YAML nem WebSocket, então o uvicorn puro (h11) atende.
+# Para os aceleradores opcionais sem o PyYAML: requirements-rapido.txt
+uvicorn>=0.34,<1.0
+httpx>=0.28,<1.0
+pydantic>=2.10,<3.0
+python-dotenv>=1.0,<2.0
+python-docx>=1.1,<2.0
+openpyxl>=3.1,<4.0
+python-pptx>=1.0,<2.0
+pypdf>=5.1,<7.0
+reportlab>=4.2,<5.0
+python-multipart>=0.0.20,<1.0
+# OCR opcional: PDF escaneado e foto de página viram texto.
+# O executável do Tesseract não vem pelo pip — veja a skill biblioteca.ocr.
+pypdfium2>=4.30,<6.0
+pytesseract>=0.3.10,<1.0

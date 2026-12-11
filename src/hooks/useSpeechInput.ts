@@ -1,0 +1,409 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { registrarFalhaDeVoz } from '../lib/api';
+import { medirMicrofone, type AnalisadorDeAudio, type MedicaoDoMicrofone } from '../lib/medirMicrofone';
+import { liberarMicrofone, novoNomeDeMicrofone, pedirMicrofone } from '../lib/microfone';
+import { juntarPassos, limparMarcacao, mereceLeituraDoAparelho, relatorioDaFalha, type RelatorioDaFalha } from '../lib/vozDiagnostico';
+
+interface RecognitionResultLike {
+  isFinal: boolean;
+  0: { transcript: string };
+}
+
+interface RecognitionEventLike {
+  results: {
+    length: number;
+    [index: number]: RecognitionResultLike;
+  };
+}
+
+interface RecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: RecognitionEventLike) => void) | null;
+  onend: (() => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onstart?: (() => void) | null;
+  onaudiostart?: (() => void) | null;
+  onspeechstart?: (() => void) | null;
+  start: () => void;
+  abort: () => void;
+}
+
+type RecognitionConstructor = new () => RecognitionLike;
+
+function recognitionConstructor(): RecognitionConstructor | undefined {
+  if (typeof window === 'undefined') return undefined;
+  const target = window as unknown as {
+    SpeechRecognition?: RecognitionConstructor;
+    webkitSpeechRecognition?: RecognitionConstructor;
+  };
+  return target.SpeechRecognition ?? target.webkitSpeechRecognition;
+}
+
+const MAX_TENTATIVAS = 3;
+const REINICIO_MS = 450;
+const SEM_EVENTO_MS = 15_000;
+const PAUSA_ANTES_DE_MEDIR_MS = 600;
+const DURACAO_DA_MEDICAO_MS = 2500;
+// O dono pede para medir de novo: ele precisa de tempo para começar a falar.
+const DURACAO_DA_MEDICAO_MANUAL_MS = 3500;
+
+const dormir = (ms: number) => new Promise<void>((resolve) => {
+  setTimeout(resolve, ms);
+});
+
+/**
+ * 0.103.1 — o botão de voz que nunca mais volta em silêncio.
+ *
+ * Até a 0.103.0, quando o reconhecedor do navegador encerrava a sessão sem
+ * texto, o botão voltava para "Como posso ajudar?" e não dizia nada: o dono
+ * tocava, falava, e nada acontecia. Era o sintoma de "o áudio do celular não
+ * funciona" — sem causa, sem medida, sem saída.
+ *
+ * O que muda aqui:
+ *
+ * - **Toda falha vira um relatório que fica na tela** (`relatorio`), com a
+ *   causa e o que fazer. Nada de aviso que some em 4 segundos.
+ * - **A falha é medida.** Depois de uma sessão sem texto, o JARVIS abre o
+ *   microfone e mede o sinal por 2,5 s (`medirMicrofone`): silêncio, som fraco
+ *   ou som normal são coisas diferentes, e só a medição separa "o dono não
+ *   falou" de "o microfone do aparelho está mudo".
+ * - **O Android não derruba a sessão na primeira pausa.** Ele encerra a escuta
+ *   depois de uns 3 s de silêncio; a tentativa recomeça sozinha, até três
+ *   vezes, sem pedir outro toque.
+ * - **Texto que só veio como provisório é aproveitado** quando a sessão
+ *   termina sem resultado final.
+ * - **Reconhecedor que não devolve nenhum evento** (acontece no Android) é
+ *   percebido por um relógio de 15 s, em vez de o botão ficar ouvindo para
+ *   sempre.
+ * - **Um microfone, um dono por vez** (`lib/microfone`): o botão do meio, o
+ *   microfone da conversa e a escuta contínua não podem abrir dois
+ *   reconhecedores juntos — no Android o segundo fica sem áudio.
+ * - **O aparelho é lido, não o dono.** Quando a causa é do áudio do aparelho,
+ *   o JARVIS pede ao servidor a leitura do `dumpsys audio` (só leitura).
+ */
+export function useSpeechInput() {
+  const [listening, setListening] = useState(false);
+  const [transcript, setTranscript] = useState('');
+  const [error, setError] = useState('');
+  const [relatorio, setRelatorio] = useState<RelatorioDaFalha | null>(null);
+  const [medindo, setMedindo] = useState(false);
+  const [nivelAoVivo, setNivelAoVivo] = useState(0);
+
+  const recognitionRef = useRef<RecognitionLike | null>(null);
+  const analisadorRef = useRef<AnalisadorDeAudio | null>(null);
+  const finalTextRef = useRef('');
+  const interimRef = useRef('');
+  const onFinalRef = useRef<((text: string) => void) | undefined>(undefined);
+  const tentativasRef = useRef(0);
+  const ouvindoRef = useRef(false);
+  const encerradoRef = useRef(true);
+  const reagendarRef = useRef(false);
+  const falhaRef = useRef('');
+  const perdidoRef = useRef(false);
+  const timersRef = useRef<{ reinicio?: number; vigilancia?: number }>({});
+  const nomeRef = useRef(novoNomeDeMicrofone('voz'));
+  const montadoRef = useRef(true);
+  const relatorioRef = useRef<RelatorioDaFalha | null>(null);
+  const medindoRef = useRef(false);
+  const supported = typeof window !== 'undefined' && Boolean(recognitionConstructor());
+  const seguro = typeof window !== 'undefined' ? window.isSecureContext !== false : true;
+
+  const limparTimers = useCallback(() => {
+    window.clearTimeout(timersRef.current.reinicio);
+    window.clearTimeout(timersRef.current.vigilancia);
+    timersRef.current = {};
+  }, []);
+
+  const abortar = useCallback(() => {
+    const recognition = recognitionRef.current;
+    recognitionRef.current = null;
+    if (!recognition) return;
+    recognition.onend = null;
+    recognition.onresult = null;
+    recognition.onerror = null;
+    try {
+      recognition.abort();
+    } catch {
+      // Já parado.
+    }
+  }, []);
+
+  const soltar = useCallback(() => {
+    limparTimers();
+    recognitionRef.current = null;
+    liberarMicrofone(nomeRef.current);
+  }, [limparTimers]);
+
+  const marcarOuvindo = useCallback((valor: boolean) => {
+    ouvindoRef.current = valor;
+    setListening(valor);
+  }, []);
+
+  // Outro dono tomou o microfone: sai do caminho, sem relatório e sem brigar.
+  const perder = useCallback(() => {
+    perdidoRef.current = true;
+    encerradoRef.current = true;
+    reagendarRef.current = false;
+    abortar();
+    limparTimers();
+    try {
+      analisadorRef.current?.parar();
+    } catch {
+      // Já solto.
+    }
+    analisadorRef.current = null;
+    medindoRef.current = false;
+    marcarOuvindo(false);
+    setMedindo(false);
+    setNivelAoVivo(0);
+  }, [abortar, limparTimers, marcarOuvindo]);
+
+  // Mede o microfone, classifica a falha e pergunta ao servidor o que ele leu
+  // do aparelho. É o que `encerrarComFalha` e o "Testar de novo" usam — a
+  // segunda medição é a que vale, porque na primeira o dono pode não ter
+  // falado a tempo.
+  const medirEClassificar = useCallback(async (codigo: string, duracaoMs = DURACAO_DA_MEDICAO_MS) => {
+    if (medindoRef.current) return;
+    medindoRef.current = true;
+    setMedindo(true);
+    setNivelAoVivo(0);
+    perdidoRef.current = false;
+    pedirMicrofone(nomeRef.current, perder);
+
+    let medicao: MedicaoDoMicrofone | null = null;
+    if (supported && seguro) {
+      // O serviço de voz do Android precisa de um instante para soltar o microfone.
+      await dormir(PAUSA_ANTES_DE_MEDIR_MS);
+      if (!montadoRef.current || perdidoRef.current) {
+        soltar();
+        return;
+      }
+      medicao = await medirMicrofone({
+        duracaoMs,
+        aoAbrir: (analisador) => {
+          analisadorRef.current = analisador;
+        },
+        interromper: () => perdidoRef.current || !montadoRef.current,
+        aoNivel: (_nivel, pico) => {
+          if (montadoRef.current && !perdidoRef.current) setNivelAoVivo(pico);
+        },
+      });
+      analisadorRef.current = null;
+    }
+    soltar();
+    if (!montadoRef.current || perdidoRef.current) return;
+
+    medindoRef.current = false;
+    setMedindo(false);
+    setNivelAoVivo(0);
+    const novo = relatorioDaFalha({ codigo, seguro, suportado: supported, medicao });
+    relatorioRef.current = novo;
+    setRelatorio(novo);
+    setError(novo.texto);
+
+    if (!mereceLeituraDoAparelho(novo.causa)) return;
+    const leitura = await registrarFalhaDeVoz({
+      codigo: novo.codigo,
+      causa: novo.causa,
+      nivel: novo.nivel,
+      pico: novo.pico,
+      medido: novo.medido,
+    });
+    if (!montadoRef.current || perdidoRef.current || !leitura) return;
+    const comAparelho: RelatorioDaFalha = {
+      ...novo,
+      passos: juntarPassos(novo.passos, leitura.passos),
+      aparelho: {
+        resumo: limparMarcacao(leitura.resumo),
+        passos: leitura.passos.map(limparMarcacao),
+        linhas: leitura.linhas,
+      },
+    };
+    relatorioRef.current = comAparelho;
+    setRelatorio(comAparelho);
+  }, [perder, seguro, soltar, supported]);
+
+  const encerrarComFalha = useCallback(async (codigo: string) => {
+    if (encerradoRef.current) return;
+    encerradoRef.current = true;
+    reagendarRef.current = false;
+    abortar();
+    limparTimers();
+    marcarOuvindo(false);
+    setTranscript('');
+    await medirEClassificar(codigo);
+  }, [abortar, limparTimers, marcarOuvindo, medirEClassificar]);
+
+  // 0.103.2 — o dono leu "ficou em silêncio" e não sabe se estava falando:
+  // mede de novo, com tempo para começar.
+  const medirDeNovo = useCallback(() => {
+    const atual = relatorioRef.current;
+    if (!atual || medindoRef.current) return;
+    void medirEClassificar(atual.codigo, DURACAO_DA_MEDICAO_MANUAL_MS);
+  }, [medirEClassificar]);
+
+  const iniciarTentativa = useCallback((onFinal?: (text: string) => void) => {
+    const Constructor = recognitionConstructor();
+    if (!Constructor) {
+      void encerrarComFalha('sem-suporte');
+      return;
+    }
+    encerradoRef.current = false;
+    falhaRef.current = '';
+    reagendarRef.current = false;
+    finalTextRef.current = '';
+    interimRef.current = '';
+    onFinalRef.current = onFinal;
+    setTranscript('');
+    setError('');
+    relatorioRef.current = null;
+    setRelatorio(null);
+    pedirMicrofone(nomeRef.current, perder);
+
+    const recognition = new Constructor();
+    recognition.lang = 'pt-BR';
+    recognition.continuous = false;
+    recognition.interimResults = true;
+
+    // Nenhum evento em 15 s: no Android o reconhecedor às vezes começa e não
+    // devolve nada. Sem este relógio, o botão ficaria "ouvindo" para sempre.
+    const armar = () => {
+      window.clearTimeout(timersRef.current.vigilancia);
+      timersRef.current.vigilancia = window.setTimeout(() => {
+        if (encerradoRef.current) return;
+        if (reagendarRef.current) {
+          reagendarRef.current = false;
+          timersRef.current.reinicio = window.setTimeout(() => {
+            if (!encerradoRef.current) iniciarTentativa(onFinalRef.current);
+          }, REINICIO_MS);
+          return;
+        }
+        void encerrarComFalha('sem-resposta');
+      }, SEM_EVENTO_MS);
+    };
+
+    recognition.onresult = (event) => {
+      armar();
+      let texto = '';
+      let final = '';
+      for (let index = 0; index < event.results.length; index += 1) {
+        const resultado = event.results[index];
+        texto += resultado[0].transcript;
+        if (resultado.isFinal) final += resultado[0].transcript;
+      }
+      interimRef.current = texto.trim();
+      if (final.trim()) finalTextRef.current = final.trim();
+      setTranscript(texto.trim());
+    };
+    recognition.onaudiostart = () => armar();
+    recognition.onspeechstart = () => armar();
+
+    const reagendar = () => {
+      reagendarRef.current = false;
+      limparTimers();
+      timersRef.current.reinicio = window.setTimeout(() => {
+        if (!encerradoRef.current) iniciarTentativa(onFinalRef.current);
+      }, REINICIO_MS);
+    };
+
+    // O Android encerra a sessão a cada pausa de uns 3 s. Sem isto, o dono
+    // toca, respira e a escuta já acabou — e o botão voltava em silêncio.
+    const pedirNovaTentativa = () => {
+      if (tentativasRef.current >= MAX_TENTATIVAS) return false;
+      tentativasRef.current += 1;
+      reagendarRef.current = true;
+      return true;
+    };
+
+    recognition.onerror = (event) => {
+      if (encerradoRef.current) return;
+      const codigo = event.error;
+      // `aborted` é o próprio JARVIS parando (o dono tocou de novo, outro
+      // tomou o microfone): não é falha.
+      if (codigo === 'aborted') return;
+      armar();
+      if (codigo === 'no-speech' && pedirNovaTentativa()) return;
+      falhaRef.current = codigo;
+      void encerrarComFalha(codigo);
+    };
+
+    recognition.onend = () => {
+      if (encerradoRef.current || falhaRef.current) return;
+      // Sem resultado final, o texto provisório ainda vale: é o que o dono
+      // disse e o reconhecedor não teve tempo de fechar.
+      const texto = finalTextRef.current.trim() || interimRef.current.trim();
+      if (!texto && reagendarRef.current) {
+        reagendar();
+        return;
+      }
+      if (texto) {
+        encerradoRef.current = true;
+        abortar();
+        soltar();
+        marcarOuvindo(false);
+        onFinalRef.current?.(texto);
+        return;
+      }
+      if (pedirNovaTentativa()) {
+        reagendar();
+        return;
+      }
+      void encerrarComFalha('fim');
+    };
+
+    recognitionRef.current = recognition;
+    try {
+      recognition.start();
+      marcarOuvindo(true);
+      armar();
+    } catch {
+      void encerrarComFalha('sem-resposta');
+    }
+  }, [abortar, encerrarComFalha, limparTimers, marcarOuvindo, perder, soltar]);
+
+  const stop = useCallback(() => {
+    const texto = finalTextRef.current.trim() || interimRef.current.trim();
+    encerradoRef.current = true;
+    reagendarRef.current = false;
+    abortar();
+    soltar();
+    marcarOuvindo(false);
+    // Tocar de novo com texto na tela é "pronto, pode enviar" — o que a 0.103.0
+    // já fazia ao pedir o resultado final ao reconhecedor.
+    if (texto) onFinalRef.current?.(texto);
+  }, [abortar, marcarOuvindo, soltar]);
+
+  const toggle = useCallback((onFinal?: (text: string) => void) => {
+    if (ouvindoRef.current) {
+      stop();
+      return;
+    }
+    // Durante o teste do microfone não dá para abrir o reconhecedor: no Android
+    // os dois disputam o mesmo microfone.
+    if (medindoRef.current) return;
+    perdidoRef.current = false;
+    tentativasRef.current = 1;
+    iniciarTentativa(onFinal);
+  }, [iniciarTentativa, stop]);
+
+  useEffect(() => {
+    montadoRef.current = true;
+    return () => {
+      montadoRef.current = false;
+      medindoRef.current = false;
+      encerradoRef.current = true;
+      abortar();
+      soltar();
+      try {
+        analisadorRef.current?.parar();
+      } catch {
+        // Já solto.
+      }
+      analisadorRef.current = null;
+    };
+  }, [abortar, soltar]);
+
+  return { supported, listening, transcript, error, relatorio, medindo, nivelAoVivo, toggle, stop, medirDeNovo };
+}
