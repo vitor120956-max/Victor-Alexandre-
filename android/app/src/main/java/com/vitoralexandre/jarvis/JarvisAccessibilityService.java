@@ -62,6 +62,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private static volatile JarvisAccessibilityService instancia;
 
     private final Handler principal = new Handler(Looper.getMainLooper());
+    private boolean reconhecendo;
     private final Runnable encerrarPorTempo = () -> encerrarSessaoNaUi("Sessão encerrada após cinco minutos.");
     private final Runnable conferirAppEmFoco = this::conferirAppAlvo;
     private final Runnable lerProximaPagina = this::lerProximaPaginaDoHistorico;
@@ -96,7 +97,6 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private TextToSpeech leitor;
     private boolean leitorPronto;
     private SpeechRecognizer reconhecedor;
-    private boolean reconhecendo;
     private PendingSend envioPendente;
     private PendingDraft rascunhoPendente;
 
