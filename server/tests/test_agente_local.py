@@ -1078,6 +1078,123 @@ SKILL_BAIXAR = {
     },
 }
 
+SKILL_PC_SITE = {
+    "id": "pc.abrir-site",
+    "name": "Abrir site no PC",
+    "description": "Abre YouTube, gov.br, Drive ou Gmail no navegador do PC.",
+    "category": "PC",
+    "requiresConfirmation": True,
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "site": {"type": "string", "enum": ["youtube", "gov", "drive", "gmail"]},
+            "confirmed": {"type": "boolean", "default": False},
+        },
+        "required": ["site"],
+    },
+}
+
+SKILL_PC_ENERGIA = {
+    "id": "pc.energia",
+    "name": "Desligar, hibernar e acordar o PC",
+    "description": "Desliga o PC após confirmação e aviso.",
+    "category": "PC",
+    "requiresConfirmation": True,
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "acao": {"type": "string", "enum": ["diagnostico", "desligar", "hibernar", "suspender", "cancelar", "acordar"]},
+            "segundos": {"type": "integer", "default": 60},
+            "confirmado": {"type": "boolean", "default": False},
+        },
+    },
+}
+
+
+def test_site_no_pc_pede_confirmacao_e_só_abre_depois_do_sim(tmp_path: Path):
+    duble = registro(SKILL_PC_SITE, raiz=tmp_path)
+    primeiro = asyncio.run(
+        atender("abrir site youtube no pc", registry=duble, raiz=tmp_path, consultar_web=False)
+    )
+    assert primeiro["acao"] == "confirmar"
+    assert primeiro["parametros"] == {"site": "youtube"}
+    assert duble.execucoes == []
+
+    segundo = asyncio.run(
+        atender("abrir site youtube no pc", registry=duble, raiz=tmp_path, consultar_web=False, confirmar=True)
+    )
+    assert segundo["acao"] == "executado"
+    assert duble.execucoes == [("pc.abrir-site", {"site": "youtube", "confirmed": True})]
+
+
+def test_desligar_pc_transmite_o_sim_para_a_flag_da_skill(tmp_path: Path):
+    duble = registro(SKILL_PC_ENERGIA, raiz=tmp_path)
+    primeiro = asyncio.run(atender("desligar o PC", registry=duble, raiz=tmp_path, consultar_web=False))
+    assert primeiro["acao"] == "confirmar"
+    assert "60 segundo(s)" in primeiro["resposta"]
+    assert duble.execucoes == []
+
+    segundo = asyncio.run(
+        atender("desligar o PC", registry=duble, raiz=tmp_path, consultar_web=False, confirmar=True)
+    )
+    assert segundo["acao"] == "executado"
+    assert duble.execucoes == [
+        ("pc.energia", {"acao": "desligar", "segundos": 60, "confirmado": True})
+    ]
+
+
+def test_cancelar_desligamento_nao_pede_segundo_sim(tmp_path: Path):
+    duble = registro(SKILL_PC_ENERGIA, raiz=tmp_path)
+    resultado = asyncio.run(
+        atender("cancelar desligamento do PC", registry=duble, raiz=tmp_path, consultar_web=False)
+    )
+    assert resultado["acao"] == "executado"
+    assert duble.execucoes == [("pc.energia", {"acao": "cancelar"})]
+
+
+def test_site_real_recebe_confirmacao_e_abre_com_navegador_dublado(monkeypatch, tmp_path: Path):
+    from server import pc
+
+    monkeypatch.setenv(pc.AMBIENTE, "1")
+    monkeypatch.setattr(pc.sys, "platform", "win32")
+    aberturas: list[tuple[str, int]] = []
+    monkeypatch.setattr(pc.webbrowser, "open", lambda url, new=0: aberturas.append((url, new)) or True)
+    registro_real = skill_registry.build_registry(tmp_path)
+
+    primeiro = asyncio.run(
+        atender("abrir site youtube no pc", registry=registro_real, raiz=tmp_path, consultar_web=False)
+    )
+    assert primeiro["acao"] == "confirmar"
+    assert aberturas == []
+
+    segundo = asyncio.run(
+        atender("abrir site youtube no pc", registry=registro_real, raiz=tmp_path, consultar_web=False, confirmar=True)
+    )
+    assert segundo["acao"] == "executado"
+    assert aberturas == [("https://www.youtube.com", 2)]
+
+
+def test_energia_real_recebe_confirmacao_sem_desligar_pc(monkeypatch, tmp_path: Path):
+    chamadas: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        skill_registry.energia_mod,
+        "desligar",
+        lambda **kwargs: chamadas.append(kwargs) or {"resposta": "desligamento simulado"},
+    )
+    registro_real = skill_registry.build_registry(tmp_path)
+
+    primeiro = asyncio.run(
+        atender("desligar o PC", registry=registro_real, raiz=tmp_path, consultar_web=False)
+    )
+    assert primeiro["acao"] == "confirmar"
+    assert chamadas == []
+
+    segundo = asyncio.run(
+        atender("desligar o PC", registry=registro_real, raiz=tmp_path, consultar_web=False, confirmar=True)
+    )
+    assert segundo["acao"] == "executado"
+    assert chamadas == [{"modo": "desligar", "segundos": 60, "confirmado": True}]
+
 
 def test_skill_com_efeito_pede_confirmacao_em_vez_de_executar(tmp_path: Path):
     duble = registro(SKILL_BAIXAR, raiz=tmp_path)

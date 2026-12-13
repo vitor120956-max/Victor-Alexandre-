@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { ReactNode } from 'react';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import { evaluateExpression, formatCalculation } from '../lib/calculator';
-import { autorizacaoParaConfirmar } from '../lib/confirmacao';
+import { autorizacaoParaConfirmar, pendenciaDeConfirmacao, respostaAfirmaConfirmacao } from '../lib/confirmacao';
 import { helpText, parseCommand } from '../lib/jarvisEngine';
 import { conferirDia, contagemPara, resumoDeAmanha, resumoDoDia } from '../lib/calendario';
 import { ApiError, ensinarAgente, esquecerAgente, executePythonSkill, getAIStatus, getBackendHealth, listPythonSkills, listarLembretes, listarSkillsLocais, pesquisarAgente, registrarFalhaDeVoz, requestCalendario,
@@ -626,7 +626,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     pedidoPorVoz.current = vozDoProximo.current;
     vozDoProximo.current = false;
     const pendente = confirmacaoPendente.current;
-    if (pendente && /^(sim|pode|confirmo|autorizo|vai|manda|beleza|ok)\b/i.test(text)) {
+    if (pendente && respostaAfirmaConfirmacao(text)) {
       confirmacaoPendente.current = null;
       setMessages((current) => [
         ...current,
@@ -650,6 +650,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         });
       return;
     }
+    // Uma mensagem diferente de “sim” abandona a confirmação anterior. Sem
+    // isto, um “sim” enviado mais tarde poderia executar uma ordem antiga.
+    if (pendente) confirmacaoPendente.current = null;
     if (processing) {
       pushToast('Aguarde a resposta atual', 'Uma skill ou a IA externa ainda está processando.', 'info');
       return;
@@ -680,7 +683,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setProcessing('python');
         void requestAgenteLocal(text, hostToken, false, sinalSkill, true)
           .then((resultado) => {
-            if (resultado.acao === 'confirmar') confirmacaoPendente.current = { pedido: text };
+            confirmacaoPendente.current = pendenciaDeConfirmacao(resultado.acao, text);
             if (respostaVeioDeSkill(resultado)) {
               setProcessing(null);
               appendJarvisMessage(montarRespostaAgente(resultado), 'python');
@@ -704,9 +707,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             if (resultado.acao === 'nada' || resultado.acao === 'sugerir') {
               ultimoFalho.current = text;
             }
-            if (resultado.acao === 'confirmar') {
-              confirmacaoPendente.current = { pedido: text };
-            }
+            confirmacaoPendente.current = pendenciaDeConfirmacao(resultado.acao, text);
             if (resultado.resposta.trim()) {
               const dica = resultado.acao === 'nada' || resultado.acao === 'sugerir'
                 ? '\n\nSe eu errei, diga “não é essa, é a skill <id>” para eu aprender, ou “procure na web sobre isso”.'
@@ -1246,7 +1247,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
         setProcessing('python');
         void requestAgenteLocal(intent.pedido, hostToken)
-          .then((resultado) => appendJarvisMessage(montarRespostaAgente(resultado), 'python'))
+          .then((resultado) => {
+            confirmacaoPendente.current = pendenciaDeConfirmacao(resultado.acao, intent.pedido);
+            appendJarvisMessage(montarRespostaAgente(resultado), 'python');
+          })
           .catch((error: unknown) => {
             appendJarvisMessage(`O agente local não conseguiu responder: ${error instanceof Error ? error.message : 'falha desconhecida'}`);
           })

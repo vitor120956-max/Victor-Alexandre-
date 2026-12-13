@@ -116,6 +116,14 @@ describe('helpText', () => {
   it('avisa o que exige confirmação', () => {
     expect(helpText.toLowerCase()).toContain('confirmação');
   });
+
+  it('ensina os comandos remotos do PC e distingue o celular', () => {
+    expect(helpText).toContain('abre YouTube no PC');
+    expect(helpText).toContain('desligar o PC');
+    expect(helpText).toContain('60 segundos');
+    expect(helpText).toContain('aparelho atual');
+    expect(helpText).toContain('JARVIS_HOST_PC=1');
+  });
 });
 
 describe('helpText — honestidade sobre a busca', () => {
@@ -130,8 +138,11 @@ describe('helpText — honestidade sobre a busca', () => {
 });
 
 describe('pedidos de abertura com cortesia', () => {
-  it('reconhece o pedido coloquial de abrir o YouTube', () => {
-    expect(parseCommand('quero q vc abra uma tela do youtube no meu pc')).toMatchObject({ type: 'web:open', destination: 'YouTube' });
+  it('reconhece o pedido coloquial e encaminha ao PC indicado', () => {
+    expect(parseCommand('quero q vc abra uma tela do youtube no meu pc')).toEqual({
+      type: 'agente:executar',
+      pedido: 'abrir site youtube no pc',
+    });
   });
 
   it('reconhece "pode abrir o gmail pra mim"', () => {
@@ -150,6 +161,32 @@ describe('pedidos de abertura com cortesia', () => {
 
   it('site fora da lista continua precisando de ajuda', () => {
     expect(parseCommand('abrir um site qualquer de receitas').type).toBe('unknown');
+  });
+});
+
+describe('controle remoto do PC pelo chat', () => {
+  it.each([
+    ['abre o YouTube no PC', 'abrir site youtube no pc'],
+    ['Jarvis, abra o gov.br no computador', 'abrir site gov no pc'],
+    ['abre o Google Drive no meu PC', 'abrir site drive no pc'],
+    ['abra o Gmail no PC', 'abrir site gmail no pc'],
+  ])('“%s” direciona o site ao PC e pede a skill local', (entrada, pedido) => {
+    expect(parseCommand(entrada)).toEqual({ type: 'agente:executar', pedido });
+  });
+
+  it('sem “no PC”, abrir continua sendo no aparelho atual', () => {
+    expect(parseCommand('abre o YouTube')).toMatchObject({ type: 'web:open', destination: 'YouTube' });
+  });
+
+  it.each([
+    ['desligar o PC', 'desligar o pc'],
+    ['Jarvis, hiberna meu computador', 'hiberna meu computador'],
+  ])('“%s” vai ao comando de energia com confirmação', (entrada, pedido) => {
+    expect(parseCommand(entrada)).toEqual({ type: 'agente:executar', pedido });
+  });
+
+  it('não interpreta uma negação como ordem de desligar', () => {
+    expect(parseCommand('não desligue o PC').type).not.toBe('agente:executar');
   });
 });
 
@@ -295,15 +332,21 @@ describe('agente local — correção', () => {
 });
 
 describe('abertura com palavra de chamada na frente', () => {
-  it('aceita "chat" antes do pedido', () => {
-    expect(parseCommand('chat abra o youtube no meu pc')).toMatchObject({ type: 'web:open', destination: 'YouTube' });
+  it('aceita "chat" antes do pedido e preserva o destino explícito', () => {
+    expect(parseCommand('chat abra o youtube no meu pc')).toEqual({
+      type: 'agente:executar',
+      pedido: 'abrir site youtube no pc',
+    });
     expect(parseCommand('chat: abre o gmail')).toMatchObject({ type: 'web:open', destination: 'Gmail' });
     expect(parseCommand('jarvis chat abra o github')).toMatchObject({ type: 'web:open', destination: 'GitHub' });
   });
 
-  it('continua aceitando o pedido sem palavra de chamada', () => {
+  it('continua aceitando abrir no aparelho atual e encaminha o destino pedido no PC', () => {
     expect(parseCommand('abra o youtube')).toMatchObject({ type: 'web:open', destination: 'YouTube' });
-    expect(parseCommand('quero q vc abra uma tela do youtube no meu pc')).toMatchObject({ type: 'web:open', destination: 'YouTube' });
+    expect(parseCommand('quero q vc abra uma tela do youtube no meu pc')).toEqual({
+      type: 'agente:executar',
+      pedido: 'abrir site youtube no pc',
+    });
   });
 
   it('não transforma site desconhecido em abertura', () => {

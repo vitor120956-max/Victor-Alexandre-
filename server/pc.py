@@ -7,6 +7,8 @@ este projeto aceita:
 - **abrir programa**: lista fechada de programas (`notepad`, `calc`, `mspaint`,
   `explorer`, `cmd`, `powershell`, `taskmgr`, `control`, `charmap`, `magnify`).
   O nome vem da lista; nada de caminho livre, nada de argumento.
+- **abrir site**: só YouTube, gov.br, Drive ou Gmail, por uma lista fechada de
+  endereços HTTPS — não recebe URL livre.
 - **abrir arquivo**: só arquivo que já está em `storage/`, `Downloads`,
   `Documentos` ou `Área de trabalho`, e só de formato que abre em programa de
   leitura (PDF, Office, texto, imagem, áudio, vídeo). `.exe`, `.bat`, `.ps1`,
@@ -31,6 +33,7 @@ import os
 import shutil
 import subprocess
 import sys
+import webbrowser
 from pathlib import Path
 from typing import Any, Callable
 
@@ -55,6 +58,24 @@ PROGRAMAS: dict[str, tuple[str, str]] = {
 }
 
 # como se fala → nome interno
+SITES_WEB: dict[str, tuple[str, str]] = {
+    "youtube": ("https://www.youtube.com", "YouTube"),
+    "gov": ("https://www.gov.br", "gov.br"),
+    "drive": ("https://drive.google.com", "Google Drive"),
+    "gmail": ("https://mail.google.com", "Gmail"),
+}
+
+_APELIDOS_SITE: dict[str, str] = {
+    "youtube": "youtube",
+    "you tube": "youtube",
+    "yt": "youtube",
+    "gov": "gov",
+    "gov br": "gov",
+    "drive": "drive",
+    "google drive": "drive",
+    "gmail": "gmail",
+}
+
 APELIDOS: dict[str, str] = {
     "bloco de notas": "notepad",
     "notepad": "notepad",
@@ -168,6 +189,44 @@ def _resolver(nome: str) -> str:
     raise PcError(
         f"Não abro “{nome}”. A lista é: " + ", ".join(sorted(PROGRAMAS)) + "."
     )
+
+
+def resolver_site(nome: str) -> dict[str, str]:
+    """Resolve só os quatro sites permitidos; URLs livres nunca entram aqui."""
+    chave_bruta = " ".join((nome or "").strip().lower().replace(".", " ").split())
+    chave = _APELIDOS_SITE.get(chave_bruta, "")
+    if not chave:
+        raise PcError("Só abro no PC: YouTube, gov.br, Google Drive ou Gmail.")
+    url, rotulo = SITES_WEB[chave]
+    return {"site": chave, "url": url, "rotulo": rotulo}
+
+
+def abrir_site(
+    nome: str,
+    *,
+    confirmado: bool = False,
+    abrir: Callable[..., bool] | None = None,
+) -> dict[str, Any]:
+    """Abre no navegador do PC um site da lista fechada, após confirmação."""
+    site = resolver_site(nome)
+    plano = {"executado": False, **site}
+    if not confirmado:
+        plano["o_que_fazer"] = f"Confirme para abrir {site['rotulo']} no navegador do PC."
+        return plano
+
+    _exigir_ligado()
+    _exigir_windows("Abrir site no PC")
+    try:
+        aberto = (abrir or webbrowser.open)(site["url"], new=2)
+    except (OSError, webbrowser.Error) as exc:
+        raise PcError(f"O Windows não abriu o navegador ({type(exc).__name__}).") from exc
+    if not aberto:
+        raise PcError("Nenhum navegador respondeu no PC. Abra este endereço manualmente: " + site["url"])
+    return {
+        "executado": True,
+        **site,
+        "mensagem": f"{site['rotulo']} aberto no navegador do PC, não no celular.",
+    }
 
 
 RAIZ_DO_WINDOWS = ("System32", "SysWOW64", "")

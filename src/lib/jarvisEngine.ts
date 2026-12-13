@@ -119,8 +119,11 @@ const destinations: Record<string, { label: string; url: string }> = {
   github: { label: 'GitHub', url: 'https://github.com' },
   youtube: { label: 'YouTube', url: 'https://www.youtube.com' },
   google: { label: 'Google', url: 'https://www.google.com' },
+  gov: { label: 'gov.br', url: 'https://www.gov.br' },
+  'gov.br': { label: 'gov.br', url: 'https://www.gov.br' },
   gmail: { label: 'Gmail', url: 'https://mail.google.com' },
   drive: { label: 'Google Drive', url: 'https://drive.google.com' },
+  'google drive': { label: 'Google Drive', url: 'https://drive.google.com' },
   notion: { label: 'Notion', url: 'https://www.notion.so' },
 };
 
@@ -164,6 +167,45 @@ export function normalizarPedidoDeAbertura(text: string): string {
     .replace(/\s+/g, ' ')
     .trim();
   return saida;
+}
+
+const ALIASES_DE_SITE_NO_PC: Record<string, string> = {
+  youtube: 'youtube',
+  'you tube': 'youtube',
+  yt: 'youtube',
+  gov: 'gov',
+  'gov br': 'gov',
+  'gov.br': 'gov',
+  drive: 'drive',
+  'google drive': 'drive',
+  gmail: 'gmail',
+};
+
+/** Roteia explicitamente ao PC; sem “no PC”, abrir site continua no aparelho atual. */
+export function lerPedidoDeSiteNoPc(text: string): Intent | null {
+  if (!/\b(?:no|para o|pro|no meu|para meu)\s+(?:pc|computador)\b/.test(text)) return null;
+  const semAlvo = text.replace(/\b(?:no|para o|pro|no meu|para meu)\s+(?:pc|computador)\b/g, ' ');
+  const pedido = normalizarPedidoDeAbertura(semAlvo);
+  const abrir = pedido.match(
+    /^(?:abrir|abra|abre|acessar|acesse)\s+(?:(?:o|a|um|uma)\s+)?(?:(?:site|pagina|tela)\s+)?(?:d[oa]\s+|de\s+)?(.+)$/,
+  );
+  if (!abrir?.[1]) return null;
+  const alvo = abrir[1].replace(/[?!.]+$/g, '').replace(/\s+/g, ' ').trim();
+  const site = ALIASES_DE_SITE_NO_PC[alvo];
+  if (!site) return null;
+  return { type: 'agente:executar', pedido: `abrir site ${site} no pc` };
+}
+
+/** Desligamento pelo celular só é enviado como ação explícita ao agente do PC. */
+export function lerPedidoDeEnergiaDoPc(text: string): Intent | null {
+  const pedido = normalizarPedidoDeAbertura(text);
+  if (/^(?:cancelar|cancela|cancele|abortar|aborta)\s+(?:o\s+)?desligamento(?:\s+do\s+(?:pc|computador))?\??$/.test(pedido)) {
+    return { type: 'agente:executar', pedido: 'cancelar desligamento do pc' };
+  }
+  if (/^(?:desligar|desliga|desligue|hibernar|hiberna|hiberne|suspender|suspende|suspenda)\s+(?:(?:o|meu)\s+)?(?:pc|computador)\b/.test(pedido)) {
+    return { type: 'agente:executar', pedido };
+  }
+  return null;
 }
 
 /** Palavras que não são cidade, mesmo vindo depois de “de/em”: “de hoje”. */
@@ -617,6 +659,13 @@ export function parseCommand(rawInput: string): Intent {
     return { type: 'web:search', query: consulta };
   }
 
+  // 0.105.3 — “no PC” muda o destino da ação: encaminha pelo servidor local,
+  // em vez de abrir a aba no celular onde o chat está sendo usado.
+  const siteNoPc = lerPedidoDeSiteNoPc(text);
+  if (siteNoPc) return siteNoPc;
+  const energiaPc = lerPedidoDeEnergiaDoPc(text);
+  if (energiaPc) return energiaPc;
+
   // 0.105.2 — a formulação curta pede uma resposta com fontes, sem obrigar a
   // pessoa a dizer “pesquise e me responda”.
   const noticia = lerPedidoCurtoDeNoticias(text, input);
@@ -710,6 +759,7 @@ export const helpText = [
   '• Git só de leitura — "como está o git", "o que mudou no git", "últimos commits do git", "qual o remoto do git". Quatro consultas com argumentos fixos e shell=False; não faz commit, push, pull nem checkout, porque não existe campo para linha de comando.',
   '• Habilidades de fora — “importa as 8 habilidades do skills.sh” puxa o `SKILL.md` das oito pela API do GitHub; “usa a habilidade frontend-design para …” devolve o roteiro junto com o seu pedido. É texto de apoio, não código rodando.',
   '• PC — “abre o bloco de notas”, “abre o arquivo contrato.pdf”, “qual é o meu ip”, “quanto tem de espaço em disco”. Programa e comando saem de lista fechada (nada de linha livre), cada ação pede confirmação e exige `JARVIS_HOST_PC=1`; no Linux/macOS ele recusa.',
+  '• Controle remoto do PC — no JARVIS conectado ao servidor do PC, diga “abre YouTube no PC”, “abre gov.br no computador”, “abre Drive no PC”, “abre Gmail no PC” ou “desligar o PC”. Abrir site e desligar pedem confirmação; o desligamento aguarda 60 segundos e pode ser cancelado. Sem “no PC”, abrir site continua no aparelho atual. O celular e o PC precisam alcançar o servidor na mesma rede, e `JARVIS_HOST_PC=1` deve estar ativo.',
   '• Várias habilidades — cole até 20 links depois de “importa estas habilidades” e ele importa em lote, um link que falha não derruba os outros.',
   '• GitHub — “ficha do repositório vercel-labs/agent-skills”, “lista os arquivos”, “lê o SKILL.md” ou “busca repositório de agent skills”. API pública, sem token, 60 pedidos por hora.',
   '• Correção — “não é essa, é a skill legal.article” ensina a correlação; “procure na web sobre isso” busca e guarda a resposta; “esqueça <pedido>” apaga as duas.',

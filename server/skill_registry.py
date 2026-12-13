@@ -2372,6 +2372,12 @@ class PcProgramaInput(BaseModel):
     nome: str = Field(min_length=2, max_length=40, title="Programa", json_schema_extra={"description": "Da lista fechada: notepad, calc, mspaint, explorer, cmd, powershell, taskmgr, control, charmap, magnify."})
 
 
+class PcSiteInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    site: Literal["youtube", "gov", "drive", "gmail"] = Field(title="Site", description="Lista fechada: YouTube, gov.br, Google Drive ou Gmail.")
+    confirmado: bool = Field(default=False, alias="confirmed", title="Confirmar a abertura")
+
+
 class PcArquivoInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     caminho: str = Field(min_length=3, max_length=400, title="Arquivo", json_schema_extra={"description": "Dentro de storage/, Downloads, Documentos ou Área de trabalho. PDF, Office, texto, imagem, áudio ou vídeo."})
@@ -5167,6 +5173,13 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         except pc.PcError as exc:
             raise SkillError(str(exc)) from exc
 
+    def pc_abrir_site_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, PcSiteInput)
+        try:
+            return pc.abrir_site(data.site, confirmado=data.confirmado and not dry_run)
+        except pc.PcError as exc:
+            raise SkillError(str(exc)) from exc
+
     def pc_abrir_arquivo_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
         assert isinstance(data, PcArquivoInput)
         if dry_run:
@@ -7404,6 +7417,7 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         ),
         SkillDefinition("pc.programas", "Programas e comandos do PC", "Lista o que ele consegue abrir (bloco de notas, calculadora, paint, explorer, cmd, powershell…) e quais comandos de leitura sabe rodar. Só lê a lista; não abre nada.", "PC", EmptyInput, pc_programas_handler, timeout_seconds=10),
         SkillDefinition("pc.abrir-programa", "Abrir programa no PC", "Abre um programa da lista fechada, sem argumento e sem caminho livre. Exige `JARVIS_HOST_PC=1` e confirmação; no Linux/macOS a skill recusa e explica.", "PC", PcProgramaInput, pc_abrir_programa_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=20),
+        SkillDefinition("pc.abrir-site", "Abrir site no PC", "Abre um site no navegador do PC, não no celular. Destinos fixos: YouTube, gov.br, Google Drive e Gmail; não aceita URL livre. Exige `JARVIS_HOST_PC=1` e confirmação.", "PC", PcSiteInput, pc_abrir_site_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=20, keywords=("abrir youtube no pc", "abrir gov no pc", "abrir drive no pc", "abrir gmail no pc")),
         SkillDefinition("pc.abrir-arquivo", "Abrir arquivo no PC", "Abre um documento com o programa padrão do Windows, só dentro de storage/, Downloads, Documentos, Desktop ou OneDrive, e só de formato de leitura — `.exe`, `.bat`, `.ps1` e `.lnk` são recusados.", "PC", PcArquivoInput, pc_abrir_arquivo_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=20),
         SkillDefinition("pc.comando", "Comando pronto do PC", "Roda um comando de leitura da lista fechada (ipconfig, systeminfo, tasklist, ver, query user, disco, data, boot) e devolve a saída. O comando é escolhido por nome — não existe linha livre para injetar nada.", "PC", PcComandoInput, pc_comando_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=60),
         SkillDefinition(

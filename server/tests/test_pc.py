@@ -58,6 +58,56 @@ def test_abrir_programa_desligado(monkeypatch):
     assert ".bat" in str(erro.value)
 
 
+@pytest.mark.parametrize(
+    ("apelido", "chave", "url"),
+    [
+        ("youtube", "youtube", "https://www.youtube.com"),
+        ("gov.br", "gov", "https://www.gov.br"),
+        ("google drive", "drive", "https://drive.google.com"),
+        ("gmail", "gmail", "https://mail.google.com"),
+    ],
+)
+def test_resolver_site_usa_apenas_destinos_conhecidos(apelido, chave, url):
+    assert pc.resolver_site(apelido) == {
+        "site": chave,
+        "url": url,
+        "rotulo": pc.SITES_WEB[chave][1],
+    }
+
+
+def test_resolver_site_recusa_url_livre():
+    with pytest.raises(pc.PcError, match="Só abro no PC"):
+        pc.resolver_site("https://exemplo.com")
+
+
+def test_abrir_site_sem_confirmacao_nao_abre_navegador():
+    chamados: list[tuple[str, int]] = []
+    resultado = pc.abrir_site("youtube", abrir=lambda url, new=0: chamados.append((url, new)) or True)
+    assert chamados == []
+    assert resultado["executado"] is False
+    assert "Confirme" in resultado["o_que_fazer"]
+
+
+def test_abrir_site_confirmado_abre_no_navegador_do_pc():
+    chamados: list[tuple[str, int]] = []
+    resultado = pc.abrir_site(
+        "drive",
+        confirmado=True,
+        abrir=lambda url, new=0: chamados.append((url, new)) or True,
+    )
+    assert chamados == [("https://drive.google.com", 2)]
+    assert resultado["executado"] is True
+    assert "não no celular" in resultado["mensagem"]
+
+
+def test_abrir_site_desligado_recusa_sem_chamar_navegador(monkeypatch):
+    monkeypatch.delenv(pc.AMBIENTE, raising=False)
+    chamados: list[str] = []
+    with pytest.raises(pc.PcError, match="camada do PC está desligada"):
+        pc.abrir_site("gmail", confirmado=True, abrir=lambda url, new=0: chamados.append(url) or True)
+    assert chamados == []
+
+
 def _casa(monkeypatch, tmp_path: Path) -> Path:
     casa = tmp_path / "casa"
     (casa / "Downloads").mkdir(parents=True)

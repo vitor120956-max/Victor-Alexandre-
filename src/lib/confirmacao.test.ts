@@ -1,5 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
-import { autorizacaoParaConfirmar } from './confirmacao';
+import { autorizacaoParaConfirmar, pendenciaDeConfirmacao, respostaAfirmaConfirmacao } from './confirmacao';
+
+describe('confirmação do chat', () => {
+  it('registra o pedido original só quando o agente pede confirmação', () => {
+    expect(pendenciaDeConfirmacao('confirmar', 'abrir site youtube no pc')).toEqual({
+      pedido: 'abrir site youtube no pc',
+    });
+    expect(pendenciaDeConfirmacao('executado', 'desligar o pc')).toBeNull();
+  });
+
+  it.each(['sim', 'sim,', 'sim, pode', 'pode', 'ok', 'confirmo', 'autorizo'])('reconhece “%s” como confirmação', (texto) => {
+    expect(respostaAfirmaConfirmacao(texto)).toBe(true);
+  });
+
+  it.each(['não', 'nao', 'talvez', 'abre o YouTube no PC', 'pode abrir o Gmail', 'sim, pode desligar', 'sim, mas não'])('não aceita “%s” como confirmação', (texto) => {
+    expect(respostaAfirmaConfirmacao(texto)).toBe(false);
+  });
+});
 
 describe('autorizacaoParaConfirmar', () => {
   it('no modo dono manda vazio, para o servidor preencher na própria máquina', () => {

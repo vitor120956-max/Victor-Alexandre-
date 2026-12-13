@@ -15,3 +15,21 @@ export function autorizacaoParaConfirmar(modoDono: boolean, hostToken: string | 
   if (modoDono) return '';
   return (hostToken ?? '').trim();
 }
+
+/** Somente uma resposta curta e afirmativa libera a ação pendente. */
+export function respostaAfirmaConfirmacao(texto: string): boolean {
+  const valor = (texto || '')
+    .trim()
+    .replace(/[.!?,;:]+$/g, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLocaleLowerCase('pt-BR');
+  // Resposta curta, sem verbo/objeto novo: “pode abrir o Gmail” não pode
+  // confirmar por engano uma ordem pendente de desligamento.
+  return /^(?:sim(?:,?\s+pode)?|pode|confirmo|autorizo|vai|manda|beleza|ok)$/.test(valor);
+}
+
+/** Registra o pedido original quando o agente devolve uma confirmação pendente. */
+export function pendenciaDeConfirmacao(acao: string, pedido: string): { pedido: string } | null {
+  return acao === 'confirmar' ? { pedido } : null;
+}

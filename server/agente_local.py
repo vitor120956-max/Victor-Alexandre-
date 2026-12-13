@@ -234,6 +234,15 @@ def _pede_confirmacao(entrada: Entrada, parametros: dict[str, Any]) -> bool:
     return acao in entrada.acoes_que_confirmam
 
 
+def _marcar_confirmacao_aceita(schema: dict[str, Any], parametros: dict[str, Any]) -> None:
+    """A resposta “sim” também precisa chegar às flags bool declaradas pela skill."""
+    propriedades = schema.get("properties") or {}
+    for campo in ("confirmado", "confirmed"):
+        definicao = propriedades.get(campo) or {}
+        if definicao.get("type") == "boolean":
+            parametros[campo] = True
+
+
 def indexar(skills: Iterable[dict[str, Any]]) -> list[Entrada]:
     return [entrada_de_skill(skill) for skill in skills if skill.get("id")]
 
@@ -2198,6 +2207,79 @@ _COMANDOS_FALADOS: tuple[tuple[str, str], ...] = (
     ("data", r"\bque (?:dia|horas?) (?:é|e|s[ãa]o) (?:hoje|agora)?\b|\bdata e hora do pc\b"),
     ("boot", r"\bquando (?:o )?(?:pc|computador) (?:foi )?ligado\b|\b[úu]ltimo boot\b|\buptime\b"),
 )
+
+
+def _limpar_chamada_pc(termo: str) -> str:
+    texto = normalizar(termo or "")
+    texto = re.sub(r"^(?:(?:ei|oi|ola|jarvis|chat|assistente|por favor|pfv|pf)[\s,:!.-]+)+", "", texto)
+    texto = re.sub(r"^(?:eu\s+)?(?:quero|queria|gostaria)(?:\s+que\s+(?:voce|vc|tu))?\s+", "", texto)
+    texto = re.sub(r"^(?:voce\s+)?(?:pode|poderia|consegue)\s+", "", texto)
+    return texto.strip()
+
+
+def _pedido_direto_de_pc_site(termo: str) -> dict[str, Any] | None:
+    """Abre um dos sites permitidos no PC, nunca uma URL livre."""
+    from . import pc
+
+    texto = _limpar_chamada_pc(termo)
+    alvo = re.search(r"\b(?:no|para o|pro|no meu|para meu)\s+(?:pc|computador)\b", texto)
+    abrir = re.match(r"^(?:abrir|abra|abre|acessar|acesse|acessa)\s+", texto)
+    if not alvo or not abrir or re.search(r"\b(?:nao|nunca)\b", texto):
+        return None
+
+    site = texto[abrir.end():]
+    site = re.sub(r"^(?:o|a|um|uma)\s+", "", site)
+    site = re.sub(r"^(?:site|pagina)\s+(?:(?:do|da|de)\s+)?", "", site)
+    site = re.sub(r"\b(?:no|para o|pro|no meu|para meu)\s+(?:pc|computador)\b", " ", site)
+    site = re.sub(r"\s+", " ", site).strip(" .,!?:;")
+    try:
+        resolvido = pc.resolver_site(site)
+    except pc.PcError:
+        return None
+    return {
+        "skill_id": "pc.abrir-site",
+        "nome": "Abrir site no PC",
+        "parametros": {"site": resolvido["site"]},
+        "confirma": True,
+        "aviso": f"Abrirá {resolvido['rotulo']} no navegador do PC, não no celular.",
+    }
+
+
+def _pedido_direto_de_pc_energia(termo: str) -> dict[str, Any] | None:
+    """Desligar/hibernar só após o sim explícito; cancelar não pede um novo sim."""
+    texto = _limpar_chamada_pc(termo)
+    if re.match(r"^(?:cancela|cancelar|cancele|aborta|abortar)\s+(?:o\s+)?desligamento(?:\s+do\s+(?:pc|computador))?\b", texto):
+        return {
+            "skill_id": "pc.energia",
+            "nome": "Desligar, hibernar e acordar o PC",
+            "parametros": {"acao": "cancelar"},
+            "confirma": False,
+        }
+
+    comando = re.match(
+        r"^(desligar|desliga|desligue|hibernar|hiberna|hiberne|suspender|suspende|suspenda)\s+(?:(?:o|meu)\s+)?(pc|computador)\b",
+        texto,
+    )
+    if not comando or re.search(r"\b(?:nao|nunca)\b", texto):
+        return None
+    verbo = comando.group(1)
+    acao = "desligar" if verbo.startswith("deslig") else "hibernar" if verbo.startswith("hibern") else "suspender"
+    segundos = 60
+    atraso = re.search(r"\b(?:em|daqui a|depois de)\s+(\d{1,4})\s*(segundos?|seg|minutos?|min)\b", texto)
+    if atraso:
+        segundos = int(atraso.group(1)) * (60 if atraso.group(2).startswith("min") else 1)
+        if segundos > 3600:
+            return None
+    return {
+        "skill_id": "pc.energia",
+        "nome": "Desligar, hibernar e acordar o PC",
+        "parametros": {"acao": acao, "segundos": segundos},
+        "confirma": True,
+        "aviso": (
+            f"O PC vai {acao} após {segundos} segundo(s). Para cancelar durante esse prazo, "
+            "diga “cancelar desligamento”."
+        ),
+    }
 
 
 def _pedido_direto_de_pc(termo: str) -> dict[str, Any] | None:
@@ -4466,9 +4548,12 @@ async def _executar_skill(
     faltando = [campo for campo in (entrada.schema.get("required") or []) if campo not in parametros]
     if faltando:
         return {"parametros": parametros, "faltando": faltando, "resposta": None}
-    if _pede_confirmacao(entrada, parametros) and not confirmar:
+    pede_confirmacao = _pede_confirmacao(entrada, parametros)
+    if pede_confirmacao and not confirmar:
         # Não executa nada: devolve os parâmetros e pede o "sim".
         return {"parametros": parametros, "faltando": [], "resposta": None, "confirmar": True}
+    if pede_confirmacao and confirmar:
+        _marcar_confirmacao_aceita(entrada.schema, parametros)
     try:
         resultado = await registry.execute(entrada.skill_id, parametros, False)
     except Exception as exc:  # a skill pode recusar parâmetro; o chat não pode cair
@@ -4677,7 +4762,13 @@ async def _resolver(
     if direto is None:
         direto = _pedido_direto_de_cultura(termo)
 
-    # 0b8. PC: abrir programa, abrir arquivo e comandos prontos.
+    # 0b8. PC remoto: site fechado e energia com confirmação explícita.
+    if direto is None:
+        direto = _pedido_direto_de_pc_site(termo)
+    if direto is None:
+        direto = _pedido_direto_de_pc_energia(termo)
+
+    # 0b8a. PC: abrir programa, abrir arquivo e comandos prontos.
     if direto is None:
         direto = _pedido_direto_de_pc(termo)
 
@@ -4780,6 +4871,8 @@ async def _resolver(
                 aviso=str(direto.get("aviso") or ""),
             )
         parametros = dict(direto["parametros"])
+        if direto["confirma"] and confirmar:
+            _marcar_confirmacao_aceita(schema_direto, parametros)
         if direto["confirma"] and autorizacao and "autorizacao" in (schema_direto.get("properties") or {}):
             parametros["autorizacao"] = autorizacao
         try:
