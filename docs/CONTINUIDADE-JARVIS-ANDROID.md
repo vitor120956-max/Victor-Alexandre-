@@ -6,10 +6,10 @@
 
 - Repositório: `vitor120956-max/Victor-Alexandre-` (público).
 - Branch ativa: `arena/cb946edc-victor-alexandre`.
-- HEAD conhecido ao criar esta nota: `2ff0ef9` (`Document Android project continuity and updater decisions`), após `71ea1d7` (`Fix stale catalog counts and regression index`) e `d99eeee` (`Add explicit Android conversation archive flow`). Todos foram enviados para a branch. Confirmar `git status` e `HEAD` antes de continuar.
+- HEAD ao iniciar a implementação do atualizador: `30c1c82` (`Link Android continuity notes from README`), após `2ff0ef9`, `71ea1d7` e `d99eeee`. Confirmar branch, `HEAD` e `git status` antes de continuar.
 - Não há PR, merge nem deploy no Vercel.
-- Android: `applicationId com.vitoralexandre.jarvis`, `minSdk 33`, `targetSdk 35`, `versionCode 3`, `versionName 0.105.5-drive-memory-preview`.
-- O workflow `.github/workflows/build-android-apk.yml` ainda compila `assembleDebug`; não configura nem preserva uma chave de assinatura. Não existe release GitHub no momento.
+- Android em trabalho: `applicationId com.vitoralexandre.jarvis`, `minSdk 33`, `targetSdk 35`, `versionCode 4`, `versionName 0.105.6-auto-update`.
+- O workflow `.github/workflows/build-android-apk.yml` continua gerando APK de depuração apenas para CI; ele não deve ser usado para atualização por cima. O novo `.github/workflows/release-android-apk.yml` prepara releases assinadas para tags `android-v<versionName>`, mas depende de Actions Secrets ainda não disponíveis nesta sessão. Não existe release GitHub publicada no momento.
 
 ## Funções já implementadas
 
@@ -33,9 +33,10 @@ O fluxo de histórico parte de uma conversa aberta e escolhida pelo usuário. Li
 
 - `./.venv/bin/python -m pytest server/tests -q`: passou integralmente após corrigir as expectativas de catálogo e os documentos de regressão. Permaneceram apenas avisos de depreciação de Starlette/httpx e Pillow.
 - Testes focados de gravação/rota, catálogo, manifesto, selo de versão e índice de regressão: 32 passaram.
-- `scripts/gerar-manifesto.py --conferir`: manifesto sincronizado com 846 arquivos.
-- `py_compile`, análise sintática dos dois arquivos Java com `javalang` e parse dos XMLs passaram. A análise Java não substitui build Android.
-- GitHub Actions executou com sucesso o build Android e o upload do artefato no run [49127737735](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/49127737735), para o commit `d99eeee`. O commit posterior `71ea1d7` altera documentação/testes/contagens, não o código Android.
+- `scripts/gerar-manifesto.py --conferir`: manifesto sincronizado com 850 arquivos neste checkpoint.
+- `py_compile` do backend, análise sintática dos três arquivos Java do app com `javalang`, parse dos XMLs Android e parse YAML dos dois workflows passaram. A análise Java não substitui build Android.
+- A geração do manifesto de release foi simulada com APK sintética: pacote, `versionCode`, `versionName`, tag e SHA-256 saíram coerentes. A release workflow ainda não executou.
+- GitHub Actions executou com sucesso o build Android e o upload do artefato no run [49127737735](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/49127737735), para o commit `d99eeee`. Esse run não inclui o novo `AppUpdater.java`; o build automático da implementação atual ainda está pendente.
 - O APK do Actions não foi baixado para o workspace: a transferência do armazenamento de artefatos terminou em EOF. O artefato `jarvis-android-debug-apk` permanece acessível pela página do run.
 - Ainda não houve validação física da gravação no Galaxy A34 5G com Android 16 nem confirmação de instalação da APK mais recente.
 
@@ -58,11 +59,15 @@ Decisões autorizadas pelo dono:
 - Aceitar uma última migração com instalação limpa para mudar da assinatura atual para uma assinatura estável. Essa migração pode apagar preferências locais, inclusive o endereço do servidor; avisar antes e não fingir que a APK atual pode ser atualizada por cima.
 - Depois da migração, usar o mesmo `applicationId`, a mesma assinatura permanente e um `versionCode` sempre crescente. O Android só aceita atualização in-place com identidade e assinatura compatíveis; o instalador do sistema ainda pede confirmação.
 
-Estado/bloqueios desta etapa:
+Implementação preparada nesta etapa (build Android remoto ainda pendente):
 
-- O verificador, downloader, validação SHA-256, diálogo de atualização, instalador e pipeline de Releases ainda não foram implementados.
-- A API atual recusou acesso a Actions Secrets com 403. Não pedir ao dono senha, token ou código de autenticação no chat. Para armazenar a chave conforme autorizado, o dono precisa reconectar GitHub no Arena com permissões para administrar secrets de Actions; depois confirmar `gh secret list`/`gh secret set` funciona. Se isso não puder ser habilitado, preparar o workflow e instruções para o dono configurar os secrets na interface do GitHub, sem solicitar valores em chat.
-- A release pública ainda não existe. O primeiro APK assinado estável deve incrementar o `versionCode` e trazer um manifesto de atualização (versão, URL do APK e SHA-256). O app deve validar HTTPS, pacote, versão e hash antes de abrir o Package Installer.
+- `AppUpdater.java` consulta ao abrir o app o manifesto HTTPS fixo `releases/download/android-latest/android-update.json`; se `versionCode` for maior, pergunta antes de baixar.
+- O app valida pacote, `versionCode`, tag permitida e SHA-256, confere a assinatura antes de usar `FileProvider` para abrir o instalador Android. Se necessário, pede permissão para instalar apps desconhecidos. O sistema ainda exige o toque em **Instalar**; não há instalação silenciosa.
+- `.github/workflows/release-android-apk.yml` gera a APK assinada em tags `android-v<versionName>`, publica APK + manifesto versionado e atualiza a release `android-latest`. O manifesto fixa o pacote, versão, tag e SHA-256; o app constrói a URL do APK a partir da tag validada.
+- `build.gradle` configura assinatura PKCS#12 somente quando recebe `ANDROID_KEYSTORE_PATH` e `ANDROID_KEYSTORE_PASSWORD`. O workflow usa secrets `ANDROID_KEYSTORE_BASE64` e `ANDROID_KEYSTORE_PASSWORD`; o keystore temporário é apagado ao fim do job. Nenhuma chave deve entrar no Git.
+- O canal não oferece atualização até existir a primeira release estável. A APK de depuração do Actions não deve ser instalada como base para atualizações.
+- A API atual recusou acesso a Actions Secrets com 403. Não pedir ao dono senha, token ou código de autenticação no chat. Para gerar e guardar a chave conforme autorizado, o dono precisa reconectar GitHub no Arena com permissões para administrar secrets de Actions; depois confirmar que `gh secret list`/`gh secret set` funciona. Se isso não puder ser habilitado, preparar instruções para o dono cadastrar os secrets na interface do GitHub, sem solicitar valores no chat.
+- O dono autorizou GitHub Releases públicas e aceitou uma última instalação limpa para migrar da assinatura de depuração para a chave estável. A migração apaga preferências locais, inclusive endereço do servidor; avisar antes. Depois dela, futuras versões precisam preservar package, assinatura e `versionCode` crescente.
 
 ## Vercel e registro persistente
 

@@ -49,6 +49,9 @@ public final class MainActivity extends Activity {
     private boolean aguardandoConfiguracoesAcessibilidade;
     private boolean iniciarSessaoAposMicrofone;
     private boolean lembreteMemoriasMostradoNestaAbertura;
+    private boolean dialogoMemoriaAberto;
+    private boolean dialogoServidorAberto;
+    private boolean verificacaoAtualizacaoIniciada;
     private NativeVoiceBridge ponteDeVoz;
 
     @Override
@@ -242,6 +245,12 @@ public final class MainActivity extends Activity {
                 : "Iniciar sessão manual de leitura e interação com outro app");
     }
 
+    private void verificarAtualizacaoUmaVez() {
+        if (verificacaoAtualizacaoIniciada || isFinishing() || dialogoServidorAberto || dialogoMemoriaAberto) return;
+        verificacaoAtualizacaoIniciada = true;
+        AppUpdater.verificarAoAbrir(this);
+    }
+
     private void mostrarDialogoDoServidor() {
         EditText campo = new EditText(this);
         campo.setSingleLine(true);
@@ -270,6 +279,11 @@ public final class MainActivity extends Activity {
             dialogo.dismiss();
             conectar(informado);
         }));
+        dialogoServidorAberto = true;
+        dialogo.setOnDismissListener(ignored -> {
+            dialogoServidorAberto = false;
+            verificarAtualizacaoUmaVez();
+        });
         dialogo.show();
     }
 
@@ -349,8 +363,10 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         atualizarBotaoAcessibilidade();
+        if (AppUpdater.retomarInstalacaoSeAutorizada(this)) return;
         if (!aguardandoConfiguracoesAcessibilidade) {
             mostrarLembreteDeRevisaoDasMemorias();
+            verificarAtualizacaoUmaVez();
             return;
         }
         aguardandoConfiguracoesAcessibilidade = false;
@@ -368,7 +384,7 @@ public final class MainActivity extends Activity {
         if (revisarEm <= 0L || System.currentTimeMillis() < revisarEm) return;
         lembreteMemoriasMostradoNestaAbertura = true;
 
-        new AlertDialog.Builder(this)
+        AlertDialog dialogo = new AlertDialog.Builder(this)
                 .setTitle("Revisar conversas do Drive")
                 .setMessage("Já passaram 30 dias desde uma transcrição salva. Abra a pasta Conversas no Google Drive, escolha o que deseja manter e apague o que não for necessário. O JARVIS não apaga arquivos sozinho nem lê a pasta em segundo plano. Confira também se a sincronização terminou.")
                 .setPositiveButton("Abrir Google Drive", (dialog, which) -> abrirDriveParaRevisao())
@@ -378,7 +394,13 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("Já revisei", (dialog, which) -> preferencias.edit()
                         .remove(CHAVE_REVISAO_MEMORIAS)
                         .apply())
-                .show();
+                .create();
+        dialogoMemoriaAberto = true;
+        dialogo.setOnDismissListener(ignored -> {
+            dialogoMemoriaAberto = false;
+            verificarAtualizacaoUmaVez();
+        });
+        dialogo.show();
     }
 
     private void abrirDriveParaRevisao() {

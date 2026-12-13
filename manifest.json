@@ -1,6 +1,6 @@
 {
  "versao": "0.105.3",
- "gerado": "2026-12-13T16:01:10+00:00",
+ "gerado": "2026-12-13T16:11:04+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -9,6 +9,10 @@
   ".github/workflows/build-android-apk.yml": {
    "sha256": "9083b957369fe98f7f89badab0a8b44f9c142a8c4c5c1dc8695ac7c55ea5a33d",
    "bytes": 1417
+  },
+  ".github/workflows/release-android-apk.yml": {
+   "sha256": "7af3412a173637ccb9e7a7edd4f15579e3327739c9905a35f5fc9ae7ad5ff196",
+   "bytes": 5834
   },
   ".gitignore": {
    "sha256": "e43b25c513f2f2d65da9db6885511e49546285645fc8cddcd009b55dd781b156",
@@ -891,24 +895,28 @@
    "bytes": 6858
   },
   "android/README.md": {
-   "sha256": "f9cecbbc4a696192b3098951565f751a594e589ec52dd3ed69e1e6517ee555a7",
-   "bytes": 10923
+   "sha256": "efe741b03b5847dfe3723327cf45c7dad49458140d6a805de1d4f08abd0772ae",
+   "bytes": 12996
   },
   "android/app/build.gradle": {
-   "sha256": "d6413f68d3ebb0b8869dce74f80d2cc945a5041c6d1d4c6c3189f2d73c30ac4c",
-   "bytes": 437
+   "sha256": "7d383db2d9014611bbf6628c776cdc51162161a9be8d4f25c440438d4594698c",
+   "bytes": 1207
   },
   "android/app/src/main/AndroidManifest.xml": {
-   "sha256": "41f89eaa107a6c4a2ed6f8d3eb494e26760be2d286430f216dd58381733d7c7d",
-   "bytes": 1723
+   "sha256": "e9f13c401adab22cd3a1e5243e742454aa792c759a39041162031f061068f784",
+   "bytes": 2201
+  },
+  "android/app/src/main/java/com/vitoralexandre/jarvis/AppUpdater.java": {
+   "sha256": "b28e08d4f42d3e2c960c652865c793b2c31497e408acebeaa0ab082cf464615b",
+   "bytes": 21083
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java": {
    "sha256": "e54be8bc86e27bdd739472368851183a516883819db9d2071b124507a1880220",
    "bytes": 80367
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/MainActivity.java": {
-   "sha256": "6b6b8d35352046a00964ed1c26dd2db36a3cae1f20859c431ddb0968289dd289",
-   "bytes": 20125
+   "sha256": "3fac8eb86978d3d0fc0a2dc31339c3184a35e0885e15af331feb3d09b35e9ed2",
+   "bytes": 21051
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java": {
    "sha256": "c04c73f1c72338f43c268c9a408fa5853db510e1e3b3ba7132dc24cafb9e0219",
@@ -941,6 +949,10 @@
   "android/app/src/main/res/xml/jarvis_accessibility_service.xml": {
    "sha256": "a47acc9837b13c2f70c67e33d8e40b0530713ef8bfdd7b87615d851f1bec564a",
    "bytes": 544
+  },
+  "android/app/src/main/res/xml/update_file_paths.xml": {
+   "sha256": "0c1d234e868d090439b365bfffdea9b53b88f4587e8916d0553571c0ff7a8017",
+   "bytes": 172
   },
   "android/build.gradle": {
    "sha256": "c3c0cf04da0fc239f391c774554d97d890018ab6e37e87cc62f6070d0c8c9909",
@@ -1123,8 +1135,8 @@
    "bytes": 12332
   },
   "docs/CONTINUIDADE-JARVIS-ANDROID.md": {
-   "sha256": "e18e52dddf1da0361bd8f69a88cb8d5ecd84c954275b07fa0cbe92f6bb1fea65",
-   "bytes": 8676
+   "sha256": "2538244bba505053ecc2e1e9be2dcd7946a61d6bdcb0103da74d2b332c237637",
+   "bytes": 10226
   },
   "docs/CONTINUIDADE.md": {
    "sha256": "88ca0ad7884248889f3ca5099bf059aee3d62614a990215417cbc02e9cc74fdc",

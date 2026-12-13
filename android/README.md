@@ -44,9 +44,19 @@ O serviço local do Android precisa estar disponível e ter modelo `pt-BR` insta
 
 ## Baixar o APK sem instalar ferramentas no PC
 
-A compilação pode rodar no GitHub Actions, sem instalar Android Studio, JDK ou SDK no seu computador. Abra o workflow **Build JARVIS Android APK**, entre na execução concluída com sucesso e baixe o artefato `jarvis-android-debug-apk`. Extraia o ZIP para obter `app-debug.apk`; o artefato expira após 30 dias. É um APK de depuração para teste, não uma versão assinada para distribuição.
+A compilação de teste pode rodar no GitHub Actions, sem instalar Android Studio, JDK ou SDK no seu computador. Abra o workflow **Build JARVIS Android APK**, entre na execução concluída com sucesso e baixe o artefato `jarvis-android-debug-apk`. Extraia o ZIP para obter `app-debug.apk`; o artefato expira após 30 dias. Ele é somente para teste e usa a assinatura de depuração da execução; **não o use como atualização por cima**. Para uso e atualizações futuras, use a APK assinada da GitHub Release.
 
 O APK de depuração foi compilado remotamente. Uma primeira APK foi instalada e aberta no Galaxy A34 5G conectado ao servidor local do PC. Os vídeos de validação mostram transcrições parciais — como “Boa noite, Jarvis” — seguidas por erro do serviço local antes do resultado final. A interface foi ajustada para aproveitar esse texto e enviar a resposta do JARVIS por voz; essa correção ainda precisa ser retestada no aparelho. A instalação da APK mais recente com o ícone personalizado também ainda não foi confirmada. O dispositivo alvo precisa ser Android 13 (API 33) ou superior.
+
+## Atualizar pelo próprio app
+
+Ao abrir, o app consulta o manifesto público do canal de atualização nas GitHub Releases. Se houver um `versionCode` maior, ele pergunta se você quer baixar. Depois de **Sim**, verifica o SHA-256, o pacote, a versão e a assinatura do APK; se tudo confere, abre o instalador do Android. O sistema ainda mostra **Instalar** e exige que você confirme. O JARVIS não instala silenciosamente. A primeira consulta exige internet; se GitHub estiver indisponível, o app continua abrindo normalmente. O canal só poderá oferecer atualizações depois que a primeira release estável for publicada.
+
+A instalação por cima exige o mesmo `applicationId`, a mesma chave de assinatura e um `versionCode` maior. A APK de depuração atual não tem chave persistente. Para migrar para a primeira release assinada, será necessária **uma última instalação limpa**: remova a versão de depuração e instale a APK da release. Isso apaga preferências locais, inclusive o endereço do servidor; anote-o antes. Depois da migração, as releases com a chave permanente poderão atualizar por cima sem desinstalar.
+
+O canal público usa o asset `android-update.json` da release `android-latest`; cada release versionada é publicada com tag `android-v<versionName>` (por exemplo, `android-v0.105.6-auto-update`) e contém `jarvis-android.apk` e o hash SHA-256. O workflow de release assina o APK com uma chave PKCS#12 carregada somente de GitHub Actions Secrets (`ANDROID_KEYSTORE_BASE64` e `ANDROID_KEYSTORE_PASSWORD`); o arquivo da chave nunca deve entrar no Git. Não publique uma nova chave nem altere a existente depois da primeira release estável: isso impediria o Android de aceitar atualizações por cima.
+
+O app solicita a permissão Android de **instalar apps desconhecidos** apenas quando você pede uma atualização e o Android exigir. Após autorizá-la, volte ao JARVIS; ele reabre a APK no instalador do sistema.
 
 ## Construir no PC (opcional)
 
