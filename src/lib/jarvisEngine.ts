@@ -336,7 +336,14 @@ export function parseCommand(rawInput: string): Intent {
   if (/^(?:ajuda|comandos|o que voce pode fazer\??|o que voce faz\??|me ajuda)$/.test(text)) {
     return { type: 'help' };
   }
-  if (/^(?:oi|ola|eae|hey|bom dia|boa tarde|boa noite)[!.\s]*$/.test(text)) return { type: 'greeting' };
+  const saudacaoFalado = text
+    .replace(/[.,!?;:]+/g, ' ')
+    .replace(/\bjarvis\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\s+(?:(?:ja\s+)?(?:(?:ta|esta)\s+)?tudo bem|como vai|como voce (?:esta|ta))$/, '')
+    .trim();
+  if (/^(?:oi|ola|eae|hey|bom dia|boa tarde|boa noite)$/.test(saudacaoFalado)) return { type: 'greeting' };
   if (/^(?:obrigado|obrigada|valeu|brigado|muito obrigado)[!.\s]*$/.test(text)) return { type: 'thanks' };
   if (/^(?:quem e voce|o que e voce|seu nome)\??$/.test(text)) return { type: 'identity' };
   // 0.91.34 — “funcionou?” precisa de prova. `oi` e `que horas são` são

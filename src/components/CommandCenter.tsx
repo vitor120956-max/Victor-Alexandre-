@@ -9,7 +9,7 @@ import { skills } from '../data/skills';
 import { classNames } from '../lib/utils';
 
 export function CommandCenter() {
-  const { sendMessage, openTaskModal, startFocus, automations, pushToast, pythonSkills, backendOnline } = useApp();
+  const { sendMessage, enviarPorVoz, openTaskModal, startFocus, automations, pushToast, pythonSkills, backendOnline } = useApp();
   const voice = useSpeechInput();
   const navigate = useNavigate();
 
@@ -34,7 +34,7 @@ export function CommandCenter() {
         </div>
         <button
           className="orb-button"
-          onClick={() => voice.toggle((text) => sendMessage(text))}
+          onClick={() => voice.toggle((text) => enviarPorVoz(text))}
           aria-label={voice.listening ? 'Parar reconhecimento de voz' : 'Ativar comando de voz'}
         >
           <span className="orb-halo" />

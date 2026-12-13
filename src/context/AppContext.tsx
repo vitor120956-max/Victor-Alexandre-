@@ -621,8 +621,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const sendMessage = useCallback((rawText: string) => {
     const text = rawText.trim();
     if (!text) return;
-    // 0.103.0 — pedido falado (palavra de ativação) responde em voz alta; o
-    // pedido digitado volta a seguir a preferência "Responder por voz".
+    // Entrada pelo microfone ou pela palavra de ativação responde em voz alta;
+    // texto digitado continua seguindo a preferência "Responder por voz".
     pedidoPorVoz.current = vozDoProximo.current;
     vozDoProximo.current = false;
     const pendente = confirmacaoPendente.current;
@@ -1366,7 +1366,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     appendJarvisMessage(reply);
   }, [addNote, addTask, aiStatus.configured, aiStatus.provider, appendJarvisMessage, automations, backendOnline, buildSummary, clearMessages, executeSkill, exportBackup, focus, hostToken, modoDono, logActivity, messages, notes, pauseFocus, preferences.aiEnabled, preferences.name, preferences.shareContextWithAI, processing, pushToast, pythonSkills, iniciarPedido, refreshBackend, responderComIA, resumeFocus, setPreferences, setTasks, startFocus, stopFocus, tasks, toggleTask]);
 
-  // 0.103.0 — o pedido que veio da palavra de ativação: a resposta é falada.
+  // O pedido veio de um fluxo de voz (microfone ou palavra de ativação): fale a resposta.
   const enviarPorVoz = useCallback((rawText: string) => {
     vozDoProximo.current = true;
     sendMessage(rawText);

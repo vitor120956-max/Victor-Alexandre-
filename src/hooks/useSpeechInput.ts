@@ -4,6 +4,7 @@ import {
   ouvirEventosDeVozAndroid,
   ponteDeVozAndroid,
   reconhecimentoAndroidDisponivel,
+  resolverTranscricaoNativa,
   type EventoDeVozAndroid,
   type PonteDeVozAndroid,
 } from '../lib/vozAndroid';
@@ -308,7 +309,10 @@ export function useSpeechInput() {
 
     const concluir = (textoBruto: string, mensagemDeErro = '') => {
       if (!nativeActiveRef.current) return;
-      const texto = textoBruto.trim();
+      const parcialRecuperado = !textoBruto.trim()
+        && !finalTextRef.current.trim()
+        && Boolean(interimRef.current.trim());
+      const texto = resolverTranscricaoNativa(textoBruto, finalTextRef.current, interimRef.current);
       limparSessaoNativa();
       marcarOuvindo(false);
       setNivelAoVivo(0);
@@ -318,6 +322,9 @@ export function useSpeechInput() {
         interimRef.current = texto;
         setTranscript(texto);
         setError('');
+        if (parcialRecuperado && mensagemDeErro) {
+          setNativeStatus('O reconhecedor encerrou antes de finalizar; aproveitei e enviei a transcrição parcial ao JARVIS.');
+        }
         onFinalRef.current?.(texto);
       } else {
         setError(mensagemDeErro || 'O reconhecedor local não devolveu uma frase compreensível.');
@@ -351,7 +358,7 @@ export function useSpeechInput() {
         return;
       }
       if (evento.tipo === 'parado') {
-        concluir(evento.texto || interimRef.current || finalTextRef.current);
+        concluir(evento.texto || '');
         return;
       }
       concluir('', evento.mensagem || `Falha no reconhecimento local (${evento.codigo}).`);

@@ -5,6 +5,7 @@ import {
   ouvirEventosDeVozAndroid,
   ponteDeVozAndroid,
   reconhecimentoAndroidDisponivel,
+  resolverTranscricaoNativa,
   temAplicativoAndroidNativo,
 } from './vozAndroid';
 
@@ -72,5 +73,17 @@ describe('ponte nativa de voz do JARVIS', () => {
     remover();
     window.dispatchEvent(new CustomEvent(EVENTO_DE_VOZ_ANDROID, { detail: { tipo: 'parado' } }));
     expect(aoEvento).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('recuperação da fala parcial do reconhecedor Android', () => {
+  it('usa a última transcrição parcial quando o serviço falha antes do resultado final', () => {
+    expect(resolverTranscricaoNativa('', '', '  Boa noite Jarvis  ')).toBe('Boa noite Jarvis');
+  });
+
+  it('prioriza o resultado final e ignora textos vazios', () => {
+    expect(resolverTranscricaoNativa('  ', 'Boa noite Jarvis', 'Boa noite')).toBe('Boa noite Jarvis');
+    expect(resolverTranscricaoNativa('Oi', 'Boa noite Jarvis', 'Boa noite')).toBe('Oi');
+    expect(resolverTranscricaoNativa('', '', '  ')).toBe('');
   });
 });

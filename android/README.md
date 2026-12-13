@@ -25,7 +25,7 @@ O serviço local do Android precisa estar disponível e ter modelo `pt-BR` insta
 
 A compilação pode rodar no GitHub Actions, sem instalar Android Studio, JDK ou SDK no seu computador. Abra o workflow **Build JARVIS Android APK**, entre na execução concluída com sucesso e baixe o artefato `jarvis-android-debug-apk`. Extraia o ZIP para obter `app-debug.apk`; o artefato expira após 30 dias. É um APK de depuração para teste, não uma versão assinada para distribuição.
 
-O APK de depuração foi compilado remotamente. **Ainda não foi instalado nem testado em um telefone.** O dispositivo alvo precisa ser Android 13 (API 33) ou superior.
+O APK de depuração foi compilado remotamente. Uma primeira APK foi instalada e aberta no Galaxy A34 5G conectado ao servidor local do PC. Os vídeos de validação mostram transcrições parciais — como “Boa noite, Jarvis” — seguidas por erro do serviço local antes do resultado final. A interface foi ajustada para aproveitar esse texto e enviar a resposta do JARVIS por voz; essa correção ainda precisa ser retestada no aparelho. A instalação da APK mais recente com o ícone personalizado também ainda não foi confirmada. O dispositivo alvo precisa ser Android 13 (API 33) ou superior.
 
 ## Construir no PC (opcional)
 
@@ -41,7 +41,7 @@ No Linux/macOS:
 cd android && ./gradlew assembleDebug
 ```
 
-O APK de depuração é gerado em `android/app/build/outputs/apk/debug/app-debug.apk`. Este repositório não o inclui e não instala APK automaticamente. **Nesta etapa não houve build nem instalação no telefone.**
+Uma compilação local geraria o APK em `android/app/build/outputs/apk/debug/app-debug.apk`; o APK deste projeto não é incluído no repositório nem instalado automaticamente. O build foi feito remotamente no GitHub Actions, sem Android SDK no PC. O usuário instalou uma primeira APK manualmente; a APK mais recente com ícone personalizado ainda não foi confirmada instalada.
 
 ## Primeiro uso
 

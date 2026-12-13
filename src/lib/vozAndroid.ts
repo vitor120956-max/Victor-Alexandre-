@@ -54,6 +54,20 @@ export function reconhecimentoAndroidDisponivel(ponte = ponteDeVozAndroid()): bo
   }
 }
 
+/**
+ * O reconhecedor do Android pode entregar uma transcrição parcial e encerrar
+ * com erro antes do resultado final. Preserve o melhor texto que ele já deu.
+ */
+export function resolverTranscricaoNativa(
+  resultadoDoEvento: string,
+  resultadoFinalAnterior: string,
+  transcricaoParcial: string,
+): string {
+  return [resultadoDoEvento, resultadoFinalAnterior, transcricaoParcial]
+    .map((texto) => texto.trim())
+    .find(Boolean) ?? '';
+}
+
 export function ouvirEventosDeVozAndroid(aoEvento: (evento: EventoDeVozAndroid) => void): () => void {
   if (typeof window === 'undefined') return () => undefined;
   const tratar = (evento: Event) => {

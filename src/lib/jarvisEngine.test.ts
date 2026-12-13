@@ -45,6 +45,23 @@ describe('parseCommand — exemplos prometidos no helpText', () => {
   });
 });
 
+describe('saudações faladas ao JARVIS', () => {
+  it.each([
+    'Olá, Jarvis',
+    'Boa noite Jarvis',
+    'Jarvis, boa noite',
+    'Boa noite, já tudo bem?',
+    'Boa noite, Jarvis, tudo bem?',
+    'Bom dia Jarvis',
+  ])('“%s” responde como saudação local', (entrada) => {
+    expect(parseCommand(entrada).type).toBe('greeting');
+  });
+
+  it('não engole o pedido quando a saudação vem junto com uma pergunta', () => {
+    expect(parseCommand('Boa noite, Jarvis, que horas são?').type).toBe('time');
+  });
+});
+
 describe('parseCommand — o que precisa da IA', () => {
   const perguntasAbertas = [
     'me explique a diferença entre inflação e deflação',

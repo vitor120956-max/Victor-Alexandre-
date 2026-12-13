@@ -32,8 +32,8 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
   }, [messages.length, processing]);
 
   useEffect(() => {
-    if (voice.transcript) setInput(voice.transcript);
-  }, [voice.transcript]);
+    if (voice.listening && voice.transcript) setInput(voice.transcript);
+  }, [voice.listening, voice.transcript]);
 
   useEffect(() => {
     if (voice.error) pushToast('Não foi possível usar o microfone', voice.error, 'warning');
@@ -69,7 +69,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
     if (escuta.ativa) escuta.desligar();
     voice.toggle((text) => {
       setInput('');
-      sendMessage(text);
+      enviarPorVoz(text);
     });
   };
 
