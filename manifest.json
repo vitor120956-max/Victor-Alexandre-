@@ -1,6 +1,6 @@
 {
  "versao": "0.105.0",
- "gerado": "2026-12-13T00:41:49+00:00",
+ "gerado": "2026-12-13T01:30:08+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -887,8 +887,8 @@
    "bytes": 437
   },
   "android/app/src/main/AndroidManifest.xml": {
-   "sha256": "088d9b191b7390fa3749365d535e2f05e2f1783d93d331368ccfbd22ab44dffc",
-   "bytes": 1045
+   "sha256": "fac9cc848264dcabc289d49c551c059fe5b458d8e4e50afa850d4559b0d53916",
+   "bytes": 1142
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/MainActivity.java": {
    "sha256": "311e248d0c1b910cf10092e1afce1a9259f3bb826ad500bdce1e4d5667dd445a",
@@ -897,6 +897,26 @@
   "android/app/src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java": {
    "sha256": "c04c73f1c72338f43c268c9a408fa5853db510e1e3b3ba7132dc24cafb9e0219",
    "bytes": 21216
+  },
+  "android/app/src/main/res/drawable/ic_launcher_foreground.xml": {
+   "sha256": "7d55c37aeb1ca471dbf0413bfa3805c024d5c660e2fa4174dcdb53842b49e452",
+   "bytes": 888
+  },
+  "android/app/src/main/res/drawable/ic_launcher_monochrome.xml": {
+   "sha256": "99e1111b4f3fe6449f2651edce5b75d59d75cf09a6a8d90f9daa3d0b01c5caa3",
+   "bytes": 845
+  },
+  "android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml": {
+   "sha256": "e54ef02f974370a15158cdcb76d357f1d32938d147e275d57de0c3f80af10375",
+   "bytes": 302
+  },
+  "android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml": {
+   "sha256": "e54ef02f974370a15158cdcb76d357f1d32938d147e275d57de0c3f80af10375",
+   "bytes": 302
+  },
+  "android/app/src/main/res/values/colors.xml": {
+   "sha256": "f0cdeee66b378da339ca939c08b4cebfa25698c940b200b6b7712e955b04ec28",
+   "bytes": 185
   },
   "android/app/src/main/res/values/strings.xml": {
    "sha256": "e9c35ced8bbd359a9f5df42d6c5b385ac1b6067fd0f945b3fab54f4dfb8a9ccc",
