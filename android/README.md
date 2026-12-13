@@ -1,4 +1,4 @@
-# JARVIS Android (prévia de voz nativa)
+# JARVIS Android (prévia de voz local e acessibilidade)
 
 Este projeto é o próprio JARVIS dentro de uma WebView — **não é um app auxiliar**. Ele abre a interface/API do servidor JARVIS indicado pelo dono e acrescenta uma ponte nativa de voz para o botão de microfone.
 
@@ -11,7 +11,22 @@ Este projeto é o próprio JARVIS dentro de uma WebView — **não é um app aux
 - não solicita permissão de câmera, não grava vídeo/arquivo de áudio e não envia áudio a um endpoint de rede;
 - não recorre ao reconhecedor web/nuvem se o serviço local não estiver disponível.
 
-O texto reconhecido volta à interface; no fluxo atual do JARVIS, o callback de voz já envia esse texto ao servidor configurado. O áudio fica local, mas o texto não: ele segue pela rede até o backend, e a resposta/IA pode depender da internet. Assim, esta prévia busca manter **o reconhecimento local/offline**, não promete que o assistente inteiro funcione sem rede.
+### Leitura e interação com outros apps (prévia 0.105.4)
+
+O botão **Tela** abre a explicação da permissão especial do Android. Se você habilitar o Serviço de Acessibilidade nas Configurações, o JARVIS oferece uma sessão manual de até cinco minutos, com um painel flutuante. Depois que você usa um controle pela primeira vez, ela fica vinculada a um único app; mudar de app ou voltar ao JARVIS encerra a sessão e apaga o texto temporário.
+
+- **Ler tela** consulta os textos/descrições que o app expõe à árvore de acessibilidade e os mostra no painel temporário; se houver uma voz `pt` instalada que não exija rede, pode lê-los em voz alta. Não há `MediaProjection`, OCR, captura de pixels, print ou gravação de vídeo.
+- **Histórico** pede uma confirmação antes de percorrer a conversa aberta; só lê o conteúdo acessível do app escolhido, limitado a cinco minutos/3.000 caracteres. O título da barra superior é apenas uma sugestão para você conferir. Não acessa a base de dados do app nem outros chats.
+- **Pausar**, **Próximo** e **Ações** usam controles acessíveis; o próximo conteúdo usa um gesto vertical explícito. Se não houver um rótulo único acessível, o JARVIS não clica.
+- Comandos de voz no painel usam `SpeechRecognizer.createOnDeviceSpeechRecognizer`. A disponibilidade depende do modelo offline instalado. Sem ele, os botões continuam; não há fallback para reconhecimento online.
+- Para redigir, o comando por voz mostra o destinatário/título e o texto exato; o rascunho só é inserido após você tocar em **Inserir rascunho**. Envio/publicação pede uma segunda confirmação individual, valida de novo o app, o título e o texto, e só aciona um botão de envio acessível único.
+- Texto da tela, histórico e rascunhos ficam apenas temporariamente na memória do app Android; não vão para o servidor nem são salvos como perfil. **A memória adaptativa ainda não está persistida**: você pediu para decidir o armazenamento depois.
+
+**Ativação e uso:** no app, toque em **Tela → Abrir Configurações**, habilite o serviço JARVIS na lista de acessibilidade e aceite o aviso do Android. Ao voltar, a sessão começa; o microfone para comandos de voz é opcional. Abra o app e a conversa desejados e use o painel flutuante. Para ditar um rascunho, toque em **Falar** e diga “escrever mensagem” seguido apenas do texto; o JARVIS mostra o título e o texto antes de inserir. Depois, precisa de outra confirmação explícita para acionar **Enviar**. “Próximo” faz um gesto para cima; “Pausar” só funciona se houver um controle de pausa acessível.
+
+O Serviço de Acessibilidade é uma permissão ampla no nível do Android. Embora a implementação limite o uso à sessão, o próprio sistema mantém a permissão ativa em Configurações até você desligá-la. Alguns APKs instalados manualmente podem exigir que você permita **Configurações restritas** na página de informações do JARVIS antes de habilitar o serviço. Alguns apps não expõem seus textos/botões; nesses casos, a função pode não operar. A prévia ainda precisa ser testada fisicamente no Galaxy A34 5G.
+
+O texto reconhecido pelo botão de microfone da interface volta ao JARVIS; no fluxo atual, esse texto segue para o servidor configurado. O áudio fica local, mas a transcrição não: ela segue pela rede até o backend, e a resposta/IA pode depender da internet. Já o texto lido pelo Serviço de Acessibilidade nesta prévia não é enviado à API. Assim, a prévia busca manter **o reconhecimento local/offline**, não promete que o assistente inteiro funcione sem rede.
 
 ## Limites que ainda precisam de teste no aparelho
 
@@ -50,7 +65,7 @@ Uma compilação local geraria o APK em `android/app/build/outputs/apk/debug/app
 3. Toque no microfone e conceda a permissão de áudio do Android.
 4. Fale uma frase curta em português e confira a transcrição e o estado `CAMCORDER` na tela.
 
-A permissão `CAMERA` não está declarada. O app só solicita `RECORD_AUDIO` quando o botão de voz é tocado.
+A permissão `CAMERA` não está declarada. `RECORD_AUDIO` é solicitada quando você usa o microfone da interface ou escolhe habilitar comandos de voz na sessão de Acessibilidade. Se não quiser conceder, a sessão continua com os botões de toque; não é preciso microfone para ler a tela, avançar, pausar ou encerrar.
 
 ## Verificar que a transcrição é local
 

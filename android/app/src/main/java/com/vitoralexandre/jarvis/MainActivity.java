@@ -1,13 +1,19 @@
 package com.vitoralexandre.jarvis;
 
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityManager;
 import android.webkit.PermissionRequest;
 import android.webkit.SslErrorHandler;
 import android.webkit.WebChromeClient;
@@ -21,21 +27,26 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.List;
 import java.util.Locale;
 
 /**
  * O próprio JARVIS em uma WebView controlada. A interface e a API continuam
- * vindo do servidor JARVIS informado pelo dono; só a captação de voz é nativa.
+ * vindo do servidor escolhido pelo dono; voz e sessão de Acessibilidade são nativas.
  */
 public final class MainActivity extends Activity {
     static final int PEDIR_MICROFONE = 7314;
+    private static final int PEDIR_MICROFONE_ACESSIBILIDADE = 7315;
     private static final String PREFS = "jarvis-android";
     private static final String CHAVE_SERVIDOR = "servidor";
     private static final int COR_FUNDO = Color.rgb(10, 13, 12);
 
     private WebView webView;
     private TextView servidorLabel;
+    private Button botaoAcessibilidade;
     private Uri origemConfiavel;
+    private boolean aguardandoConfiguracoesAcessibilidade;
+    private boolean iniciarSessaoAposMicrofone;
     private NativeVoiceBridge ponteDeVoz;
 
     @Override
@@ -73,6 +84,13 @@ public final class MainActivity extends Activity {
         servidor.setTextSize(11);
         servidor.setOnClickListener(view -> mostrarDialogoDoServidor());
         barra.addView(servidor, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+
+        botaoAcessibilidade = new Button(this);
+        botaoAcessibilidade.setText("Tela");
+        botaoAcessibilidade.setTextSize(11);
+        botaoAcessibilidade.setContentDescription("Iniciar ou parar sessão manual de leitura e interação com outro app");
+        botaoAcessibilidade.setOnClickListener(view -> alternarSessaoAcessibilidade());
+        barra.addView(botaoAcessibilidade, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
         raiz.addView(barra, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         webView = new WebView(this);
@@ -133,6 +151,93 @@ public final class MainActivity extends Activity {
                 request.deny();
             }
         });
+    }
+
+    private void alternarSessaoAcessibilidade() {
+        if (JarvisAccessibilityService.sessaoEstaAtiva()) {
+            JarvisAccessibilityService.pararSessao();
+            atualizarBotaoAcessibilidade();
+            Toast.makeText(this, "Sessão de leitura/interação encerrada.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!servicoAcessibilidadeHabilitado()) {
+            mostrarAvisoAcessibilidade();
+            return;
+        }
+        pedirMicrofoneOpcional();
+    }
+
+    private boolean servicoAcessibilidadeHabilitado() {
+        AccessibilityManager manager = (AccessibilityManager) getSystemService(ACCESSIBILITY_SERVICE);
+        if (manager == null) return false;
+        ComponentName esperado = new ComponentName(this, JarvisAccessibilityService.class);
+        List<AccessibilityServiceInfo> habilitados = manager.getEnabledAccessibilityServiceList(
+                AccessibilityServiceInfo.FEEDBACK_ALL_MASK);
+        for (AccessibilityServiceInfo info : habilitados) {
+            if (info.getResolveInfo() == null || info.getResolveInfo().serviceInfo == null) continue;
+            ComponentName atual = new ComponentName(
+                    info.getResolveInfo().serviceInfo.packageName,
+                    info.getResolveInfo().serviceInfo.name);
+            if (esperado.equals(atual)) return true;
+        }
+        return false;
+    }
+
+    private void mostrarAvisoAcessibilidade() {
+        new AlertDialog.Builder(this)
+                .setTitle("Permitir leitura e interação")
+                .setMessage("O Android exige que você habilite o Serviço de Acessibilidade do JARVIS nas Configurações. A permissão é ampla no sistema; o JARVIS foi limitado a uma sessão iniciada por você, de até cinco minutos e a um app escolhido. Só consulta texto/controles acessíveis quando você pede; não tira prints, não grava vídeo e não envia telas para a API. Depois que você selecionar o app, mudar de app encerra a sessão. Para enviar ou publicar, ele mostra o texto e exige uma confirmação individual.")
+                .setPositiveButton("Abrir Configurações", (dialog, which) -> {
+                    aguardandoConfiguracoesAcessibilidade = true;
+                    try {
+                        startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                    } catch (RuntimeException erro) {
+                        aguardandoConfiguracoesAcessibilidade = false;
+                        Toast.makeText(this, "Não consegui abrir as Configurações de Acessibilidade.", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void pedirMicrofoneOpcional() {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            iniciarSessaoManual(4);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Comando de voz (opcional)")
+                .setMessage("Os botões Ler tela, Histórico, Pausar e Próximo funcionam sem microfone. Para falar comandos no painel flutuante, o JARVIS usa o reconhecedor local do Android; não envia nem grava o áudio. Você pode continuar só com toques.")
+                .setPositiveButton("Permitir voz", (dialog, which) -> {
+                    iniciarSessaoAposMicrofone = true;
+                    requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, PEDIR_MICROFONE_ACESSIBILIDADE);
+                })
+                .setNegativeButton("Continuar sem voz", (dialog, which) -> iniciarSessaoManual(4))
+                .show();
+    }
+
+    private void iniciarSessaoManual(int tentativas) {
+        if (isFinishing()) return;
+        if (JarvisAccessibilityService.iniciarSessao()) {
+            if (botaoAcessibilidade != null) botaoAcessibilidade.setText("Parar");
+            new android.os.Handler(getMainLooper()).postDelayed(this::atualizarBotaoAcessibilidade, 250L);
+            Toast.makeText(this, "Sessão ativa. Abra o app escolhido e use o painel JARVIS.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (tentativas > 0) {
+            new android.os.Handler(getMainLooper()).postDelayed(() -> iniciarSessaoManual(tentativas - 1), 350L);
+            return;
+        }
+        Toast.makeText(this, "O Serviço de Acessibilidade ainda não conectou. Confira a permissão e tente novamente.", Toast.LENGTH_LONG).show();
+    }
+
+    private void atualizarBotaoAcessibilidade() {
+        if (botaoAcessibilidade == null) return;
+        boolean ativa = JarvisAccessibilityService.sessaoEstaAtiva();
+        botaoAcessibilidade.setText(ativa ? "Parar" : "Tela");
+        botaoAcessibilidade.setContentDescription(ativa
+                ? "Parar a sessão de leitura e interação"
+                : "Iniciar sessão manual de leitura e interação com outro app");
     }
 
     private void mostrarDialogoDoServidor() {
@@ -226,9 +331,28 @@ public final class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == PEDIR_MICROFONE_ACESSIBILIDADE && iniciarSessaoAposMicrofone) {
+            iniciarSessaoAposMicrofone = false;
+            // A interação por toque continua disponível mesmo se o microfone for negado.
+            iniciarSessaoManual(4);
+            return;
+        }
         if (requestCode == PEDIR_MICROFONE && ponteDeVoz != null) {
             boolean permitido = grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
             ponteDeVoz.resultadoDaPermissaoDeAudio(permitido);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        atualizarBotaoAcessibilidade();
+        if (!aguardandoConfiguracoesAcessibilidade) return;
+        aguardandoConfiguracoesAcessibilidade = false;
+        if (servicoAcessibilidadeHabilitado()) {
+            pedirMicrofoneOpcional();
+        } else {
+            Toast.makeText(this, "A permissão não foi habilitada; nenhuma sessão foi iniciada.", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -243,6 +367,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        JarvisAccessibilityService.pararSessao();
         if (ponteDeVoz != null) ponteDeVoz.destruir();
         if (webView != null) {
             webView.stopLoading();

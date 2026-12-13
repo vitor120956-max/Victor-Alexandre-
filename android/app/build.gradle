@@ -11,7 +11,7 @@ android {
         minSdk 33
         targetSdk 35
         versionCode 1
-        versionName '0.105.0-native-voice-preview'
+        versionName '0.105.4-accessibility-preview'
     }
 
     compileOptions {
