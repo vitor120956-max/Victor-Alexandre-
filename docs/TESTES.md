@@ -48,6 +48,9 @@ Quatro regras, e nenhuma delas é sobre estilo:
 
 | versão | teste(s) |
 |---|---|
+| 0.105.3 | `server/tests/test_agente_local.py`, `server/tests/test_pc.py`, `src/lib/confirmacao.test.ts` e `src/lib/jarvisEngine.test.ts`: destinos permitidos no PC, confirmação antes de abrir/desligar e cancelamento de confirmação antiga. |
+| 0.105.2 | `src/lib/jarvisEngine.test.ts`: pedidos curtos de notícias de hoje chegam à pesquisa atual e não roubam outros assuntos. |
+| 0.105.1 | `src/lib/jarvisEngine.test.ts` e `src/lib/vozAndroid.test.ts`: texto parcial de voz é enviado uma vez e a resposta falada respeita o tipo de entrada. |
 | 0.91.13 | `test_chave_no_navegador.py`: a API aberta é avisada para reler o `.env` (`POST /api/ai/recarregar`) |
 | 0.91.14 | `test_chave_no_navegador.py`: a travessia do login (Sign In → Google → conta) e a conta ambígua que não é escolhida no chute |
 | 0.91.15 | `test_chave_no_navegador.py`: diálogo preenchido, Create conferido, maior prazo, “No limit” |

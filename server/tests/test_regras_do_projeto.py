@@ -75,17 +75,32 @@ def test_toda_versao_corrigida_tem_um_teste_de_regressao_listado():
 
 
 def test_os_testes_citados_existem():
-    """Nome de arquivo de teste errado não passa: o documento não pode mentir."""
+    """Nome de arquivo de teste errado não passa: o documento não pode mentir.
+
+    O projeto também tem regressões de frontend em Vitest (`*.test.ts`), então
+    a tabela aceita testes Python do servidor e testes TypeScript do app.
+    """
     tabela = _linhas_da_tabela()
     problemas: list[str] = []
+    padrao_teste = re.compile(
+        r"(?:[A-Za-z0-9_.-]+/)*test_[a-z0-9_]+\.py"
+        r"|(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_-]+\.test\.tsx?"
+    )
     for versao, conteudo in tabela.items():
-        citados = set(re.findall(r"(test_[a-z0-9_]+\.py)", conteudo))
+        citados = set(padrao_teste.findall(conteudo))
         if not citados:
             problemas.append(f"{versao}: nenhum arquivo de teste citado")
             continue
         for nome in sorted(citados):
-            if not (TESTS / nome).is_file():
-                problemas.append(f"{versao}: cita {nome}, que não existe")
+            if "/" in nome:
+                existe = (RAIZ / nome).is_file()
+            elif nome.endswith(".py"):
+                existe = (TESTS / nome).is_file()
+            else:
+                # Versões antigas citavam só o basename do teste Vitest.
+                existe = len(list((RAIZ / "src").rglob(nome))) == 1
+            if not existe:
+                problemas.append(f"{versao}: cita {nome}, que não existe ou é ambíguo")
     assert not problemas, "\n".join(problemas)
 
 
