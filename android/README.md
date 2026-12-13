@@ -1,5 +1,7 @@
 # JARVIS Android (prévia de voz local e acessibilidade)
 
+> Estado, decisões de atualização e histórico de testes/falhas: [docs/CONTINUIDADE-JARVIS-ANDROID.md](../docs/CONTINUIDADE-JARVIS-ANDROID.md).
+
 Este projeto é o próprio JARVIS dentro de uma WebView — **não é um app auxiliar**. Ele abre a interface/API do servidor JARVIS indicado pelo dono e acrescenta uma ponte nativa de voz para o botão de microfone.
 
 ## O que a prévia faz

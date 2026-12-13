@@ -6,7 +6,7 @@
 
 - Repositório: `vitor120956-max/Victor-Alexandre-` (público).
 - Branch ativa: `arena/cb946edc-victor-alexandre`.
-- HEAD conhecido: `71ea1d7` (`Fix stale catalog counts and regression index`), seguido de `d99eeee` (`Add explicit Android conversation archive flow`). Ambos foram enviados para a branch. Confirmar `git status` e `HEAD` antes de continuar.
+- HEAD conhecido ao criar esta nota: `2ff0ef9` (`Document Android project continuity and updater decisions`), após `71ea1d7` (`Fix stale catalog counts and regression index`) e `d99eeee` (`Add explicit Android conversation archive flow`). Todos foram enviados para a branch. Confirmar `git status` e `HEAD` antes de continuar.
 - Não há PR, merge nem deploy no Vercel.
 - Android: `applicationId com.vitoralexandre.jarvis`, `minSdk 33`, `targetSdk 35`, `versionCode 3`, `versionName 0.105.5-drive-memory-preview`.
 - O workflow `.github/workflows/build-android-apk.yml` ainda compila `assembleDebug`; não configura nem preserva uma chave de assinatura. Não existe release GitHub no momento.
