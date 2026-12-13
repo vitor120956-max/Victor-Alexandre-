@@ -1,6 +1,6 @@
 {
  "versao": "0.105.3",
- "gerado": "2026-12-13T16:15:16+00:00",
+ "gerado": "2026-12-13T16:21:40+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -1135,8 +1135,8 @@
    "bytes": 12332
   },
   "docs/CONTINUIDADE-JARVIS-ANDROID.md": {
-   "sha256": "2538244bba505053ecc2e1e9be2dcd7946a61d6bdcb0103da74d2b332c237637",
-   "bytes": 10226
+   "sha256": "ed31056e67d13cc5248c689f4b0162614096cf8e35ab57f4c543089438635dea",
+   "bytes": 10869
   },
   "docs/CONTINUIDADE.md": {
    "sha256": "88ca0ad7884248889f3ca5099bf059aee3d62614a990215417cbc02e9cc74fdc",

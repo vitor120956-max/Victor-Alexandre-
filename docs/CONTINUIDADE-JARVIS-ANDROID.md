@@ -33,12 +33,13 @@ O fluxo de histórico parte de uma conversa aberta e escolhida pelo usuário. Li
 
 - `./.venv/bin/python -m pytest server/tests -q`: passou integralmente após corrigir as expectativas de catálogo e os documentos de regressão. Permaneceram apenas avisos de depreciação de Starlette/httpx e Pillow.
 - Testes focados de gravação/rota, catálogo, manifesto, selo de versão e índice de regressão: 32 passaram.
-- `scripts/gerar-manifesto.py --conferir`: manifesto sincronizado com 850 arquivos neste checkpoint.
-- `py_compile` do backend, análise sintática dos três arquivos Java do app com `javalang`, parse dos XMLs Android e parse YAML dos dois workflows passaram. A análise Java não substitui build Android.
-- A geração do manifesto de release foi simulada com APK sintética: pacote, `versionCode`, `versionName`, tag e SHA-256 saíram coerentes. A release workflow ainda não executou.
-- GitHub Actions executou com sucesso o build Android e o upload do artefato no run [49127737735](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/49127737735), para o commit `d99eeee`. Esse run não inclui o novo `AppUpdater.java`; o build automático da implementação atual ainda está pendente.
-- O APK do Actions não foi baixado para o workspace: a transferência do armazenamento de artefatos terminou em EOF. O artefato `jarvis-android-debug-apk` permanece acessível pela página do run.
-- Ainda não houve validação física da gravação no Galaxy A34 5G com Android 16 nem confirmação de instalação da APK mais recente.
+- `scripts/gerar-manifesto.py --conferir`: manifesto sincronizado com 850 arquivos no checkpoint mais recente.
+- `py_compile` do backend, análise sintática dos três arquivos Java do app com `javalang`, parse dos XMLs Android, YAML e blocos shell dos dois workflows passaram. A análise Java não substitui build Android.
+- A geração do manifesto de release foi simulada com APK sintética: pacote, `versionCode`, `versionName`, tag e SHA-256 saíram coerentes. O workflow de release assinado ainda não executou.
+- O run [49132851078](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/49132851078) passou: compilou `assembleDebug` e `assembleRelease` sem chave, e enviou o artefato de depuração. O APK de release desse teste é **sem assinatura estável** e não foi publicado.
+- Também passou o build de depuração no run [49132697704](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/49132697704), após habilitar a geração de `BuildConfig`.
+- O download do artefato do Actions para o sandbox já falhou antes com EOF; não tentei baixar de novo. O APK continua acessível pela página do run.
+- O fluxo novo ainda não foi testado num aparelho. Também não houve validação física recente no Galaxy A34 5G nem confirmação de instalação da APK mais recente.
 
 ## Falhas encontradas e resolução
 
@@ -47,6 +48,7 @@ O fluxo de histórico parte de uma conversa aberta e escolhida pelo usuário. Li
 3. `gh workflow run` manual foi recusado com HTTP 403; o push do commit Android havia acionado um build automático que passou.
 4. `gh run download` do artefato terminou em EOF ao acessar o host do armazenamento do GitHub Actions. O run e o upload foram concluídos; só a cópia para o sandbox falhou.
 5. A consulta `gh secret list` também retornou HTTP 403. A integração GitHub atual permite `git push`, mas não permite administrar/listar Actions Secrets.
+6. O primeiro build do atualizador falhou nos runs `49132415032` e `49132586117`: `BuildConfig` não estava sendo gerado para o app e o compilador reportou referências ausentes em `AppUpdater.java`. Foi ativado `buildFeatures.buildConfig`; o run `49132697704` passou. O run `49132851078` também compilou as variantes debug e release sem assinatura, e enviou o artefato de depuração.
 
 ## Novo pedido: atualizações in-place do APK
 
@@ -59,7 +61,7 @@ Decisões autorizadas pelo dono:
 - Aceitar uma última migração com instalação limpa para mudar da assinatura atual para uma assinatura estável. Essa migração pode apagar preferências locais, inclusive o endereço do servidor; avisar antes e não fingir que a APK atual pode ser atualizada por cima.
 - Depois da migração, usar o mesmo `applicationId`, a mesma assinatura permanente e um `versionCode` sempre crescente. O Android só aceita atualização in-place com identidade e assinatura compatíveis; o instalador do sistema ainda pede confirmação.
 
-Implementação preparada nesta etapa (build Android remoto ainda pendente):
+Implementação preparada nesta etapa (compilação debug e variante release sem assinatura aprovadas no Actions; release assinada e teste físico ainda pendentes):
 
 - `AppUpdater.java` consulta ao abrir o app o manifesto HTTPS fixo `releases/download/android-latest/android-update.json`; se `versionCode` for maior, pergunta antes de baixar.
 - O app valida pacote, `versionCode`, tag permitida e SHA-256, confere a assinatura antes de usar `FileProvider` para abrir o instalador Android. Se necessário, pede permissão para instalar apps desconhecidos. O sistema ainda exige o toque em **Instalar**; não há instalação silenciosa.
