@@ -1020,7 +1020,7 @@ Desde a **0.92.0** existe uma camada de efeito real, com trava própria: [`docs/
 - Direção de arte é estática e declarada: a ficha não é desenhada, o sorteio não vê imagens, a quebra de linha do título é estimada por caracteres e as notas do júri vêm de quem revisa. Toda varredura é lexical e pode ter falso positivo.
 - Governo de agentes é declarativo: não executa agentes, não lê runtime, banco, identidade ou fatura e não altera permissões. Orçamento não converte moeda nem incorpora retries; a projeção é linear. A impressão digital cobre a parada e as instruções, não arquivos ou anexos, e a varredura de instruções é lexical.
 - Rotinas agendadas dependem do aplicativo aberto; não há worker 24 horas.
-- No navegador comum, reconhecimento de voz depende do navegador. A prévia Android (`android/`) usa a ponte nativa e o reconhecedor local quando disponíveis; exige o JARVIS aberto, serviço/modelo no aparelho e ainda precisa de build e validação em um telefone. Não há fallback silencioso para a web/nuvem no wrapper.
+- No navegador comum, reconhecimento de voz depende do navegador. A prévia Android (`android/`) usa a ponte nativa e o reconhecedor local quando disponíveis; o APK de depuração já pode ser baixado do GitHub Actions. Ainda falta validar em um telefone o serviço/modelo offline e o consumo da entrada `CAMCORDER`. Não há fallback silencioso para a web/nuvem no wrapper.
 - A migração das rotinas antigas do Lino está fora do escopo atual.
 - Nenhuma publicação em rede social ou renovação de sessão foi ativada.
 

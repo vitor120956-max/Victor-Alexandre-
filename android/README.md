@@ -21,9 +21,15 @@ A versão é deliberadamente **manual**: o dono toca no microfone com o JARVIS a
 
 O serviço local do Android precisa estar disponível e ter modelo `pt-BR` instalado. O app não baixa modelo nem troca para um serviço online. Se o aparelho/serviço não aceitar a entrada PCM injetada, a prévia informa erro — não afirma que o áudio foi ouvido.
 
-## Construir no PC (sem conectar ou instalar no celular)
+## Baixar o APK sem instalar ferramentas no PC
 
-Requisitos: Android Studio com JDK 17 e Android SDK 35; dispositivo alvo Android 13 (API 33) ou superior. No PC:
+A compilação pode rodar no GitHub Actions, sem instalar Android Studio, JDK ou SDK no seu computador. Abra o workflow **Build JARVIS Android APK**, entre na execução concluída com sucesso e baixe o artefato `jarvis-android-debug-apk`. Extraia o ZIP para obter `app-debug.apk`; o artefato expira após 30 dias. É um APK de depuração para teste, não uma versão assinada para distribuição.
+
+O APK de depuração foi compilado remotamente. **Ainda não foi instalado nem testado em um telefone.** O dispositivo alvo precisa ser Android 13 (API 33) ou superior.
+
+## Construir no PC (opcional)
+
+Se preferir compilar localmente, os requisitos são Android Studio com JDK 17 e Android SDK 35. No PC:
 
 ```text
 android\gradlew.bat assembleDebug

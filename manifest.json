@@ -1,6 +1,6 @@
 {
  "versao": "0.105.0",
- "gerado": "2026-12-13T00:39:54+00:00",
+ "gerado": "2026-12-13T00:41:49+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -859,8 +859,8 @@
    "bytes": 3061
   },
   "README.md": {
-   "sha256": "d86099beb254309a48ce1f0e24b9b8fa6fae8d4b8be6b66321eec4a88fdc3a8b",
-   "bytes": 136538
+   "sha256": "be7a06bddcce471aa92bc67c5f14fce526061554d15c473598e7ccf38193ac7f",
+   "bytes": 136590
   },
   "acesso-celular.bat": {
    "sha256": "7f0d68d1f991def32a8b9e7fa5b96c114b0a1cfc27d65bcd7f2e209e0a5bb848",
@@ -879,8 +879,8 @@
    "bytes": 6858
   },
   "android/README.md": {
-   "sha256": "a6d5340bb917e4e9b54c48c2cafd62a415057f619c850bed5fcf77de96f21ff4",
-   "bytes": 4018
+   "sha256": "d1239c1e0b71afa15afa905d41180a5122700d835076255a743054cce345ac50",
+   "bytes": 4599
   },
   "android/app/build.gradle": {
    "sha256": "0711069dca9e22dce3269e96cdbe6a78d33deb804218f8b79df9ad30c896d012",
@@ -1255,8 +1255,8 @@
    "bytes": 127699
   },
   "docs/VOZ-ANDROID.md": {
-   "sha256": "933f5fc7bd0d182b11699d6d12692001d445f19e1e07232045b1817be0561a04",
-   "bytes": 3301
+   "sha256": "b6a646f900e07bd1c9811889ad96ec0f5a4629eb7741eddb454e975eff221d2a",
+   "bytes": 3137
   },
   "docs/licenses/addyosmani-agent-skills.txt": {
    "sha256": "6f202f8bd568cd730dbb2b0d1f8e243bc74c2fa1f64dbce9b2c7ea08bd5c9fd7",

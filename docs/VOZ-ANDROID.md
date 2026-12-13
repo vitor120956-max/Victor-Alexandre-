@@ -29,5 +29,4 @@ Esses itens não equivalem a uma prova de inteligibilidade. Além disso, o servi
 - Não solicita `CAMERA`, não captura imagem, não salva gravação e não transfere PCM pela rede.
 - A permissão de microfone é solicitada somente após o toque no botão do JARVIS.
 - O texto transcrito retorna à interface e o callback de voz atual o envia ao servidor JARVIS configurado. O áudio não sai do aparelho; o texto sim, e respostas/skills podem depender da internet.
-- Este wrapper é um projeto Android de prévia, não foi compilado nem testado em aparelho neste ambiente: o sandbox não tem JDK, Android SDK ou Gradle. Não houve conexão ADB nem instalação no telefone.
-- Nenhuma instalação/atualização foi feita no celular nesta etapa; não houve build Android, conexão ADB nem teste em aparelho.
+- O APK de depuração foi compilado com sucesso pelo GitHub Actions. O sandbox local não tem JDK/Android SDK; não houve instalação, conexão ADB ou validação em telefone.
