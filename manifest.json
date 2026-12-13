@@ -1,6 +1,6 @@
 {
- "versao": "0.105.1",
- "gerado": "2026-12-13T02:01:00+00:00",
+ "versao": "0.105.2",
+ "gerado": "2026-12-13T02:12:12+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -53,6 +53,10 @@
   "NOVO-0.105.1.md": {
    "sha256": "04f3175e6ca9da4ffdf8b94257f48ae5f4411829c9b1b139034363f4b8dbc09b",
    "bytes": 1590
+  },
+  "NOVO-0.105.2.md": {
+   "sha256": "b5ef6b0836bdc996e822256b14cdfeb63af8d305636250ba161fea8e405c783d",
+   "bytes": 650
   },
   "NOVO-0.49.0.md": {
    "sha256": "fe82f7d8d25033c8b4e063023807d3b0c0c1e048b13d66687be4fd783708638d",
@@ -1423,11 +1427,11 @@
    "bytes": 13450
   },
   "package-lock.json": {
-   "sha256": "6d39984afd4414999472ffa213cd9d7f6a1947202b2e6a4c284120efd01550cc",
+   "sha256": "0759e10f6bd4a75a2a7bbe874027041c618ed74bbc43d58501de1e677b1eed65",
    "bytes": 82282
   },
   "package.json": {
-   "sha256": "85c56f178607b8668fdae5e75be6bdfd0dece1bc605418b3bb2260aeac0190bb",
+   "sha256": "f63bb0a2130f98affb78386ecb87d7266bc8058083e1fdb929c7543742cb6bc1",
    "bytes": 1393
   },
   "parar-jarvis.bat": {
@@ -1547,7 +1551,7 @@
    "bytes": 78891
   },
   "server/atualizacao.py": {
-   "sha256": "e79f59a81f25539c9aa369f95aba914b946d309eb9f6166b8f5a92c67b239acc",
+   "sha256": "64cbd9fa5252d2f534827afbb4916981bcd72238e20d290b7dc5657a18f544b3",
    "bytes": 55657
   },
   "server/backup.py": {
@@ -2831,12 +2835,12 @@
    "bytes": 7306
   },
   "src/lib/jarvisEngine.test.ts": {
-   "sha256": "08e50479847c23c025b849273312c85f09a263d2fee3d599d6ec8bb3a3d87efb",
-   "bytes": 25315
+   "sha256": "90cdd37e6085683e32cca382157a369eb75d48a43df1b862b0b39a8248c24ce1",
+   "bytes": 26243
   },
   "src/lib/jarvisEngine.ts": {
-   "sha256": "2a39e7012989deb4721527aee27f5623263eb6910a30bab194ff552eb3c487ec",
-   "bytes": 45919
+   "sha256": "820aeb82ce85977201049d92b6f1055f6e9275fc1294569fd9cb3e820f391fdc",
+   "bytes": 46956
   },
   "src/lib/jogoCelular.test.ts": {
    "sha256": "08b18c9954f3eba79e6b59ecc0d91f0d8f318e510d870b75deafb6ed43ad389e",
@@ -3314,13 +3318,13 @@
    "sha256": "bced561d991e3f81c150c08e71f7fa849fcbff523560f6059245f2edce19b600",
    "bytes": 5620
   },
-  "web-dist/assets/index-B0Cz0sy2.js": {
-   "sha256": "7a027e42cb17acacd49a6267a2fdbfb766c597185dce6a500a0040fe17280dee",
-   "bytes": 1431462
-  },
   "web-dist/assets/index-DpxDZwm7.css": {
    "sha256": "e16e7d29433a300a7ece11711c76b5b261fb34ce3d2fd8fcd813135160403a2c",
    "bytes": 360823
+  },
+  "web-dist/assets/index-jlWqHuAA.js": {
+   "sha256": "fae03e3db653df1d8de0df31a1c5b70269fb01bc2cab0257a200aa7b77e28966",
+   "bytes": 1431929
   },
   "web-dist/assets/manrope-cyrillic-wght-normal-Dvxsihut.woff2": {
    "sha256": "c268b459a9329e59fecf39a17618efd44c71735532048d60b12aab76a8c14914",
@@ -3347,7 +3351,7 @@
    "bytes": 155376
   },
   "web-dist/assets.sha256": {
-   "sha256": "ab9647145b9caa5780d7145a65b745c2c2a243f7db89cbf1d3094a45cf87d9b1",
+   "sha256": "25a9fbce27eeb35630bb53ce694f35be42dd3b312a774ccf1abfe906d3545282",
    "bytes": 33
   },
   "web-dist/favicon.svg": {
@@ -3355,11 +3359,11 @@
    "bytes": 266
   },
   "web-dist/index.html": {
-   "sha256": "c21136596593475bf2b2dace120c2aad7d8181bcd0dd3b21178ff32248e08c4f",
+   "sha256": "5e824db882937e5509f066a06d2bccc450da6d5bfc5bbc93dc9fd4bcc38fafdd",
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "cac891d5bc8b66ec1d884f90d4a39ec11279255883b6ec49fd640612fd2d0429",
+   "sha256": "4ac4d6e72e22877b59599a7cb6c8b1d9aceb61943c6c55ac7ec54945bbb310d7",
    "bytes": 68
   }
  }

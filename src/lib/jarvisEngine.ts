@@ -617,6 +617,11 @@ export function parseCommand(rawInput: string): Intent {
     return { type: 'web:search', query: consulta };
   }
 
+  // 0.105.2 — a formulação curta pede uma resposta com fontes, sem obrigar a
+  // pessoa a dizer “pesquise e me responda”.
+  const noticia = lerPedidoCurtoDeNoticias(text, input);
+  if (noticia) return noticia;
+
   const pedido = normalizarPedidoDeAbertura(text);
   const open = pedido.match(/^(?:abrir|abra|abre|acessar|acesse)\s+(?:(?:o|a|uma)\s+)?(?:tela\s+)?(?:d[oa]\s+|de\s+)?(.+)$/);
   if (open) {
@@ -655,6 +660,20 @@ function limparConsulta(texto: string): string {
     .trim();
 }
 
+/** “notícias de hoje” é um pedido implícito de pesquisa atual, não de conversa local. */
+export function lerPedidoCurtoDeNoticias(text: string, input: string): Intent | null {
+  const pedido = normalizarPedidoDeAbertura(text).replace(/[?!.,;:]+$/g, '').trim();
+  const falaDeNoticias = /\b(?:noticias?|manchetes?)\b/.test(pedido);
+  const falaDeAtualidade = /\b(?:hoje|hj|do dia|ultimas?|recentes|atuais|agora)\b/.test(pedido);
+  if (!falaDeNoticias || !falaDeAtualidade) return null;
+
+  const pergunta = input
+    .replace(/^\s*(?:(?:ei|oi|ol[aá]|jarvis|chat|assistente|por favor|pfv|pf)[\s,:!.-]+)+/i, '')
+    .replace(/[?!.,;:]+$/g, '')
+    .trim();
+  return { type: 'pesquisa:responder', pergunta: pergunta || pedido };
+}
+
 export const helpText = [
   'Estas são as skills que já posso executar localmente:',
   '• Tarefas — “criar tarefa revisar o projeto” ou “concluir tarefa revisar”.',
@@ -662,7 +681,7 @@ export const helpText = [
   '• Foco — “iniciar foco de 25 minutos”, “pausar foco” ou “retomar foco”.',
   '• Cálculos — “calcular (1250 * 0,18) + 40”.',
   '• Web — “pesquisar por automação pessoal” abre a busca no Google numa aba nova; o JARVIS não lê os resultados.',
-  '• Pesquisa com fonte — “pesquisar e responder quem foi Machado de Assis” busca, lê as primeiras páginas e pede a resposta ao modelo. Precisa só da rede ligada (JARVIS_HOST_REDE=1): buscar e ler não pede token desde a 0.49.0. A busca usa DuckDuckGo, Wikipédia e YouTube sem chave; diga “no youtube”, “na wikipedia” ou “no google” para escolher. Sem IA configurada, ele devolve as fontes e o trecho lido, sem resumo (a skill “Busca e leitura na web” faz só encontrar e ler).',
+  '• Pesquisa com fonte — “pesquisar e responder quem foi Machado de Assis” busca, lê as primeiras páginas e pede a resposta ao modelo. “Quais são as notícias de hoje?” também inicia a pesquisa atual direto. Precisa só da rede ligada (JARVIS_HOST_REDE=1): buscar e ler não pede token desde a 0.49.0. A busca usa DuckDuckGo, Wikipédia e YouTube sem chave; diga “no youtube”, “na wikipedia” ou “no google” para escolher. Sem IA configurada, ele devolve as fontes e o trecho lido, sem resumo (a skill “Busca e leitura na web” faz só encontrar e ler).',
   '• Python — “analisar texto JARVIS organiza minha rotina” ou “python status”.',
   '• Legislação — “artigo 49 do CDC” ou “pesquisar na legislação sobre proteção de dados”.',
   '• Documentos — “listar documentos” ou “ler PDF documentos/relatorio.pdf”. Criação exige confirmação na página Documentos.',

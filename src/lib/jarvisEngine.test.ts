@@ -214,6 +214,30 @@ describe('helpText — pesquisa com fonte', () => {
   });
 });
 
+describe('atalho de notícias atuais', () => {
+  it.each([
+    'notícias de hoje',
+    'as notícias de hoje',
+    'quais são as notícias de hoje?',
+    'quais são as principais notícias de hoje no Brasil?',
+    'últimas notícias do dia',
+    'Jarvis, quais são as notícias de hoje?',
+  ])('“%s” inicia pesquisa web com resposta e fontes', (entrada) => {
+    expect(parseCommand(entrada).type).toBe('pesquisa:responder');
+  });
+
+  it('preserva a pergunta para a busca e remove a chamada ao JARVIS e a pontuação', () => {
+    expect(parseCommand('Jarvis, quais são as notícias de hoje?')).toEqual({
+      type: 'pesquisa:responder',
+      pergunta: 'quais são as notícias de hoje',
+    });
+  });
+
+  it('não transforma uma pergunta de notícias sem indicação de atualidade', () => {
+    expect(parseCommand('quais são as notícias da Revolução Francesa?').type).not.toBe('pesquisa:responder');
+  });
+});
+
 describe('agente local — comandos', () => {
   it('lista as skills locais', () => {
     expect(parseCommand('minhas skills locais').type).toBe('agente:skills');
