@@ -1,6 +1,6 @@
 {
  "versao": "0.105.3",
- "gerado": "2026-12-11T03:09:10+00:00",
+ "gerado": "2026-12-13T15:26:35+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -891,20 +891,24 @@
    "bytes": 6858
   },
   "android/README.md": {
-   "sha256": "8d49b9f9e7a32aa7d29f18a878a478911c8e6dc02cd50879bb6523bf97c289b9",
-   "bytes": 5199
+   "sha256": "f85d48948867817779bbd9097945d76ae26fb218c57ffca4554707835aa464fb",
+   "bytes": 10775
   },
   "android/app/build.gradle": {
-   "sha256": "0711069dca9e22dce3269e96cdbe6a78d33deb804218f8b79df9ad30c896d012",
+   "sha256": "d6413f68d3ebb0b8869dce74f80d2cc945a5041c6d1d4c6c3189f2d73c30ac4c",
    "bytes": 437
   },
   "android/app/src/main/AndroidManifest.xml": {
-   "sha256": "fac9cc848264dcabc289d49c551c059fe5b458d8e4e50afa850d4559b0d53916",
-   "bytes": 1142
+   "sha256": "41f89eaa107a6c4a2ed6f8d3eb494e26760be2d286430f216dd58381733d7c7d",
+   "bytes": 1723
+  },
+  "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java": {
+   "sha256": "e54be8bc86e27bdd739472368851183a516883819db9d2071b124507a1880220",
+   "bytes": 80367
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/MainActivity.java": {
-   "sha256": "311e248d0c1b910cf10092e1afce1a9259f3bb826ad500bdce1e4d5667dd445a",
-   "bytes": 11225
+   "sha256": "6b6b8d35352046a00964ed1c26dd2db36a3cae1f20859c431ddb0968289dd289",
+   "bytes": 20125
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java": {
    "sha256": "c04c73f1c72338f43c268c9a408fa5853db510e1e3b3ba7132dc24cafb9e0219",
@@ -931,8 +935,12 @@
    "bytes": 185
   },
   "android/app/src/main/res/values/strings.xml": {
-   "sha256": "e9c35ced8bbd359a9f5df42d6c5b385ac1b6067fd0f945b3fab54f4dfb8a9ccc",
-   "bytes": 69
+   "sha256": "0cc233b032debcd2a509527ff25490bf3ec9985232386beb225780bce5ef4937",
+   "bytes": 636
+  },
+  "android/app/src/main/res/xml/jarvis_accessibility_service.xml": {
+   "sha256": "a47acc9837b13c2f70c67e33d8e40b0530713ef8bfdd7b87615d851f1bec564a",
+   "bytes": 544
   },
   "android/build.gradle": {
    "sha256": "c3c0cf04da0fc239f391c774554d97d890018ab6e37e87cc62f6070d0c8c9909",
@@ -1535,8 +1543,8 @@
    "bytes": 40482
   },
   "server/app.py": {
-   "sha256": "ffed8faa6522861717a83f2d2277d312a42f94a50dd06dc6d8453b1ae214995a",
-   "bytes": 112199
+   "sha256": "b90446e1a83a72ffe0b853e498275a98f0c89a7fd568c4a64c6ec33d7ab43e2f",
+   "bytes": 115067
   },
   "server/area_transferencia.py": {
    "sha256": "9a83bf5809480c18d10b26a39ab7739addd7ff03649b547a7726cecaee4274c0",
@@ -1637,6 +1645,10 @@
   "server/conversa.py": {
    "sha256": "2e709c3e2988bb88ea4151bc8fa48f8e8cd15b0f77dab4125fb9832da7a51db1",
    "bytes": 35390
+  },
+  "server/conversas_drive.py": {
+   "sha256": "8da46dbc751d11e2e74d8022954cf72d5f38bf813518e7e02601eaba27607bcd",
+   "bytes": 8675
   },
   "server/correio.py": {
    "sha256": "56be79966319e9a7ff62f0c55f2b2f283732d241264939e88879be875770e96f",
@@ -2165,6 +2177,10 @@
   "server/tests/test_conversa_origem.py": {
    "sha256": "8181065ee15ac67a4adf61ac9996e528bbf286449c52d61d86f02d64637e6ae1",
    "bytes": 3642
+  },
+  "server/tests/test_conversas_drive.py": {
+   "sha256": "76916e33796c5e51b512185faee560595b16b9e32f303d22da412353752cfb66",
+   "bytes": 5768
   },
   "server/tests/test_correio.py": {
    "sha256": "c7501d1e4e84b38bf5b1f9ce7630e83c7a18a0942dd74bdb6e4827330c13d48c",

@@ -37,8 +37,9 @@ import java.util.Locale;
 public final class MainActivity extends Activity {
     static final int PEDIR_MICROFONE = 7314;
     private static final int PEDIR_MICROFONE_ACESSIBILIDADE = 7315;
-    private static final String PREFS = "jarvis-android";
-    private static final String CHAVE_SERVIDOR = "servidor";
+    static final String PREFS = "jarvis-android";
+    static final String CHAVE_SERVIDOR = "servidor";
+    static final String CHAVE_REVISAO_MEMORIAS = "revisao-memorias-drive-em";
     private static final int COR_FUNDO = Color.rgb(10, 13, 12);
 
     private WebView webView;
@@ -47,6 +48,7 @@ public final class MainActivity extends Activity {
     private Uri origemConfiavel;
     private boolean aguardandoConfiguracoesAcessibilidade;
     private boolean iniciarSessaoAposMicrofone;
+    private boolean lembreteMemoriasMostradoNestaAbertura;
     private NativeVoiceBridge ponteDeVoz;
 
     @Override
@@ -186,7 +188,7 @@ public final class MainActivity extends Activity {
     private void mostrarAvisoAcessibilidade() {
         new AlertDialog.Builder(this)
                 .setTitle("Permitir leitura e interação")
-                .setMessage("O Android exige que você habilite o Serviço de Acessibilidade do JARVIS nas Configurações. A permissão é ampla no sistema; o JARVIS foi limitado a uma sessão iniciada por você, de até cinco minutos e a um app escolhido. Só consulta texto/controles acessíveis quando você pede; não tira prints, não grava vídeo e não envia telas para a API. Depois que você selecionar o app, mudar de app encerra a sessão. Para enviar ou publicar, ele mostra o texto e exige uma confirmação individual.")
+                .setMessage("O Android exige que você habilite o Serviço de Acessibilidade do JARVIS nas Configurações. A permissão é ampla no sistema; o JARVIS foi limitado a uma sessão iniciada por você, de até cinco minutos e a um app escolhido. Só consulta texto/controles acessíveis quando você pede; não tira prints nem grava vídeo. O texto permanece no aparelho, exceto se você revisar e confirmar “Salvar transcrição no Drive”; nesse caso, segue ao servidor JARVIS local do PC para a pasta sincronizada do Drive, sem passar por IA. Depois que você selecionar o app, mudar de app encerra a sessão. Para enviar ou publicar, ele mostra o texto e exige uma confirmação individual.")
                 .setPositiveButton("Abrir Configurações", (dialog, which) -> {
                     aguardandoConfiguracoesAcessibilidade = true;
                     try {
@@ -347,12 +349,43 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         atualizarBotaoAcessibilidade();
-        if (!aguardandoConfiguracoesAcessibilidade) return;
+        if (!aguardandoConfiguracoesAcessibilidade) {
+            mostrarLembreteDeRevisaoDasMemorias();
+            return;
+        }
         aguardandoConfiguracoesAcessibilidade = false;
         if (servicoAcessibilidadeHabilitado()) {
             pedirMicrofoneOpcional();
         } else {
             Toast.makeText(this, "A permissão não foi habilitada; nenhuma sessão foi iniciada.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void mostrarLembreteDeRevisaoDasMemorias() {
+        if (lembreteMemoriasMostradoNestaAbertura || isFinishing()) return;
+        android.content.SharedPreferences preferencias = getSharedPreferences(PREFS, MODE_PRIVATE);
+        long revisarEm = preferencias.getLong(CHAVE_REVISAO_MEMORIAS, 0L);
+        if (revisarEm <= 0L || System.currentTimeMillis() < revisarEm) return;
+        lembreteMemoriasMostradoNestaAbertura = true;
+
+        new AlertDialog.Builder(this)
+                .setTitle("Revisar conversas do Drive")
+                .setMessage("Já passaram 30 dias desde uma transcrição salva. Abra a pasta Conversas no Google Drive, escolha o que deseja manter e apague o que não for necessário. O JARVIS não apaga arquivos sozinho nem lê a pasta em segundo plano. Confira também se a sincronização terminou.")
+                .setPositiveButton("Abrir Google Drive", (dialog, which) -> abrirDriveParaRevisao())
+                .setNeutralButton("Adiar 7 dias", (dialog, which) -> preferencias.edit()
+                        .putLong(CHAVE_REVISAO_MEMORIAS, System.currentTimeMillis() + 7L * 24L * 60L * 60L * 1000L)
+                        .apply())
+                .setNegativeButton("Já revisei", (dialog, which) -> preferencias.edit()
+                        .remove(CHAVE_REVISAO_MEMORIAS)
+                        .apply())
+                .show();
+    }
+
+    private void abrirDriveParaRevisao() {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://drive.google.com/drive/my-drive")));
+        } catch (RuntimeException erro) {
+            Toast.makeText(this, "Não consegui abrir o Google Drive. Procure a pasta Conversas manualmente.", Toast.LENGTH_LONG).show();
         }
     }
 

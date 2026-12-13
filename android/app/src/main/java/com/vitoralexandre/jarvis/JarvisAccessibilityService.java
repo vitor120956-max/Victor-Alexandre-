@@ -5,6 +5,7 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.GestureDescription;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
@@ -29,6 +30,17 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -38,14 +50,18 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Sessão explícita de leitura e ações acessíveis do JARVIS.
  *
- * A árvore de acessibilidade só é consultada quando o usuário toca um controle
- * do painel ou pede uma ação por voz. Não há captura de pixels/vídeo, registro
- * em arquivo, envio para a API nem memória persistente. O texto temporário e os
- * rascunhos são apagados ao encerrar a sessão (máximo de cinco minutos).
+ * A árvore só é consultada por solicitação do usuário. Não há captura de
+ * pixels/vídeo nem leitura em segundo plano. O histórico fica temporário no
+ * aparelho; somente uma gravação confirmada é enviada ao servidor JARVIS local
+ * para a pasta sincronizada do Drive. O texto nunca é enviado a uma IA.
  */
 public final class JarvisAccessibilityService extends AccessibilityService {
     private static final long DURACAO_SESSAO_MS = 5 * 60 * 1000L;
@@ -54,9 +70,11 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private static final long LIMITE_COMANDO_VOZ_MS = 15000L;
     private static final int MAX_NOS = 600;
     private static final int MAX_TEXTO_TELA = 12000;
-    private static final int MAX_HISTORICO_PAGINAS = 60;
-    private static final int MAX_HISTORICO_CARACTERES = 3000;
+    private static final int MAX_HISTORICO_PAGINAS = 80;
+    private static final int MAX_HISTORICO_CARACTERES = 20000;
     private static final int MAX_LINHAS_TELA = 160;
+    private static final int MAX_RESPOSTA_REDE_BYTES = 16 * 1024;
+    private static final long DIAS_PARA_REVISAO = 30L;
     private static final String EXTRA_PREFERIR_OFFLINE = "android.speech.extra.PREFER_OFFLINE";
 
     private static volatile JarvisAccessibilityService instancia;
@@ -82,8 +100,15 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private int paginasLidas;
     private int caracteresLidos;
     private int paginasSemNovasLinhas;
+    private int paginasTranscricaoConcluida;
+    private boolean transcricaoTruncada;
+    private String transcricaoTemporaria;
+    private String tituloTranscricao;
+    private String aplicativoTranscricao;
+    private String idGravacaoPendente;
     private final Set<String> assinaturasHistorico = new LinkedHashSet<>();
     private final List<List<String>> paginasHistorico = new ArrayList<>();
+    private final ExecutorService executorMemoria = Executors.newSingleThreadExecutor();
 
     private WindowManager gerenciadorDeJanelas;
     private LinearLayout painel;
@@ -189,6 +214,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             leitor.shutdown();
             leitor = null;
         }
+        executorMemoria.shutdownNow();
         if (instancia == this) instancia = null;
         super.onDestroy();
     }
@@ -902,8 +928,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         limparHistorico();
         cabecalhoHistorico = cabecalho;
         lendoHistorico = true;
-        definirEstado("Percorrendo a conversa selecionada. Toque em Parar para interromper e apagar o texto temporário.");
-        mostrarPainel("Leitura do histórico ativa", "Somente o app/conversa que você abriu. Limite: cinco minutos e 3.000 caracteres acessíveis. Não há gravação ou envio.");
+        definirEstado("Percorrendo somente a conversa selecionada. Nada será enviado ao PC ou ao Drive sem sua confirmação explícita.");
+        mostrarPainel("Leitura do histórico ativa", "Somente o app/conversa que você abriu. Limites: cinco minutos, 80 telas e 20.000 caracteres acessíveis. A leitura permanece temporária; o envio ao PC e ao Drive exige uma confirmação separada.");
         adicionarBotaoAoPainel("Parar leitura", () -> finalizarLeituraDoHistorico(true));
         principal.post(lerProximaPagina);
     }
@@ -1011,24 +1037,224 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         List<String> cronologicas = new ArrayList<>();
         for (int i = paginasHistorico.size() - 1; i >= 0; i--) cronologicas.addAll(paginasHistorico.get(i));
         StringBuilder texto = new StringBuilder();
+        boolean limiteAtingido = caracteresLidos >= MAX_HISTORICO_CARACTERES
+                || paginasLidas >= MAX_HISTORICO_PAGINAS;
         for (String linha : cronologicas) {
             if (texto.length() > 0) texto.append('\n');
-            if (texto.length() + linha.length() > MAX_HISTORICO_CARACTERES) break;
+            if (texto.length() + linha.length() > MAX_HISTORICO_CARACTERES) {
+                limiteAtingido = true;
+                break;
+            }
             texto.append(linha);
         }
-        String titulo = detectarCabecalhoAtual();
-        String vinculo = titulo.isEmpty() ? "cabeçalho não identificado" : "título visível “" + titulo + "” — confirme se é a pessoa certa";
+        if (texto.toString().trim().isEmpty()) {
+            definirEstado("Não encontrei texto de mensagem acessível; nada foi enviado ou salvo.");
+            limparHistorico();
+            return;
+        }
+        tituloTranscricao = detectarCabecalhoAtual();
+        aplicativoTranscricao = nomeAppAlvo == null ? "App não identificado" : nomeAppAlvo;
+        paginasTranscricaoConcluida = paginasLidas;
+        transcricaoTruncada = limiteAtingido;
+        transcricaoTemporaria = texto.toString();
+        idGravacaoPendente = null;
+        mostrarTranscricaoTemporaria();
+    }
+
+    private void mostrarTranscricaoTemporaria() {
+        if (transcricaoTemporaria == null) return;
+        String vinculo = tituloTranscricao == null || tituloTranscricao.isEmpty()
+                ? "Cabeçalho não identificado; confira se este é o chat certo."
+                : "Título visível: “" + tituloTranscricao + "” — confira se é a pessoa certa.";
+        String limite = transcricaoTruncada
+                ? "O limite de 80 telas ou 20.000 caracteres foi atingido; pode faltar parte do histórico."
+                : "A rolagem acessível terminou; isso não garante que o app exponha todo o histórico.";
         mostrarPainel("Leitura concluída · temporária",
-                "App: " + nomeAppAlvo + "\n" + vinculo + "\nTelas acessíveis: " + paginasLidas
-                        + "\nCaracteres acessíveis: " + texto.length()
-                        + "\n\nNada foi enviado, associado a um perfil ou salvo. Texto temporário:\n\n" + texto);
-        if (leitorPronto) adicionarBotaoAoPainel("Ler em voz alta no aparelho", () -> falarEmPartes(texto.toString()));
+                "App: " + aplicativoTranscricao + "\n" + vinculo
+                        + "\nTelas acessíveis: " + paginasTranscricaoConcluida
+                        + "\nCaracteres acessíveis: " + transcricaoTemporaria.length()
+                        + "\n\n" + limite
+                        + "\nNada foi enviado ao PC/Drive ou associado a um perfil. Revise o texto antes de decidir.\n\n"
+                        + transcricaoTemporaria);
+        if (leitorPronto) adicionarBotaoAoPainel("Ler em voz alta no aparelho", () -> falarEmPartes(transcricaoTemporaria));
+        adicionarBotaoAoPainel("Salvar transcrição no Drive", this::confirmarGravacaoNoDrive);
         adicionarBotaoAoPainel("Apagar agora", () -> {
             limparHistorico();
-            mostrarPainel("Histórico apagado", "O texto temporário foi removido.");
+            mostrarPainel("Histórico apagado", "O texto temporário foi removido do aparelho. Nenhum arquivo foi criado.");
             definirEstado("Histórico temporário apagado.");
         });
-        definirEstado("Leitura concluída. Confira o título do chat; não criei memória persistente.");
+        definirEstado("Leitura concluída. O texto ainda é temporário; salvar exige uma confirmação separada.");
+    }
+
+    private boolean conversaAindaEstaAberta() {
+        if (!estaAtiva() || pacoteAlvo == null || !pacoteAlvo.equals(pacoteEmPrimeiroPlano())) return false;
+        String tituloAtual = detectarCabecalhoAtual();
+        return tituloTranscricao != null && !tituloTranscricao.isEmpty() && tituloTranscricao.equals(tituloAtual);
+    }
+
+    private void confirmarGravacaoNoDrive() {
+        if (transcricaoTemporaria == null || transcricaoTemporaria.isEmpty()) return;
+        if (!conversaAindaEstaAberta()) {
+            encerrarSessaoNaUi("O app ou o título do chat mudou; não enviei nem salvei a transcrição.");
+            return;
+        }
+        String avisoLimite = transcricaoTruncada
+                ? "\nA transcrição atingiu o limite; ela pode estar incompleta."
+                : "\nO histórico acessível pode não ser a conversa inteira.";
+        mostrarPainel("Confirme a gravação no Google Drive",
+                "Destino: pasta Conversas no Drive sincronizado do PC.\n"
+                        + "App: " + aplicativoTranscricao + "\nTítulo visível: “" + tituloTranscricao + "”\n"
+                        + "Caracteres: " + transcricaoTemporaria.length() + avisoLimite + "\n\n"
+                        + "O JARVIS enviará este texto ao servidor JARVIS local somente agora, após este toque. O arquivo herda as permissões da pasta do Drive; confira se ela não está compartilhada. Se o servidor usar http://, a rede local não criptografa o texto; confirme que está em um Wi-Fi confiável. Não será enviado a uma IA.\n\n"
+                        + "Linhas que claramente indiquem senha, PIN, CVV ou código e números de cartão detectáveis serão ocultados. A detecção não é infalível; revise o texto. Dados bancários comuns podem permanecer na transcrição.");
+        adicionarBotaoAoPainel("Confirmar e salvar no Drive", this::enviarTranscricaoAoDrive);
+        adicionarBotaoAoPainel("Voltar à transcrição", this::mostrarTranscricaoTemporaria);
+        adicionarBotaoAoPainel("Apagar texto temporário", () -> {
+            limparHistorico();
+            mostrarPainel("Histórico apagado", "O texto temporário foi removido. Nada foi enviado ou gravado.");
+            definirEstado("Histórico temporário apagado.");
+        });
+    }
+
+    private URL urlDaRotaDeMemoria() throws Exception {
+        String base = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE)
+                .getString(MainActivity.CHAVE_SERVIDOR, "").trim();
+        if (base.isEmpty()) throw new IOException("Configure primeiro o endereço do servidor JARVIS no app.");
+        URI uri = new URI(base);
+        String esquema = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        if ((!"http".equals(esquema) && !"https".equals(esquema))
+                || uri.getHost() == null || uri.getHost().isEmpty() || uri.getUserInfo() != null) {
+            throw new IOException("O endereço do servidor JARVIS configurado não é válido.");
+        }
+        return new URL(uri.getScheme(), uri.getHost(), uri.getPort(), "/api/celular/memoria/conversa");
+    }
+
+    private void enviarTranscricaoAoDrive() {
+        if (transcricaoTemporaria == null || transcricaoTemporaria.isEmpty()) return;
+        if (!conversaAindaEstaAberta()) {
+            encerrarSessaoNaUi("O app ou o título do chat mudou; não enviei nem salvei a transcrição.");
+            return;
+        }
+        final URL endpoint;
+        try {
+            endpoint = urlDaRotaDeMemoria();
+        } catch (Exception erro) {
+            mostrarPainel("Não foi possível conectar ao Drive",
+                    erro.getMessage() + "\nNenhum texto foi enviado; a transcrição continua temporária.");
+            adicionarBotaoAoPainel("Voltar à transcrição", this::mostrarTranscricaoTemporaria);
+            return;
+        }
+        if (idGravacaoPendente == null) idGravacaoPendente = UUID.randomUUID().toString();
+        final String idPedido = idGravacaoPendente;
+        final String corpo;
+        try {
+            JSONObject pedido = new JSONObject();
+            pedido.put("requestId", idPedido);
+            pedido.put("appName", aplicativoTranscricao);
+            pedido.put("chatTitle", tituloTranscricao);
+            pedido.put("text", transcricaoTemporaria);
+            pedido.put("truncated", transcricaoTruncada);
+            pedido.put("confirmed", true);
+            corpo = pedido.toString();
+        } catch (JSONException erro) {
+            definirEstado("Não consegui preparar o arquivo; nada foi enviado.");
+            return;
+        }
+
+        mostrarPainel("Gravando transcrição…", "Enviando o texto confirmado pela rede privada ao servidor JARVIS do PC. O conteúdo não vai para uma IA.");
+        definirEstado("Gravando somente a conversa que você confirmou.");
+        try {
+            executorMemoria.execute(() -> executarGravacaoTranscricao(endpoint, corpo));
+        } catch (RuntimeException erro) {
+            definirEstado("O serviço não conseguiu iniciar a gravação; a transcrição continua temporária.");
+            mostrarTranscricaoTemporaria();
+        }
+    }
+
+    private void executarGravacaoTranscricao(URL endpoint, String corpo) {
+        HttpURLConnection conexao = null;
+        try {
+            conexao = (HttpURLConnection) endpoint.openConnection();
+            conexao.setRequestMethod("POST");
+            conexao.setConnectTimeout(8000);
+            conexao.setReadTimeout(20000);
+            conexao.setInstanceFollowRedirects(false);
+            conexao.setUseCaches(false);
+            conexao.setDoOutput(true);
+            conexao.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            conexao.setRequestProperty("Accept", "application/json");
+            byte[] bytes = corpo.getBytes(StandardCharsets.UTF_8);
+            conexao.setFixedLengthStreamingMode(bytes.length);
+            try (OutputStream saida = conexao.getOutputStream()) {
+                saida.write(bytes);
+                saida.flush();
+            }
+
+            int codigo = conexao.getResponseCode();
+            String resposta = lerRespostaLimitada(conexao, codigo);
+            JSONObject json = new JSONObject(resposta);
+            if (codigo < 200 || codigo >= 300 || !json.optBoolean("ok", false)) {
+                JSONObject erro = json.optJSONObject("error");
+                String mensagem = erro == null ? "O servidor não confirmou a gravação." : erro.optString("message", "O servidor não confirmou a gravação.");
+                throw new IOException(mensagem);
+            }
+            JSONObject resultado = json.optJSONObject("result");
+            if (resultado == null) throw new IOException("O servidor respondeu sem confirmar o arquivo.");
+            String arquivo = resultado.optString("arquivo", "transcrição");
+            String revisar = resultado.optString("revisar_em", "daqui a 30 dias");
+            boolean jaExistia = !resultado.optBoolean("criado", false);
+            int trechosOcultados = resultado.optInt("conteudos_ocultados", 0);
+            registrarLembreteDeRevisao();
+            final String recibo = (jaExistia ? "O pedido já tinha sido gravado; não criei uma cópia duplicada. " : "Arquivo criado: ")
+                    + arquivo + " na pasta Conversas. Revisar após " + revisar + "."
+                    + (trechosOcultados > 0 ? " Trechos ocultados por possível credencial: " + trechosOcultados + "." : "")
+                    + "\nO Drive para computador pode levar um tempo para sincronizar.";
+            principal.post(() -> {
+                if (instancia != this || !sessaoAtiva) return;
+                limparHistorico();
+                mostrarPainel("Gravação confirmada", recibo);
+                definirEstado("Transcrição salva na pasta sincronizada; o lembrete de revisão é local e não apaga arquivos.");
+            });
+        } catch (Exception erro) {
+            String mensagem = erro.getMessage();
+            if (mensagem == null || mensagem.trim().isEmpty()) mensagem = "Falha de conexão ou resposta inesperada.";
+            if (mensagem.length() > 220) mensagem = mensagem.substring(0, 220);
+            final String motivo = mensagem;
+            principal.post(() -> {
+                if (instancia != this || !sessaoAtiva) return;
+                mostrarPainel("Gravação não confirmada",
+                        "Não consegui confirmar o resultado: " + motivo + "\n\nA transcrição continua temporária. Se tentar de novo, o mesmo identificador será usado para evitar duplicatas.");
+                adicionarBotaoAoPainel("Tentar novamente com segurança", this::enviarTranscricaoAoDrive);
+                adicionarBotaoAoPainel("Voltar à transcrição", this::mostrarTranscricaoTemporaria);
+                definirEstado("Revise a pasta Conversas antes de repetir; uma gravação já recebida não será duplicada.");
+            });
+        } finally {
+            if (conexao != null) conexao.disconnect();
+        }
+    }
+
+    private String lerRespostaLimitada(HttpURLConnection conexao, int codigo) throws IOException {
+        InputStream fluxo = codigo >= 400 ? conexao.getErrorStream() : conexao.getInputStream();
+        if (fluxo == null) return "{}";
+        try (InputStream entrada = fluxo; ByteArrayOutputStream buffer = new ByteArrayOutputStream()) {
+            byte[] bloco = new byte[2048];
+            int lidos;
+            while ((lidos = entrada.read(bloco)) != -1) {
+                if (buffer.size() + lidos > MAX_RESPOSTA_REDE_BYTES) {
+                    throw new IOException("A resposta do servidor passou do limite seguro.");
+                }
+                buffer.write(bloco, 0, lidos);
+            }
+            return new String(buffer.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private void registrarLembreteDeRevisao() {
+        SharedPreferences preferencias = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE);
+        long proximaRevisao = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(DIAS_PARA_REVISAO);
+        long existente = preferencias.getLong(MainActivity.CHAVE_REVISAO_MEMORIAS, 0L);
+        if (existente > 0L) proximaRevisao = Math.min(existente, proximaRevisao);
+        preferencias.edit().putLong(MainActivity.CHAVE_REVISAO_MEMORIAS, proximaRevisao).apply();
     }
 
     private String detectarCabecalhoAtual() {
@@ -1050,6 +1276,12 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         assinaturasHistorico.clear();
         paginasHistorico.clear();
         cabecalhoHistorico = null;
+        paginasTranscricaoConcluida = 0;
+        transcricaoTruncada = false;
+        transcricaoTemporaria = null;
+        tituloTranscricao = null;
+        aplicativoTranscricao = null;
+        idGravacaoPendente = null;
     }
 
     private void confirmarInsercaoDeRascunho(String texto) {

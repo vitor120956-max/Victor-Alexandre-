@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import mimetypes
 import secrets
@@ -49,6 +50,7 @@ from .estacao_runtime import EstacaoRuntime, EstacaoRuntimeError
 from .pesquisa import responder as pesquisa_responder
 from .reverse import ARTIFACT_EXTENSIONS, MAX_ARTIFACT_BYTES, artifact_file, list_artifacts, reverse_root
 from . import acoes as acoes_mod
+from . import conversas_drive as conversas_drive_mod
 from . import agenda as agenda_local
 from . import conversa as conversa_mod
 from . import tempo as tempo_mod
@@ -170,6 +172,19 @@ class JogoTeclaInput(BaseModel):
     pacote: str = Field(default="", max_length=130)
     tecla: str = Field(min_length=1, max_length=40)
     acao: Literal["apertar", "soltar", "tocar"] = "tocar"
+
+
+class CelularConversaSalvarInput(BaseModel):
+    """Transcrição selecionada no Android; só grava após a confirmação nativa."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    request_id: str = Field(alias="requestId", min_length=36, max_length=36)
+    app_name: str = Field(default="", alias="appName", max_length=100)
+    chat_title: str = Field(default="", alias="chatTitle", max_length=140)
+    text: str = Field(min_length=1, max_length=conversas_drive_mod.LIMITE_TEXTO)
+    truncated: bool = False
+    confirmed: bool = False
 
 
 class PesquisaRequest(BaseModel):
@@ -442,6 +457,23 @@ ENDERECOS_LOCAIS = {"127.0.0.1", "::1", "localhost", "testclient"}
 def _veio_da_propria_maquina(request: Request) -> bool:
     return bool(request.client) and request.client.host in ENDERECOS_LOCAIS
 
+
+def _veio_da_rede_privada(request: Request) -> bool:
+    """A gravação móvel não fica exposta a conexões vindas da internet pública."""
+    if not request.client:
+        return False
+    host = request.client.host.split("%", 1)[0]
+    if host == "testclient":
+        return True
+    try:
+        endereco = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if isinstance(endereco, ipaddress.IPv6Address) and endereco.ipv4_mapped:
+        endereco = endereco.ipv4_mapped
+    return endereco.is_private or endereco.is_loopback or endereco.is_link_local
+
+
 def _mesma_origem(request: Request) -> bool:
     """Recusa página de fora tentando disparar a API (CSRF).
 
@@ -650,6 +682,42 @@ def create_app(
         from . import sem_fio as sem_fio_mod  # noqa: PLC0415
 
         return {"ok": True, **sem_fio_mod.conexao_guardada()}
+
+    @application.post("/api/celular/memoria/conversa")
+    def celular_memoria_conversa(
+        request: Request,
+        payload: CelularConversaSalvarInput,
+    ) -> Any:
+        """Grava apenas a transcrição escolhida e confirmada no Android.
+
+        A origem fica limitada à rede privada; o corpo nunca é incluído na
+        resposta ou nos logs. O destino é a pasta local já sincronizada pelo
+        Google Drive para computador — nenhum OAuth, compartilhamento ou IA.
+        """
+        if not _veio_da_rede_privada(request):
+            return JSONResponse(
+                status_code=403,
+                content={"ok": False, "error": {"code": "REDE_RECUSADA", "message": "A gravação só é aceita pela rede privada do PC."}},
+            )
+        if not payload.confirmed:
+            return JSONResponse(
+                status_code=400,
+                content={"ok": False, "error": {"code": "CONFIRMATION_REQUIRED", "message": "Confirme no painel do JARVIS Android antes de salvar."}},
+            )
+        try:
+            resultado = conversas_drive_mod.salvar_transcricao(
+                texto=payload.text,
+                aplicativo=payload.app_name,
+                titulo_conversa=payload.chat_title,
+                request_id=payload.request_id,
+                truncada=payload.truncated,
+            )
+        except conversas_drive_mod.ConversaDriveError as exc:
+            return JSONResponse(
+                status_code=409,
+                content={"ok": False, "error": {"code": "DRIVE_MEMORY_UNAVAILABLE", "message": str(exc)}},
+            )
+        return {"ok": True, "result": resultado}
 
     @application.get("/api/celular/pareamento")
     def celular_pareamento_estado() -> dict[str, Any]:
