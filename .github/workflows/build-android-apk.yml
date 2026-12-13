@@ -37,10 +37,26 @@ jobs:
           packages: 'platforms;android-35 build-tools;35.0.0 platform-tools'
 
       - name: Build APK
+        shell: bash
         run: |
+          set -euo pipefail
           cd android
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace assembleDebug
+          set +e
+          ./gradlew --no-daemon --stacktrace --console=plain assembleDebug 2>&1 | tee "$RUNNER_TEMP/jarvis-gradle-build.log"
+          gradle_status=${PIPESTATUS[0]}
+          set -e
+          if (( gradle_status != 0 )); then
+            {
+              echo '### Gradle build failure (last 60 lines)'
+              echo '```text'
+              tail -n 60 "$RUNNER_TEMP/jarvis-gradle-build.log"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            diagnostic=$(tail -n 14 "$RUNNER_TEMP/jarvis-gradle-build.log" | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=Gradle build failed::$diagnostic"
+            exit "$gradle_status"
+          fi
           sha256sum app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload APK artifact
