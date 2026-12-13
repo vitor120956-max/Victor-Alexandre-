@@ -1,14 +1,14 @@
 {
  "versao": "0.105.0",
- "gerado": "2026-12-13T00:38:30+00:00",
+ "gerado": "2026-12-13T00:39:54+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
    "bytes": 469
   },
   ".github/workflows/build-android-apk.yml": {
-   "sha256": "fb9ffb748197101fbdec5d0b6aa5e18129aa984b3b18b1670b41063ff0c9020a",
-   "bytes": 1471
+   "sha256": "9083b957369fe98f7f89badab0a8b44f9c142a8c4c5c1dc8695ac7c55ea5a33d",
+   "bytes": 1417
   },
   ".gitignore": {
    "sha256": "e43b25c513f2f2d65da9db6885511e49546285645fc8cddcd009b55dd781b156",
@@ -923,8 +923,8 @@
    "bytes": 280
   },
   "android/gradlew.bat": {
-   "sha256": "b456fa4b482afa7f666d8ab9fe7fd10b5fcd9f27dc84d096dcf106bff5526992",
-   "bytes": 282
+   "sha256": "1a81cb716f4d3330140d5fe8ec72c7602fc58a55cf94e37511476638663bb129",
+   "bytes": 283
   },
   "android/settings.gradle": {
    "sha256": "c91a54ad736900374441959be09fb65cbd0917456f70d4fd34f766251bb31bea",
