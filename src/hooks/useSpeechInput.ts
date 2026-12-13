@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { registrarFalhaDeVoz } from '../lib/api';
+import {
+  ouvirEventosDeVozAndroid,
+  ponteDeVozAndroid,
+  reconhecimentoAndroidDisponivel,
+  type EventoDeVozAndroid,
+  type PonteDeVozAndroid,
+} from '../lib/vozAndroid';
 import { medirMicrofone, type AnalisadorDeAudio, type MedicaoDoMicrofone } from '../lib/medirMicrofone';
 import { liberarMicrofone, novoNomeDeMicrofone, pedirMicrofone } from '../lib/microfone';
 import { juntarPassos, limparMarcacao, mereceLeituraDoAparelho, relatorioDaFalha, type RelatorioDaFalha } from '../lib/vozDiagnostico';
@@ -90,6 +97,7 @@ export function useSpeechInput() {
   const [relatorio, setRelatorio] = useState<RelatorioDaFalha | null>(null);
   const [medindo, setMedindo] = useState(false);
   const [nivelAoVivo, setNivelAoVivo] = useState(0);
+  const [nativeStatus, setNativeStatus] = useState('');
 
   const recognitionRef = useRef<RecognitionLike | null>(null);
   const analisadorRef = useRef<AnalisadorDeAudio | null>(null);
@@ -102,12 +110,18 @@ export function useSpeechInput() {
   const reagendarRef = useRef(false);
   const falhaRef = useRef('');
   const perdidoRef = useRef(false);
+  const nativeActiveRef = useRef(false);
+  const nativeBridgeRef = useRef<PonteDeVozAndroid | null>(null);
+  const nativeRemoveListenerRef = useRef<(() => void) | null>(null);
   const timersRef = useRef<{ reinicio?: number; vigilancia?: number }>({});
   const nomeRef = useRef(novoNomeDeMicrofone('voz'));
   const montadoRef = useRef(true);
   const relatorioRef = useRef<RelatorioDaFalha | null>(null);
   const medindoRef = useRef(false);
-  const supported = typeof window !== 'undefined' && Boolean(recognitionConstructor());
+  const nativeBridge = ponteDeVozAndroid();
+  const modoNativo = nativeBridge !== null;
+  const nativeReady = reconhecimentoAndroidDisponivel(nativeBridge);
+  const supported = modoNativo ? nativeReady : typeof window !== 'undefined' && Boolean(recognitionConstructor());
   const seguro = typeof window !== 'undefined' ? window.isSecureContext !== false : true;
 
   const limparTimers = useCallback(() => {
@@ -141,11 +155,33 @@ export function useSpeechInput() {
     setListening(valor);
   }, []);
 
+  const limparSessaoNativa = useCallback(() => {
+    window.clearTimeout(timersRef.current.vigilancia);
+    timersRef.current.vigilancia = undefined;
+    nativeRemoveListenerRef.current?.();
+    nativeRemoveListenerRef.current = null;
+    nativeActiveRef.current = false;
+    nativeBridgeRef.current = null;
+  }, []);
+
+  const cancelarSessaoNativa = useCallback(() => {
+    const ponte = nativeBridgeRef.current;
+    const estavaAtiva = nativeActiveRef.current;
+    limparSessaoNativa();
+    if (!estavaAtiva) return;
+    try {
+      ponte?.parar();
+    } catch {
+      // A Activity pode já ter sido encerrada.
+    }
+  }, [limparSessaoNativa]);
+
   // Outro dono tomou o microfone: sai do caminho, sem relatório e sem brigar.
   const perder = useCallback(() => {
     perdidoRef.current = true;
     encerradoRef.current = true;
     reagendarRef.current = false;
+    cancelarSessaoNativa();
     abortar();
     limparTimers();
     try {
@@ -158,7 +194,7 @@ export function useSpeechInput() {
     marcarOuvindo(false);
     setMedindo(false);
     setNivelAoVivo(0);
-  }, [abortar, limparTimers, marcarOuvindo]);
+  }, [abortar, cancelarSessaoNativa, limparTimers, marcarOuvindo]);
 
   // Mede o microfone, classifica a falha e pergunta ao servidor o que ele leu
   // do aparelho. É o que `encerrarComFalha` e o "Testar de novo" usam — a
@@ -173,7 +209,7 @@ export function useSpeechInput() {
     pedirMicrofone(nomeRef.current, perder);
 
     let medicao: MedicaoDoMicrofone | null = null;
-    if (supported && seguro) {
+    if (supported && seguro && !modoNativo) {
       // O serviço de voz do Android precisa de um instante para soltar o microfone.
       await dormir(PAUSA_ANTES_DE_MEDIR_MS);
       if (!montadoRef.current || perdidoRef.current) {
@@ -223,7 +259,7 @@ export function useSpeechInput() {
     };
     relatorioRef.current = comAparelho;
     setRelatorio(comAparelho);
-  }, [perder, seguro, soltar, supported]);
+  }, [modoNativo, perder, seguro, soltar, supported]);
 
   const encerrarComFalha = useCallback(async (codigo: string) => {
     if (encerradoRef.current) return;
@@ -243,6 +279,91 @@ export function useSpeechInput() {
     if (!atual || medindoRef.current) return;
     void medirEClassificar(atual.codigo, DURACAO_DA_MEDICAO_MANUAL_MS);
   }, [medirEClassificar]);
+
+  const iniciarVozNativa = useCallback((onFinal?: (text: string) => void) => {
+    if (!nativeBridge) return;
+    if (!nativeReady) {
+      setError(
+        'Este JARVIS precisa do serviço de reconhecimento offline em português do aparelho. ' +
+          'Não vou trocar silenciosamente para o reconhecimento do navegador ou da nuvem.',
+      );
+      setNativeStatus('CAMCORDER não iniciado: serviço offline indisponível.');
+      return;
+    }
+    if (nativeActiveRef.current) return;
+
+    encerradoRef.current = false;
+    perdidoRef.current = false;
+    finalTextRef.current = '';
+    interimRef.current = '';
+    onFinalRef.current = onFinal;
+    setTranscript('');
+    setError('');
+    setNativeStatus('Abrindo CAMCORDER e o reconhecedor local…');
+    relatorioRef.current = null;
+    setRelatorio(null);
+    pedirMicrofone(nomeRef.current, perder);
+    nativeBridgeRef.current = nativeBridge;
+    nativeActiveRef.current = true;
+
+    const concluir = (textoBruto: string, mensagemDeErro = '') => {
+      if (!nativeActiveRef.current) return;
+      const texto = textoBruto.trim();
+      limparSessaoNativa();
+      marcarOuvindo(false);
+      setNivelAoVivo(0);
+      soltar();
+      if (texto) {
+        finalTextRef.current = texto;
+        interimRef.current = texto;
+        setTranscript(texto);
+        setError('');
+        onFinalRef.current?.(texto);
+      } else {
+        setError(mensagemDeErro || 'O reconhecedor local não devolveu uma frase compreensível.');
+      }
+    };
+
+    nativeRemoveListenerRef.current = ouvirEventosDeVozAndroid((evento: EventoDeVozAndroid) => {
+      if (!nativeActiveRef.current) return;
+      if (evento.tipo === 'pronto') {
+        const rota = evento.rota ? ` · rota reportada: ${evento.rota}` : '';
+        const microfones = evento.microfones?.length ? ` · microfones: ${evento.microfones.join(', ')}` : '';
+        const reconhecimento = evento.reconhecimento === 'dispositivo' ? 'offline no aparelho' : 'local solicitado';
+        setNativeStatus(`Fonte ${evento.fontePedida || 'CAMCORDER'} solicitada · reconhecimento ${reconhecimento}${rota}${microfones}`);
+        return;
+      }
+      if (evento.tipo === 'estado') {
+        setNativeStatus(evento.mensagem);
+        return;
+      }
+      if (evento.tipo === 'nivel') {
+        setNivelAoVivo(Math.max(0, Math.min(1, evento.pico)));
+        return;
+      }
+      if (evento.tipo === 'parcial') {
+        interimRef.current = evento.texto.trim();
+        setTranscript(interimRef.current);
+        return;
+      }
+      if (evento.tipo === 'resultado') {
+        concluir(evento.texto);
+        return;
+      }
+      if (evento.tipo === 'parado') {
+        concluir(evento.texto || interimRef.current || finalTextRef.current);
+        return;
+      }
+      concluir('', evento.mensagem || `Falha no reconhecimento local (${evento.codigo}).`);
+    });
+
+    marcarOuvindo(true);
+    try {
+      nativeBridge.iniciar('pt-BR');
+    } catch {
+      concluir('', 'O Android não conseguiu iniciar a captura CAMCORDER.');
+    }
+  }, [limparSessaoNativa, marcarOuvindo, nativeBridge, nativeReady, perder, soltar]);
 
   const iniciarTentativa = useCallback((onFinal?: (text: string) => void) => {
     const Constructor = recognitionConstructor();
@@ -364,6 +485,17 @@ export function useSpeechInput() {
   }, [abortar, encerrarComFalha, limparTimers, marcarOuvindo, perder, soltar]);
 
   const stop = useCallback(() => {
+    if (nativeActiveRef.current) {
+      try {
+        nativeBridgeRef.current?.parar();
+      } catch {
+        cancelarSessaoNativa();
+        soltar();
+        marcarOuvindo(false);
+        setError('O Android não conseguiu finalizar a captura local.');
+      }
+      return;
+    }
     const texto = finalTextRef.current.trim() || interimRef.current.trim();
     encerradoRef.current = true;
     reagendarRef.current = false;
@@ -373,7 +505,7 @@ export function useSpeechInput() {
     // Tocar de novo com texto na tela é "pronto, pode enviar" — o que a 0.103.0
     // já fazia ao pedir o resultado final ao reconhecedor.
     if (texto) onFinalRef.current?.(texto);
-  }, [abortar, marcarOuvindo, soltar]);
+  }, [abortar, cancelarSessaoNativa, marcarOuvindo, soltar]);
 
   const toggle = useCallback((onFinal?: (text: string) => void) => {
     if (ouvindoRef.current) {
@@ -385,8 +517,12 @@ export function useSpeechInput() {
     if (medindoRef.current) return;
     perdidoRef.current = false;
     tentativasRef.current = 1;
+    if (modoNativo) {
+      iniciarVozNativa(onFinal);
+      return;
+    }
     iniciarTentativa(onFinal);
-  }, [iniciarTentativa, stop]);
+  }, [iniciarTentativa, iniciarVozNativa, modoNativo, stop]);
 
   useEffect(() => {
     montadoRef.current = true;
@@ -394,6 +530,7 @@ export function useSpeechInput() {
       montadoRef.current = false;
       medindoRef.current = false;
       encerradoRef.current = true;
+      cancelarSessaoNativa();
       abortar();
       soltar();
       try {
@@ -403,7 +540,7 @@ export function useSpeechInput() {
       }
       analisadorRef.current = null;
     };
-  }, [abortar, soltar]);
+  }, [abortar, cancelarSessaoNativa, soltar]);
 
-  return { supported, listening, transcript, error, relatorio, medindo, nivelAoVivo, toggle, stop, medirDeNovo };
+  return { supported, listening, transcript, error, relatorio, medindo, nivelAoVivo, nativeStatus, toggle, stop, medirDeNovo };
 }

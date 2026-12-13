@@ -1,0 +1,76 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PonteDeVozAndroid } from './vozAndroid';
+import {
+  EVENTO_DE_VOZ_ANDROID,
+  ouvirEventosDeVozAndroid,
+  ponteDeVozAndroid,
+  reconhecimentoAndroidDisponivel,
+  temAplicativoAndroidNativo,
+} from './vozAndroid';
+
+const contextoGlobal = globalThis as unknown as { window?: Window };
+const janelaOriginal = contextoGlobal.window;
+let ponteAnterior: PonteDeVozAndroid | undefined;
+
+beforeEach(() => {
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    writable: true,
+    value: new EventTarget() as Window,
+  });
+  ponteAnterior = window.jarvisAndroidVoice;
+});
+
+afterEach(() => {
+  if (ponteAnterior) window.jarvisAndroidVoice = ponteAnterior;
+  else Reflect.deleteProperty(window, 'jarvisAndroidVoice');
+
+  if (janelaOriginal === undefined) delete contextoGlobal.window;
+  else {
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      writable: true,
+      value: janelaOriginal,
+    });
+  }
+});
+
+describe('ponte nativa de voz do JARVIS', () => {
+  it('distingue o navegador de um wrapper Android', () => {
+    Reflect.deleteProperty(window, 'jarvisAndroidVoice');
+    expect(ponteDeVozAndroid()).toBeNull();
+    expect(temAplicativoAndroidNativo()).toBe(false);
+    expect(reconhecimentoAndroidDisponivel()).toBe(false);
+  });
+
+  it('reconhece a ponte mesmo quando o aparelho não oferece o mecanismo local', () => {
+    window.jarvisAndroidVoice = {
+      disponivel: () => false,
+      iniciar: vi.fn(),
+      parar: vi.fn(),
+    };
+    expect(temAplicativoAndroidNativo()).toBe(true);
+    expect(reconhecimentoAndroidDisponivel()).toBe(false);
+  });
+
+  it('trata falha de consulta sem lançar erro para a interface', () => {
+    window.jarvisAndroidVoice = {
+      disponivel: () => { throw new Error('bridge failed'); },
+      iniciar: vi.fn(),
+      parar: vi.fn(),
+    };
+    expect(reconhecimentoAndroidDisponivel()).toBe(false);
+  });
+
+  it('entrega eventos nativos e permite remover a assinatura', () => {
+    const aoEvento = vi.fn();
+    const remover = ouvirEventosDeVozAndroid(aoEvento);
+    const detalhe = { tipo: 'parcial', texto: 'Jarvis' } as const;
+    window.dispatchEvent(new CustomEvent(EVENTO_DE_VOZ_ANDROID, { detail: detalhe }));
+    expect(aoEvento).toHaveBeenCalledWith(detalhe);
+
+    remover();
+    window.dispatchEvent(new CustomEvent(EVENTO_DE_VOZ_ANDROID, { detail: { tipo: 'parado' } }));
+    expect(aoEvento).toHaveBeenCalledTimes(1);
+  });
+});

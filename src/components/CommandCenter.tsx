@@ -49,6 +49,12 @@ export function CommandCenter() {
           <div><span>CONEXÃO</span><strong className="readout-local">{backendOnline ? 'API + LOCAL' : 'LOCAL'}</strong></div>
         </div>
       </div>
+      {voice.nativeStatus && (
+        <div className="voice-test" role="status">
+          <strong>Captação nativa</strong>
+          <span>{voice.nativeStatus}</span>
+        </div>
+      )}
       {voice.medindo && (
         <div className="voice-test" role="status">
           <strong>Testando o microfone…</strong>

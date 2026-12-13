@@ -9,6 +9,7 @@ import { motivoDoNavegador } from '../lib/vozDiagnostico';
 import { useNow } from '../hooks/useNow';
 import { avisoDaSituacao, formatarDecorrido, situacao } from '../lib/progresso';
 import { classNames } from '../lib/utils';
+import { temAplicativoAndroidNativo } from '../lib/vozAndroid';
 
 export function ChatPanel({ full = false }: { full?: boolean }) {
   const { messages, sendMessage, enviarPorVoz, falando, clearMessages, pushToast, processing, etapa, cancelarProcessamento, backendOnline, aiStatus, preferences } = useApp();
@@ -52,7 +53,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
   // 0.99.12 — avisar antes, não depois do erro: em `http://` numa rede o
   // microfone não existe, e o dono não tem como saber isso sem bater na parede.
   const semMicrofoneAqui =
-    typeof window !== 'undefined' && window.isSecureContext === false;
+    !temAplicativoAndroidNativo() && typeof window !== 'undefined' && window.isSecureContext === false;
 
   const startVoice = () => {
     if (semMicrofoneAqui) {
@@ -154,6 +155,9 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
                 : 'Diga “Jarvis” para chamar. A resposta vem em voz alta.'}
             </span>
           </div>
+        )}
+        {voice.nativeStatus && (
+          <div className="chat-voice-test" role="status"><strong>Captação nativa:</strong> {voice.nativeStatus}</div>
         )}
         {voice.medindo && (
           <div className="chat-voice-test" role="status">Testando o microfone… fale alguma coisa.</div>

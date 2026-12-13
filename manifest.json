@@ -1,14 +1,18 @@
 {
  "versao": "0.105.0",
- "gerado": "2026-12-11T22:24:20+00:00",
+ "gerado": "2026-12-13T00:38:30+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
    "bytes": 469
   },
+  ".github/workflows/build-android-apk.yml": {
+   "sha256": "fb9ffb748197101fbdec5d0b6aa5e18129aa984b3b18b1670b41063ff0c9020a",
+   "bytes": 1471
+  },
   ".gitignore": {
-   "sha256": "d62fa2f09906af89ab1f63043eaa1efa0e4a610b37c6bcb8a0dd295101af13f2",
-   "bytes": 770
+   "sha256": "e43b25c513f2f2d65da9db6885511e49546285645fc8cddcd009b55dd781b156",
+   "bytes": 917
   },
   "NOVO-0.100.0.md": {
    "sha256": "cb6fb84adcc0e5d169eaa90d835b63ab8d24604268bf591bba83073adc6dc3c1",
@@ -855,8 +859,8 @@
    "bytes": 3061
   },
   "README.md": {
-   "sha256": "6f8b8023a5d46f2bb060ee88d3db4f1199ec7eb7267ec19ba7bb86fb42d0a313",
-   "bytes": 136260
+   "sha256": "d86099beb254309a48ce1f0e24b9b8fa6fae8d4b8be6b66321eec4a88fdc3a8b",
+   "bytes": 136538
   },
   "acesso-celular.bat": {
    "sha256": "7f0d68d1f991def32a8b9e7fa5b96c114b0a1cfc27d65bcd7f2e209e0a5bb848",
@@ -873,6 +877,58 @@
   "analisar-jogo.py": {
    "sha256": "a82c2f26b881f889d491cf85c62a784da4a3f7978b3d440dc2dc356047ffe1e2",
    "bytes": 6858
+  },
+  "android/README.md": {
+   "sha256": "a6d5340bb917e4e9b54c48c2cafd62a415057f619c850bed5fcf77de96f21ff4",
+   "bytes": 4018
+  },
+  "android/app/build.gradle": {
+   "sha256": "0711069dca9e22dce3269e96cdbe6a78d33deb804218f8b79df9ad30c896d012",
+   "bytes": 437
+  },
+  "android/app/src/main/AndroidManifest.xml": {
+   "sha256": "088d9b191b7390fa3749365d535e2f05e2f1783d93d331368ccfbd22ab44dffc",
+   "bytes": 1045
+  },
+  "android/app/src/main/java/com/vitoralexandre/jarvis/MainActivity.java": {
+   "sha256": "311e248d0c1b910cf10092e1afce1a9259f3bb826ad500bdce1e4d5667dd445a",
+   "bytes": 11225
+  },
+  "android/app/src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java": {
+   "sha256": "c04c73f1c72338f43c268c9a408fa5853db510e1e3b3ba7132dc24cafb9e0219",
+   "bytes": 21216
+  },
+  "android/app/src/main/res/values/strings.xml": {
+   "sha256": "e9c35ced8bbd359a9f5df42d6c5b385ac1b6067fd0f945b3fab54f4dfb8a9ccc",
+   "bytes": 69
+  },
+  "android/build.gradle": {
+   "sha256": "c3c0cf04da0fc239f391c774554d97d890018ab6e37e87cc62f6070d0c8c9909",
+   "bytes": 73
+  },
+  "android/gradle/wrapper/gradle-wrapper.jar": {
+   "sha256": "498495120a03b9a6ab5d155f5de3c8f0d986a449153702fb80fc80e134484f17",
+   "bytes": 43504
+  },
+  "android/gradle/wrapper/gradle-wrapper.properties": {
+   "sha256": "3d91f0932da99885c41e9dc4e85c9f9a2d3bfef4f0ad87473014dc0827a94884",
+   "bytes": 250
+  },
+  "android/gradle.properties": {
+   "sha256": "b331e3e3df27b8f664de897cdc2856e0e73a1a41a1c5741e018423dc167927c0",
+   "bytes": 106
+  },
+  "android/gradlew": {
+   "sha256": "ed4588effcd0d3d3cd7f6693fea7fc0e50c879bd3df978324141504cbe494ab8",
+   "bytes": 280
+  },
+  "android/gradlew.bat": {
+   "sha256": "b456fa4b482afa7f666d8ab9fe7fd10b5fcd9f27dc84d096dcf106bff5526992",
+   "bytes": 282
+  },
+  "android/settings.gradle": {
+   "sha256": "c91a54ad736900374441959be09fb65cbd0917456f70d4fd34f766251bb31bea",
+   "bytes": 333
   },
   "arrumar-pc.bat": {
    "sha256": "435a70ee4fc7e7da410fb058a38fe11893d16b76f7cebab3781ebb21d381081b",
@@ -1197,6 +1253,10 @@
   "docs/TESTES.md": {
    "sha256": "9057001c3d0eb53c500ddb6e1a88a0306d118b803badd04dd6e614a5df9a4a01",
    "bytes": 127699
+  },
+  "docs/VOZ-ANDROID.md": {
+   "sha256": "933f5fc7bd0d182b11699d6d12692001d445f19e1e07232045b1817be0561a04",
+   "bytes": 3301
   },
   "docs/licenses/addyosmani-agent-skills.txt": {
    "sha256": "6f202f8bd568cd730dbb2b0d1f8e243bc74c2fa1f64dbce9b2c7ea08bd5c9fd7",
@@ -2515,12 +2575,12 @@
    "bytes": 3422
   },
   "src/components/ChatPanel.tsx": {
-   "sha256": "6b6c432e6b7a99a2b2492d5b228d69af46b39faf6272112de2bda4cfe751d9e4",
-   "bytes": 10449
+   "sha256": "54fd33a416abfe4732338ee58fed63f32053e01c5e4a57a2a3fab390606f9e96",
+   "bytes": 10710
   },
   "src/components/CommandCenter.tsx": {
-   "sha256": "116ec176cf570f8634bd1413cfc70bfb5b0fc9ceab4c7897eb86dd02244f47e7",
-   "bytes": 5098
+   "sha256": "37ae64dddc7b1476358b03af6f8a076f493ad6191445c613014d11df6f0bc926",
+   "bytes": 5293
   },
   "src/components/CommandPalette.tsx": {
    "sha256": "59c19e5e154063b8a382541fcbd6298177e441f67bef053ec0ed668de8e753d9",
@@ -2659,8 +2719,8 @@
    "bytes": 4123
   },
   "src/hooks/useEscutaContinua.ts": {
-   "sha256": "64afb5a7975448ebf0ca066ec5c4b7b49e11ed878cb291781dc3eacc3bc351ef",
-   "bytes": 12288
+   "sha256": "17f6a781d2e23332336c6269f18d2c1cffb47b1e03c9019a7303b362c206171a",
+   "bytes": 12752
   },
   "src/hooks/useLocalStorage.ts": {
    "sha256": "512d2dc14b12e2a8d6fa54bdbf721919e7778cc5db9a411a2d9c7aadea821fe7",
@@ -2671,8 +2731,8 @@
    "bytes": 327
   },
   "src/hooks/useSpeechInput.ts": {
-   "sha256": "a1ebbbf2ff1afca6aebb29ff716c838988e6551517b410d9074fa3e2a46c4dff",
-   "bytes": 14474
+   "sha256": "7ac3764c7b97fd1cc84811d62405d5d91ba7d328a5aa1e9e13ab1f1e914353fa",
+   "bytes": 19401
   },
   "src/jogo.css": {
    "sha256": "4b1d3b418bb12f543ca5fb638629c0df377f1f48d4ed30f7c272c26361f54e03",
@@ -2829,6 +2889,14 @@
   "src/lib/versaoDaTela.ts": {
    "sha256": "bb133b6ad738c803bda5b06cb047ec8baa16966dff95c494e54e75f952439a3e",
    "bytes": 2134
+  },
+  "src/lib/vozAndroid.test.ts": {
+   "sha256": "9339554067ae668ec221b0a41e3838ab7c10441524982657e8e3b90936904543",
+   "bytes": 2519
+  },
+  "src/lib/vozAndroid.ts": {
+   "sha256": "d513c2f49a80b176bfad9d0db857c9299f7b24640a875a3fae96d6f399fe8148",
+   "bytes": 2160
   },
   "src/lib/vozDiagnostico.test.ts": {
    "sha256": "1eac9cd509560d92a197ba349924e033a57bf03139fb535880aec5a7f6e79ffa",
@@ -3222,9 +3290,9 @@
    "sha256": "bced561d991e3f81c150c08e71f7fa849fcbff523560f6059245f2edce19b600",
    "bytes": 5620
   },
-  "web-dist/assets/index-CF_Jt9S3.js": {
-   "sha256": "d07ee7074c4ff00211e6a53c34d81ebb67ac3d512677dbd6ba67b09a6e3d5678",
-   "bytes": 1427641
+  "web-dist/assets/index-D44Q94PT.js": {
+   "sha256": "99cefe1dab89c75fac0e2f67e45b125b20e6b5c42090b89ea08ae14e6c05b690",
+   "bytes": 1431012
   },
   "web-dist/assets/index-DpxDZwm7.css": {
    "sha256": "e16e7d29433a300a7ece11711c76b5b261fb34ce3d2fd8fcd813135160403a2c",
@@ -3255,7 +3323,7 @@
    "bytes": 155376
   },
   "web-dist/assets.sha256": {
-   "sha256": "ab1bd176963665d3a1e62bbf0c1f8daac8024b5d90638aea343ce54b37001093",
+   "sha256": "5ab9bd314b9d4ba99f49c1ab0694d0f04f7bc1c765352383c0b8e83d4917148c",
    "bytes": 33
   },
   "web-dist/favicon.svg": {
@@ -3263,11 +3331,11 @@
    "bytes": 266
   },
   "web-dist/index.html": {
-   "sha256": "40a0cfde65ac86e73004d921ce69e0ad72c00f0120a5f4b84880a57527cec79d",
+   "sha256": "0c977b01c21a28ac7f0d35aa5754a372d5ea06fb64067f2b0d89a271862c3af1",
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "b7dd6310e3d442f532e6f71508f6fd4b338e4c81b644f20a94774c224b236309",
+   "sha256": "f8902e956d6269392e3a4d36501c5c85e0c3db366f5df4c93678162b9633a285",
    "bytes": 68
   }
  }

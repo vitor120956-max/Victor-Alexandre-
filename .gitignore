@@ -35,5 +35,11 @@ relatorio-lentidao.txt
 # relatório de leitura que o chave-no-navegador.py grava quando falha
 chave-leitura.txt
 
+# Android Studio/Gradle: só o código-fonte do wrapper é versionado.
+android/.gradle/
+android/local.properties
+android/.idea/
+android/**/build/
+
 # Perfil do Chrome próprio do JARVIS (chrome-cdp.bat): dados de login, não do projeto.
 perfil-cdp/

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { liberarMicrofone, novoNomeDeMicrofone, pedirMicrofone } from '../lib/microfone';
 import { encontrarAtivacao } from '../lib/palavraDeAtivacao';
+import { temAplicativoAndroidNativo } from '../lib/vozAndroid';
 
 /**
  * 0.103.0 — escuta contínua com palavra de ativação.
@@ -112,7 +113,8 @@ export function useEscutaContinua({ aoComando, falando, ocupado }: OpcoesDaEscut
   // podem abrir dois reconhecedores juntos (no Android o segundo fica sem áudio).
   const nomeRef = useRef(novoNomeDeMicrofone('escuta'));
   const falhasDeRedeRef = useRef(0);
-  const supported = typeof window !== 'undefined' && Boolean(recognitionConstructor());
+  const modoNativo = temAplicativoAndroidNativo();
+  const supported = !modoNativo && typeof window !== 'undefined' && Boolean(recognitionConstructor());
 
   const marcar = useCallback((novo: EstadoDaEscuta) => {
     estadoRef.current = novo;
@@ -211,6 +213,14 @@ export function useEscutaContinua({ aoComando, falando, ocupado }: OpcoesDaEscut
   }, [fecharJanela, marcar]);
 
   const ligar = useCallback(() => {
+    if (modoNativo) {
+      setErro(
+        'A escuta contínua por palavra de ativação ainda não está ligada à captura CAMCORDER offline. ' +
+          'Use o botão de microfone para falar com o JARVIS; não vou abrir o reconhecedor online do navegador.',
+      );
+      marcar('sem-suporte');
+      return;
+    }
     const Constructor = recognitionConstructor();
     if (!Constructor) {
       setErro('Este navegador não tem reconhecimento de voz. Use o Chrome ou o Edge.');
@@ -326,7 +336,7 @@ export function useEscutaContinua({ aoComando, falando, ocupado }: OpcoesDaEscut
       setErro('Não foi possível iniciar o microfone agora.');
       desligar();
     }
-  }, [abrirJanela, campainha, despachar, desligar, fecharJanela, marcar, tentarReiniciar]);
+  }, [abrirJanela, campainha, despachar, desligar, fecharJanela, marcar, modoNativo, tentarReiniciar]);
 
   const toggle = useCallback(() => {
     if (ativaRef.current) {
