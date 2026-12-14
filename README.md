@@ -2,7 +2,7 @@
 
 Central local-first com interface React, skills Python reais, consulta a legislação brasileira e camada opcional de IA externa. Conversa por texto ou voz, gerencia tarefas e memórias, controla foco, executa automações e processa arquivos em uma área isolada.
 
-**Versão atual: 0.105.3.**
+**Versão atual: 0.105.4.**
 
 ## O que ele faz sem chave de IA
 
@@ -99,6 +99,8 @@ O chat tem um interpretador local: se a frase casar com um comando conhecido, el
 **Adaptar o que vem de fora:** `adapta a habilidade frontend-design para mim` transforma o guia importado em **skill local de procedimento** (`local.proc-…`), com os passos numerados, e ela passa a responder no chat pelo nome. O que continua verdade: é um roteiro para seguir — não é código executando sozinho.
 
 **GitHub público, sem Git e sem token:** `ficha do repositório vercel-labs/agent-skills`, `lista os arquivos`, `lê o SKILL.md`, `busca repositório de agent skills` — quatro skills (`github.repo`, `github.arquivos`, `github.arquivo`, `github.buscar`) que falam com a API pública do GitHub: estrelas, linguagem, licença, árvore de arquivos e o texto de qualquer arquivo. Sem `clone`, sem `push`, sem repositório privado; 60 pedidos por hora. É o caminho para achar a habilidade e importar. Em [`docs/HABILIDADES.md`](docs/HABILIDADES.md).
+
+**GitHub App do JARVIS:** acesso independente do Arena com permissão limitada a `Secrets: write`, cofre local cifrado com senha do usuário, confirmação individual para cada alteração e secrets Android iniciais restritos ao repositório `vitor120956-max/Victor-Alexandre-`. O código e o backup local criptografado estão implementados; a App ainda precisa ser criada/instalada pelo dono. **Nenhum secret foi criado e nenhum e-mail enviado.** Passo a passo, limites e recuperação em [`docs/GITHUB-APP-JARVIS.md`](docs/GITHUB-APP-JARVIS.md).
 
 **Mouse e teclado, a seu pedido:** você autorizou o JARVIS a usar o mouse e o teclado quando precisar. `clica em 500 300`, `move o mouse para 800 600`, `digita ola mundo`, `aperta ctrl v`, `foca a janela do bloco de notas` — cada uma pede “sim, pode” antes de encostar no cursor, e se **você mexer o mouse** no meio do movimento ele **para na hora** em vez de clicar em outra coisa. Não há captura de tela nem OCR: ele move para onde você mandou e diz a coordenada na confirmação. `onde esta o mouse` só lê. Em [`docs/AGENTE-LOCAL.md`](docs/AGENTE-LOCAL.md).
 
@@ -886,7 +888,7 @@ Depois dessa troca, o `atualizar.bat` passa a buscar o ramo certo sozinho.
 **Pelo Git, se preferir na mão:** use os mesmos comandos da migração acima.
 
 Depois de qualquer atualização, confira em `http://127.0.0.1:8000/api/health`:
-`{"version": "0.105.3", "skills": 382}`.
+`{"version": "0.105.4", "skills": 382}`.
 
 ## Verificações
 

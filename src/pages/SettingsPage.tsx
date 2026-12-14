@@ -3,8 +3,8 @@ import { Bell, BrainCircuit, Check, Database, Globe, Inbox, Link2, Download, Eye
 import { Modal } from '../components/Modal';
 import { RelatorioDeVoz } from '../components/RelatorioDeVoz';
 import { useApp } from '../context/AppContext';
-import { apagarChavesIA, esquecerConectorToken, esquecerEmailConector, getChavesIA, getConectores, getConectoresToken, getModelosIA, listarModelosDisponiveis, salvarChavesIA, salvarConectorToken, salvarEmailConector, salvarModeloIA, testarChavesIA, testarConectorToken, testarEmailConector, trocarProvedorIA } from '../lib/api';
-import type { ChaveTesteResultado, ChavesIA, ConectoresIA, ConectoresToken, ModelosDescobertos, ModelosIA } from '../lib/api';
+import { apagarChavesIA, bloquearGitHubVault, baixarBackupGitHub, cancelarGitHubSecret, confirmarGitHubSecret, criarGitHubVault, desbloquearGitHubVault, esquecerConectorToken, esquecerEmailConector, getChavesIA, getConectores, getConectoresToken, getGitHubState, getModelosIA, listarGitHubRepositories, listarGitHubSecrets, listarModelosDisponiveis, prepararApagarGitHubSecret, prepararGitHubSecret, restaurarBackupGitHub, salvarChavesIA, salvarConectorToken, salvarEmailConector, salvarModeloIA, testarChavesIA, testarConectorToken, testarEmailConector, testarGitHubApp, trocarProvedorIA } from '../lib/api';
+import type { ChaveTesteResultado, ChavesIA, ConectoresIA, ConectoresToken, GitHubInstallation, GitHubRepository, GitHubSecretEntry, GitHubState, ModelosDescobertos, ModelosIA } from '../lib/api';
 import type { Preferences } from '../types';
 
 export function SettingsPage() {
@@ -50,6 +50,28 @@ export function SettingsPage() {
   const [tokenEndereco, setTokenEndereco] = useState('');
   const [salvandoToken, setSalvandoToken] = useState(false);
 
+  // GitHub App própria: a chave privada entra direto no JARVIS local e é
+  // armazenada apenas dentro do cofre cifrado. Senha/chave nunca vão ao localStorage.
+  const [githubState, setGithubState] = useState<GitHubState | null>(null);
+  const [githubErro, setGithubErro] = useState('');
+  const [githubAviso, setGithubAviso] = useState('');
+  const [githubOcupado, setGithubOcupado] = useState(false);
+  const [githubSenha, setGithubSenha] = useState('');
+  const [githubSenhaConfirmacao, setGithubSenhaConfirmacao] = useState('');
+  const [githubAppId, setGithubAppId] = useState('');
+  const [githubChavePrivada, setGithubChavePrivada] = useState('');
+  const [githubMostrarChave, setGithubMostrarChave] = useState(false);
+  const [githubAppInfo, setGithubAppInfo] = useState<{ nome: string; dono: string; permissao_secrets: string } | null>(null);
+  const [githubInstallations, setGithubInstallations] = useState<GitHubInstallation[]>([]);
+  const [githubInstallationId, setGithubInstallationId] = useState<number | null>(null);
+  const [githubRepos, setGithubRepos] = useState<GitHubRepository[]>([]);
+  const [githubRepo, setGithubRepo] = useState('vitor120956-max/Victor-Alexandre-');
+  const [githubSecrets, setGithubSecrets] = useState<GitHubSecretEntry[]>([]);
+  const [githubSecretName, setGithubSecretName] = useState('ANDROID_KEYSTORE_BASE64');
+  const [githubSecretValue, setGithubSecretValue] = useState('');
+  const [githubBackupFile, setGithubBackupFile] = useState<File | null>(null);
+  const [githubBackupPassword, setGithubBackupPassword] = useState('');
+
   const recarregarTokens = useCallback(async () => {
     if (!backendOnline) {
       setTokensConector(null);
@@ -63,6 +85,251 @@ export function SettingsPage() {
   }, [backendOnline]);
 
   useEffect(() => { void recarregarTokens(); }, [recarregarTokens]);
+
+  const recarregarEstadoGitHub = useCallback(async () => {
+    if (!backendOnline) {
+      setGithubState(null);
+      return;
+    }
+    try {
+      const estado = await getGitHubState();
+      setGithubState(estado);
+      if (!estado.cofre.desbloqueado) {
+        setGithubAppInfo(null);
+        setGithubInstallations([]);
+        setGithubInstallationId(null);
+        setGithubRepos([]);
+        setGithubSecrets([]);
+      }
+      setGithubErro('');
+    } catch (erro) {
+      setGithubState(null);
+      setGithubErro(erro instanceof Error ? erro.message : 'O JARVIS GitHub só pode ser configurado neste computador.');
+    }
+  }, [backendOnline]);
+
+  useEffect(() => { void recarregarEstadoGitHub(); }, [recarregarEstadoGitHub]);
+
+  const carregarReposGitHub = async (installationId: number) => {
+    const lista = await listarGitHubRepositories(installationId);
+    setGithubRepos(lista);
+    const alvo = githubState?.repo_android_inicial || 'vitor120956-max/Victor-Alexandre-';
+    setGithubRepo((atual) => lista.find((item) => item.repositorio.toLowerCase() === atual.toLowerCase())?.repositorio
+      || lista.find((item) => item.repositorio.toLowerCase() === alvo.toLowerCase())?.repositorio
+      || lista[0]?.repositorio
+      || '');
+    return lista;
+  };
+
+  const recarregarSecretsGitHub = useCallback(async () => {
+    if (!githubState?.cofre.desbloqueado || !githubInstallationId || !githubRepo) {
+      setGithubSecrets([]);
+      return;
+    }
+    try {
+      setGithubSecrets(await listarGitHubSecrets(githubInstallationId, githubRepo));
+      setGithubErro('');
+    } catch (erro) {
+      setGithubSecrets([]);
+      setGithubErro(erro instanceof Error ? erro.message : 'Não consegui listar os nomes dos secrets.');
+    }
+  }, [githubState?.cofre.desbloqueado, githubInstallationId, githubRepo]);
+
+  useEffect(() => { void recarregarSecretsGitHub(); }, [recarregarSecretsGitHub]);
+
+  const criarCofreGitHub = async () => {
+    if (githubSenha.length < 12 || githubSenha !== githubSenhaConfirmacao) {
+      setGithubErro(githubSenha !== githubSenhaConfirmacao ? 'As duas senhas do cofre não coincidem.' : 'Use uma senha/frase de pelo menos 12 caracteres.');
+      return;
+    }
+    setGithubOcupado(true);
+    setGithubErro('');
+    try {
+      const estado = await criarGitHubVault(githubSenha, githubAppId, githubChavePrivada);
+      setGithubState(estado);
+      setGithubSenha('');
+      setGithubSenhaConfirmacao('');
+      setGithubAppId('');
+      setGithubChavePrivada('');
+      setGithubMostrarChave(false);
+      setGithubAviso('Cofre criado e desbloqueado. Guarde a senha fora do e-mail; ela não pode ser recuperada pelo JARVIS.');
+    } catch (erro) {
+      setGithubErro(erro instanceof Error ? erro.message : 'Não consegui criar o cofre local.');
+    } finally {
+      setGithubOcupado(false);
+    }
+  };
+
+  const desbloquearCofreGitHub = async () => {
+    setGithubOcupado(true);
+    setGithubErro('');
+    try {
+      const estado = await desbloquearGitHubVault(githubSenha);
+      setGithubState(estado);
+      setGithubSenha('');
+      setGithubAviso('Cofre desbloqueado apenas na memória deste servidor.');
+    } catch (erro) {
+      setGithubErro(erro instanceof Error ? erro.message : 'Senha incorreta ou cofre indisponível.');
+    } finally {
+      setGithubOcupado(false);
+    }
+  };
+
+  const bloquearCofreGitHub = async () => {
+    setGithubOcupado(true);
+    try {
+      const estado = await bloquearGitHubVault();
+      setGithubState(estado);
+      setGithubAppInfo(null);
+      setGithubInstallations([]);
+      setGithubInstallationId(null);
+      setGithubRepos([]);
+      setGithubSecrets([]);
+      setGithubSecretValue('');
+      setGithubAviso('Cofre bloqueado; a chave privada e operações pendentes foram descartadas da sessão.');
+    } catch (erro) {
+      setGithubErro(erro instanceof Error ? erro.message : 'Não consegui bloquear o cofre.');
+    } finally {
+      setGithubOcupado(false);
+    }
+  };
+
+  const verificarAppGitHub = async () => {
+    setGithubOcupado(true);
+    setGithubErro('');
+    try {
+      const resultado = await testarGitHubApp();
+      setGithubAppInfo(resultado.app);
+      setGithubInstallations(resultado.instalacoes);
+      const proprietario = githubState?.repo_android_inicial.split('/')[0]?.toLowerCase();
+      const instalacao = resultado.instalacoes.find((item) => item.conta.toLowerCase() === proprietario) || resultado.instalacoes[0];
+      if (!instalacao) {
+        setGithubInstallationId(null);
+        setGithubRepos([]);
+        setGithubErro('A App foi autenticada, mas ainda não há instalação. Instale-a na conta do GitHub e escolha todos os repositórios.');
+      } else {
+        setGithubInstallationId(instalacao.id);
+        await carregarReposGitHub(instalacao.id);
+        setGithubAviso(`App verificada: ${resultado.app.nome || resultado.app.slug} · ${resultado.instalacoes.length} instalação(ões).`);
+      }
+    } catch (erro) {
+      setGithubErro(erro instanceof Error ? erro.message : 'Não consegui verificar a GitHub App.');
+    } finally {
+      setGithubOcupado(false);
+    }
+  };
+
+  const selecionarInstalacaoGitHub = async (installationId: number) => {
+    setGithubInstallationId(installationId);
+    setGithubSecrets([]);
+    setGithubOcupado(true);
+    setGithubErro('');
+    try {
+      await carregarReposGitHub(installationId);
+    } catch (erro) {
+      setGithubRepos([]);
+      setGithubErro(erro instanceof Error ? erro.message : 'Não consegui listar os repositórios da instalação.');
+    } finally {
+      setGithubOcupado(false);
+    }
+  };
+
+  const gravarSecretGitHub = async () => {
+    if (!githubInstallationId || !githubRepo || !githubSecretName.trim() || !githubSecretValue) {
+      setGithubErro('Escolha instalação, repositório, nome e valor antes de preparar o secret.');
+      return;
+    }
+    const nome = githubSecretName.trim().toUpperCase();
+    if (!window.confirm(`Preparar ${nome} para ${githubRepo}? O valor será enviado ao JARVIS local para cifragem e ainda NÃO será alterado no GitHub.`)) return;
+    setGithubOcupado(true);
+    setGithubErro('');
+    let operacaoId = '';
+    try {
+      const preparada = await prepararGitHubSecret(githubInstallationId, githubRepo, nome, githubSecretValue);
+      operacaoId = preparada.operacao_id;
+      const confirmou = window.confirm(`CONFIRMAÇÃO FINAL\n\n${preparada.acao.toUpperCase()} o secret ${preparada.nome} em ${preparada.repo}?\n\nO GitHub receberá apenas o valor cifrado. Essa alteração não poderá ser desfeita automaticamente.`);
+      if (!confirmou) {
+        await cancelarGitHubSecret(operacaoId).catch(() => undefined);
+        setGithubSecretValue('');
+        setGithubAviso('Operação cancelada; nenhum secret foi alterado.');
+        return;
+      }
+      await confirmarGitHubSecret(operacaoId);
+      setGithubSecretValue('');
+      setGithubAviso(`${nome} foi enviado ao GitHub cifrado. O valor não é recuperável pela API.`);
+      await recarregarSecretsGitHub();
+    } catch (erro) {
+      setGithubErro(erro instanceof Error ? erro.message : 'Não consegui gravar o secret. Verifique a lista antes de tentar novamente.');
+      if (operacaoId) await cancelarGitHubSecret(operacaoId).catch(() => undefined);
+    } finally {
+      setGithubOcupado(false);
+    }
+  };
+
+  const apagarSecretGitHub = async (nome: string) => {
+    if (!githubInstallationId || !githubRepo) return;
+    if (!window.confirm(`Preparar a remoção de ${nome} em ${githubRepo}? Nenhuma alteração ocorrerá até a segunda confirmação.`)) return;
+    setGithubOcupado(true);
+    setGithubErro('');
+    let operacaoId = '';
+    try {
+      const preparada = await prepararApagarGitHubSecret(githubInstallationId, githubRepo, nome);
+      operacaoId = preparada.operacao_id;
+      if (!window.confirm(`CONFIRMAÇÃO FINAL\n\nApagar ${preparada.nome} de ${preparada.repo}?`)) {
+        await cancelarGitHubSecret(operacaoId).catch(() => undefined);
+        setGithubAviso('Remoção cancelada; o secret continua no GitHub.');
+        return;
+      }
+      await confirmarGitHubSecret(operacaoId);
+      setGithubAviso(`${nome} removido de ${githubRepo}.`);
+      await recarregarSecretsGitHub();
+    } catch (erro) {
+      setGithubErro(erro instanceof Error ? erro.message : 'Não consegui remover o secret.');
+      if (operacaoId) await cancelarGitHubSecret(operacaoId).catch(() => undefined);
+    } finally {
+      setGithubOcupado(false);
+    }
+  };
+
+  const baixarCofreGitHub = async () => {
+    if (!window.confirm('Baixar agora o arquivo criptografado do cofre? Ele contém a chave privada cifrada, mas NÃO inclui a senha de abertura. Guarde os dois separadamente.')) return;
+    setGithubOcupado(true);
+    setGithubErro('');
+    try {
+      await baixarBackupGitHub();
+      setGithubAviso('Backup criptografado baixado para este dispositivo. A senha não foi incluída.');
+    } catch (erro) {
+      setGithubErro(erro instanceof Error ? erro.message : 'Não consegui baixar o backup.');
+    } finally {
+      setGithubOcupado(false);
+    }
+  };
+
+  const restaurarCofreGitHub = async () => {
+    if (!githubBackupFile || !githubBackupPassword) {
+      setGithubErro('Escolha um arquivo de backup criptografado e digite a senha correspondente.');
+      return;
+    }
+    if (!window.confirm('O backup restaurado substituirá o cofre local atual e desbloqueará a identidade contida nele. Continuar?')) return;
+    setGithubOcupado(true);
+    setGithubErro('');
+    try {
+      const estado = await restaurarBackupGitHub(githubBackupFile, githubBackupPassword);
+      setGithubState(estado);
+      setGithubBackupFile(null);
+      setGithubBackupPassword('');
+      setGithubAppInfo(null);
+      setGithubInstallations([]);
+      setGithubInstallationId(null);
+      setGithubRepos([]);
+      setGithubSecrets([]);
+      setGithubAviso('Backup restaurado e cofre desbloqueado.');
+    } catch (erro) {
+      setGithubErro(erro instanceof Error ? erro.message : 'Não consegui restaurar o backup.');
+    } finally {
+      setGithubOcupado(false);
+    }
+  };
 
   const ligarToken = async () => {
     if (!tokenAtivo) return;
@@ -699,6 +966,96 @@ export function SettingsPage() {
                 </>
               )}
             </div>
+          </section>
+          <section className="panel settings-section github-settings-section">
+            <div className="settings-section-heading">
+              <span><KeyRound size={19} /></span>
+              <div><h2>GitHub App do JARVIS</h2><p>Acesso independente do Arena, limitado a Actions Secrets.</p></div>
+            </div>
+            {!backendOnline ? (
+              <div className="github-inline-note">API offline. Inicie o JARVIS neste computador para acessar o cofre GitHub local.</div>
+            ) : !githubState && !githubErro ? (
+              <div className="github-inline-note">Verificando o estado local do cofre…</div>
+            ) : githubErro && !githubState ? (
+              <div className="github-inline-error" role="alert">{githubErro}<small>As credenciais do GitHub só podem ser configuradas no próprio computador que executa o JARVIS.</small></div>
+            ) : !githubState?.cofre.existe ? (
+              <div className="github-vault-setup">
+                <div className="github-setup-note">
+                  <strong>Antes de guardar a chave</strong>
+                  <ol>
+                    <li><a href="https://github.com/settings/apps/new" target="_blank" rel="noreferrer">Crie uma GitHub App</a> na conta <code>vitor120956-max</code>, com instalação apenas nessa conta.</li>
+                    <li>Em permissões de repositório, configure <code>Secrets: read and write</code>; Metadata permanece somente leitura. Não habilite Contents, Actions ou outras permissões.</li>
+                    <li>Desative webhooks, gere uma chave privada e instale a App em <strong>todos os repositórios</strong> da conta.</li>
+                    <li>Cole o App ID e o PEM abaixo. Crie uma frase-senha local de 12+ caracteres e guarde-a separadamente; ela não pode ser recuperada.</li>
+                  </ol>
+                </div>
+                <label className="field"><span>App ID</span><input value={githubAppId} onChange={(event) => setGithubAppId(event.target.value)} autoComplete="off" inputMode="numeric" maxLength={20} placeholder="Somente números" /></label>
+                <label className="field"><span>Chave privada PEM</span><textarea value={githubChavePrivada} onChange={(event) => setGithubChavePrivada(event.target.value)} className={githubMostrarChave ? 'github-key-visible' : 'github-key-hidden'} autoComplete="off" spellCheck={false} rows={5} placeholder="-----BEGIN RSA PRIVATE KEY-----" /></label>
+                <div className="github-actions-row"><button className="button button-ghost" onClick={() => setGithubMostrarChave((atual) => !atual)}>{githubMostrarChave ? 'Ocultar chave' : 'Mostrar chave'}</button></div>
+                <div className="field-row github-password-row">
+                  <label className="field"><span>Frase-senha do cofre</span><input type="password" value={githubSenha} onChange={(event) => setGithubSenha(event.target.value)} autoComplete="new-password" maxLength={1024} placeholder="Pelo menos 12 caracteres" /></label>
+                  <label className="field"><span>Repita a frase-senha</span><input type="password" value={githubSenhaConfirmacao} onChange={(event) => setGithubSenhaConfirmacao(event.target.value)} autoComplete="new-password" maxLength={1024} /></label>
+                </div>
+                <button className="button button-primary" disabled={githubOcupado || !githubAppId || !githubChavePrivada || githubSenha.length < 12 || githubSenha !== githubSenhaConfirmacao} onClick={() => void criarCofreGitHub()}>
+                  <KeyRound size={15} /> {githubOcupado ? 'Cifrando…' : 'Criar cofre local cifrado'}
+                </button>
+              </div>
+            ) : !githubState.cofre.desbloqueado ? (
+              <div className="github-vault-setup">
+                <div className="github-inline-note">O cofre existe e está bloqueado. Após reiniciar o servidor, desbloqueie-o novamente; a senha não fica no navegador nem no disco.</div>
+                <label className="field"><span>Senha/frase do cofre</span><input type="password" value={githubSenha} onChange={(event) => setGithubSenha(event.target.value)} autoComplete="current-password" maxLength={1024} onKeyDown={(event) => { if (event.key === 'Enter') void desbloquearCofreGitHub(); }} /></label>
+                <button className="button button-primary" disabled={githubOcupado || !githubSenha} onClick={() => void desbloquearCofreGitHub()}><KeyRound size={15} /> {githubOcupado ? 'Desbloqueando…' : 'Desbloquear cofre'}</button>
+              </div>
+            ) : (
+              <div className="github-vault-management">
+                <div className="github-vault-status">
+                  <span className="skill-status active"><i /> COFRE DESBLOQUEADO</span>
+                  <span>App ID <code>{githubState.cofre.app_id}</code></span>
+                  <button className="button button-ghost" disabled={githubOcupado} onClick={() => void bloquearCofreGitHub()}>Bloquear</button>
+                </div>
+                <p className="github-inline-note">A App usa tokens temporários em memória, escopados para <code>Secrets: write</code>. O JARVIS lê somente os nomes/datas dos secrets: o GitHub não devolve seus valores.</p>
+                <div className="github-actions-row">
+                  <button className="button button-secondary" disabled={githubOcupado} onClick={() => void verificarAppGitHub()}><Check size={15} /> {githubOcupado ? 'Verificando…' : 'Verificar App e instalações'}</button>
+                  {githubAppInfo && <span className="github-app-proof">{githubAppInfo.nome || 'GitHub App'} · {githubAppInfo.dono} · Secrets: {githubAppInfo.permissao_secrets}</span>}
+                </div>
+                {githubInstallations.length > 0 && (
+                  <div className="github-repo-controls">
+                    <label className="field"><span>Instalação / conta</span><select value={githubInstallationId ?? ''} disabled={githubOcupado} onChange={(event) => void selecionarInstalacaoGitHub(Number(event.target.value))}>
+                      {githubInstallations.map((instalacao) => <option key={instalacao.id} value={instalacao.id}>{instalacao.conta} · {instalacao.repositorios === 'all' ? 'todos os repositórios' : 'repositórios selecionados'} · Secrets {instalacao.secrets}</option>)}
+                    </select></label>
+                    <label className="field"><span>Repositório</span><select value={githubRepo} disabled={githubOcupado || githubRepos.length === 0} onChange={(event) => setGithubRepo(event.target.value)}>
+                      {githubRepos.map((repo) => <option key={repo.repositorio} value={repo.repositorio}>{repo.repositorio}{repo.privado ? ' · privado' : ' · público'}</option>)}
+                    </select></label>
+                  </div>
+                )}
+                {githubInstallations.length > 0 && githubRepos.length === 0 && <div className="github-inline-error">Nenhum repositório visível. Confirme se a instalação foi configurada para todos os repositórios da conta.</div>}
+                {githubRepo && <p className="github-scope-note"><ShieldCheck size={14} /> Os secrets Android <code>ANDROID_KEYSTORE_BASE64</code> e <code>ANDROID_KEYSTORE_PASSWORD</code> ficam restritos a <code>vitor120956-max/Victor-Alexandre-</code>.</p>}
+                <div className="github-secrets-card">
+                  <div className="github-secrets-heading"><div><strong>Secrets de {githubRepo || 'repositório'}</strong><small>Somente nomes e datas; valores não podem ser lidos de volta.</small></div><button className="button button-ghost" disabled={githubOcupado || !githubInstallationId || !githubRepo} onClick={() => void recarregarSecretsGitHub()}>Atualizar lista</button></div>
+                  {githubSecrets.length === 0 ? <p className="github-empty-secrets">Nenhum secret visível ou lista ainda não carregada.</p> : <ul className="github-secret-list">{githubSecrets.map((item) => <li key={item.nome}><button className="github-secret-name" onClick={() => setGithubSecretName(item.nome)}>{item.nome}</button><small>{item.atualizado_em ? `Atualizado ${new Date(item.atualizado_em).toLocaleDateString('pt-BR')}` : 'Data indisponível'}</small><button className="button button-ghost" disabled={githubOcupado} onClick={() => void apagarSecretGitHub(item.nome)}>Apagar</button></li>)}</ul>}
+                  <div className="github-secret-editor">
+                    <label className="field"><span>Nome do secret</span><input value={githubSecretName} onChange={(event) => setGithubSecretName(event.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '').slice(0, 100))} autoComplete="off" spellCheck={false} placeholder="ANDROID_KEYSTORE_BASE64" /></label>
+                    <label className="field"><span>Valor do secret (não será exibido nem salvo no navegador)</span><input type="password" value={githubSecretValue} onChange={(event) => setGithubSecretValue(event.target.value)} autoComplete="new-password" spellCheck={false} placeholder="Cole o valor somente quando estiver pronto" /></label>
+                    <button className="button button-primary" disabled={githubOcupado || !githubInstallationId || !githubRepo || !githubSecretName.trim() || !githubSecretValue} onClick={() => void gravarSecretGitHub()}><KeyRound size={15} /> {githubOcupado ? 'Aguardando confirmação…' : 'Preparar e confirmar alteração'}</button>
+                  </div>
+                </div>
+              </div>
+            )}
+            {githubErro && githubState && <div className="github-inline-error" role="alert">{githubErro}</div>}
+            {githubAviso && <div className="github-inline-success" role="status">{githubAviso}</div>}
+            {githubState && (
+              <div className="github-backup-tools">
+                {githubState.cofre.existe && <button className="button button-secondary" disabled={githubOcupado} onClick={() => void baixarCofreGitHub()}><Download size={15} /> Baixar backup criptografado</button>}
+                <details className="github-restore-details">
+                  <summary>Restaurar arquivo criptografado</summary>
+                  <p>O arquivo não contém a senha. Restaurar substituirá o cofre existente após uma confirmação explícita.</p>
+                  <label className="field"><span>Arquivo do cofre (.enc)</span><input type="file" accept=".enc,application/octet-stream" onChange={(event) => setGithubBackupFile(event.target.files?.[0] || null)} /></label>
+                  <label className="field"><span>Senha do backup</span><input type="password" value={githubBackupPassword} onChange={(event) => setGithubBackupPassword(event.target.value)} autoComplete="off" maxLength={1024} /></label>
+                  <button className="button button-ghost" disabled={githubOcupado || !githubBackupFile || !githubBackupPassword} onClick={() => void restaurarCofreGitHub()}>Restaurar backup</button>
+                </details>
+                <small>Backup disponível como arquivo local cifrado. Envio por Gmail ainda não está conectado; nada será enviado sem pedido explícito e confirmação.</small>
+              </div>
+            )}
           </section>
           <section className="panel settings-section">
             <div className="settings-section-heading"><span><Mic2 size={19} /></span><div><h2>Voz e respostas</h2><p>Controle quando o JARVIS fala em voz alta.</p></div></div>

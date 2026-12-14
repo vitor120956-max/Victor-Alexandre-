@@ -5,6 +5,9 @@ fastapi>=0.115,<1.0
 # Para os aceleradores opcionais sem o PyYAML: requirements-rapido.txt
 uvicorn>=0.34,<1.0
 httpx>=0.28,<1.0
+# Cofre local AES-GCM/Scrypt + criptografia SealedBox compatível com GitHub Actions Secrets.
+cryptography>=45,<47
+PyNaCl>=1.5,<2.0
 pydantic>=2.10,<3.0
 python-dotenv>=1.0,<2.0
 python-docx>=1.1,<2.0

@@ -20,6 +20,8 @@ from urllib.parse import quote, urlparse
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -31,6 +33,8 @@ from . import provedores as provedores_mod
 from . import conectores as conectores_mod
 from . import conectores_tokens as tokens_mod
 from . import chaves as chaves_mod
+from . import github_actions as github_actions_mod
+from . import github_vault as github_vault_mod
 from . import conserto
 from . import dados as dados_locais
 from .agente_local import (
@@ -232,6 +236,55 @@ class ConectorTokenRequest(BaseModel):
 
     token: str = Field(min_length=8, max_length=400)
     endereco: str = Field(default="", max_length=200)
+
+
+class GitHubVaultCriarRequest(BaseModel):
+    """Dados enviados uma vez à própria máquina; credencial nunca é devolvida."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    senha: str
+    app_id: str = Field(default="", max_length=20)
+    # Sem limite Pydantic: erros de validação não podem ecoar a chave privada.
+    private_key_pem: str = ""
+
+
+class GitHubVaultSenhaRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # O validador do cofre produz erro seguro, sem incluir a senha na resposta.
+    senha: str
+
+
+class GitHubSecretPrepareRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    installation_id: int = Field(gt=0)
+    repo: str = Field(min_length=3, max_length=210)
+    nome: str = Field(min_length=1, max_length=100)
+    # O limite em bytes é validado pelo módulo sem refletir o valor na resposta.
+    valor: str = ""
+
+
+class GitHubSecretDeletePrepareRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    installation_id: int = Field(gt=0)
+    repo: str = Field(min_length=3, max_length=210)
+    nome: str = Field(min_length=1, max_length=100)
+
+
+class GitHubSecretConfirmRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    operacao_id: str = Field(min_length=20, max_length=80)
+    confirmacao: Literal["CONFIRMAR"]
+
+
+class GitHubSecretCancelRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    operacao_id: str = Field(min_length=20, max_length=80)
 
 
 class ProvedorRequest(BaseModel):
@@ -595,6 +648,15 @@ def create_app(
     )
     application.state.estacao = estacao_runtime
     application.state.rate_limiter = RateLimiter()
+    # O arquivo é ciphertext local; a senha não é persistida. Desbloqueio e
+    # operações pendentes existem só na memória deste processo.
+    application.state.github_vault = github_vault_mod.GitHubVault(
+        github_vault_mod.caminho_padrao(dados_locais.raiz())
+    )
+    application.state.github_client = None
+    application.state.github_pending = {}
+    application.state.github_pending_timers = {}
+    application.state.github_lock = threading.RLock()
     interface = pasta_da_interface()
 
     @application.middleware("http")
@@ -670,6 +732,17 @@ def create_app(
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
         return response
+
+    @application.exception_handler(RequestValidationError)
+    async def validar_pedido_api(request: Request, erro: RequestValidationError) -> Response:
+        if request.url.path.startswith("/api/github/"):
+            # Erros Pydantic padrão podem devolver `input`, inclusive PEM/senha.
+            # Para o namespace sensível, resposta fixa sem qualquer valor recebido.
+            return JSONResponse(
+                status_code=422,
+                content={"ok": False, "error": {"code": "GITHUB_INVALID_REQUEST", "message": "Pedido inválido. Verifique os campos e tente novamente."}},
+            )
+        return await request_validation_exception_handler(request, erro)
 
     @application.get("/api/celular/conexao")
     def celular_conexao_estado() -> dict[str, Any]:
@@ -1848,6 +1921,354 @@ def create_app(
     def _so_da_maquina(request: Request) -> None:
         if not _veio_da_propria_maquina(request):
             raise HTTPException(status_code=403, detail="Chave só é gravada da própria máquina.")
+
+    # --------------------------------------------------------- GitHub App local
+    # A chave RSA fica no cofre cifrado, em repouso. A API só pode ser operada
+    # do próprio computador; segredo de repositório passa por preparar + confirmar
+    # com nonce descartável e TTL curto. A senha do cofre não é gravada em lugar algum.
+    REPO_ANDROID_INICIAL = "vitor120956-max/Victor-Alexandre-"
+    CONTA_GITHUB_INICIAL = REPO_ANDROID_INICIAL.split("/", 1)[0]
+    SECRETS_ANDROID_INICIAIS = {"ANDROID_KEYSTORE_BASE64", "ANDROID_KEYSTORE_PASSWORD"}
+
+    def _github_guard(request: Request) -> None:
+        _so_da_maquina(request)
+        if not _mesma_origem(request):
+            raise HTTPException(status_code=403, detail="Operação GitHub recusada por origem diferente.")
+
+    def _github_limiter(request: Request, acao: str, *, limite: int = 8, janela: int = 60) -> JSONResponse | None:
+        host = request.client.host if request.client else "unknown"
+        if application.state.rate_limiter.allow(f"{host}:github:{acao}", limite, janela):
+            return None
+        return _github_erro(RuntimeError("Muitas tentativas. Aguarde antes de repetir."), status=429, code="GITHUB_RATE_LIMIT")
+
+    def _github_cliente() -> Any:
+        cofre = application.state.github_vault
+        try:
+            dados_cofre = cofre.dados_internos()
+        except github_vault_mod.GitHubVaultError as exc:
+            raise HTTPException(status_code=423, detail=str(exc)) from exc
+        with application.state.github_lock:
+            cliente = application.state.github_client
+            if cliente is None:
+                try:
+                    cliente = github_actions_mod.GitHubAppClient(
+                        dados_cofre["app_id"], dados_cofre["private_key_pem"]
+                    )
+                except (github_actions_mod.GitHubActionsError, KeyError) as exc:
+                    raise HTTPException(status_code=423, detail="A identidade GitHub App do cofre é inválida.") from exc
+                application.state.github_client = cliente
+            return cliente
+
+    def _github_validar_dona(cliente: Any) -> dict[str, Any]:
+        app_info = cliente.verificar()
+        if str(app_info.get("dono") or "").casefold() != CONTA_GITHUB_INICIAL.casefold():
+            raise HTTPException(
+                status_code=403,
+                detail=f"A GitHub App precisa pertencer à conta {CONTA_GITHUB_INICIAL}.",
+            )
+        return app_info
+
+    def _github_instalacoes_da_conta(cliente: Any) -> list[dict[str, Any]]:
+        return [
+            item
+            for item in cliente.instalacoes()
+            if str(item.get("conta") or "").casefold() == CONTA_GITHUB_INICIAL.casefold()
+        ]
+
+    def _github_validar_instalacao(cliente: Any, installation_id: int) -> None:
+        if not any(item["id"] == installation_id for item in _github_instalacoes_da_conta(cliente)):
+            raise HTTPException(
+                status_code=403,
+                detail=f"A instalação selecionada não pertence à conta {CONTA_GITHUB_INICIAL}.",
+            )
+
+    def _github_erro(erro: Exception, *, status: int = 400, code: str = "GITHUB_OPERATION_FAILED") -> JSONResponse:
+        return JSONResponse(status_code=status, content={"ok": False, "error": {"code": code, "message": str(erro)}})
+
+    def _github_expirar_pendentes() -> None:
+        agora = time.monotonic()
+        with application.state.github_lock:
+            pendentes = application.state.github_pending
+            expiradas = [chave for chave, item in pendentes.items() if item["expira"] <= agora]
+            for chave in expiradas:
+                pendentes.pop(chave, None)
+                timer = application.state.github_pending_timers.pop(chave, None)
+                if timer:
+                    timer.cancel()
+
+    def _github_descartar_pendente(operacao_id: str) -> dict[str, Any] | None:
+        with application.state.github_lock:
+            operacao = application.state.github_pending.pop(operacao_id, None)
+            timer = application.state.github_pending_timers.pop(operacao_id, None)
+            if timer:
+                timer.cancel()
+            return operacao
+
+    def _github_limpar_pendentes() -> None:
+        with application.state.github_lock:
+            application.state.github_pending.clear()
+            timers = list(application.state.github_pending_timers.values())
+            application.state.github_pending_timers.clear()
+        for timer in timers:
+            timer.cancel()
+
+    def _github_apagar_pendente_por_tempo(operacao_id: str) -> None:
+        # Timer daemon: remove o valor claro mesmo que nenhuma outra rota seja chamada.
+        _github_descartar_pendente(operacao_id)
+
+    def _github_validar_alvo_android(repo: str, nome: str) -> None:
+        if nome in SECRETS_ANDROID_INICIAIS and repo.casefold() != REPO_ANDROID_INICIAL.casefold():
+            raise HTTPException(
+                status_code=403,
+                detail=f"{nome} está restrito à configuração inicial de {REPO_ANDROID_INICIAL}.",
+            )
+
+    @application.get("/api/github/state")
+    def github_state(request: Request) -> dict[str, Any]:
+        _github_guard(request)
+        return {"ok": True, "cofre": application.state.github_vault.estado(), "repo_android_inicial": REPO_ANDROID_INICIAL}
+
+    @application.post("/api/github/vault/create")
+    def github_vault_create(request: Request, payload: GitHubVaultCriarRequest) -> Any:
+        _github_guard(request)
+        try:
+            resultado = application.state.github_vault.criar(payload.senha, payload.app_id, payload.private_key_pem)
+        except github_vault_mod.GitHubVaultError as exc:
+            return _github_erro(exc, status=409 if "Já existe" in str(exc) else 400, code="GITHUB_VAULT_CREATE_FAILED")
+        application.state.github_client = None
+        return {"ok": True, "cofre": resultado, "aviso": "Anote sua senha fora do e-mail; o JARVIS não consegue recuperá-la."}
+
+    @application.post("/api/github/vault/unlock")
+    def github_vault_unlock(request: Request, payload: GitHubVaultSenhaRequest) -> Any:
+        _github_guard(request)
+        limite = _github_limiter(request, "senha-cofre", limite=5, janela=300)
+        if limite:
+            return limite
+        try:
+            resultado = application.state.github_vault.desbloquear(payload.senha)
+        except github_vault_mod.GitHubVaultError as exc:
+            return _github_erro(exc, status=400, code="GITHUB_VAULT_UNLOCK_FAILED")
+        application.state.github_client = None
+        return {"ok": True, "cofre": resultado}
+
+    @application.post("/api/github/vault/lock")
+    def github_vault_lock(request: Request) -> dict[str, Any]:
+        _github_guard(request)
+        resultado = application.state.github_vault.bloquear()
+        with application.state.github_lock:
+            application.state.github_client = None
+        _github_limpar_pendentes()
+        return {"ok": True, "cofre": resultado}
+
+    @application.post("/api/github/app/test")
+    def github_app_test(request: Request) -> Any:
+        _github_guard(request)
+        try:
+            cliente = _github_cliente()
+            app_info = _github_validar_dona(cliente)
+            instalacoes = _github_instalacoes_da_conta(cliente)
+        except github_actions_mod.GitHubActionsError as exc:
+            return _github_erro(exc, status=403 if "permissão" in str(exc).lower() else 502, code="GITHUB_APP_TEST_FAILED")
+        return {"ok": True, "app": app_info, "instalacoes": instalacoes}
+
+    @application.get("/api/github/installations")
+    def github_installations(request: Request) -> Any:
+        _github_guard(request)
+        try:
+            cliente = _github_cliente()
+            _github_validar_dona(cliente)
+            return {"ok": True, "instalacoes": _github_instalacoes_da_conta(cliente)}
+        except github_actions_mod.GitHubActionsError as exc:
+            return _github_erro(exc, status=502, code="GITHUB_INSTALLATIONS_FAILED")
+
+    @application.get("/api/github/repositories")
+    def github_repositories(request: Request, installation_id: int = Query(gt=0)) -> Any:
+        _github_guard(request)
+        try:
+            cliente = _github_cliente()
+            _github_validar_dona(cliente)
+            _github_validar_instalacao(cliente, installation_id)
+            lista = cliente.repositorios(installation_id)
+            return {"ok": True, "repositorios": lista}
+        except github_actions_mod.GitHubActionsError as exc:
+            return _github_erro(exc, status=502, code="GITHUB_REPOSITORIES_FAILED")
+
+    @application.get("/api/github/secrets")
+    def github_secrets(request: Request, installation_id: int = Query(gt=0), repo: str = Query(min_length=3, max_length=210)) -> Any:
+        _github_guard(request)
+        try:
+            cliente = _github_cliente()
+            _github_validar_dona(cliente)
+            _github_validar_instalacao(cliente, installation_id)
+            secrets_list = cliente.listar_secrets(installation_id, repo)
+            return {"ok": True, "repo": repo, "secrets": secrets_list}
+        except github_actions_mod.GitHubActionsError as exc:
+            return _github_erro(exc, status=502, code="GITHUB_SECRETS_LIST_FAILED")
+
+    @application.post("/api/github/secrets/prepare")
+    def github_secret_prepare(request: Request, payload: GitHubSecretPrepareRequest) -> Any:
+        _github_guard(request)
+        limite = _github_limiter(request, "preparar-secret", limite=8)
+        if limite:
+            return limite
+        try:
+            repo = github_actions_mod.validar_repositorio(payload.repo)
+            nome = github_actions_mod.validar_nome_secret(payload.nome)
+            if not payload.valor:
+                raise github_actions_mod.GitHubActionsError("O valor está vazio; nenhum secret foi alterado.")
+            if len(payload.valor.encode("utf-8")) > github_actions_mod.MAX_SECRET_BYTES:
+                raise github_actions_mod.GitHubActionsError("O valor passa do limite de 48 KB do GitHub Actions.")
+            application.state.github_vault.dados_internos()
+            _github_validar_alvo_android(repo, nome)
+        except github_vault_mod.GitHubVaultError as exc:
+            return _github_erro(exc, status=423, code="GITHUB_VAULT_LOCKED")
+        except github_actions_mod.GitHubActionsError as exc:
+            return _github_erro(exc, code="GITHUB_SECRET_INVALID")
+        _github_expirar_pendentes()
+        with application.state.github_lock:
+            if len(application.state.github_pending) >= 5:
+                return _github_erro(RuntimeError("Há operações pendentes. Cancele ou aguarde a expiração antes de preparar outra."), status=429, code="GITHUB_CONFIRMATION_PENDING")
+            operacao_id = secrets.token_urlsafe(32)
+            application.state.github_pending[operacao_id] = {
+                "acao": "definir",
+                "installation_id": payload.installation_id,
+                "repo": repo,
+                "nome": nome,
+                "valor": payload.valor,
+                "expira": time.monotonic() + 120,
+            }
+            timer = threading.Timer(120, _github_apagar_pendente_por_tempo, args=(operacao_id,))
+            timer.daemon = True
+            application.state.github_pending_timers[operacao_id] = timer
+        timer.start()
+        return {
+            "ok": True,
+            "operacao_id": operacao_id,
+            "acao": "definir",
+            "repo": repo,
+            "nome": nome,
+            "expira_em_segundos": 120,
+            "confirmacao_necessaria": True,
+        }
+
+    @application.post("/api/github/secrets/delete/prepare")
+    def github_secret_delete_prepare(request: Request, payload: GitHubSecretDeletePrepareRequest) -> Any:
+        _github_guard(request)
+        limite = _github_limiter(request, "preparar-remocao", limite=8)
+        if limite:
+            return limite
+        try:
+            repo = github_actions_mod.validar_repositorio(payload.repo)
+            nome = github_actions_mod.validar_nome_secret(payload.nome)
+            application.state.github_vault.dados_internos()
+            _github_validar_alvo_android(repo, nome)
+        except github_vault_mod.GitHubVaultError as exc:
+            return _github_erro(exc, status=423, code="GITHUB_VAULT_LOCKED")
+        except github_actions_mod.GitHubActionsError as exc:
+            return _github_erro(exc, code="GITHUB_SECRET_INVALID")
+        _github_expirar_pendentes()
+        with application.state.github_lock:
+            if len(application.state.github_pending) >= 5:
+                return _github_erro(RuntimeError("Há operações pendentes. Cancele ou aguarde a expiração antes de preparar outra."), status=429, code="GITHUB_CONFIRMATION_PENDING")
+            operacao_id = secrets.token_urlsafe(32)
+            application.state.github_pending[operacao_id] = {
+                "acao": "apagar",
+                "installation_id": payload.installation_id,
+                "repo": repo,
+                "nome": nome,
+                "expira": time.monotonic() + 120,
+            }
+            timer = threading.Timer(120, _github_apagar_pendente_por_tempo, args=(operacao_id,))
+            timer.daemon = True
+            application.state.github_pending_timers[operacao_id] = timer
+        timer.start()
+        return {
+            "ok": True,
+            "operacao_id": operacao_id,
+            "acao": "apagar",
+            "repo": repo,
+            "nome": nome,
+            "expira_em_segundos": 120,
+            "confirmacao_necessaria": True,
+        }
+
+    @application.post("/api/github/secrets/cancel")
+    def github_secret_cancel(request: Request, payload: GitHubSecretCancelRequest) -> dict[str, Any]:
+        _github_guard(request)
+        operacao = _github_descartar_pendente(payload.operacao_id)
+        return {"ok": True, "cancelada": operacao is not None}
+
+    @application.post("/api/github/secrets/confirm")
+    def github_secret_confirm(request: Request, payload: GitHubSecretConfirmRequest) -> Any:
+        _github_guard(request)
+        limite = _github_limiter(request, "confirmacao-secret", limite=8)
+        if limite:
+            return limite
+        _github_expirar_pendentes()
+        operacao = _github_descartar_pendente(payload.operacao_id)
+        if operacao is None:
+            return _github_erro(RuntimeError("A confirmação expirou ou já foi usada. Prepare a operação novamente."), status=409, code="GITHUB_CONFIRMATION_EXPIRED")
+        repo = operacao["repo"]
+        nome = operacao["nome"]
+        try:
+            _github_validar_alvo_android(repo, nome)
+            cliente = _github_cliente()
+            _github_validar_dona(cliente)
+            _github_validar_instalacao(cliente, operacao["installation_id"])
+            repositorios_instalados = cliente.repositorios(operacao["installation_id"])
+            if not any(item["repositorio"].casefold() == repo.casefold() for item in repositorios_instalados):
+                raise github_actions_mod.GitHubActionsError("A instalação selecionada não tem acesso a este repositório.")
+            if operacao["acao"] == "definir":
+                resultado = cliente.definir_secret(
+                    operacao["installation_id"], repo, nome, operacao["valor"]
+                )
+            else:
+                resultado = cliente.apagar_secret(operacao["installation_id"], repo, nome)
+        except github_actions_mod.GitHubActionsError as exc:
+            return _github_erro(exc, status=502, code="GITHUB_SECRET_CHANGE_FAILED")
+        except HTTPException as exc:
+            return _github_erro(RuntimeError(str(exc.detail)), status=exc.status_code, code="GITHUB_SECRET_POLICY_BLOCKED")
+        return {"ok": True, "resultado": resultado, "confirmada": True}
+
+    @application.get("/api/github/backup")
+    def github_backup_download(request: Request) -> Any:
+        _github_guard(request)
+        try:
+            blob = application.state.github_vault.backup_criptografado()
+        except github_vault_mod.GitHubVaultError as exc:
+            return _github_erro(exc, status=404, code="GITHUB_BACKUP_UNAVAILABLE")
+        return Response(
+            content=blob,
+            media_type="application/octet-stream",
+            headers={"Content-Disposition": 'attachment; filename="jarvis-github-vault.enc"', "Cache-Control": "no-store"},
+        )
+
+    @application.post("/api/github/backup/restore")
+    async def github_backup_restore(
+        request: Request,
+        arquivo: UploadFile = File(...),
+        senha: str = Form(...),
+        confirmacao: str = Form(...),
+    ) -> Any:
+        _github_guard(request)
+        limite = _github_limiter(request, "restaurar-backup", limite=5, janela=300)
+        if limite:
+            return limite
+        if confirmacao != "RESTAURAR":
+            return _github_erro(RuntimeError("Confirme a substituição do cofre digitando RESTAURAR."), code="GITHUB_RESTORE_CONFIRMATION_REQUIRED")
+        try:
+            blob = await arquivo.read(github_vault_mod.MAX_VAULT_BYTES + 1)
+        finally:
+            await arquivo.close()
+        if len(blob) > github_vault_mod.MAX_VAULT_BYTES:
+            return _github_erro(RuntimeError("O backup excede o limite permitido."), status=413, code="GITHUB_BACKUP_TOO_LARGE")
+        try:
+            resultado = application.state.github_vault.restaurar_backup(blob, senha)
+        except github_vault_mod.GitHubVaultError as exc:
+            return _github_erro(exc, code="GITHUB_BACKUP_RESTORE_FAILED")
+        application.state.github_client = None
+        _github_limpar_pendentes()
+        return {"ok": True, "cofre": resultado, "restaurado": True}
 
     @application.get("/api/ai/chaves")
     def ai_chaves_estado(request: Request) -> dict[str, Any]:

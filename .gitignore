@@ -20,6 +20,9 @@ storage/
 cofre/
 uploads/
 *.key
+# Arquivo cifrado da GitHub App e temporários de gravação atômica.
+github-app-vault.enc
+.github-vault-*.tmp
 *cookies*.txt
 *session*.json
 *sessao*.json

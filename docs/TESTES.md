@@ -48,6 +48,7 @@ Quatro regras, e nenhuma delas é sobre estilo:
 
 | versão | teste(s) |
 |---|---|
+| 0.105.4 | `server/tests/test_github_actions.py` e `server/tests/test_github_app_api.py`: JWT RS256, permissão mínima e token `Secrets: write`, cifragem SealedBox, cofre AES-GCM/Scrypt e backup/restauração, confirmação individual, expiração automática e rate limits, conta/instalação permitidas, bloqueio Android por repositório e validações sem ecoar payloads sensíveis. |
 | 0.105.3 | `server/tests/test_agente_local.py`, `server/tests/test_pc.py`, `src/lib/confirmacao.test.ts` e `src/lib/jarvisEngine.test.ts`: destinos permitidos no PC, confirmação antes de abrir/desligar e cancelamento de confirmação antiga. |
 | 0.105.2 | `src/lib/jarvisEngine.test.ts`: pedidos curtos de notícias de hoje chegam à pesquisa atual e não roubam outros assuntos. |
 | 0.105.1 | `src/lib/jarvisEngine.test.ts` e `src/lib/vozAndroid.test.ts`: texto parcial de voz é enviado uma vez e a resposta falada respeita o tipo de entrada. |

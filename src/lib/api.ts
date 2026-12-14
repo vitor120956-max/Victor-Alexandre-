@@ -607,6 +607,149 @@ export async function testarConectorToken(id: string): Promise<{ ok: boolean; re
   return resposta.result;
 }
 
+export interface GitHubVaultState {
+  existe: boolean;
+  desbloqueado: boolean;
+  app_id: string;
+  criptografado: boolean;
+}
+
+export interface GitHubState {
+  ok: boolean;
+  cofre: GitHubVaultState;
+  repo_android_inicial: string;
+}
+
+export interface GitHubInstallation {
+  id: number;
+  conta: string;
+  tipo_conta: string;
+  repositorios: string;
+  secrets: string;
+}
+
+export interface GitHubRepository {
+  repositorio: string;
+  privado: boolean;
+  branch_padrao: string;
+}
+
+export interface GitHubSecretEntry {
+  nome: string;
+  atualizado_em: string;
+}
+
+export async function getGitHubState(): Promise<GitHubState> {
+  return apiFetch<GitHubState>('/api/github/state');
+}
+
+export async function criarGitHubVault(senha: string, appId: string, privateKeyPem: string): Promise<GitHubState> {
+  const resposta = await apiFetch<{ ok: boolean; cofre: GitHubVaultState }>('/api/github/vault/create', {
+    method: 'POST',
+    body: JSON.stringify({ senha, app_id: appId, private_key_pem: privateKeyPem }),
+  });
+  return { ok: resposta.ok, cofre: resposta.cofre, repo_android_inicial: 'vitor120956-max/Victor-Alexandre-' };
+}
+
+export async function desbloquearGitHubVault(senha: string): Promise<GitHubState> {
+  const resposta = await apiFetch<{ ok: boolean; cofre: GitHubVaultState }>('/api/github/vault/unlock', {
+    method: 'POST', body: JSON.stringify({ senha }),
+  });
+  return { ok: resposta.ok, cofre: resposta.cofre, repo_android_inicial: 'vitor120956-max/Victor-Alexandre-' };
+}
+
+export async function bloquearGitHubVault(): Promise<GitHubState> {
+  const resposta = await apiFetch<{ ok: boolean; cofre: GitHubVaultState }>('/api/github/vault/lock', { method: 'POST' });
+  return { ok: resposta.ok, cofre: resposta.cofre, repo_android_inicial: 'vitor120956-max/Victor-Alexandre-' };
+}
+
+export async function testarGitHubApp(): Promise<{ app: { app_id: string; nome: string; slug: string; dono: string; permissao_secrets: string }; instalacoes: GitHubInstallation[] }> {
+  return apiFetch('/api/github/app/test', { method: 'POST' });
+}
+
+export async function listarGitHubInstallations(): Promise<GitHubInstallation[]> {
+  const resposta = await apiFetch<{ ok: boolean; instalacoes: GitHubInstallation[] }>('/api/github/installations');
+  return resposta.instalacoes;
+}
+
+export async function listarGitHubRepositories(installationId: number): Promise<GitHubRepository[]> {
+  const resposta = await apiFetch<{ ok: boolean; repositorios: GitHubRepository[] }>(
+    `/api/github/repositories?installation_id=${encodeURIComponent(installationId)}`,
+  );
+  return resposta.repositorios;
+}
+
+export async function listarGitHubSecrets(installationId: number, repo: string): Promise<GitHubSecretEntry[]> {
+  const query = new URLSearchParams({ installation_id: String(installationId), repo });
+  const resposta = await apiFetch<{ ok: boolean; repo: string; secrets: GitHubSecretEntry[] }>(`/api/github/secrets?${query}`);
+  return resposta.secrets;
+}
+
+export interface GitHubSecretOperation {
+  operacao_id: string;
+  acao: 'definir' | 'apagar';
+  repo: string;
+  nome: string;
+  expira_em_segundos: number;
+  confirmacao_necessaria: boolean;
+}
+
+export async function prepararGitHubSecret(installationId: number, repo: string, nome: string, valor: string): Promise<GitHubSecretOperation> {
+  return apiFetch('/api/github/secrets/prepare', {
+    method: 'POST', body: JSON.stringify({ installation_id: installationId, repo, nome, valor }),
+  });
+}
+
+export async function prepararApagarGitHubSecret(installationId: number, repo: string, nome: string): Promise<GitHubSecretOperation> {
+  return apiFetch('/api/github/secrets/delete/prepare', {
+    method: 'POST', body: JSON.stringify({ installation_id: installationId, repo, nome }),
+  });
+}
+
+export async function confirmarGitHubSecret(operacaoId: string): Promise<{ resultado: Record<string, unknown>; confirmada: boolean }> {
+  return apiFetch('/api/github/secrets/confirm', {
+    method: 'POST', body: JSON.stringify({ operacao_id: operacaoId, confirmacao: 'CONFIRMAR' }),
+  });
+}
+
+export async function cancelarGitHubSecret(operacaoId: string): Promise<void> {
+  await apiFetch('/api/github/secrets/cancel', {
+    method: 'POST', body: JSON.stringify({ operacao_id: operacaoId }),
+  });
+}
+
+function erroApiDoDownload(payload: unknown, status: number): ApiError {
+  const detalhe = payload as { error?: { code?: string; message?: string }; detail?: string } | null;
+  return new ApiError(detalhe?.error?.message ?? detalhe?.detail ?? `A API respondeu com HTTP ${status}.`, status, detalhe?.error?.code ?? 'HTTP_ERROR');
+}
+
+export async function baixarBackupGitHub(): Promise<void> {
+  let resposta: Response;
+  try {
+    resposta = await fetch('/api/github/backup', { cache: 'no-store' });
+  } catch {
+    throw new ApiError('A API Python não está acessível. Verifique se o servidor está em execução.', 0, 'API_OFFLINE');
+  }
+  if (!resposta.ok) throw erroApiDoDownload(await resposta.json().catch(() => null), resposta.status);
+  const url = URL.createObjectURL(await resposta.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'jarvis-github-vault.enc';
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+}
+
+export async function restaurarBackupGitHub(arquivo: File, senha: string): Promise<GitHubState> {
+  const formulario = new FormData();
+  formulario.append('arquivo', arquivo);
+  formulario.append('senha', senha);
+  formulario.append('confirmacao', 'RESTAURAR');
+  const resposta = await apiFetch<{ ok: boolean; cofre: GitHubVaultState }>('/api/github/backup/restore', {
+    method: 'POST', body: formulario,
+  });
+  return { ok: resposta.ok, cofre: resposta.cofre, repo_android_inicial: 'vitor120956-max/Victor-Alexandre-' };
+}
+
 /** Troca de provedor (Groq, Google, OpenRouter…). Grava o `.env` e recarrega. */
 export async function trocarProvedorIA(provedor: string, modelo?: string): Promise<ModelosIA> {
   const resposta = await apiFetch<{ ok: boolean; estado: ModelosIA }>('/api/ai/provedor', {
