@@ -1,0 +1,88 @@
+# JARVIS Android (prévia de voz local e acessibilidade)
+
+> Estado, decisões de atualização e histórico de testes/falhas: [docs/CONTINUIDADE-JARVIS-ANDROID.md](../docs/CONTINUIDADE-JARVIS-ANDROID.md).
+
+Este projeto é o próprio JARVIS dentro de uma WebView — **não é um app auxiliar**. Ele abre a interface/API do servidor JARVIS indicado pelo dono e acrescenta uma ponte nativa de voz para o botão de microfone.
+
+## O que a prévia faz
+
+- solicita `AudioRecord` com `MediaRecorder.AudioSource.CAMCORDER`;
+- transmite PCM mono, 16 kHz, em um pipe apenas em memória para `SpeechRecognizer.createOnDeviceSpeechRecognizer`;
+- pede português do Brasil e resultados parciais;
+- mostra no JARVIS a rota/microfones que o Android conseguir informar;
+- não solicita permissão de câmera, não grava vídeo/arquivo de áudio e não envia áudio a um endpoint de rede;
+- não recorre ao reconhecedor web/nuvem se o serviço local não estiver disponível.
+
+### Leitura, interação e transcrição para Drive (prévia 0.105.5)
+
+O botão **Tela** abre a explicação da permissão especial do Android. Se você habilitar o Serviço de Acessibilidade nas Configurações, o JARVIS oferece uma sessão manual de até cinco minutos, com um painel flutuante. Depois que você usa um controle pela primeira vez, ela fica vinculada a um único app; mudar de app ou voltar ao JARVIS encerra a sessão e apaga o texto temporário.
+
+- **Ler tela** consulta os textos/descrições que o app expõe à árvore de acessibilidade e os mostra no painel temporário; se houver uma voz `pt` instalada que não exija rede, pode lê-los em voz alta. Não há `MediaProjection`, OCR, captura de pixels, print ou gravação de vídeo.
+- **Histórico** pede uma confirmação antes de percorrer a conversa aberta; só lê o conteúdo acessível do app escolhido, limitado à sessão de cinco minutos, 80 telas e 20.000 caracteres. O título da barra superior é apenas uma sugestão para você conferir. Não acessa a base de dados do app nem outros chats. Se atingir o limite, o painel avisa que a transcrição pode estar incompleta.
+- **Pausar**, **Próximo** e **Ações** usam controles acessíveis; o próximo conteúdo usa um gesto vertical explícito. Se não houver um rótulo único acessível, o JARVIS não clica.
+- Comandos de voz no painel usam `SpeechRecognizer.createOnDeviceSpeechRecognizer`. A disponibilidade depende do modelo offline instalado. Sem ele, os botões continuam; não há fallback para reconhecimento online.
+- Para redigir, o comando por voz mostra o destinatário/título e o texto exato; o rascunho só é inserido após você tocar em **Inserir rascunho**. Envio/publicação pede uma segunda confirmação individual, valida de novo o app, o título e o texto, e só aciona um botão de envio acessível único.
+- **Salvar transcrição no Drive** aparece depois da leitura e exige uma segunda confirmação. Só então o texto acessível selecionado é enviado pela rede local ao servidor JARVIS do PC e escrito em `Google Drive/Meu Drive/Conversas` (a detecção usa a pasta do Drive para computador ou `JARVIS_DRIVE` no `.env`). O app Android não recebe senha do Google nem cria compartilhamentos; o arquivo herda as permissões da pasta. A sincronização para a nuvem depende do Google Drive para computador estar conectado e online. Se o endereço do servidor usar HTTP, esse trecho na rede local não é criptografado; use apenas um Wi-Fi confiável.
+- A gravação é um arquivo `.txt` por pedido, sem varrer chats ou salvar em segundo plano. O servidor não envia o texto a uma IA. Linhas com rótulos óbvios de senha/PIN/CVV/código e números de cartão válidos detectáveis são ocultados por uma heurística de melhor esforço; ela pode falhar. Revise a transcrição e as permissões da pasta antes de confirmar. Informações bancárias não secretas podem permanecer no arquivo bruto.
+- Após 30 dias, o JARVIS mostra um lembrete **quando você abrir o app**; não cria notificação em segundo plano nem apaga arquivos. O lembrete pode ser adiado sete dias ou marcado como revisado. A extração de nomes/telefones/datas/fatos e a gravação individual desses itens como perfil ainda não estão implementadas; esta etapa apenas salva a transcrição confirmada.
+
+**Ativação e uso:** no app, toque em **Tela → Abrir Configurações**, habilite o serviço JARVIS na lista de acessibilidade e aceite o aviso do Android. Ao voltar, a sessão começa; o microfone para comandos de voz é opcional. Abra o app e a conversa desejados e use o painel flutuante. Para ditar um rascunho, toque em **Falar** e diga “escrever mensagem” seguido apenas do texto; o JARVIS mostra o título e o texto antes de inserir. Depois, precisa de outra confirmação explícita para acionar **Enviar**. “Próximo” faz um gesto para cima; “Pausar” só funciona se houver um controle de pausa acessível.
+
+Para gravar no Drive, o Google Drive para computador precisa estar conectado à sua conta no PC, com autenticação em duas etapas habilitada, e a pasta `Meu Drive` precisa estar disponível para sincronização. O JARVIS cria `Conversas` dentro da pasta detectada; se não encontrar, configure `JARVIS_DRIVE` no `.env`. A gravação herda as permissões da pasta: confirme no Google Drive que ela não está compartilhada com outras pessoas. A autenticação de dois fatores protege a conta, mas não substitui a conferência das permissões de compartilhamento.
+
+O Serviço de Acessibilidade é uma permissão ampla no nível do Android. Embora a implementação limite o uso à sessão, o próprio sistema mantém a permissão ativa em Configurações até você desligá-la. Alguns APKs instalados manualmente podem exigir que você permita **Configurações restritas** na página de informações do JARVIS antes de habilitar o serviço. Alguns apps não expõem seus textos/botões; nesses casos, a função pode não operar. A prévia ainda precisa ser testada fisicamente no Galaxy A34 5G.
+
+O texto reconhecido pelo botão de microfone da interface volta ao JARVIS; no fluxo atual, esse texto segue para o servidor configurado. O áudio fica local, mas a transcrição não: ela segue pela rede até o backend, e a resposta/IA pode depender da internet. O texto lido pelo Serviço de Acessibilidade fica no aparelho, exceto quando você confirma **Salvar transcrição no Drive**: nesse caso ele segue pela rede local ao servidor do PC e é escrito na pasta sincronizada do Drive; não é enviado ao provedor de IA. Assim, a prévia busca manter **o reconhecimento local/offline**, não promete que o assistente inteiro funcione sem rede.
+
+## Limites que ainda precisam de teste no aparelho
+
+`CAMCORDER` é o preset Android para captação de áudio de vídeo, não um ID universal chamado “microfone frontal”. O HAL/fabricante ainda escolhe o microfone físico. A interface exibe `getRoutedDevice()` e `getActiveMicrophones()` quando publicados pelo aparelho, mas isso não prova, por si só, que o serviço de reconhecimento consumiu o pipe injetado: o Android permite que um serviço ignore `EXTRA_AUDIO_SOURCE`. O resultado precisa ser validado no telefone.
+
+A versão é deliberadamente **manual**: o dono toca no microfone com o JARVIS aberto e fala um comando. A orelha de ativação contínua fica bloqueada neste wrapper para não usar o reconhecedor web; tela bloqueada/segundo plano não fazem parte desta etapa.
+
+O serviço local do Android precisa estar disponível e ter modelo `pt-BR` instalado. O app não baixa modelo nem troca para um serviço online. Se o aparelho/serviço não aceitar a entrada PCM injetada, a prévia informa erro — não afirma que o áudio foi ouvido.
+
+## Baixar o APK sem instalar ferramentas no PC
+
+A compilação de teste pode rodar no GitHub Actions, sem instalar Android Studio, JDK ou SDK no seu computador. Abra o workflow **Build JARVIS Android APK**, entre na execução concluída com sucesso e baixe o artefato `jarvis-android-debug-apk`. Extraia o ZIP para obter `app-debug.apk`; o artefato expira após 30 dias. Ele é somente para teste e usa a assinatura de depuração da execução; **não o use como atualização por cima**. Para uso e atualizações futuras, use a APK assinada da GitHub Release.
+
+O APK de depuração foi compilado remotamente. Uma primeira APK foi instalada e aberta no Galaxy A34 5G conectado ao servidor local do PC. Os vídeos de validação mostram transcrições parciais — como “Boa noite, Jarvis” — seguidas por erro do serviço local antes do resultado final. A interface foi ajustada para aproveitar esse texto e enviar a resposta do JARVIS por voz; essa correção ainda precisa ser retestada no aparelho. A instalação da APK mais recente com o ícone personalizado também ainda não foi confirmada. O dispositivo alvo precisa ser Android 13 (API 33) ou superior.
+
+## Atualizar pelo próprio app
+
+Ao abrir, o app consulta o manifesto público do canal de atualização nas GitHub Releases. Se houver um `versionCode` maior, ele pergunta se você quer baixar. Depois de **Sim**, verifica o SHA-256, o pacote, a versão e a assinatura do APK; se tudo confere, abre o instalador do Android. O sistema ainda mostra **Instalar** e exige que você confirme. O JARVIS não instala silenciosamente. A primeira consulta exige internet; se GitHub estiver indisponível, o app continua abrindo normalmente. O canal só poderá oferecer atualizações depois que a primeira release estável for publicada.
+
+A instalação por cima exige o mesmo `applicationId`, a mesma chave de assinatura e um `versionCode` maior. A APK de depuração atual não tem chave persistente. Para migrar para a primeira release assinada, será necessária **uma última instalação limpa**: remova a versão de depuração e instale a APK da release. Isso apaga preferências locais, inclusive o endereço do servidor; anote-o antes. Depois da migração, as releases com a chave permanente poderão atualizar por cima sem desinstalar.
+
+O canal público usa o asset `android-update.json` da release `android-latest`; cada release versionada é publicada com tag `android-v<versionName>` (por exemplo, `android-v0.105.6-auto-update`) e contém `jarvis-android.apk` e o hash SHA-256. O workflow de release assina o APK com uma chave PKCS#12 carregada somente de GitHub Actions Secrets (`ANDROID_KEYSTORE_BASE64` e `ANDROID_KEYSTORE_PASSWORD`); o arquivo da chave nunca deve entrar no Git. Não publique uma nova chave nem altere a existente depois da primeira release estável: isso impediria o Android de aceitar atualizações por cima.
+
+O app solicita a permissão Android de **instalar apps desconhecidos** apenas quando você pede uma atualização e o Android exigir. Após autorizá-la, volte ao JARVIS; ele reabre a APK no instalador do sistema.
+
+## Construir no PC (opcional)
+
+Se preferir compilar localmente, os requisitos são Android Studio com JDK 17 e Android SDK 35. No PC:
+
+```text
+android\gradlew.bat assembleDebug
+```
+
+No Linux/macOS:
+
+```sh
+cd android && ./gradlew assembleDebug
+```
+
+Uma compilação local geraria o APK em `android/app/build/outputs/apk/debug/app-debug.apk`; o APK deste projeto não é incluído no repositório nem instalado automaticamente. O build foi feito remotamente no GitHub Actions, sem Android SDK no PC. O usuário instalou uma primeira APK manualmente; a APK mais recente com ícone personalizado ainda não foi confirmada instalada.
+
+## Primeiro uso
+
+1. Inicie o servidor JARVIS no PC e deixe o celular na mesma rede local. O servidor precisa escutar na interface da rede (não só em `127.0.0.1`), e o firewall do PC deve permitir a porta usada.
+2. Abra o app e informe o endereço do PC, por exemplo `http://192.168.1.20:8000` — não use `localhost`, que no celular aponta para o próprio aparelho. Para HTTP, o app aceita somente endereços de rede local; HTTPS também é aceito.
+3. Toque no microfone e conceda a permissão de áudio do Android.
+4. Fale uma frase curta em português e confira a transcrição e o estado `CAMCORDER` na tela.
+
+A permissão `CAMERA` não está declarada. `RECORD_AUDIO` é solicitada quando você usa o microfone da interface ou escolhe habilitar comandos de voz na sessão de Acessibilidade. Se não quiser conceder, a sessão continua com os botões de toque; não é preciso microfone para ler a tela, avançar, pausar ou encerrar.
+
+## Verificar que a transcrição é local
+
+Para validar o modo offline sem confundir reconhecimento com resposta da IA, mantenha o servidor do JARVIS acessível pela rede local e bloqueie a saída para a internet; fale uma frase curta. A captura e a transcrição devem funcionar no aparelho. O JARVIS pode enviar o texto ao backend local, mas uma skill/IA que dependa de serviço remoto pode falhar. Isso ainda não prova que o serviço de reconhecimento consumiu o pipe CAMCORDER. Não é necessário compartilhar gravação: o app não salva o áudio.

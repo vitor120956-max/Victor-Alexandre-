@@ -1,0 +1,219 @@
+"""Testes da GitHub App e do cofre — sem rede nem credenciais reais."""
+from __future__ import annotations
+
+import base64
+import json
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+import pytest
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from nacl.public import PrivateKey, SealedBox
+
+from server import github_actions, github_vault
+
+
+@pytest.fixture()
+def pem() -> str:
+    chave = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    return chave.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode("ascii")
+
+
+class Response:
+    def __init__(self, status_code: int, data: Any = None):
+        self.status_code = status_code
+        self._data = data
+        self.content = b"" if status_code == 204 else json.dumps(data or {}).encode("utf-8")
+        self.headers: dict[str, str] = {}
+
+    def json(self):
+        return self._data
+
+
+def test_regras_de_nomes_e_repositorios():
+    assert github_actions.validar_repositorio("vitor120956-max/Victor-Alexandre-") == "vitor120956-max/Victor-Alexandre-"
+    assert github_actions.validar_nome_secret("android_keystore_password") == "ANDROID_KEYSTORE_PASSWORD"
+    for repo in ("sem-barra", "a/b/c", "https://github.com/a/b", "a/../b", "a/..", ""):
+        with pytest.raises(github_actions.GitHubActionsError):
+            github_actions.validar_repositorio(repo)
+    for name in ("GITHUB_TOKEN", "ACTIONS_ID", "1INVALID", "BAD-NAME", ""):
+        with pytest.raises(github_actions.GitHubActionsError):
+            github_actions.validar_nome_secret(name)
+
+
+def test_arquivo_do_cofre_e_temporarios_ficam_fora_do_git():
+    raiz = Path(__file__).resolve().parents[2]
+    ignorados = (raiz / ".gitignore").read_text(encoding="utf-8")
+    assert "github-app-vault.enc" in ignorados
+    assert ".github-vault-*.tmp" in ignorados
+
+
+def test_jwt_tem_issuer_e_assinatura_rsa(pem: str):
+    clock = lambda: 1_800_000_000
+    cliente = github_actions.GitHubAppClient("12345", pem, clock=clock)
+    cabecalho, carga, assinatura = cliente._jwt().split(".")
+    descodificar = lambda valor: base64.urlsafe_b64decode(valor + "=" * (-len(valor) % 4))
+    assert json.loads(descodificar(cabecalho)) == {"alg": "RS256", "typ": "JWT"}
+    claims = json.loads(descodificar(carga))
+    assert claims == {"iat": 1_799_999_940, "exp": 1_800_000_540, "iss": "12345"}
+    chave_publica = serialization.load_pem_private_key(pem.encode(), password=None).public_key()
+    chave_publica.verify(
+        descodificar(assinatura),
+        f"{cabecalho}.{carga}".encode("ascii"),
+        padding.PKCS1v15(),
+        hashes.SHA256(),
+    )
+
+
+def test_verificar_exige_apenas_secrets_write(pem: str):
+    def requester(method, url, **kwargs):
+        assert method == "GET" and url.endswith("/app")
+        return Response(200, {"name": "JARVIS", "slug": "jarvis", "owner": {"login": "dono"}, "permissions": {"metadata": "read", "secrets": "write"}})
+
+    assert github_actions.GitHubAppClient("123", pem, requester=requester).verificar() == {
+        "app_id": "123",
+        "nome": "JARVIS",
+        "slug": "jarvis",
+        "dono": "dono",
+        "permissao_secrets": "write",
+    }
+
+    def requester_com_excesso(method, url, **kwargs):
+        return Response(200, {"permissions": {"secrets": "write", "contents": "read"}})
+
+    with pytest.raises(github_actions.GitHubActionsError, match="apenas"):
+        github_actions.GitHubAppClient("123", pem, requester=requester_com_excesso).verificar()
+
+    for permissoes in (
+        {"metadata": "none", "secrets": "write"},
+        {"metadata": "read", "secrets": "read"},
+        {"metadata": "write", "secrets": "write"},
+    ):
+        requester_permissoes = lambda method, url, **kwargs: Response(200, {"permissions": permissoes})
+        with pytest.raises(github_actions.GitHubActionsError, match="apenas"):
+            github_actions.GitHubAppClient("123", pem, requester=requester_permissoes).verificar()
+
+
+def test_token_de_instalacao_e_limitado_a_secrets_write(pem: str):
+    chamadas = []
+    vencimento = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+
+    def requester(method, url, **kwargs):
+        chamadas.append((method, url, kwargs))
+        return Response(201, {"token": "token-temporario-teste", "expires_at": vencimento})
+
+    cliente = github_actions.GitHubAppClient("123", pem, requester=requester)
+    assert cliente._token_instalacao(77) == "token-temporario-teste"
+    assert cliente._token_instalacao(77) == "token-temporario-teste"
+    assert len(chamadas) == 1
+    method, url, kwargs = chamadas[0]
+    assert method == "POST" and url.endswith("/app/installations/77/access_tokens")
+    assert kwargs["json_body"] == {"permissions": {"secrets": "write"}}
+    assert "token-temporario-teste" not in json.dumps(kwargs)
+
+
+def test_definir_secret_cifra_com_chave_publica_do_github(pem: str):
+    chave_na_mao_do_github = PrivateKey.generate()
+    valor = "segredo-de-teste-com-acentuação"
+    chamadas = []
+    vencimento = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+
+    def requester(method, url, **kwargs):
+        chamadas.append((method, url, kwargs))
+        if url.endswith("/app/installations/9/access_tokens"):
+            return Response(201, {"token": "token-temporario", "expires_at": vencimento})
+        if url.endswith("/actions/secrets/public-key"):
+            return Response(200, {
+                "key_id": "public-key-id",
+                "key": base64.b64encode(bytes(chave_na_mao_do_github.public_key)).decode("ascii"),
+            })
+        if url.endswith("/actions/secrets/ANDROID_KEYSTORE_PASSWORD"):
+            assert method == "PUT"
+            return Response(201, {})
+        raise AssertionError(url)
+
+    cliente = github_actions.GitHubAppClient("123", pem, requester=requester)
+    result = cliente.definir_secret(9, "vitor120956-max/Victor-Alexandre-", "android_keystore_password", valor)
+    assert result == {"repositorio": "vitor120956-max/Victor-Alexandre-", "nome": "ANDROID_KEYSTORE_PASSWORD", "acao": "criado"}
+    chamada_put = next(item for item in chamadas if item[1].endswith("/ANDROID_KEYSTORE_PASSWORD"))
+    body = chamada_put[2]["json_body"]
+    assert body["key_id"] == "public-key-id"
+    claro = SealedBox(chave_na_mao_do_github).decrypt(base64.b64decode(body["encrypted_value"]))
+    assert claro.decode("utf-8") == valor
+    assert valor not in json.dumps(result)
+
+
+def test_erro_http_nao_revela_corpo_ou_token(pem: str):
+    def requester(method, url, **kwargs):
+        response = Response(403, {"message": "token-super-secreto"})
+        return response
+
+    cliente = github_actions.GitHubAppClient("123", pem, requester=requester)
+    with pytest.raises(github_actions.GitHubActionsError) as erro:
+        cliente.verificar()
+    assert "token-super-secreto" not in str(erro.value)
+
+
+def test_cofre_cifra_e_senha_nao_fica_no_arquivo(tmp_path: Path, pem: str):
+    arquivo = tmp_path / "cofre" / "github.enc"
+    cofre = github_vault.GitHubVault(arquivo)
+    senha = "frase longa de teste 2026"
+    estado = cofre.criar(senha, "12345", pem)
+    blob = arquivo.read_bytes()
+    assert estado["desbloqueado"] is True
+    assert arquivo.stat().st_mode & 0o077 == 0
+    assert b"12345" not in blob
+    assert pem.encode() not in blob
+    assert senha.encode() not in blob
+    assert github_vault.MAGIC in blob[:len(github_vault.MAGIC)]
+
+
+def test_cofre_desbloqueia_sem_persistir_a_senha(tmp_path: Path, pem: str):
+    path = tmp_path / "github.enc"
+    criador = github_vault.GitHubVault(path)
+    criador.criar("senha para teste forte", "12345", pem)
+    cofre = github_vault.GitHubVault(path)
+    assert cofre.estado()["desbloqueado"] is False
+    with pytest.raises(github_vault.GitHubVaultError, match="Senha incorreta"):
+        cofre.desbloquear("senha errada e curta")
+    cofre.desbloquear("senha para teste forte")
+    assert cofre.dados_internos()["app_id"] == "12345"
+    assert "private_key_pem" in cofre.dados_internos()
+    cofre.bloquear()
+    with pytest.raises(github_vault.GitHubVaultError, match="Desbloqueie"):
+        cofre.dados_internos()
+
+
+def test_backup_cifrado_restaura_somente_com_senha(tmp_path: Path, pem: str):
+    origem = github_vault.GitHubVault(tmp_path / "origem.enc")
+    origem.criar("senha única do backup", "12345", pem)
+    backup = origem.backup_criptografado()
+    destino = github_vault.GitHubVault(tmp_path / "destino.enc")
+    with pytest.raises(github_vault.GitHubVaultError):
+        destino.restaurar_backup(backup, "senha que não serve")
+    assert destino.existe is False
+    destino.restaurar_backup(backup, "senha única do backup")
+    assert destino.desbloqueado is True
+    assert destino.dados_internos()["app_id"] == "12345"
+    assert destino.backup_criptografado() == backup
+
+
+def test_criar_recusa_cofre_existente_e_senha_fraca(tmp_path: Path, pem: str):
+    cofre = github_vault.GitHubVault(tmp_path / "github.enc")
+    with pytest.raises(github_vault.GitHubVaultError, match="12 caracteres"):
+        cofre.criar("curta", "12345", pem)
+    cofre.criar("senha com 12 caracteres", "12345", pem)
+    with pytest.raises(github_vault.GitHubVaultError, match="Já existe"):
+        cofre.criar("outra senha bem longa", "12345", pem)
+
+
+def test_cofre_recusa_backup_truncado(tmp_path: Path):
+    cofre = github_vault.GitHubVault(tmp_path / "github.enc")
+    with pytest.raises(github_vault.GitHubVaultError):
+        cofre.restaurar_backup(github_vault.MAGIC + b"{}", "senha com tamanho suficiente")

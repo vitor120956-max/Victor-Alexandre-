@@ -1,0 +1,11 @@
+# 0.105.4 — GitHub App própria e cofre cifrado
+
+O JARVIS ganhou uma integração própria com GitHub App, sem depender da sessão do Arena ou de um token pessoal. O usuário cria e instala a App na conta `vitor120956-max`; o servidor recusa App de outra conta e instalações externas. O desenho pede apenas Metadata: read e Secrets: write, instala em todos os repositórios da conta e reduz cada token de instalação a `Secrets: write`. Não habilita conteúdo, Actions/workflows ou outras permissões.
+
+A chave privada da App fica em um cofre local cifrado com AES-256-GCM e Scrypt. A senha não é persistida: o usuário desbloqueia novamente após reiniciar o servidor. Os valores de secrets digitados pela tela só ficam na memória enquanto aguardam confirmação; cada criação, atualização e remoção requer confirmação final, com nonce de uso único e expiração de dois minutos. O valor é cifrado com a chave pública do repositório (SealedBox/libsodium) antes de chegar à API do GitHub; a tela lista apenas nomes/datas e nunca lê valores de volta.
+
+`ANDROID_KEYSTORE_BASE64` e `ANDROID_KEYSTORE_PASSWORD` são barrados pelo servidor em qualquer repositório que não seja `vitor120956-max/Victor-Alexandre-`. Nenhuma keystore ou secret foi criado nesta entrega. O dono ainda precisa criar/instalar a App e inserir os dados na tela local; não coloque a chave privada ou senha no chat.
+
+Backup local: botão para baixar o arquivo já cifrado, sem incluir a senha, e fluxo de restauração que exige senha e confirmação antes de substituir o cofre. Envio por Gmail não foi implementado nem realizado; continuará exigindo pedido explícito e confirmação, e a senha nunca deve acompanhar o arquivo no mesmo e-mail.
+
+Testes com dublês, chaves RSA sintéticas e chave pública de teste — sem GitHub real ou credenciais do dono — em `server/tests/test_github_actions.py` e `server/tests/test_github_app_api.py`. Validação: `npm test` passou com **540 testes web** e **5.249 testes Python** (`8 skipped`); `npm run build:embutido` passou, com o aviso já conhecido de bundle acima de 500 KB. O manifesto confere 856 arquivos. A integração real depende da criação/instalação manual da App pelo dono; não houve chamada autenticada ao GitHub, secret criado, backup enviado por e-mail nem validação no PC do dono.

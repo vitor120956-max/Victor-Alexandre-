@@ -1,0 +1,35 @@
+/**
+ * Qual valor vai no campo `autorizacao` de uma skill de host.
+ *
+ * Regra única para toda a interface (era o bug da 0.74.0): o texto que a pessoa
+ * digitou no chat **nunca** é token. Antes, o "sim, pode" que liberava a
+ * confirmação ia junto como autorização e a skill recusava com "token inválido",
+ * mesmo a pessoa estando na própria máquina.
+ *
+ * - modo dono ligado (JARVIS_HOST_CONFIAR_LOCAL=1): manda vazio. Quem decide é o
+ *   servidor, que preenche o token sozinho quando a requisição vem do próprio PC —
+ *   e continua exigindo token de qualquer outra máquina da rede.
+ * - modo dono desligado: manda o token que está na tela.
+ */
+export function autorizacaoParaConfirmar(modoDono: boolean, hostToken: string | null | undefined): string {
+  if (modoDono) return '';
+  return (hostToken ?? '').trim();
+}
+
+/** Somente uma resposta curta e afirmativa libera a ação pendente. */
+export function respostaAfirmaConfirmacao(texto: string): boolean {
+  const valor = (texto || '')
+    .trim()
+    .replace(/[.!?,;:]+$/g, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLocaleLowerCase('pt-BR');
+  // Resposta curta, sem verbo/objeto novo: “pode abrir o Gmail” não pode
+  // confirmar por engano uma ordem pendente de desligamento.
+  return /^(?:sim(?:,?\s+pode)?|pode|confirmo|autorizo|vai|manda|beleza|ok)$/.test(valor);
+}
+
+/** Registra o pedido original quando o agente devolve uma confirmação pendente. */
+export function pendenciaDeConfirmacao(acao: string, pedido: string): { pedido: string } | null {
+  return acao === 'confirmar' ? { pedido } : null;
+}

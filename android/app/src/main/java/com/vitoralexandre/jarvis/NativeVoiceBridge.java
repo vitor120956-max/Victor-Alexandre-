@@ -1,0 +1,522 @@
+package com.vitoralexandre.jarvis;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.media.AudioDeviceInfo;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
+import android.media.MicrophoneInfo;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.ParcelFileDescriptor;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.ArrayList;
+
+/**
+ * Native microphone bridge for the JARVIS web interface.
+ *
+ * AudioRecord requests the Android CAMCORDER source. PCM is streamed only through
+ * an in-memory pipe to SpeechRecognizer.createOnDeviceSpeechRecognizer; no audio
+ * file is created and this class never sends audio to a network endpoint.
+ */
+public final class NativeVoiceBridge {
+    private static final int SAMPLE_RATE = 16000;
+    private static final int CHANNEL_MASK = AudioFormat.CHANNEL_IN_MONO;
+    private static final int PCM_ENCODING = AudioFormat.ENCODING_PCM_16BIT;
+    private static final int CAPTURE_LIMIT_MS = 30000;
+    private static final int FINAL_RESULT_LIMIT_MS = 7000;
+    private static final String EXTRA_AUDIO_SOURCE = "android.speech.extra.AUDIO_SOURCE";
+    private static final String EXTRA_AUDIO_SOURCE_CHANNEL_COUNT = "android.speech.extra.AUDIO_SOURCE_CHANNEL_COUNT";
+    private static final String EXTRA_AUDIO_SOURCE_ENCODING = "android.speech.extra.AUDIO_SOURCE_ENCODING";
+    private static final String EXTRA_AUDIO_SOURCE_SAMPLING_RATE = "android.speech.extra.AUDIO_SOURCE_SAMPLING_RATE";
+    private static final String EXTRA_PREFER_OFFLINE = "android.speech.extra.PREFER_OFFLINE";
+
+    private final MainActivity activity;
+    private final WebView webView;
+    private final Handler main = new Handler(Looper.getMainLooper());
+
+    private volatile boolean pumpingAudio;
+    private boolean active;
+    private String pendingLanguage;
+    private String language = "pt-BR";
+    private AudioRecord recorder;
+    private SpeechRecognizer recognizer;
+    private ParcelFileDescriptor inputPipe;
+    private ParcelFileDescriptor outputPipe;
+    private OutputStream pipeOutput;
+    private Thread captureThread;
+
+    private final Runnable captureTimeout = () -> {
+        if (active) fail("capture-timeout", "A captura CAMCORDER passou de 30 segundos e foi encerrada.");
+    };
+    private final Runnable resultTimeout = () -> {
+        if (active) fail(
+                "recognizer-timeout",
+                "O reconhecedor local não finalizou a transcrição do fluxo CAMCORDER. A rota foi solicitada, mas ainda precisa ser confirmada no aparelho."
+        );
+    };
+
+    NativeVoiceBridge(MainActivity activity, WebView webView) {
+        this.activity = activity;
+        this.webView = webView;
+    }
+
+    /** Presence of an installed on-device recognizer; no cloud fallback is used. */
+    @JavascriptInterface
+    public boolean disponivel() {
+        if (Build.VERSION.SDK_INT < 33) return false;
+        try {
+            return SpeechRecognizer.isOnDeviceRecognitionAvailable(activity);
+        } catch (RuntimeException erro) {
+            return false;
+        }
+    }
+
+    @JavascriptInterface
+    public void iniciar(String idioma) {
+        main.post(() -> iniciarNaUi(idioma));
+    }
+
+    @JavascriptInterface
+    public void parar() {
+        main.post(this::pararNaUi);
+    }
+
+    private void iniciarNaUi(String idioma) {
+        if (active) {
+            emitError("busy", "O microfone nativo do JARVIS já está em uso.");
+            return;
+        }
+        language = idioma == null || idioma.trim().isEmpty() ? "pt-BR" : idioma.trim();
+        if (Build.VERSION.SDK_INT < 33) {
+            emitError("android-version", "A captura local CAMCORDER exige Android 13 ou superior nesta prévia.");
+            return;
+        }
+        if (!disponivel()) {
+            emitError(
+                    "offline-recognizer-unavailable",
+                    "O Android não oferece um serviço de reconhecimento no aparelho. O JARVIS não vai recorrer ao reconhecimento online."
+            );
+            return;
+        }
+        if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            pendingLanguage = language;
+            emitStatus("Aguardando a permissão de microfone do Android; a captura ainda não começou.");
+            activity.pedirPermissaoDeAudio();
+            return;
+        }
+        startCapture();
+    }
+
+    void resultadoDaPermissaoDeAudio(boolean permitido) {
+        if (pendingLanguage == null) return;
+        String languageToStart = pendingLanguage;
+        pendingLanguage = null;
+        if (!permitido) {
+            emitError("microphone-permission-denied", "A permissão de microfone foi negada; o JARVIS não abriu a captura.");
+            return;
+        }
+        language = languageToStart;
+        startCapture();
+    }
+
+    private void startCapture() {
+        if (!disponivel()) {
+            emitError("offline-recognizer-unavailable", "O serviço de reconhecimento local deixou de estar disponível.");
+            return;
+        }
+
+        try {
+            int minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_MASK, PCM_ENCODING);
+            if (minimum <= 0) {
+                throw new IllegalStateException("O aparelho não aceitou PCM mono a 16 kHz para o preset CAMCORDER.");
+            }
+            int bufferSize = Math.max(minimum * 2, 8192);
+            AudioFormat format = new AudioFormat.Builder()
+                    .setSampleRate(SAMPLE_RATE)
+                    .setChannelMask(CHANNEL_MASK)
+                    .setEncoding(PCM_ENCODING)
+                    .build();
+            recorder = new AudioRecord.Builder()
+                    .setAudioSource(MediaRecorder.AudioSource.CAMCORDER)
+                    .setAudioFormat(format)
+                    .setBufferSizeInBytes(bufferSize)
+                    .build();
+            if (recorder.getState() != AudioRecord.STATE_INITIALIZED) {
+                throw new IllegalStateException("O Android não conseguiu inicializar a entrada CAMCORDER.");
+            }
+
+            ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createPipe();
+            inputPipe = pipe[0];
+            outputPipe = pipe[1];
+            pipeOutput = new ParcelFileDescriptor.AutoCloseOutputStream(outputPipe);
+
+            recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(activity);
+            recognizer.setRecognitionListener(new RecognitionListener() {
+                @Override
+                public void onReadyForSpeech(Bundle params) { }
+
+                @Override
+                public void onBeginningOfSpeech() { }
+
+                @Override
+                public void onRmsChanged(float rmsdB) { }
+
+                @Override
+                public void onBufferReceived(byte[] buffer) { }
+
+                @Override
+                public void onEndOfSpeech() {
+                    main.post(() -> {
+                        if (!active) return;
+                        closeAudioInput();
+                        main.removeCallbacks(resultTimeout);
+                        main.postDelayed(resultTimeout, FINAL_RESULT_LIMIT_MS);
+                    });
+                }
+
+                @Override
+                public void onError(int error) {
+                    main.post(() -> {
+                        if (active) fail("recognizer-" + error, mensagemDoErro(error));
+                    });
+                }
+
+                @Override
+                public void onResults(Bundle results) {
+                    main.post(() -> resultadoFinal(results));
+                }
+
+                @Override
+                public void onPartialResults(Bundle partialResults) {
+                    main.post(() -> resultadoParcial(partialResults));
+                }
+
+                @Override
+                public void onEvent(int eventType, Bundle params) { }
+            });
+
+            recorder.startRecording();
+            if (recorder.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                throw new IllegalStateException("O Android não iniciou a gravação CAMCORDER.");
+            }
+
+            active = true;
+            pumpingAudio = true;
+            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
+            intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+            intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            intent.putExtra(EXTRA_PREFER_OFFLINE, true);
+            intent.putExtra(EXTRA_AUDIO_SOURCE, inputPipe);
+            intent.putExtra(EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1);
+            intent.putExtra(EXTRA_AUDIO_SOURCE_ENCODING, PCM_ENCODING);
+            intent.putExtra(EXTRA_AUDIO_SOURCE_SAMPLING_RATE, SAMPLE_RATE);
+
+            // This explicitly chooses the OS's on-device recognizer. It is not
+            // SpeechRecognition from the browser and has no online fallback here.
+            recognizer.startListening(intent);
+            AudioRecord capture = recorder;
+            OutputStream destination = pipeOutput;
+            captureThread = new Thread(() -> pumpAudio(capture, destination), "jarvis-camcorder-pcm");
+            captureThread.start();
+            emitRouteStatus();
+            main.removeCallbacks(captureTimeout);
+            main.postDelayed(captureTimeout, CAPTURE_LIMIT_MS);
+        } catch (Exception erro) {
+            String mensagem = erro.getMessage();
+            fail("camcorder-start-failed", mensagem == null || mensagem.trim().isEmpty()
+                    ? "Não foi possível abrir a captura CAMCORDER no Android."
+                    : mensagem);
+        }
+    }
+
+    private void pumpAudio(AudioRecord capture, OutputStream destination) {
+        byte[] chunk = new byte[8192];
+        long lastLevelEvent = 0;
+        while (pumpingAudio) {
+            int count;
+            try {
+                count = capture.read(chunk, 0, chunk.length, AudioRecord.READ_BLOCKING);
+            } catch (RuntimeException erro) {
+                if (pumpingAudio) main.post(() -> fail("camcorder-read-failed", "A leitura PCM da entrada CAMCORDER foi interrompida."));
+                return;
+            }
+            if (count > 0) {
+                try {
+                    destination.write(chunk, 0, count);
+                } catch (IOException erro) {
+                    if (pumpingAudio) main.post(() -> fail("audio-pipe-failed", "O fluxo local de áudio para o reconhecedor foi fechado."));
+                    return;
+                }
+                long now = System.currentTimeMillis();
+                if (now - lastLevelEvent >= 250) {
+                    lastLevelEvent = now;
+                    emitLevel(picoPcm16(chunk, count));
+                }
+            } else if (count < 0 && pumpingAudio) {
+                main.post(() -> fail("camcorder-read-failed", "O Android parou de fornecer amostras da entrada CAMCORDER."));
+                return;
+            }
+        }
+    }
+
+    private double picoPcm16(byte[] data, int length) {
+        int pico = 0;
+        for (int i = 0; i + 1 < length; i += 2) {
+            int amostra = (short) (((data[i + 1] & 0xff) << 8) | (data[i] & 0xff));
+            pico = Math.max(pico, Math.abs(amostra));
+        }
+        return Math.min(1.0, pico / 32768.0);
+    }
+
+    private void resultadoParcial(Bundle bundle) {
+        if (!active) return;
+        String texto = primeiroResultado(bundle);
+        if (texto.isEmpty()) return;
+        JSONObject evento = new JSONObject();
+        put(evento, "tipo", "parcial");
+        put(evento, "texto", texto);
+        emit(evento);
+    }
+
+    private void resultadoFinal(Bundle bundle) {
+        if (!active) return;
+        String texto = primeiroResultado(bundle);
+        if (texto.isEmpty()) {
+            fail(
+                    "no-match",
+                    "O reconhecedor offline não encontrou fala compreensível. CAMCORDER foi solicitado; a rota ainda precisa ser confirmada com este serviço no aparelho."
+            );
+            return;
+        }
+        JSONObject evento = new JSONObject();
+        put(evento, "tipo", "resultado");
+        put(evento, "texto", texto);
+        emit(evento);
+        release(false);
+    }
+
+    private String primeiroResultado(Bundle bundle) {
+        if (bundle == null) return "";
+        ArrayList<String> resultados = bundle.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+        if (resultados == null || resultados.isEmpty() || resultados.get(0) == null) return "";
+        return resultados.get(0).trim();
+    }
+
+    private void pararNaUi() {
+        if (!active) {
+            if (pendingLanguage != null) {
+                pendingLanguage = null;
+                emitError("permission-cancelled", "A solicitação foi cancelada antes de abrir o microfone.");
+            }
+            return;
+        }
+        closeAudioInput();
+        SpeechRecognizer current = recognizer;
+        if (current != null) {
+            try {
+                current.stopListening();
+            } catch (RuntimeException ignored) {
+                // O serviço pode já estar devolvendo o resultado final.
+            }
+        }
+        main.removeCallbacks(resultTimeout);
+        main.postDelayed(resultTimeout, FINAL_RESULT_LIMIT_MS);
+    }
+
+    private void closeAudioInput() {
+        pumpingAudio = false;
+        AudioRecord current = recorder;
+        if (current != null) {
+            try {
+                if (current.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) current.stop();
+            } catch (RuntimeException ignored) { }
+        }
+        OutputStream currentOutput = pipeOutput;
+        ParcelFileDescriptor currentOutputPipe = outputPipe;
+        pipeOutput = null;
+        outputPipe = null;
+        if (currentOutput != null) {
+            try {
+                currentOutput.close(); // EOF delimits the audio passed to the recognizer.
+            } catch (IOException ignored) { }
+        }
+        closeQuietly(currentOutputPipe);
+    }
+
+    private void fail(String code, String message) {
+        if (!active && ("capture-timeout".equals(code) || "recognizer-timeout".equals(code))) return;
+        emitError(code, message);
+        boolean hasResources = recorder != null || recognizer != null || inputPipe != null || outputPipe != null || pipeOutput != null;
+        if (active || hasResources) release(true);
+    }
+
+    private void release(boolean cancelRecognizer) {
+        active = false;
+        pumpingAudio = false;
+        main.removeCallbacks(captureTimeout);
+        main.removeCallbacks(resultTimeout);
+
+        AudioRecord currentRecorder = recorder;
+        recorder = null;
+        if (currentRecorder != null) {
+            try {
+                if (currentRecorder.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) currentRecorder.stop();
+            } catch (RuntimeException ignored) { }
+            currentRecorder.release();
+        }
+
+        OutputStream currentOutput = pipeOutput;
+        ParcelFileDescriptor currentOutputPipe = outputPipe;
+        pipeOutput = null;
+        outputPipe = null;
+        if (currentOutput != null) {
+            try {
+                currentOutput.close();
+            } catch (IOException ignored) { }
+        }
+        closeQuietly(currentOutputPipe);
+        closeQuietly(inputPipe);
+        inputPipe = null;
+
+        SpeechRecognizer currentRecognizer = recognizer;
+        recognizer = null;
+        if (currentRecognizer != null) {
+            if (cancelRecognizer) {
+                try {
+                    currentRecognizer.cancel();
+                } catch (RuntimeException ignored) { }
+            }
+            try {
+                currentRecognizer.destroy();
+            } catch (RuntimeException ignored) { }
+        }
+        captureThread = null;
+    }
+
+    private void closeQuietly(ParcelFileDescriptor descriptor) {
+        if (descriptor == null) return;
+        try {
+            descriptor.close();
+        } catch (IOException ignored) { }
+    }
+
+    private void emitRouteStatus() {
+        JSONObject evento = new JSONObject();
+        put(evento, "tipo", "pronto");
+        put(evento, "fontePedida", "CAMCORDER");
+        put(evento, "reconhecimento", "dispositivo");
+        put(evento, "taxaAmostragem", SAMPLE_RATE);
+
+        String rota = "Android não informou a rota física";
+        JSONArray microfones = new JSONArray();
+        AudioRecord current = recorder;
+        if (current != null) {
+            AudioDeviceInfo device = current.getRoutedDevice();
+            if (device != null) {
+                rota = device.getProductName() + " (tipo " + device.getType() + ")";
+            }
+            try {
+                for (MicrophoneInfo microphone : current.getActiveMicrophones()) {
+                    microfones.put("id=" + microphone.getId() + ", tipo=" + microphone.getType() + ", posição=" + microphone.getLocation());
+                }
+            } catch (IOException | RuntimeException ignored) {
+                // Alguns fabricantes não expõem a lista de microfones ativos.
+            }
+        }
+        put(evento, "rota", rota);
+        put(evento, "microfones", microfones);
+        emit(evento);
+    }
+
+    private void emitLevel(double peak) {
+        JSONObject evento = new JSONObject();
+        put(evento, "tipo", "nivel");
+        put(evento, "pico", peak);
+        emit(evento);
+    }
+
+    private void emitStatus(String message) {
+        JSONObject evento = new JSONObject();
+        put(evento, "tipo", "estado");
+        put(evento, "mensagem", message);
+        emit(evento);
+    }
+
+    private void emitError(String code, String message) {
+        JSONObject evento = new JSONObject();
+        put(evento, "tipo", "erro");
+        put(evento, "codigo", code);
+        put(evento, "mensagem", message);
+        emit(evento);
+    }
+
+    private void emit(JSONObject detail) {
+        if (activity.isFinishing() || activity.isDestroyed()) return;
+        String json = detail.toString();
+        String script = "window.dispatchEvent(new CustomEvent('jarvis-native-voice',{detail:JSON.parse(" + JSONObject.quote(json) + ")}));";
+        activity.runOnUiThread(() -> {
+            if (!activity.isFinishing() && !activity.isDestroyed() && webView != null) {
+                webView.evaluateJavascript(script, null);
+            }
+        });
+    }
+
+    private void put(JSONObject object, String key, Object value) {
+        try {
+            object.put(key, value);
+        } catch (JSONException ignored) { }
+    }
+
+    private String mensagemDoErro(int error) {
+        switch (error) {
+            case SpeechRecognizer.ERROR_AUDIO:
+                return "O serviço offline não conseguiu ler o fluxo de áudio enviado. A entrada CAMCORDER foi solicitada, mas não foi confirmada.";
+            case SpeechRecognizer.ERROR_CLIENT:
+                return "O serviço de reconhecimento local encerrou a solicitação.";
+            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
+                return "O Android não autorizou o serviço de reconhecimento a usar áudio local.";
+            case SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED:
+            case SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE:
+                return "O modelo offline de português (Brasil) não está disponível no serviço do aparelho.";
+            case SpeechRecognizer.ERROR_NETWORK:
+            case SpeechRecognizer.ERROR_SERVER:
+                return "O serviço do aparelho informou falha. O JARVIS não mudou para reconhecimento online.";
+            case SpeechRecognizer.ERROR_NO_MATCH:
+                return "Nenhuma fala foi reconhecida. CAMCORDER foi solicitado, mas o resultado não confirma qual microfone físico foi usado.";
+            case SpeechRecognizer.ERROR_SPEECH_TIMEOUT:
+                return "O reconhecedor offline não detectou uma frase antes do tempo limite.";
+            case SpeechRecognizer.ERROR_RECOGNIZER_BUSY:
+                return "O serviço offline do aparelho já está ocupado.";
+            default:
+                return "Falha no reconhecimento local (código " + error + "). Nenhum áudio foi enviado para a nuvem pelo JARVIS.";
+        }
+    }
+
+    void destruir() {
+        Runnable cleanup = () -> {
+            pendingLanguage = null;
+            if (active || recorder != null || recognizer != null || inputPipe != null || outputPipe != null) release(true);
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) cleanup.run();
+        else main.post(cleanup);
+    }
+}

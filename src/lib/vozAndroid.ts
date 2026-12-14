@@ -1,0 +1,80 @@
+export const EVENTO_DE_VOZ_ANDROID = 'jarvis-native-voice';
+
+export type EventoDeVozAndroid =
+  | {
+      tipo: 'pronto';
+      fontePedida?: string;
+      rota?: string;
+      microfones?: string[];
+      reconhecimento?: 'dispositivo' | string;
+      taxaAmostragem?: number;
+    }
+  | { tipo: 'parcial'; texto: string }
+  | { tipo: 'resultado'; texto: string }
+  | { tipo: 'parado'; texto?: string }
+  | { tipo: 'estado'; mensagem: string }
+  | { tipo: 'nivel'; pico: number }
+  | { tipo: 'erro'; codigo: string; mensagem: string };
+
+export interface PonteDeVozAndroid {
+  /** True only when API 33+, the on-device service, and permission path are available. */
+  disponivel: () => boolean;
+  iniciar: (idioma: string) => void;
+  parar: () => void;
+}
+
+declare global {
+  interface Window {
+    jarvisAndroidVoice?: PonteDeVozAndroid;
+  }
+}
+
+/** The native wrapper's presence matters even if its offline engine is unavailable:
+ * in that case we must not silently fall back to a browser/cloud recognizer.
+ */
+export function ponteDeVozAndroid(): PonteDeVozAndroid | null {
+  if (typeof window === 'undefined') return null;
+  const ponte = window.jarvisAndroidVoice;
+  if (!ponte || typeof ponte.disponivel !== 'function' || typeof ponte.iniciar !== 'function' || typeof ponte.parar !== 'function') {
+    return null;
+  }
+  return ponte;
+}
+
+export function temAplicativoAndroidNativo(): boolean {
+  return ponteDeVozAndroid() !== null;
+}
+
+export function reconhecimentoAndroidDisponivel(ponte = ponteDeVozAndroid()): boolean {
+  if (!ponte) return false;
+  try {
+    return ponte.disponivel();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * O reconhecedor do Android pode entregar uma transcrição parcial e encerrar
+ * com erro antes do resultado final. Preserve o melhor texto que ele já deu.
+ */
+export function resolverTranscricaoNativa(
+  resultadoDoEvento: string,
+  resultadoFinalAnterior: string,
+  transcricaoParcial: string,
+): string {
+  return [resultadoDoEvento, resultadoFinalAnterior, transcricaoParcial]
+    .map((texto) => texto.trim())
+    .find(Boolean) ?? '';
+}
+
+export function ouvirEventosDeVozAndroid(aoEvento: (evento: EventoDeVozAndroid) => void): () => void {
+  if (typeof window === 'undefined') return () => undefined;
+  const tratar = (evento: Event) => {
+    const detalhe = (evento as CustomEvent<unknown>).detail;
+    if (!detalhe || typeof detalhe !== 'object' || !('tipo' in detalhe)) return;
+    aoEvento(detalhe as EventoDeVozAndroid);
+  };
+  window.addEventListener(EVENTO_DE_VOZ_ANDROID, tratar);
+  return () => window.removeEventListener(EVENTO_DE_VOZ_ANDROID, tratar);
+}

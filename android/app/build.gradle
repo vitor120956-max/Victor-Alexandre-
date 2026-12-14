@@ -1,0 +1,52 @@
+plugins {
+    id 'com.android.application'
+}
+
+def signingStorePath = System.getenv('ANDROID_KEYSTORE_PATH')
+def signingStorePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
+def stableSigningAvailable = signingStorePath && signingStorePassword
+
+android {
+    namespace 'com.vitoralexandre.jarvis'
+    compileSdk 35
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    defaultConfig {
+        applicationId 'com.vitoralexandre.jarvis'
+        minSdk 33
+        targetSdk 35
+        versionCode 4
+        versionName '0.105.6-auto-update'
+    }
+
+    signingConfigs {
+        if (stableSigningAvailable) {
+            stableRelease {
+                storeFile file(signingStorePath)
+                storePassword signingStorePassword
+                keyAlias 'jarvis-release'
+                keyPassword signingStorePassword
+                storeType 'PKCS12'
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (stableSigningAvailable) signingConfig signingConfigs.stableRelease
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.15.0'
+}
