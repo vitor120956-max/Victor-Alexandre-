@@ -9,6 +9,7 @@ import { motivoDoNavegador } from '../lib/vozDiagnostico';
 import { useNow } from '../hooks/useNow';
 import { avisoDaSituacao, formatarDecorrido, situacao } from '../lib/progresso';
 import { classNames } from '../lib/utils';
+import { isBundledAndroidUi } from '../lib/androidStandalone';
 import { temAplicativoAndroidNativo } from '../lib/vozAndroid';
 
 export function ChatPanel({ full = false }: { full?: boolean }) {
@@ -26,6 +27,12 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
     ocupado: Boolean(processing),
   });
   const navigate = useNavigate();
+  const interfaceAndroidLocal = typeof window !== 'undefined' && isBundledAndroidUi(window.location);
+  const rotuloDeConexao = !backendOnline
+    ? interfaceAndroidLocal ? 'Modo celular · local' : 'Modo navegador'
+    : aiStatus.configured && preferences.aiEnabled
+      ? `${aiStatus.provider}${aiStatus.local ? ' (offline)' : ''}${(aiStatus.keys ?? 0) > 1 ? ` · ${aiStatus.keys} chaves` : ''} + skills`
+      : 'Skills locais + Python';
 
   useEffect(() => {
     messageEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -97,7 +104,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
       <header className="chat-header">
         <div className="chat-identity">
           <span className="assistant-avatar"><Sparkles size={17} /></span>
-          <div><strong>Conversa</strong><span><i /> {!backendOnline ? 'Modo navegador' : aiStatus.configured && preferences.aiEnabled ? `${aiStatus.provider}${aiStatus.local ? ' (offline)' : ''}${(aiStatus.keys ?? 0) > 1 ? ` · ${aiStatus.keys} chaves` : ''} + skills` : 'Skills locais + Python'}</span></div>
+          <div><strong>Conversa</strong><span><i /> {rotuloDeConexao}</span></div>
         </div>
         {full ? (
           <button className="icon-button" onClick={clearMessages} disabled={Boolean(processing)} aria-label="Limpar conversa" title="Limpar conversa"><Trash2 size={17} /></button>

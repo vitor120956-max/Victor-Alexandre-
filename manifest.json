@@ -1,6 +1,6 @@
 {
  "versao": "0.105.6",
- "gerado": "2026-12-15T15:15:31+00:00",
+ "gerado": "2026-12-15T15:18:44+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -911,12 +911,12 @@
    "bytes": 6858
   },
   "android/README.md": {
-   "sha256": "77e9a9b6486608e164008b2d8a7949b0d188a3b0141e48a6d5936cc54ae4daf5",
-   "bytes": 14753
+   "sha256": "661f16083186a45b05faa6813c764ea4397b52782577ba0fc87df4a530999632",
+   "bytes": 14868
   },
   "android/app/build.gradle": {
-   "sha256": "65a2f9e01d2dc0dc86eea1cb3d4ad9f5d385cb89db435595c1fb91ddaadc48e6",
-   "bytes": 3333
+   "sha256": "899ffc0a4dbf9c0bfbd978e1d1488da60242ccaef303a94c150a601c8e36fcbf",
+   "bytes": 3334
   },
   "android/app/src/main/AndroidManifest.xml": {
    "sha256": "e58808ec913a19ab17164192e4d4cc41a6445633e3299b4918752aebd74d1f4c",
@@ -1159,8 +1159,8 @@
    "bytes": 12332
   },
   "docs/CONTINUIDADE-JARVIS-ANDROID.md": {
-   "sha256": "0783e21e16bce119c075f1ed4d3212593c9456d25d3e16767617115a237df87a",
-   "bytes": 16496
+   "sha256": "836f9eca43134adb892a77ba998380b64b7adc3bf39dea2e51669c07e5c998bf",
+   "bytes": 16170
   },
   "docs/CONTINUIDADE.md": {
    "sha256": "88ca0ad7884248889f3ca5099bf059aee3d62614a990215417cbc02e9cc74fdc",
@@ -2703,8 +2703,8 @@
    "bytes": 3422
   },
   "src/components/ChatPanel.tsx": {
-   "sha256": "f2eeac21a0e5caddc0e0af58468d5b6aa688ae252e9667ca5a6fbc22653c19de",
-   "bytes": 11103
+   "sha256": "94961ff33f50e4efb33dc6fe2d03e76487ec2440ddc5fc6d4e084d42e3c90fee",
+   "bytes": 11381
   },
   "src/components/CommandCenter.tsx": {
    "sha256": "a97867a697d7aad7f46685bb558cd94bbe64a5e126e9e0f22338a1d5d05169f8",
@@ -3442,13 +3442,13 @@
    "sha256": "bced561d991e3f81c150c08e71f7fa849fcbff523560f6059245f2edce19b600",
    "bytes": 5620
   },
-  "web-dist/assets/index-10S3Vgf4.js": {
-   "sha256": "4440b5e486d200a26eeddb5ee50a46d07e6cf02908dd444bbac7c3e6ce218189",
-   "bytes": 1477396
-  },
   "web-dist/assets/index-BjpPCKK3.css": {
    "sha256": "a8c4486929469b285de78db096fabe486a19b31e806d00b9664b9fae76802178",
    "bytes": 370908
+  },
+  "web-dist/assets/index-BmbK6rr-.js": {
+   "sha256": "4f7b0af7568dcb7adc8deb3940135687b557c6fba8133db1dcc67c2397bf23b6",
+   "bytes": 1477504
   },
   "web-dist/assets/manrope-cyrillic-wght-normal-Dvxsihut.woff2": {
    "sha256": "c268b459a9329e59fecf39a17618efd44c71735532048d60b12aab76a8c14914",
@@ -3475,7 +3475,7 @@
    "bytes": 155376
   },
   "web-dist/assets.sha256": {
-   "sha256": "0a012e55b9ea9a3beeb48638568ad221ee51aad51fb98d993626abf7c79483eb",
+   "sha256": "33d65e9f957c94bc11131ba2d19e8d395ed76c71c4da640c0769eec1cf205468",
    "bytes": 33
   },
   "web-dist/favicon.svg": {
@@ -3483,11 +3483,11 @@
    "bytes": 266
   },
   "web-dist/index.html": {
-   "sha256": "65e66ffd35cc1f6f01811a97dd84ee82261062a417bffefeed6c26cba4fdc2a8",
+   "sha256": "25d81162ca6b758652ddf88a3c5366d4123f3bd236951381681f5a0f69f52f64",
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "7d5e82136f9b19a47341b8084053c2db371fb9c2917b03f4cb8e7738f48b9b6f",
+   "sha256": "c26a3a27e34ca6b44a5ac9b6f75368ba9cd2fc61c5ba12be3ba5d6bb1d66c09c",
    "bytes": 68
   }
  }

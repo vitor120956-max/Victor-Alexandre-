@@ -2,7 +2,7 @@
 
 > Estado, decisões de atualização e histórico de testes/falhas: [docs/CONTINUIDADE-JARVIS-ANDROID.md](../docs/CONTINUIDADE-JARVIS-ANDROID.md).
 
-Este projeto é o próprio JARVIS dentro de uma WebView — **não é um app auxiliar**. A release estável atual é 0.105.8 e usa o servidor JARVIS do PC. Na branch atual está em preparação a versão 0.105.9: ela empacota a interface web no APK e abre por padrão em modo celular, sem o servidor para a tela e os recursos locais. O botão **Servidor** mantém a conexão opcional com o PC. Isso é uma primeira etapa: API Python, IA, integração direta com Google Drive e ações remotas nos dois sentidos ainda não foram migradas.
+Este projeto é o próprio JARVIS dentro de uma WebView — **não é um app auxiliar**. A release estável atual é 0.105.8 e usa o servidor JARVIS do PC. Na branch atual está em preparação a versão 0.105.10: ela empacota a interface web no APK, abre por padrão em modo celular em instalações novas e identifica explicitamente esse estado na conversa. O botão **Servidor** mantém a conexão opcional com o PC. Isso é uma primeira etapa: API Python, IA, integração direta com Google Drive e ações remotas nos dois sentidos ainda não foram migradas.
 
 ## O que a prévia faz
 
@@ -78,12 +78,12 @@ Uma compilação local geraria o APK em `android/app/build/outputs/apk/debug/app
 
 ## Primeiro uso
 
-1. A partir da versão de desenvolvimento 0.105.9, uma instalação nova abre por padrão a interface empacotada no APK, sem exigir que o PC esteja ligado. Uma instalação existente que já tenha um servidor salvo continua no modo PC para preservar o comportamento e os dados antigos. Ao trocar para celular, o app avisa que o armazenamento WebView é separado: tarefas, notas, conversas e preferências não são copiados automaticamente e ainda não sincronizam diretamente com o Drive.
+1. A partir da versão de desenvolvimento 0.105.10, uma instalação nova abre por padrão a interface empacotada no APK, sem exigir que o PC esteja ligado. Uma instalação existente que já tenha um servidor salvo continua no modo PC para preservar o comportamento e os dados antigos. Ao trocar para celular, o app avisa que o armazenamento WebView é separado: tarefas, notas, conversas e preferências não são copiados automaticamente e ainda não sincronizam diretamente com o Drive.
 2. Para usar as funções Python do PC, toque em **Servidor**, informe o IP/porta do PC (por exemplo, `http://192.168.15.8:8000`) e mantenha ambos na mesma rede. Não use `localhost`, que no celular aponta para o próprio aparelho. Para HTTP, o app aceita somente endereços de rede local; HTTPS também é aceito. A interface remota do PC substitui a local enquanto conectado.
 3. Toque no microfone e conceda a permissão de áudio do Android.
 4. Fale uma frase curta em português e confira a transcrição e o estado `CAMCORDER` na tela.
 
-O build Android de depuração da 0.105.9 passou no GitHub Actions e a APK assinada de prévia foi publicada em [android-preview-v0.105.9-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-preview-v0.105.9-auto-update). O dono confirmou que a interface abre em modo celular sem conexão com o PC; isso valida a abertura do bundle, ainda não a persistência dos dados após reinício nem os recursos que dependem de API Python, IA externa, Drive ou execução no PC. A prévia não altera `android-latest`; só depois de validar esses comportamentos decidiremos uma nova release estável.
+O build Android da 0.105.9 passou no GitHub Actions e a prévia assinada está em [android-preview-v0.105.9-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-preview-v0.105.9-auto-update). O dono confirmou que ela abre em modo celular sem o PC. A 0.105.10 em preparação ajusta o rótulo de conexão para mostrar **Modo celular · local**; o novo build ainda precisa de CI e prévia. A validação atual confirma apenas a abertura do bundle, não a persistência após reinício nem recursos dependentes de API Python, IA externa, Drive ou execução no PC. Prévias não alteram `android-latest`; só depois de validar esses comportamentos decidiremos uma release estável.
 
 A permissão `CAMERA` não está declarada. `RECORD_AUDIO` é solicitada quando você usa o microfone da interface ou escolhe habilitar comandos de voz na sessão de Acessibilidade. Se não quiser conceder, a sessão continua com os botões de toque; não é preciso microfone para ler a tela, avançar, pausar ou encerrar.
 
