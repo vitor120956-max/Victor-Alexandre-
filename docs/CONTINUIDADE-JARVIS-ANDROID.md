@@ -8,8 +8,8 @@
 - Branch ativa: `arena/cb946edc-victor-alexandre`.
 - HEAD ao iniciar a implementação do atualizador: `30c1c82` (`Link Android continuity notes from README`), após `2ff0ef9`, `71ea1d7` e `d99eeee`. Confirmar branch, `HEAD` e `git status` antes de continuar.
 - Não há PR, merge nem deploy no Vercel.
-- Android após a implementação da saída nativa: `applicationId com.vitoralexandre.jarvis`, `minSdk 33`, `targetSdk 35`, `versionCode 5`, `versionName 0.105.7-auto-update`. A interface/servidor passa a `0.105.6`.
-- O workflow `.github/workflows/build-android-apk.yml` continua gerando APK de depuração apenas para CI; ele não deve ser usado para atualização por cima. O novo `.github/workflows/release-android-apk.yml` prepara releases assinadas para tags `android-v<versionName>`, mas depende de Actions Secrets ainda não disponíveis nesta sessão. Não existe release GitHub publicada no momento.
+- Android após a implementação da saída nativa: `applicationId com.vitoralexandre.jarvis`, `minSdk 33`, `targetSdk 35`, `versionCode 6`, `versionName 0.105.8-auto-update`. A interface/servidor passa a `0.105.6`.
+- O workflow `.github/workflows/build-android-apk.yml` continua gerando APK de depuração apenas para CI; ele não deve ser usado para atualização por cima. O workflow `.github/workflows/release-android-apk.yml` prepara releases assinadas para tags `android-v<versionName>`. O dono cadastrou os Actions Secrets da assinatura. A primeira tentativa, tag `android-v0.105.7-auto-update` / run `49561362523`, falhou porque o `build.gradle` exigia o alias fixo `jarvis-release`, ausente no PKCS#12. O build agora detecta o único alias com chave privada; a nova versão/tag `android-v0.105.8-auto-update` aguarda validação. Não existe release GitHub publicada no momento.
 
 ## Funções já implementadas
 
@@ -56,6 +56,7 @@ O fluxo de histórico parte de uma conversa aberta e escolhida pelo usuário. Li
 4. `gh run download` do artefato terminou em EOF ao acessar o host do armazenamento do GitHub Actions. O run e o upload foram concluídos; só a cópia para o sandbox falhou.
 5. A consulta `gh secret list` também retornou HTTP 403. A integração GitHub atual permite `git push`, mas não permite administrar/listar Actions Secrets.
 6. O primeiro build do atualizador falhou nos runs `49132415032` e `49132586117`: `BuildConfig` não estava sendo gerado para o app e o compilador reportou referências ausentes em `AppUpdater.java`. Foi ativado `buildFeatures.buildConfig`; o run `49132697704` passou. O run `49132851078` também compilou as variantes debug e release sem assinatura, e enviou o artefato de depuração.
+7. A tentativa de release assinada no run `49561362523` passou pela checagem de presença dos dois secrets, mas falhou no `assembleRelease`: `No key with alias 'jarvis-release' found in keystore .../jarvis-release.p12`. Isso prova que o alias fixo não corresponde a uma chave privada no PKCS#12; não é evidência de senha incorreta. Nenhuma release foi criada. A tag `android-v0.105.7-auto-update` já existe e não deve ser reutilizada. Para a nova tentativa, `build.gradle` detecta o único alias de chave privada do keystore, e a versão é elevada para `versionCode 6` / `0.105.8-auto-update`.
 
 ## Novo pedido: atualizações in-place do APK
 
@@ -73,9 +74,9 @@ Implementação preparada nesta etapa (compilação debug e variante release sem
 - `AppUpdater.java` consulta ao abrir o app o manifesto HTTPS fixo `releases/download/android-latest/android-update.json`; se `versionCode` for maior, pergunta antes de baixar.
 - O app valida pacote, `versionCode`, tag permitida e SHA-256, confere a assinatura antes de usar `FileProvider` para abrir o instalador Android. Se necessário, pede permissão para instalar apps desconhecidos. O sistema ainda exige o toque em **Instalar**; não há instalação silenciosa.
 - `.github/workflows/release-android-apk.yml` gera a APK assinada em tags `android-v<versionName>`, publica APK + manifesto versionado e atualiza a release `android-latest`. O manifesto fixa o pacote, versão, tag e SHA-256; o app constrói a URL do APK a partir da tag validada.
-- `build.gradle` configura assinatura PKCS#12 somente quando recebe `ANDROID_KEYSTORE_PATH` e `ANDROID_KEYSTORE_PASSWORD`. O workflow usa secrets `ANDROID_KEYSTORE_BASE64` e `ANDROID_KEYSTORE_PASSWORD`; o keystore temporário é apagado ao fim do job. Nenhuma chave deve entrar no Git.
+- `build.gradle` configura assinatura PKCS#12 somente quando recebe `ANDROID_KEYSTORE_PATH` e `ANDROID_KEYSTORE_PASSWORD`. Identifica exatamente um alias com entrada de chave privada no keystore e falha de forma explícita se houver zero ou mais de uma; o alias não precisa ser um secret. O workflow usa secrets `ANDROID_KEYSTORE_BASE64` e `ANDROID_KEYSTORE_PASSWORD`; o keystore temporário é apagado ao fim do job. Nenhuma chave deve entrar no Git.
 - O canal não oferece atualização até existir a primeira release estável. A APK de depuração do Actions não deve ser instalada como base para atualizações.
-- A API atual recusou acesso a Actions Secrets com 403. Não pedir ao dono senha, token ou código de autenticação no chat. Para gerar e guardar a chave conforme autorizado, o dono precisa reconectar GitHub no Arena com permissões para administrar secrets de Actions; depois confirmar que `gh secret list`/`gh secret set` funciona. Se isso não puder ser habilitado, preparar instruções para o dono cadastrar os secrets na interface do GitHub, sem solicitar valores no chat.
+- A API de Actions Secrets continua recusando leitura pelo `gh` com 403. O dono gerou o PKCS#12 localmente e cadastrou `ANDROID_KEYSTORE_BASE64` e `ANDROID_KEYSTORE_PASSWORD` pela interface do GitHub; o workflow confirmou que ambos estão presentes. Não pedir nem registrar esses valores, senha ou códigos de autenticação no chat.
 - O dono autorizou GitHub Releases públicas e aceitou uma última instalação limpa para migrar da assinatura de depuração para a chave estável. A migração apaga preferências locais, inclusive endereço do servidor; avisar antes. Depois dela, futuras versões precisam preservar package, assinatura e `versionCode` crescente.
 
 ## Vercel e registro persistente

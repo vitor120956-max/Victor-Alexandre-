@@ -1,6 +1,6 @@
 {
  "versao": "0.105.6",
- "gerado": "2026-12-15T05:36:01+00:00",
+ "gerado": "2026-12-15T14:28:40+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -907,12 +907,12 @@
    "bytes": 6858
   },
   "android/README.md": {
-   "sha256": "6251d664b84ceec63eb52019a23d0e96b0e1e29612113bfa79293c702e76c996",
-   "bytes": 13385
+   "sha256": "d81249a91b890120169b906488c95260bac9c16f8f823beb2ed2dae42c94a62b",
+   "bytes": 13484
   },
   "android/app/build.gradle": {
-   "sha256": "1b0450744e6bf686c971712cdf01972e5925cac5189ee2d2cf11f36dfca549c6",
-   "bytes": 1261
+   "sha256": "1ef664e90903c20dd0de44ef795936eb9fe9f9ae3a40fb4f8d814fae0a8f2ade",
+   "bytes": 2017
   },
   "android/app/src/main/AndroidManifest.xml": {
    "sha256": "e58808ec913a19ab17164192e4d4cc41a6445633e3299b4918752aebd74d1f4c",
@@ -1151,8 +1151,8 @@
    "bytes": 12332
   },
   "docs/CONTINUIDADE-JARVIS-ANDROID.md": {
-   "sha256": "783a3fc4072fa302c958cd49b840c34f8ee311f5cd23ca30c2170305e6220921",
-   "bytes": 12493
+   "sha256": "65b8854215a74e63665449c053d588c3e3b3baf04534050057883ac1ad4d5ecb",
+   "bytes": 13395
   },
   "docs/CONTINUIDADE.md": {
    "sha256": "88ca0ad7884248889f3ca5099bf059aee3d62614a990215417cbc02e9cc74fdc",

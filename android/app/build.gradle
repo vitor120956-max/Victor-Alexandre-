@@ -5,6 +5,24 @@ plugins {
 def signingStorePath = System.getenv('ANDROID_KEYSTORE_PATH')
 def signingStorePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
 def stableSigningAvailable = signingStorePath && signingStorePassword
+def signingKeyAlias = null
+
+if (stableSigningAvailable) {
+    def signingKeyStore = java.security.KeyStore.getInstance('PKCS12')
+    new File(signingStorePath).withInputStream { input ->
+        signingKeyStore.load(input, signingStorePassword.toCharArray())
+    }
+    def privateKeyAliases = java.util.Collections.list(signingKeyStore.aliases()).findAll { alias ->
+        signingKeyStore.entryInstanceOf(alias, java.security.KeyStore.PrivateKeyEntry.class)
+    }
+    if (privateKeyAliases.size() != 1) {
+        throw new GradleException(
+            "Expected exactly one private-key entry in the Android PKCS#12 signing keystore, " +
+            "but found ${privateKeyAliases.size()}."
+        )
+    }
+    signingKeyAlias = privateKeyAliases.first()
+}
 
 android {
     namespace 'com.vitoralexandre.jarvis'
@@ -18,8 +36,8 @@ android {
         applicationId 'com.vitoralexandre.jarvis'
         minSdk 33
         targetSdk 35
-        versionCode 5
-        versionName '0.105.7-auto-update'
+        versionCode 6
+        versionName '0.105.8-auto-update'
     }
 
     signingConfigs {
@@ -27,7 +45,7 @@ android {
             stableRelease {
                 storeFile file(signingStorePath)
                 storePassword signingStorePassword
-                keyAlias 'jarvis-release'
+                keyAlias signingKeyAlias
                 keyPassword signingStorePassword
                 storeType 'PKCS12'
             }
