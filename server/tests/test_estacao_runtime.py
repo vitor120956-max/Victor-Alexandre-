@@ -158,6 +158,37 @@ def test_read_limite_de_linhas(aberto: EstacaoRuntime) -> None:
     assert executar(aberto, "read_file", caminho="m.txt", limite_linhas=3)["resultado"]["linhas"] == 3
 
 
+def test_raiz_projeto_permite_dotfiles_de_codigo_sem_abrir_git(tmp_path) -> None:
+    projeto = tmp_path / "repo"
+    (projeto / ".git").mkdir(parents=True)
+    (projeto / ".gitignore").write_text("build/\n", encoding="utf-8")
+    (projeto / ".git" / "config").write_text("segredo", encoding="utf-8")
+    runtime = EstacaoRuntime(root=tmp_path / "files", project_root=projeto)
+    runtime.definir_modo_desenvolvimento(True)
+    raiz = runtime.raiz_projeto_para_execucao()
+    assert raiz == projeto.resolve()
+
+    leitura = runtime.solicitar("read_file", {"caminho": ".gitignore"}, raiz_de_trabalho=raiz)
+    assert leitura["estado"] == "ok"
+    assert leitura["resultado"]["texto"] == "build/"
+
+    bloqueio = runtime.solicitar("read_file", {"caminho": ".git/config"}, raiz_de_trabalho=raiz)
+    assert bloqueio["estado"] == "erro"
+    assert ".git" in bloqueio["resultado"]["erro"]
+
+    segredo = projeto / ".env"
+    segredo.write_text("TOKEN=nao-enviar", encoding="utf-8")
+    link = projeto / "config-publica.json"
+    try:
+        link.symlink_to(segredo)
+    except OSError:
+        pytest.skip("O sistema de arquivos não permite symlinks neste ambiente de teste.")
+    bloqueio_link = runtime.solicitar("read_file", {"caminho": "config-publica.json"}, raiz_de_trabalho=raiz)
+    assert bloqueio_link["estado"] == "erro"
+    assert "simbólicos" in bloqueio_link["resultado"]["erro"]
+    assert "TOKEN=nao-enviar" not in str(bloqueio_link["resultado"])
+
+
 def test_caminho_nao_escapa(aberto: EstacaoRuntime) -> None:
     for caminho in ("../fora.txt", "/etc/passwd", ".oculto", "a/../../b"):
         chamada = executar(aberto, "read_file", caminho=caminho)
@@ -235,6 +266,43 @@ def test_deny_nao_cria_arquivo(runtime: EstacaoRuntime) -> None:
     runtime.definir_politica("files.write", "deny")
     executar(runtime, "write_file", caminho="x.txt", conteudo="a")
     assert not (runtime.root / "x.txt").exists()
+
+
+def test_banco_antigo_recebe_colunas_de_raiz_sem_perder_registros(tmp_path: Path) -> None:
+    banco = tmp_path / "estacao.db"
+    with sqlite3.connect(banco) as conn:
+        conn.execute(
+            "CREATE TABLE chamadas (id TEXT PRIMARY KEY, tarefa TEXT NOT NULL DEFAULT '', "
+            "ferramenta TEXT NOT NULL, permissao TEXT NOT NULL, decisao TEXT NOT NULL, "
+            "estado TEXT NOT NULL, argumentos TEXT NOT NULL, resultado TEXT NOT NULL DEFAULT '', "
+            "duracao_ms INTEGER NOT NULL DEFAULT 0, criado_em TEXT NOT NULL, atualizado_em TEXT NOT NULL)"
+        )
+        conn.execute(
+            "INSERT INTO chamadas (id, ferramenta, permissao, decisao, estado, argumentos, criado_em, atualizado_em) "
+            "VALUES ('legada', 'read_file', 'files.read', 'allow', 'ok', '{}', 'agora', 'agora')"
+        )
+        conn.execute(
+            "CREATE TABLE automacoes (nome TEXT PRIMARY KEY, cron TEXT NOT NULL, comando TEXT NOT NULL, "
+            "minutos INTEGER NOT NULL DEFAULT 10, ativa INTEGER NOT NULL DEFAULT 1, proxima TEXT NOT NULL, "
+            "ultima TEXT NOT NULL DEFAULT '', falhas INTEGER NOT NULL DEFAULT 0, criado_em TEXT NOT NULL)"
+        )
+        conn.execute(
+            "INSERT INTO automacoes (nome, cron, comando, proxima, criado_em) "
+            "VALUES ('legada', '* * * * *', 'echo legado', '2099-01-01T00:00:00+00:00', 'agora')"
+        )
+
+    runtime = EstacaoRuntime(root=tmp_path / "files", db_path=banco)
+    chamadas = runtime.chamadas()
+    assert chamadas[0]["id"] == "legada"
+    assert chamadas[0]["raiz"] == str(runtime.root)
+    assert chamadas[0]["projeto"] is False
+    with sqlite3.connect(banco) as conn:
+        colunas = {linha[1] for linha in conn.execute("PRAGMA table_info(chamadas)")}
+    assert {"raiz", "projeto"} <= colunas
+    assert runtime.automacao("legada")["projeto"] is False
+    with sqlite3.connect(banco) as conn:
+        colunas_agenda = {linha[1] for linha in conn.execute("PRAGMA table_info(automacoes)")}
+    assert {"raiz", "projeto"} <= colunas_agenda
 
 
 def test_politica_persiste(runtime: EstacaoRuntime, tmp_path) -> None:
@@ -429,6 +497,63 @@ def test_tick_dispara_vencida(aberto: EstacaoRuntime) -> None:
     assert (aberto.root / "log.txt").exists()
 
 
+def test_tick_de_automacao_nao_muda_para_o_projeto_selecionado(tmp_path: Path) -> None:
+    projeto = tmp_path / "repo"
+    (projeto / ".git").mkdir(parents=True)
+    runtime = EstacaoRuntime(root=tmp_path / "files", project_root=projeto)
+    runtime.definir_modo_desenvolvimento(True)
+    runtime.definir_politica("computer.exec", "allow")
+    runtime.criar_automacao("rotina", "* * * * *", "pwd > origem.txt")
+
+    resultado = runtime.tick(datetime.now(timezone.utc) + timedelta(days=1))
+    assert resultado["disparadas"][0]["estado"] == "ok"
+    assert (runtime.root / "origem.txt").read_text(encoding="utf-8").strip() == str(runtime.root)
+    assert not (projeto / "origem.txt").exists()
+    chamada = runtime.obter(resultado["disparadas"][0]["chamada"])
+    assert chamada["raiz"] == str(runtime.root)
+    assert chamada["projeto"] is False
+
+
+def test_cron_de_projeto_fica_pausado_fora_do_modo_e_da_raiz_capturada(tmp_path: Path) -> None:
+    projeto = tmp_path / "repo"
+    (projeto / ".git").mkdir(parents=True)
+    outro = tmp_path / "outro-repo"
+    (outro / ".git").mkdir(parents=True)
+    runtime = EstacaoRuntime(root=tmp_path / "files", project_root=projeto)
+    runtime.definir_modo_desenvolvimento(True)
+    runtime.definir_politica("automations", "allow")
+    runtime.definir_politica("computer.exec", "allow")
+
+    chamada = runtime.solicitar(
+        "cron",
+        {"nome": "repo-pwd", "cron": "* * * * *", "comando": "pwd > cron-root.txt"},
+        tarefa="Teste raiz capturada",
+        raiz_de_trabalho=projeto,
+    )
+    assert chamada["estado"] == "ok"
+    assert runtime.automacao("repo-pwd")["projeto"] is True
+
+    futuro = datetime.now(timezone.utc) + timedelta(days=1)
+    runtime.selecionar_projeto_desenvolvimento(outro)
+    assert runtime.tick(futuro)["total"] == 0
+    runtime.definir_modo_desenvolvimento(False)
+    assert runtime.tick(futuro)["total"] == 0
+    assert not (projeto / "cron-root.txt").exists()
+    assert not (outro / "cron-root.txt").exists()
+
+    runtime.definir_modo_desenvolvimento(True)
+    runtime.selecionar_projeto_desenvolvimento(projeto)
+    resultado = runtime.tick(futuro)
+
+    assert resultado["disparadas"][0]["estado"] == "ok"
+    assert (projeto / "cron-root.txt").read_text(encoding="utf-8").strip() == str(projeto.resolve())
+    assert not (outro / "cron-root.txt").exists()
+    assert not (runtime.root / "cron-root.txt").exists()
+    programada = runtime.obter(resultado["disparadas"][0]["chamada"])
+    assert programada["raiz"] == str(projeto.resolve())
+    assert programada["projeto"] is True
+
+
 def test_tick_nao_dispara_futura(aberto: EstacaoRuntime) -> None:
     executar(aberto, "cron", nome="a", cron="0 9 * * *", comando="echo")
     assert aberto.tick()["total"] == 0
@@ -457,6 +582,59 @@ def test_tick_para_apos_tres_falhas(aberto: EstacaoRuntime) -> None:
 
 
 # ------------------------------------------------------------------- estado
+
+def test_modo_desenvolvimento_fica_desligado_por_padrao(runtime: EstacaoRuntime) -> None:
+    estado = runtime.modo_desenvolvimento()
+    assert estado["ativo"] is False
+    assert estado["escopo"] == "sessao"
+
+
+def test_modo_desenvolvimento_reflete_a_elevacao_real(runtime: EstacaoRuntime, monkeypatch) -> None:
+    from server import arrumar
+
+    monkeypatch.setattr(arrumar, "elevado", lambda: True)
+    assert runtime.modo_desenvolvimento()["elevado"] is True
+
+
+def test_ativar_modo_detecta_repositorio_atual_e_desligar_limpa(tmp_path) -> None:
+    raiz = tmp_path / "jarvis"
+    (raiz / ".git").mkdir(parents=True)
+    runtime = EstacaoRuntime(root=tmp_path / "files", project_root=raiz)
+
+    runtime.definir_modo_desenvolvimento(True)
+    assert runtime.projeto_desenvolvimento() == {
+        "caminho": str(raiz.resolve()), "automatico": True, "selecionado": True,
+    }
+
+    runtime.definir_modo_desenvolvimento(False)
+    assert runtime.projeto_desenvolvimento() == {
+        "caminho": "", "automatico": False, "selecionado": False,
+    }
+
+
+def test_selecionar_repo_exige_modo_ativo_e_raiz_git(runtime: EstacaoRuntime, tmp_path) -> None:
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    with pytest.raises(EstacaoRuntimeError, match="Ative o modo"):
+        runtime.selecionar_projeto_desenvolvimento(repo)
+
+    runtime.definir_modo_desenvolvimento(True)
+    with pytest.raises(EstacaoRuntimeError, match="raiz Git"):
+        runtime.selecionar_projeto_desenvolvimento(tmp_path / "nao-e-repo")
+    assert runtime.selecionar_projeto_desenvolvimento(repo)["caminho"] == str(repo.resolve())
+
+
+def test_modo_desenvolvimento_nao_libera_politica_e_nao_persiste(tmp_path) -> None:
+    raiz = tmp_path / "files"
+    runtime = EstacaoRuntime(root=raiz)
+    runtime.definir_modo_desenvolvimento(True)
+    assert runtime.modo_desenvolvimento()["ativo"] is True
+    assert runtime.decisao("computer.exec") == "ask"
+
+    nova_sessao = EstacaoRuntime(root=raiz)
+    assert nova_sessao.modo_desenvolvimento()["ativo"] is False
+    assert nova_sessao.decisao("computer.exec") == "ask"
+
 
 def test_estado_traz_politica_e_contagem(aberto: EstacaoRuntime) -> None:
     executar(aberto, "exec", comando="echo a")
@@ -497,6 +675,131 @@ def test_api_estado(client: TestClient) -> None:
     resposta = client.get("/api/estacao/estado").json()
     assert resposta["ok"] is True
     assert resposta["result"]["raiz"]
+    assert resposta["result"]["desenvolvimento"]["ativo"] is False
+
+
+def test_api_alterna_modo_desenvolvimento_em_sessao_local(client: TestClient) -> None:
+    ativado = client.post("/api/estacao/desenvolvimento", json={"ativo": True})
+    assert ativado.status_code == 200
+    assert ativado.json()["result"]["ativo"] is True
+
+    desligado = client.post("/api/estacao/desenvolvimento", json={"ativo": False})
+    assert desligado.status_code == 200
+    assert desligado.json()["result"]["ativo"] is False
+
+
+def test_api_ativa_e_exibe_projeto_atual_detectado(tmp_path) -> None:
+    arquivos = tmp_path / "files"
+    projeto = tmp_path / "jarvis"
+    (projeto / ".git").mkdir(parents=True)
+    runtime = EstacaoRuntime(root=arquivos, project_root=projeto)
+    client = TestClient(create_app(registry=build_registry(arquivos), estacao=runtime))
+
+    ativado = client.post("/api/estacao/desenvolvimento", json={"ativo": True})
+    assert ativado.status_code == 200
+    assert ativado.json()["result"]["ativo"] is True
+    atual = client.get("/api/estacao/desenvolvimento/projeto").json()["result"]
+    assert atual == {"caminho": str(projeto.resolve()), "automatico": True, "selecionado": True}
+
+    outro = tmp_path / "outro"
+    (outro / ".git").mkdir(parents=True)
+    escolhido = client.post(
+        "/api/estacao/desenvolvimento/projeto", json={"caminho": str(outro)}
+    ).json()["result"]
+    assert escolhido == {"caminho": str(outro.resolve()), "automatico": False, "selecionado": True}
+
+    client.post("/api/estacao/desenvolvimento", json={"ativo": False})
+    assert client.get("/api/estacao/desenvolvimento/projeto").json()["result"]["selecionado"] is False
+
+
+def test_api_chamada_manual_usa_projeto_selecionado_e_preserva_aprovacao(tmp_path) -> None:
+    arquivos = tmp_path / "files"
+    projeto = tmp_path / "repo"
+    (projeto / ".git").mkdir(parents=True)
+    runtime = EstacaoRuntime(root=arquivos, project_root=projeto)
+    app = create_app(registry=build_registry(arquivos), estacao=runtime)
+    local = TestClient(app)
+    local.post("/api/estacao/desenvolvimento", json={"ativo": True})
+
+    pendente = local.post("/api/estacao/executar", json={
+        "ferramenta": "write_file",
+        "argumentos": {"caminho": "src/nota.txt", "conteudo": "aprovado"},
+    }).json()["result"]
+    assert pendente["estado"] == "pendente"
+    assert pendente["decisao"] == "ask"
+    assert pendente["projeto"] is True
+    assert pendente["raiz"] == str(projeto.resolve())
+    assert not (projeto / "src" / "nota.txt").exists()
+    assert not (arquivos / "src" / "nota.txt").exists()
+
+    outro = tmp_path / "outro-repo"
+    (outro / ".git").mkdir(parents=True)
+    assert local.post(
+        "/api/estacao/desenvolvimento/projeto", json={"caminho": str(outro)}
+    ).status_code == 200
+
+    remota = TestClient(app, client=("203.0.113.8", 12345))
+    assert remota.get("/api/estacao/estado").json()["result"]["pendentes"] == []
+    chamada_remota = remota.post("/api/estacao/executar", json={
+        "ferramenta": "write_file",
+        "argumentos": {"caminho": "remoto.txt", "conteudo": "fora do projeto"},
+    }).json()["result"]
+    assert chamada_remota["projeto"] is False
+    assert chamada_remota["raiz"] == str(arquivos.resolve())
+    assert remota.post(
+        f"/api/estacao/aprovacoes/{pendente['id']}/decidir", json={"aprovado": True}
+    ).status_code == 403
+
+    aprovada = local.post(
+        f"/api/estacao/aprovacoes/{pendente['id']}/decidir", json={"aprovado": True}
+    ).json()["result"]
+    assert aprovada["estado"] == "ok"
+    assert (projeto / "src" / "nota.txt").read_text(encoding="utf-8") == "aprovado"
+    assert aprovada["raiz"] == str(projeto.resolve())
+
+
+def test_api_busca_so_depois_de_opt_in_e_devolve_resultados(tmp_path, monkeypatch) -> None:
+    import importlib
+
+    app_module = importlib.import_module("server.app")
+    arquivos = tmp_path / "files"
+    runtime = EstacaoRuntime(root=arquivos)
+    client = TestClient(create_app(registry=build_registry(arquivos), estacao=runtime))
+    chamadas = []
+
+    def busca_falsa(projeto_atual, consulta):
+        chamadas.append((projeto_atual, consulta))
+        return {
+            "repositorios": [{"nome": "demo", "caminho": str(tmp_path / "demo"), "atual": False}],
+            "diretorios_verificados": 3,
+            "busca_limitada": False,
+        }
+
+    monkeypatch.setattr(app_module.repositorios_locais_mod, "buscar_repositorios", busca_falsa)
+    bloqueada = client.post("/api/estacao/desenvolvimento/repositorios/buscar", json={"consulta": "demo"})
+    assert bloqueada.json()["ok"] is False
+    assert chamadas == []
+
+    client.post("/api/estacao/desenvolvimento", json={"ativo": True})
+    encontrada = client.post("/api/estacao/desenvolvimento/repositorios/buscar", json={"consulta": "demo"})
+    assert encontrada.json()["result"]["repositorios"][0]["nome"] == "demo"
+    assert chamadas[0][1] == "demo"
+
+
+def test_api_modo_desenvolvimento_recusa_maquina_remota(tmp_path) -> None:
+    arquivos = tmp_path / "files"
+    runtime = EstacaoRuntime(root=arquivos)
+    app = create_app(registry=build_registry(arquivos), estacao=runtime)
+    client = TestClient(app, client=("203.0.113.8", 12345))
+
+    resposta = client.post("/api/estacao/desenvolvimento", json={"ativo": True})
+    assert resposta.status_code == 403
+    assert resposta.json()["error"]["code"] == "ESTACAO_LOCAL_ONLY"
+    assert runtime.modo_desenvolvimento()["ativo"] is False
+    assert client.get("/api/estacao/desenvolvimento/projeto").status_code == 403
+    assert client.post(
+        "/api/estacao/desenvolvimento/repositorios/buscar", json={"consulta": ""}
+    ).status_code == 403
 
 
 def test_api_executa_e_executa_de_verdade(client: TestClient) -> None:

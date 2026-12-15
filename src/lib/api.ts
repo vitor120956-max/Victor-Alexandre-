@@ -626,6 +626,9 @@ export interface GitHubInstallation {
   tipo_conta: string;
   repositorios: string;
   secrets: string;
+  contents: string;
+  pull_requests: string;
+  workflows: string;
 }
 
 export interface GitHubRepository {
@@ -637,6 +640,48 @@ export interface GitHubRepository {
 export interface GitHubSecretEntry {
   nome: string;
   atualizado_em: string;
+}
+
+export interface GitHubBranch {
+  nome: string;
+  sha: string;
+}
+
+export interface GitHubRepositoryFile {
+  caminho: string;
+  tamanho: number;
+  editavel: boolean;
+}
+
+export interface GitHubReadFile extends GitHubRepositoryFile {
+  conteudo: string;
+  sha: string;
+}
+
+export interface GitHubPrFileInput {
+  caminho: string;
+  conteudo: string;
+  sha_esperado?: string;
+}
+
+export interface GitHubPrPreparation {
+  operacao_id: string;
+  repo: string;
+  branch_base: string;
+  branch_nova: string;
+  titulo: string;
+  arquivos: Array<{ caminho: string; acao: 'criar' | 'atualizar'; tamanho: number }>;
+  expira_em_segundos: number;
+  confirmacao_necessaria: boolean;
+  rascunho: boolean;
+}
+
+export interface GitHubPullRequestResult {
+  numero: number;
+  url: string;
+  branch: string;
+  rascunho: boolean;
+  arquivos: Array<{ caminho: string; acao: 'criar' | 'atualizar'; tamanho: number }>;
 }
 
 export async function getGitHubState(): Promise<GitHubState> {
@@ -663,7 +708,7 @@ export async function bloquearGitHubVault(): Promise<GitHubState> {
   return { ok: resposta.ok, cofre: resposta.cofre, repo_android_inicial: 'vitor120956-max/Victor-Alexandre-' };
 }
 
-export async function testarGitHubApp(): Promise<{ app: { app_id: string; nome: string; slug: string; dono: string; permissao_secrets: string }; instalacoes: GitHubInstallation[] }> {
+export async function testarGitHubApp(): Promise<{ app: { app_id: string; nome: string; slug: string; dono: string; permissao_secrets: string; permissao_conteudo: string; permissao_pull_requests: string; permissao_workflows: string }; instalacoes: GitHubInstallation[] }> {
   return apiFetch('/api/github/app/test', { method: 'POST' });
 }
 
@@ -677,6 +722,24 @@ export async function listarGitHubRepositories(installationId: number): Promise<
     `/api/github/repositories?installation_id=${encodeURIComponent(installationId)}`,
   );
   return resposta.repositorios;
+}
+
+export async function listarGitHubBranches(installationId: number, repo: string): Promise<GitHubBranch[]> {
+  const query = new URLSearchParams({ installation_id: String(installationId), repo });
+  const resposta = await apiFetch<{ ok: boolean; branches: GitHubBranch[] }>(`/api/github/branches?${query}`);
+  return resposta.branches;
+}
+
+export async function listarArquivosGitHub(installationId: number, repo: string, branch: string): Promise<GitHubRepositoryFile[]> {
+  const query = new URLSearchParams({ installation_id: String(installationId), repo, branch });
+  const resposta = await apiFetch<{ ok: boolean; arquivos: GitHubRepositoryFile[] }>(`/api/github/files?${query}`);
+  return resposta.arquivos;
+}
+
+export async function lerArquivoGitHub(installationId: number, repo: string, branch: string, caminho: string): Promise<GitHubReadFile> {
+  const query = new URLSearchParams({ installation_id: String(installationId), repo, branch, caminho });
+  const resposta = await apiFetch<{ ok: boolean; arquivo: GitHubReadFile }>(`/api/github/file?${query}`);
+  return resposta.arquivo;
 }
 
 export async function listarGitHubSecrets(installationId: number, repo: string): Promise<GitHubSecretEntry[]> {
@@ -714,6 +777,41 @@ export async function confirmarGitHubSecret(operacaoId: string): Promise<{ resul
 
 export async function cancelarGitHubSecret(operacaoId: string): Promise<void> {
   await apiFetch('/api/github/secrets/cancel', {
+    method: 'POST', body: JSON.stringify({ operacao_id: operacaoId }),
+  });
+}
+
+export async function prepararGitHubPullRequest(input: {
+  installationId: number;
+  repo: string;
+  branchBase: string;
+  titulo: string;
+  corpo: string;
+  arquivos: GitHubPrFileInput[];
+}): Promise<GitHubPrPreparation> {
+  return apiFetch('/api/github/pulls/prepare', {
+    method: 'POST',
+    body: JSON.stringify({
+      installation_id: input.installationId,
+      repo: input.repo,
+      branch_base: input.branchBase,
+      titulo: input.titulo,
+      corpo: input.corpo,
+      arquivos: input.arquivos,
+    }),
+  });
+}
+
+export async function confirmarGitHubPullRequest(operacaoId: string): Promise<GitHubPullRequestResult> {
+  const resposta = await apiFetch<{ ok: boolean; pull_request: GitHubPullRequestResult; confirmada: boolean }>(
+    '/api/github/pulls/confirm',
+    { method: 'POST', body: JSON.stringify({ operacao_id: operacaoId, confirmacao: 'CONFIRMAR' }) },
+  );
+  return resposta.pull_request;
+}
+
+export async function cancelarGitHubPullRequest(operacaoId: string): Promise<void> {
+  await apiFetch('/api/github/pulls/cancel', {
     method: 'POST', body: JSON.stringify({ operacao_id: operacaoId }),
   });
 }
@@ -1247,12 +1345,60 @@ export async function enviarGesto(
   });
 }
 
+export interface MiniAgenteRun {
+  runId: string;
+  state: 'em_andamento' | 'aguardando_aprovacao' | 'concluido' | 'bloqueado' | 'falhou';
+  content: string;
+  pendingTasks: string[];
+  calls: Array<{
+    id: string;
+    agent: string;
+    task: string;
+    tool: string;
+    state: string;
+  }>;
+  updatedAt: number;
+}
+
 export async function requestAIChat(input: {
   message: string;
   history: Array<{ role: 'user' | 'jarvis'; content: string }>;
   context?: Record<string, unknown>;
-}): Promise<{ ok: boolean; content: string; provider: string; external: boolean }> {
-  return apiFetch('/api/ai/chat', { method: 'POST', body: JSON.stringify(input) });
+}): Promise<{
+  ok: boolean;
+  content: string;
+  provider: string;
+  external: boolean;
+  orchestration?: MiniAgenteRun;
+}> {
+  const resposta = await apiFetch<{
+    ok: boolean;
+    content?: string;
+    provider?: string;
+    external?: boolean;
+    orchestration?: MiniAgenteRun;
+    error?: { code?: string; message?: string };
+  }>('/api/ai/chat', { method: 'POST', body: JSON.stringify(input) });
+  if (!resposta.ok || typeof resposta.content !== 'string') {
+    throw new ApiError(resposta.error?.message ?? 'A IA não concluiu uma resposta válida.', 200, resposta.error?.code ?? 'AI_RESPONSE_INVALID');
+  }
+  return {
+    ok: resposta.ok,
+    content: resposta.content,
+    provider: resposta.provider ?? 'IA',
+    external: Boolean(resposta.external),
+    ...(resposta.orchestration ? { orchestration: resposta.orchestration } : {}),
+  };
+}
+
+export async function getMiniAgenteRun(runId: string): Promise<MiniAgenteRun> {
+  const resposta = await apiFetch<{ ok: boolean; result: MiniAgenteRun; error?: { message?: string } }>(
+    `/api/ai/orquestracao/${encodeURIComponent(runId)}`,
+  );
+  if (!resposta.ok || !resposta.result) {
+    throw new ApiError(resposta.error?.message ?? 'O estado dos miniagentes não está disponível.', 200, 'MINIAGENTE_ERROR');
+  }
+  return resposta.result;
 }
 
 // ---------------------------------------------------------------- estação (executor real)
@@ -1265,6 +1411,8 @@ export interface EstacaoChamada {
   decisao: 'allow' | 'ask' | 'deny';
   estado: 'pendente' | 'executando' | 'ok' | 'erro' | 'interrompido' | 'recusado' | 'negado';
   argumentos: Record<string, unknown>;
+  raiz: string;
+  projeto: boolean;
   resultado: Record<string, unknown>;
   duracao_ms: number;
   criado_em: string;
@@ -1283,10 +1431,36 @@ export interface EstacaoAutomacao {
   proxima: string;
   ultima: string;
   falhas: number;
+  projeto: boolean;
+}
+
+export interface EstacaoDesenvolvimento {
+  ativo: boolean;
+  elevado: boolean | null;
+  escopo: 'sessao';
+}
+
+export interface EstacaoRepositorioLocal {
+  nome: string;
+  caminho: string;
+  atual: boolean;
+}
+
+export interface EstacaoBuscaRepositorios {
+  repositorios: EstacaoRepositorioLocal[];
+  diretorios_verificados: number;
+  busca_limitada: boolean;
+}
+
+export interface EstacaoProjetoDesenvolvimento {
+  caminho: string;
+  automatico: boolean;
+  selecionado: boolean;
 }
 
 export interface EstacaoEstado {
   raiz: string;
+  desenvolvimento: EstacaoDesenvolvimento;
   banco: string;
   politica: Record<string, 'allow' | 'ask' | 'deny'>;
   permissoes: Array<{ nome: string; risco: string; padrao: string; rotulo: string }>;
@@ -1301,6 +1475,63 @@ export interface EstacaoEstado {
 
 export async function getEstacaoEstado(): Promise<EstacaoEstado> {
   const resposta = await apiFetch<{ ok: boolean; result: EstacaoEstado }>('/api/estacao/estado');
+  return resposta.result;
+}
+
+export async function definirModoDesenvolvimentoEstacao(ativo: boolean): Promise<EstacaoDesenvolvimento> {
+  const resposta = await apiFetch<{
+    ok: boolean;
+    result?: EstacaoDesenvolvimento;
+    error?: { message?: string };
+  }>('/api/estacao/desenvolvimento', {
+    method: 'POST',
+    body: JSON.stringify({ ativo }),
+  });
+  if (!resposta.ok || !resposta.result) {
+    throw new ApiError(resposta.error?.message ?? 'O modo de desenvolvimento não foi alterado.', 200, 'ESTACAO_ERROR');
+  }
+  return resposta.result;
+}
+
+export async function getProjetoDesenvolvimentoEstacao(): Promise<EstacaoProjetoDesenvolvimento> {
+  const resposta = await apiFetch<{
+    ok: boolean;
+    result: EstacaoProjetoDesenvolvimento;
+    error?: { message?: string };
+  }>('/api/estacao/desenvolvimento/projeto');
+  if (!resposta.ok || !resposta.result) {
+    throw new ApiError(resposta.error?.message ?? 'Não foi possível ler o projeto selecionado.', 200, 'ESTACAO_ERROR');
+  }
+  return resposta.result;
+}
+
+export async function buscarRepositoriosDesenvolvimento(consulta = ''): Promise<EstacaoBuscaRepositorios> {
+  const resposta = await apiFetch<{
+    ok: boolean;
+    result?: EstacaoBuscaRepositorios;
+    error?: { message?: string };
+  }>('/api/estacao/desenvolvimento/repositorios/buscar', {
+    method: 'POST',
+    body: JSON.stringify({ consulta }),
+  });
+  if (!resposta.ok || !resposta.result) {
+    throw new ApiError(resposta.error?.message ?? 'A busca de repositórios não foi concluída.', 200, 'ESTACAO_ERROR');
+  }
+  return resposta.result;
+}
+
+export async function selecionarRepositorioDesenvolvimento(caminho: string): Promise<EstacaoProjetoDesenvolvimento> {
+  const resposta = await apiFetch<{
+    ok: boolean;
+    result?: EstacaoProjetoDesenvolvimento;
+    error?: { message?: string };
+  }>('/api/estacao/desenvolvimento/projeto', {
+    method: 'POST',
+    body: JSON.stringify({ caminho }),
+  });
+  if (!resposta.ok || !resposta.result) {
+    throw new ApiError(resposta.error?.message ?? 'O repositório não foi selecionado.', 200, 'ESTACAO_ERROR');
+  }
   return resposta.result;
 }
 

@@ -17,22 +17,32 @@ import {
   Power,
   Receipt,
   RefreshCw,
+  Search,
   ShieldAlert,
   ShieldCheck,
   Terminal,
   Trash2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import type { EstacaoEstado, SkillExecution } from '../lib/api';
+import type {
+  EstacaoEstado,
+  EstacaoProjetoDesenvolvimento,
+  EstacaoRepositorioLocal,
+  SkillExecution,
+} from '../lib/api';
 import {
   alternarAutomacaoEstacao,
+  buscarRepositoriosDesenvolvimento,
   criarAutomacaoEstacao,
   decidirEstacao,
+  definirModoDesenvolvimentoEstacao,
+  getProjetoDesenvolvimentoEstacao,
   definirPoliticaEstacao,
   executarEstacao,
   getEstacaoEstado,
   recuperarEstacao,
   removerAutomacaoEstacao,
+  selecionarRepositorioDesenvolvimento,
 } from '../lib/api';
 import '../estacao.css';
 
@@ -497,13 +507,22 @@ function MemoryView({ result }: { result: Row }) {
 }
 
 function ExecutorView({
-  estado, onPolitica, onDecidir, onRecuperar, onAlternar, onRemover, onCriar, ocupado,
+  estado, onPolitica, onDecidir, onRecuperar, onAlternar, onRemover, onCriar,
+  onAlternarDesenvolvimento, projeto, repositorios, buscaFeita, buscandoRepositorios,
+  onBuscarRepositorios, onSelecionarRepositorio, ocupado,
 }: {
   estado: EstacaoEstado | null;
   onPolitica: (permissao: string, decisao: string) => void;
   onDecidir: (id: string, aprovado: boolean) => void;
   onRecuperar: () => void;
   onAlternar: (nome: string, ativa: boolean) => void;
+  onAlternarDesenvolvimento: (ativo: boolean) => void;
+  projeto: EstacaoProjetoDesenvolvimento | null;
+  repositorios: EstacaoRepositorioLocal[];
+  buscaFeita: boolean;
+  buscandoRepositorios: boolean;
+  onBuscarRepositorios: (consulta: string) => void;
+  onSelecionarRepositorio: (caminho: string) => void;
   onRemover: (nome: string) => void;
   onCriar: (input: { nome: string; cron: string; comando: string; minutos: number }) => void;
   ocupado: boolean;
@@ -511,14 +530,125 @@ function ExecutorView({
   const [novoNome, setNovoNome] = useState('diario');
   const [novoCron, setNovoCron] = useState('0 9 * * 1-5');
   const [novoComando, setNovoComando] = useState('echo oi');
+  const [consultaProjeto, setConsultaProjeto] = useState('');
   if (!estado) {
     return <div className="estacao-placeholder"><LoaderCircle size={22} className="is-spinning" /><strong>Lendo o executor…</strong><p>O estado vem de <code>/api/estacao/estado</code>.</p></div>;
   }
+  const desenvolvimento = estado.desenvolvimento;
+  const textoElevacao = desenvolvimento.elevado === true
+    ? 'O processo está elevado no Windows.'
+    : desenvolvimento.elevado === false
+      ? 'O processo não está elevado; ações administrativas continuarão sem privilégio.'
+      : 'O estado de elevação não se aplica ou não pôde ser detectado nesta plataforma.';
   return (
     <div className="estacao-view">
       <div className="estacao-callout">
-        <strong>Diretório de trabalho</strong>
+        <strong>Área padrão da Estação</strong>
         <p><code>{estado.raiz}</code> · banco em <code>{estado.banco}</code> · v{estado.versao}</p>
+        {projeto?.selecionado && desenvolvimento.ativo && (
+          <p>Chamadas manuais e pedidos de miniagentes usam a raiz selecionada, capturada em cada chamada; trocar de projeto depois não muda o alvo de uma aprovação pendente.</p>
+        )}
+      </div>
+
+      <div className={`estacao-callout estacao-development${desenvolvimento.ativo ? ' is-active' : ''}`}>
+        <header>
+          <strong>Modo de desenvolvimento</strong>
+          <Badge kind={desenvolvimento.ativo ? 'atencao' : 'ok'}>
+            {desenvolvimento.ativo ? 'ATIVO · SESSÃO' : 'DESLIGADO'}
+          </Badge>
+        </header>
+        <p>
+          Ativar detecta ou seleciona o repositório desta sessão. A seleção, sozinha, não autoriza leitura ou execução. Se você pedir explicitamente ao JARVIS para inspecionar código ou executar testes, o servidor pode delegar até três chamadas somente de leitura ou de testes reconhecidos; não há escrita de arquivos, cron, instalação ou deploy nessa primeira fatia.
+          O modelo não ganha acesso direto: cada pedido passa pelo broker e pelas políticas <code>allow</code>/<code>ask</code>/<code>deny</code> da Estação. Com <code>ask</code>, a chamada fica pendente até aprovação; a raiz capturada e os argumentos aparecem na fila. Resultados de arquivos e testes podem ser enviados ao provedor de IA configurado para a síntese. Chamadas manuais continuam disponíveis.
+          O shell herda as permissões do processo e não tem sandbox de sistema operacional. {textoElevacao} Ativar não solicita nem contorna o UAC.
+        </p>
+        <div className="estacao-action-row">
+          <button
+            type="button"
+            className="estacao-ghost"
+            onClick={() => onAlternarDesenvolvimento(!desenvolvimento.ativo)}
+            disabled={ocupado || buscandoRepositorios}
+          >
+            <Power size={11} />{desenvolvimento.ativo ? 'Desligar modo' : 'Ativar modo'}
+          </button>
+          <span className="estacao-metric-inline">volta desligado ao reiniciar o servidor</span>
+        </div>
+
+        {desenvolvimento.ativo && (
+          <div className="estacao-project-picker">
+            <header>
+              <strong>Projeto desta sessão</strong>
+              {projeto?.selecionado && (
+                <Badge kind="ok">{projeto.automatico ? 'DETECTADO AUTOMATICAMENTE' : 'SELECIONADO'}</Badge>
+              )}
+            </header>
+            {projeto?.selecionado
+              ? <code className="estacao-project-path">{projeto.caminho}</code>
+              : <p>Nenhum repositório Git foi detectado automaticamente nesta instalação.</p>}
+            <div className="estacao-project-search">
+              <input
+                value={consultaProjeto}
+                onChange={(event) => setConsultaProjeto(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !buscandoRepositorios) onBuscarRepositorios(consultaProjeto);
+                }}
+                maxLength={80}
+                placeholder="Nome do projeto (opcional)"
+                aria-label="Buscar repositório pelo nome"
+              />
+              <button
+                type="button"
+                className="estacao-sample"
+                onClick={() => onBuscarRepositorios(consultaProjeto)}
+                disabled={buscandoRepositorios || ocupado}
+              >
+                {buscandoRepositorios
+                  ? <LoaderCircle size={11} className="is-spinning" />
+                  : <Search size={11} />}
+                {buscandoRepositorios ? 'Buscando…' : 'Encontrar projetos'}
+              </button>
+            </div>
+            <p className="estacao-note">
+              Busca sob demanda no projeto atual e em pastas comuns (Projetos, Documentos, Desktop, source, code e repos).
+              Não percorre discos inteiros nem abre arquivos.
+            </p>
+            {buscaFeita && repositorios.length === 0 && (
+              <p className="estacao-empty">
+                Não encontrei nas pastas verificadas. Se o projeto estiver em outra unidade ou pasta (por exemplo, um OneDrive personalizado), diga onde costuma ficar para eu orientar a próxima busca. Não percorro discos inteiros.
+              </p>
+            )}
+            {repositorios.length > 0 && (
+              <div className="estacao-steps">
+                {repositorios.map((repositorio) => {
+                  const selecionado = projeto?.caminho === repositorio.caminho;
+                  return (
+                    <article className="estacao-step" key={repositorio.caminho}>
+                      <header>
+                        <strong>{repositorio.nome}</strong>
+                        {repositorio.atual && <Badge kind="info">JARVIS ATUAL</Badge>}
+                        {selecionado && <Badge kind="ok">EM USO</Badge>}
+                      </header>
+                      <code className="estacao-project-path">{repositorio.caminho}</code>
+                      <div className="estacao-action-row">
+                        <button
+                          type="button"
+                          className="estacao-ghost"
+                          onClick={() => onSelecionarRepositorio(repositorio.caminho)}
+                          disabled={selecionado || ocupado || buscandoRepositorios}
+                        >
+                          {selecionado ? 'Projeto ativo' : 'Usar nesta sessão'}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+            <p className="estacao-note">
+              Selecionar não envia instruções ao executor. Para miniagentes, faça um pedido explícito no chat, como “inspecione o projeto” ou “rode os testes”; cada chamada ainda passa por esta política. Você também pode criar chamadas manuais abaixo.
+            </p>
+          </div>
+        )}
       </div>
 
       <section>
@@ -560,6 +690,9 @@ function ExecutorView({
                   <em>{chamada.permissao}</em>
                 </header>
                 <pre className="estacao-args">{JSON.stringify(chamada.argumentos, null, 2)}</pre>
+                <p className="estacao-note">
+                  Raiz desta chamada{chamada.projeto ? ' · repositório' : ' · área padrão'}: <code>{chamada.raiz}</code>
+                </p>
                 <div className="estacao-action-row">
                   <button type="button" className="estacao-do" onClick={() => onDecidir(chamada.id, true)} disabled={ocupado}>
                     <Play size={11} />Aprovar e rodar
@@ -588,6 +721,9 @@ function ExecutorView({
                   <Badge kind={chamada.estado}>{estadoLabel[chamada.estado] ?? chamada.estado}</Badge>
                   {chamada.duracao_ms > 0 && <em>{chamada.duracao_ms} ms</em>}
                 </header>
+                <p className="estacao-note">
+                  Raiz{chamada.projeto ? ' · repositório' : ' · área padrão'}: <code>{chamada.raiz}</code>
+                </p>
                 {Boolean(chamada.resultado?.saida) && (
                   <pre className="estacao-args">{String(chamada.resultado.saida).slice(0, 1200)}</pre>
                 )}
@@ -637,19 +773,20 @@ function ExecutorView({
           >
             <CalendarClock size={11} />Criar automação
           </button>
-          <span className="estacao-metric-inline">passa pelo mesmo gate: com `ask`, a execução também pede aprovação.</span>
+          <span className="estacao-metric-inline">passa pelo mesmo gate: com `ask`, a execução também pede aprovação. Cron de projeto só dispara com o modo de desenvolvimento ativo e a mesma raiz selecionada.</span>
         </div>
         {estado.automacoes.length === 0 ? (
           <p className="estacao-empty"><CalendarClock size={14} />Nenhuma automação criada pelo executor.</p>
         ) : (
           <div className="estacao-table-wrap">
             <table className="estacao-table">
-              <thead><tr><th>Nome</th><th>Cron</th><th>Próxima</th><th>Falhas</th><th>Ações</th></tr></thead>
+              <thead><tr><th>Nome</th><th>Cron</th><th>Escopo</th><th>Próxima</th><th>Falhas</th><th>Ações</th></tr></thead>
               <tbody>
                 {estado.automacoes.map((item) => (
                   <tr key={item.nome}>
                     <td><code>{item.nome}</code></td>
                     <td className="is-mono">{item.cron}</td>
+                    <td>{item.projeto ? 'repositório capturado' : 'área padrão'}</td>
                     <td className="is-mono">{item.proxima}</td>
                     <td>{item.falhas}</td>
                     <td>
@@ -763,6 +900,10 @@ export function EstacaoPage() {
   const [skills, setSkills] = useState(sampleSkills);
 
   const [estacao, setEstacao] = useState<EstacaoEstado | null>(null);
+  const [projetoDesenvolvimento, setProjetoDesenvolvimento] = useState<EstacaoProjetoDesenvolvimento | null>(null);
+  const [repositoriosDesenvolvimento, setRepositoriosDesenvolvimento] = useState<EstacaoRepositorioLocal[]>([]);
+  const [buscaRepositoriosFeita, setBuscaRepositoriosFeita] = useState(false);
+  const [buscandoRepositorios, setBuscandoRepositorios] = useState(false);
   const [ferramenta, setFerramenta] = useState('exec');
   const [argsTexto, setArgsTexto] = useState(modelosDeArgumentos.exec);
   const [tarefaExec, setTarefaExec] = useState('');
@@ -777,6 +918,11 @@ export function EstacaoPage() {
       setEstacao(await getEstacaoEstado());
     } catch {
       /* mantém o último estado conhecido */
+    }
+    try {
+      setProjetoDesenvolvimento(await getProjetoDesenvolvimentoEstacao());
+    } catch {
+      setProjetoDesenvolvimento(null);
     }
   }, [backendOnline]);
 
@@ -827,6 +973,89 @@ export function EstacaoPage() {
       pushToast(`${permissao} = ${decisao}`, undefined, 'success');
     } catch (falha) {
       setError(falha instanceof Error ? falha.message : 'A política não foi aceita.');
+    } finally {
+      setExecutando(false);
+    }
+  };
+
+  const alternarModoDesenvolvimento = async (ativo: boolean) => {
+    if (!backendOnline) {
+      setError('A API Python está offline; o modo não foi alterado.');
+      return;
+    }
+    setExecutando(true);
+    setError('');
+    try {
+      const desenvolvimento = await definirModoDesenvolvimentoEstacao(ativo);
+      setEstacao((atual) => (atual ? { ...atual, desenvolvimento } : atual));
+      if (!ativo) {
+        setRepositoriosDesenvolvimento([]);
+        setBuscaRepositoriosFeita(false);
+      }
+      await atualizarEstacao();
+      pushToast(
+        ativo ? 'Sinalizador de desenvolvimento ativado' : 'Sinalizador de desenvolvimento desligado',
+        'Isso não altera as permissões do executor nem eleva o processo.',
+        ativo ? 'warning' : 'success',
+      );
+    } catch (falha) {
+      setError(falha instanceof Error ? falha.message : 'O modo de desenvolvimento não foi alterado.');
+    } finally {
+      setExecutando(false);
+    }
+  };
+
+  const buscarRepositorios = async (consulta: string) => {
+    if (!backendOnline) {
+      setError('A API Python está offline; nenhum repositório foi buscado.');
+      return;
+    }
+    if (!estacao?.desenvolvimento.ativo) {
+      setError('Ative o modo de desenvolvimento para procurar repositórios.');
+      return;
+    }
+    setBuscandoRepositorios(true);
+    setError('');
+    try {
+      const resultado = await buscarRepositoriosDesenvolvimento(consulta.trim());
+      setRepositoriosDesenvolvimento(resultado.repositorios);
+      setBuscaRepositoriosFeita(true);
+      if (resultado.repositorios.length === 1 && consulta.trim() && !resultado.busca_limitada) {
+        const unico = resultado.repositorios[0];
+        if (unico.caminho !== projetoDesenvolvimento?.caminho) {
+          const projeto = await selecionarRepositorioDesenvolvimento(unico.caminho);
+          setProjetoDesenvolvimento(projeto);
+          pushToast(`Projeto “${unico.nome}” encontrado e selecionado`, unico.caminho, 'success');
+        } else {
+          pushToast(`Projeto “${unico.nome}” já está selecionado`, undefined, 'info');
+        }
+      } else {
+        pushToast(
+          `${resultado.repositorios.length} repositório(s) encontrado(s)`,
+          resultado.busca_limitada ? 'Busca limitada; confira a lista antes de escolher.' : 'Escolha o projeto correto na lista.',
+          resultado.busca_limitada ? 'warning' : 'info',
+        );
+      }
+    } catch (falha) {
+      setError(falha instanceof Error ? falha.message : 'A busca de repositórios falhou.');
+    } finally {
+      setBuscandoRepositorios(false);
+    }
+  };
+
+  const selecionarRepositorio = async (caminho: string) => {
+    if (!estacao?.desenvolvimento.ativo) {
+      setError('Ative o modo de desenvolvimento antes de selecionar um repositório.');
+      return;
+    }
+    setExecutando(true);
+    setError('');
+    try {
+      const projeto = await selecionarRepositorioDesenvolvimento(caminho);
+      setProjetoDesenvolvimento(projeto);
+      pushToast('Projeto selecionado nesta sessão', projeto.caminho, 'success');
+    } catch (falha) {
+      setError(falha instanceof Error ? falha.message : 'O repositório não foi selecionado.');
     } finally {
       setExecutando(false);
     }
@@ -1244,11 +1473,18 @@ export function EstacaoPage() {
           {tab === 'executor' && (
             <ExecutorView
               estado={estacao}
+              projeto={projetoDesenvolvimento}
+              repositorios={repositoriosDesenvolvimento}
+              buscaFeita={buscaRepositoriosFeita}
+              buscandoRepositorios={buscandoRepositorios}
               ocupado={executando}
+              onBuscarRepositorios={(consulta) => void buscarRepositorios(consulta)}
+              onSelecionarRepositorio={(caminho) => void selecionarRepositorio(caminho)}
               onPolitica={(permissao, decisao) => void mudarPolitica(permissao, decisao)}
               onDecidir={(id, aprovado) => void decidir(id, aprovado)}
               onRecuperar={() => void recuperar()}
               onAlternar={(nome, ativa) => void alternarAutomacao(nome, ativa)}
+              onAlternarDesenvolvimento={(ativo) => void alternarModoDesenvolvimento(ativo)}
               onRemover={(nome) => void removerAutomacao(nome)}
               onCriar={(input) => void criarAutomacao(input)}
             />

@@ -112,6 +112,15 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
             {message.role === 'jarvis' && <span className="message-avatar"><Sparkles size={13} /></span>}
             <div className="message-wrap">
               <div className="message-bubble">{message.content}</div>
+              {message.action && message.action.destination.startsWith('/') && (
+                <button
+                  type="button"
+                  className="message-action"
+                  onClick={() => navigate(message.action!.destination)}
+                >
+                  {message.action.label}
+                </button>
+              )}
               <time>{new Date(message.timestamp).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}{message.source === 'ai' ? ' · IA EXTERNA' : message.source === 'python' ? ' · SKILL PYTHON' : message.source === 'tempo' ? ' · PREVISÃO (Open-Meteo)' : message.source === 'calendario' ? ' · CALENDÁRIO (PC)' : message.source === 'jogo' ? ' · ANÁLISE DO JOGO (PC)' : ''}</time>
             </div>
           </div>

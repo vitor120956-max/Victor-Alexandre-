@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, BrainCircuit, Check, Database, Globe, Inbox, Link2, Download, Eye, EyeOff, KeyRound, Mic2, Palette, RotateCcw, ShieldCheck, Trash2, UserRound, Volume2, Zap } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { GitHubRepoPanel } from '../components/GitHubRepoPanel';
 import { RelatorioDeVoz } from '../components/RelatorioDeVoz';
 import { useApp } from '../context/AppContext';
 import { apagarChavesIA, bloquearGitHubVault, baixarBackupGitHub, cancelarGitHubSecret, confirmarGitHubSecret, criarGitHubVault, desbloquearGitHubVault, esquecerConectorToken, esquecerEmailConector, getChavesIA, getConectores, getConectoresToken, getGitHubState, getModelosIA, listarGitHubRepositories, listarGitHubSecrets, listarModelosDisponiveis, prepararApagarGitHubSecret, prepararGitHubSecret, restaurarBackupGitHub, salvarChavesIA, salvarConectorToken, salvarEmailConector, salvarModeloIA, testarChavesIA, testarConectorToken, testarEmailConector, testarGitHubApp, trocarProvedorIA } from '../lib/api';
@@ -61,7 +62,7 @@ export function SettingsPage() {
   const [githubAppId, setGithubAppId] = useState('');
   const [githubChavePrivada, setGithubChavePrivada] = useState('');
   const [githubMostrarChave, setGithubMostrarChave] = useState(false);
-  const [githubAppInfo, setGithubAppInfo] = useState<{ nome: string; dono: string; permissao_secrets: string } | null>(null);
+  const [githubAppInfo, setGithubAppInfo] = useState<{ nome: string; dono: string; permissao_secrets: string; permissao_conteudo: string; permissao_pull_requests: string; permissao_workflows: string } | null>(null);
   const [githubInstallations, setGithubInstallations] = useState<GitHubInstallation[]>([]);
   const [githubInstallationId, setGithubInstallationId] = useState<number | null>(null);
   const [githubRepos, setGithubRepos] = useState<GitHubRepository[]>([]);
@@ -970,7 +971,7 @@ export function SettingsPage() {
           <section className="panel settings-section github-settings-section">
             <div className="settings-section-heading">
               <span><KeyRound size={19} /></span>
-              <div><h2>GitHub App do JARVIS</h2><p>Acesso independente do Arena, limitado a Actions Secrets.</p></div>
+              <div><h2>GitHub App do JARVIS</h2><p>Acesso local a Actions Secrets e propostas de código por pull request.</p></div>
             </div>
             {!backendOnline ? (
               <div className="github-inline-note">API offline. Inicie o JARVIS neste computador para acessar o cofre GitHub local.</div>
@@ -984,7 +985,7 @@ export function SettingsPage() {
                   <strong>Antes de guardar a chave</strong>
                   <ol>
                     <li><a href="https://github.com/settings/apps/new" target="_blank" rel="noreferrer">Crie uma GitHub App</a> na conta <code>vitor120956-max</code>, com instalação apenas nessa conta.</li>
-                    <li>Em permissões de repositório, configure <code>Secrets: read and write</code>; Metadata permanece somente leitura. Não habilite Contents, Actions ou outras permissões.</li>
+                    <li>Em permissões de repositório, selecione somente <code>Secrets: read and write</code>, <code>Contents: read and write</code>, <code>Pull requests: read and write</code> e <code>Workflows: read and write</code>; Metadata é obrigatório e somente leitura. Não habilite Actions, administração, permissões de organização/conta/empresa ou outros recursos.</li>
                     <li>Desative webhooks, gere uma chave privada e instale a App em <strong>todos os repositórios</strong> da conta.</li>
                     <li>Cole o App ID e o PEM abaixo. Crie uma frase-senha local de 12+ caracteres e guarde-a separadamente; ela não pode ser recuperada.</li>
                   </ol>
@@ -1013,15 +1014,15 @@ export function SettingsPage() {
                   <span>App ID <code>{githubState.cofre.app_id}</code></span>
                   <button className="button button-ghost" disabled={githubOcupado} onClick={() => void bloquearCofreGitHub()}>Bloquear</button>
                 </div>
-                <p className="github-inline-note">A App usa tokens temporários em memória, escopados para <code>Secrets: write</code>. O JARVIS lê somente os nomes/datas dos secrets: o GitHub não devolve seus valores.</p>
+                <p className="github-inline-note">Tokens temporários em memória ficam limitados a <code>Secrets</code>, <code>Contents</code>, <code>Pull requests</code> e <code>Workflows</code>. O JARVIS não faz merge nem administração de organização/conta; cada proposta de código só cria branch, commit e PR em rascunho após confirmação. O GitHub não devolve valores de secrets.</p>
                 <div className="github-actions-row">
                   <button className="button button-secondary" disabled={githubOcupado} onClick={() => void verificarAppGitHub()}><Check size={15} /> {githubOcupado ? 'Verificando…' : 'Verificar App e instalações'}</button>
-                  {githubAppInfo && <span className="github-app-proof">{githubAppInfo.nome || 'GitHub App'} · {githubAppInfo.dono} · Secrets: {githubAppInfo.permissao_secrets}</span>}
+                  {githubAppInfo && <span className="github-app-proof">{githubAppInfo.nome || 'GitHub App'} · {githubAppInfo.dono} · Secrets {githubAppInfo.permissao_secrets} · Contents {githubAppInfo.permissao_conteudo} · PRs {githubAppInfo.permissao_pull_requests} · Workflows {githubAppInfo.permissao_workflows}</span>}
                 </div>
                 {githubInstallations.length > 0 && (
                   <div className="github-repo-controls">
                     <label className="field"><span>Instalação / conta</span><select value={githubInstallationId ?? ''} disabled={githubOcupado} onChange={(event) => void selecionarInstalacaoGitHub(Number(event.target.value))}>
-                      {githubInstallations.map((instalacao) => <option key={instalacao.id} value={instalacao.id}>{instalacao.conta} · {instalacao.repositorios === 'all' ? 'todos os repositórios' : 'repositórios selecionados'} · Secrets {instalacao.secrets}</option>)}
+                      {githubInstallations.map((instalacao) => <option key={instalacao.id} value={instalacao.id}>{instalacao.conta} · {instalacao.repositorios === 'all' ? 'todos os repositórios' : 'repositórios selecionados'} · Secrets/Contents/PRs/Workflows: {instalacao.secrets}/{instalacao.contents}/{instalacao.pull_requests}/{instalacao.workflows}</option>)}
                     </select></label>
                     <label className="field"><span>Repositório</span><select value={githubRepo} disabled={githubOcupado || githubRepos.length === 0} onChange={(event) => setGithubRepo(event.target.value)}>
                       {githubRepos.map((repo) => <option key={repo.repositorio} value={repo.repositorio}>{repo.repositorio}{repo.privado ? ' · privado' : ' · público'}</option>)}
@@ -1039,6 +1040,12 @@ export function SettingsPage() {
                     <button className="button button-primary" disabled={githubOcupado || !githubInstallationId || !githubRepo || !githubSecretName.trim() || !githubSecretValue} onClick={() => void gravarSecretGitHub()}><KeyRound size={15} /> {githubOcupado ? 'Aguardando confirmação…' : 'Preparar e confirmar alteração'}</button>
                   </div>
                 </div>
+                {githubInstallationId && githubRepo && <GitHubRepoPanel
+                  key={`${githubInstallationId}:${githubRepo}`}
+                  installationId={githubInstallationId}
+                  repo={githubRepo}
+                  defaultBranch={githubRepos.find((item) => item.repositorio === githubRepo)?.branch_padrao || 'main'}
+                />}
               </div>
             )}
             {githubErro && githubState && <div className="github-inline-error" role="alert">{githubErro}</div>}

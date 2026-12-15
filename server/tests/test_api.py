@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from server.ai import AIRequest
 from server.atualizacao import VERSAO
 from server.app import create_app
+from server.estacao_runtime import EstacaoRuntime
 from server.skill_registry import build_registry
 
 
@@ -224,6 +225,38 @@ def test_ai_route_uses_provider_without_exposing_secrets(client: TestClient):
     assert response.json()["content"] == "Resposta externa de teste."
     assert client.provider.last_request.context["tasks"][0]["title"] == "Revisar núcleo"  # type: ignore[attr-defined]
     assert "api_key" not in response.text.lower()
+
+
+def test_ai_local_recebe_metadados_do_projeto_sem_conteudo_ou_caminho(tmp_path: Path):
+    projeto = tmp_path / "Projeto Exemplo"
+    (projeto / ".git").mkdir(parents=True)
+    (projeto / "README.md").write_text("texto privado que não deve ser enviado", encoding="utf-8")
+    (projeto / ".env").write_text("API_KEY=nao-enviar", encoding="utf-8")
+    (projeto / "src").mkdir()
+    arquivos = tmp_path / "files"
+    runtime = EstacaoRuntime(root=arquivos, project_root=projeto)
+    runtime.definir_modo_desenvolvimento(True)
+    provider = FakeProvider()
+    app = create_app(
+        ai_provider=provider,
+        registry=build_registry(arquivos),
+        estacao=runtime,
+    )
+
+    with TestClient(app) as local:
+        assert local.post("/api/ai/chat", json={"message": "O que há no projeto?"}).status_code == 200
+    contexto = provider.last_request.context  # type: ignore[union-attr]
+    metadados = contexto["projeto_desenvolvimento"]  # type: ignore[index]
+    assert metadados["nome"] == "Projeto Exemplo"
+    assert metadados["itens_visiveis_na_raiz"] == ["README.md", "src/"]
+    assert metadados["conteudo_de_arquivos_enviado"] is False
+    assert str(projeto) not in repr(metadados)
+    assert "texto privado" not in repr(metadados)
+    assert "API_KEY" not in repr(metadados)
+
+    remota = TestClient(app, client=("203.0.113.8", 12345))
+    assert remota.post("/api/ai/chat", json={"message": "Olá"}).status_code == 200
+    assert provider.last_request.context is None  # type: ignore[union-attr]
 
 
 def test_unconfigured_ai_is_explicit(tmp_path: Path):

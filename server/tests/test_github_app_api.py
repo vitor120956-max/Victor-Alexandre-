@@ -18,6 +18,14 @@ from server.app import create_app
 from server.skill_registry import build_registry
 
 
+SHA_BASE = "a" * 40
+SHA_TREE = "b" * 40
+SHA_README = "c" * 40
+SHA_NEW_BLOB = "d" * 40
+SHA_NEW_TREE = "e" * 40
+SHA_NEW_COMMIT = "f" * 40
+
+
 class FakeResponse:
     def __init__(self, status_code: int, data: Any = None):
         self.status_code = status_code
@@ -73,17 +81,23 @@ def fake_github(private_key: PrivateKey):
                 "name": "JARVIS Secrets",
                 "slug": "jarvis-secrets",
                 "owner": {"login": "vitor120956-max"},
-                "permissions": {"metadata": "read", "secrets": "write"},
+                "permissions": {"metadata": "read", "secrets": "write", "contents": "write", "pull_requests": "write", "workflows": "write"},
             })
         if "/app/installations?" in url:
             return FakeResponse(200, [{
                 "id": 77,
                 "account": {"login": "vitor120956-max", "type": "User"},
                 "repository_selection": "all",
-                "permissions": {"metadata": "read", "secrets": "write"},
+                "permissions": {"metadata": "read", "secrets": "write", "contents": "write", "pull_requests": "write", "workflows": "write"},
             }])
         if url.endswith("/app/installations/77/access_tokens"):
-            assert json_body == {"permissions": {"secrets": "write"}}
+            assert json_body in (
+                {"permissions": github_actions.TOKEN_CONTENTS_READ},
+                {"permissions": github_actions.TOKEN_SECRETS_READ},
+                {"permissions": github_actions.TOKEN_SECRETS_WRITE},
+                {"permissions": github_actions.TOKEN_PR_WRITE},
+                {"permissions": {**github_actions.TOKEN_PR_WRITE, "workflows": "write"}},
+            )
             return FakeResponse(201, {"token": "temporary-token-test", "expires_at": expira})
         if "/installation/repositories?" in url:
             assert headers["Authorization"] == "Bearer temporary-token-test"
@@ -92,6 +106,22 @@ def fake_github(private_key: PrivateKey):
                 "private": False,
                 "default_branch": "main",
             }]})
+        if "/branches?" in url:
+            return FakeResponse(200, [{"name": "main", "commit": {"sha": SHA_BASE}}])
+        if url.endswith(f"/git/commits/{SHA_BASE}"):
+            return FakeResponse(200, {"tree": {"sha": SHA_TREE}})
+        if url.endswith(f"/git/trees/{SHA_TREE}?recursive=1"):
+            return FakeResponse(200, {"truncated": False, "tree": [
+                {"path": "README.md", "type": "blob", "mode": "100644", "size": 9, "sha": SHA_README},
+                {"path": ".github/workflows/ci.yml", "type": "blob", "mode": "100644", "size": 9, "sha": "1" * 40},
+                {"path": ".env.production", "type": "blob", "mode": "100644", "size": 24, "sha": "2" * 40},
+            ]})
+        if url.endswith("/contents/README.md?ref=main"):
+            conteudo = b"# JARVIS\n"
+            return FakeResponse(200, {
+                "type": "file", "size": len(conteudo), "encoding": "base64",
+                "content": base64.b64encode(conteudo).decode("ascii"), "sha": SHA_README,
+            })
         if url.endswith("/actions/secrets?per_page=100&page=1"):
             return FakeResponse(200, {"secrets": [{"name": "ANDROID_KEYSTORE_PASSWORD", "updated_at": "2026-12-11T00:00:00Z"}]})
         if url.endswith("/actions/secrets/public-key"):
@@ -103,6 +133,25 @@ def fake_github(private_key: PrivateKey):
             return FakeResponse(201, {})
         if url.endswith("/actions/secrets/ANDROID_KEYSTORE_PASSWORD") and metodo == "DELETE":
             return FakeResponse(204, {})
+        if url.endswith("/git/blobs") and metodo == "POST":
+            return FakeResponse(201, {"sha": SHA_NEW_BLOB})
+        if url.endswith("/git/trees") and metodo == "POST":
+            assert json_body["base_tree"] == SHA_TREE
+            return FakeResponse(201, {"sha": SHA_NEW_TREE})
+        if url.endswith("/git/commits") and metodo == "POST":
+            assert json_body["parents"] == [SHA_BASE]
+            return FakeResponse(201, {"sha": SHA_NEW_COMMIT})
+        if url.endswith("/git/ref/heads/main") and metodo == "GET":
+            return FakeResponse(200, {"object": {"sha": SHA_BASE}})
+        if url.endswith("/git/refs") and metodo == "POST":
+            return FakeResponse(201, {"ref": json_body["ref"]})
+        if url.endswith("/pulls") and metodo == "POST":
+            assert json_body["draft"] is True
+            return FakeResponse(201, {
+                "number": 91,
+                "html_url": "https://github.com/vitor120956-max/Victor-Alexandre-/pull/91",
+                "draft": True,
+            })
         raise AssertionError(f"Unexpected GitHub API request {metodo} {url}")
 
     return requester, chamadas, segredo
@@ -158,6 +207,10 @@ def test_github_app_confirma_instalacao_e_altera_secret_somente_apos_confirmacao
     })
     assert lista.status_code == 200
     assert lista.json()["secrets"] == [{"nome": "ANDROID_KEYSTORE_PASSWORD", "atualizado_em": "2026-12-11T00:00:00Z"}]
+    assert any(
+        url.endswith("/access_tokens") and meta["json_body"] == {"permissions": {"secrets": "read"}}
+        for _, url, meta in chamadas
+    )
 
     preparado = client.post("/api/github/secrets/prepare", json={
         "installation_id": 77,
@@ -190,6 +243,186 @@ def test_github_app_confirma_instalacao_e_altera_secret_somente_apos_confirmacao
     assert len([1 for metodo, _, _ in chamadas if metodo == "PUT"]) == 1
 
 
+def test_leitura_de_branches_arquivos_e_codigo_e_restrita_a_instalacao(
+    client: TestClient,
+    chave_pem: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    requester, chamadas, _ = fake_github(PrivateKey.generate())
+    monkeypatch.setattr(github_actions, "_request_httpx", requester)
+    abrir_cofre(client, chave_pem)
+
+    branches = client.get("/api/github/branches", params={
+        "installation_id": 77,
+        "repo": "vitor120956-max/Victor-Alexandre-",
+    })
+    assert branches.status_code == 200, branches.text
+    assert branches.json()["branches"] == [{"nome": "main", "sha": SHA_BASE}]
+
+    arquivos = client.get("/api/github/files", params={
+        "installation_id": 77,
+        "repo": "vitor120956-max/Victor-Alexandre-",
+        "branch": "main",
+    })
+    assert arquivos.status_code == 200, arquivos.text
+    caminhos = [item["caminho"] for item in arquivos.json()["arquivos"]]
+    assert "README.md" in caminhos
+    assert ".github/workflows/ci.yml" in caminhos
+    assert ".env.production" not in caminhos
+
+    leitura = client.get("/api/github/file", params={
+        "installation_id": 77,
+        "repo": "vitor120956-max/Victor-Alexandre-",
+        "branch": "main",
+        "caminho": "README.md",
+    })
+    assert leitura.status_code == 200, leitura.text
+    assert leitura.json()["arquivo"]["conteudo"] == "# JARVIS\n"
+    assert leitura.json()["arquivo"]["sha"] == SHA_README
+
+    caminho_credencial = client.get("/api/github/file", params={
+        "installation_id": 77,
+        "repo": "vitor120956-max/Victor-Alexandre-",
+        "branch": "main",
+        "caminho": ".env.production",
+    })
+    assert caminho_credencial.status_code == 400
+    fora_da_instalacao = client.get("/api/github/files", params={
+        "installation_id": 77,
+        "repo": "outra-conta/repo",
+        "branch": "main",
+    })
+    assert fora_da_instalacao.status_code == 403
+    assert not any("/contents/.env.production" in url for _, url, _ in chamadas)
+
+
+def test_proposta_de_pr_nao_escreve_ate_confirmacao_individual(
+    client: TestClient,
+    chave_pem: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    requester, chamadas, _ = fake_github(PrivateKey.generate())
+    monkeypatch.setattr(github_actions, "_request_httpx", requester)
+    abrir_cofre(client, chave_pem)
+    payload = {
+        "installation_id": 77,
+        "repo": "vitor120956-max/Victor-Alexandre-",
+        "branch_base": "main",
+        "titulo": "Atualiza código e workflow",
+        "corpo": "Mudança revisada localmente.",
+        "arquivos": [
+            {"caminho": "README.md", "conteudo": "# JARVIS atualizado\n", "sha_esperado": SHA_README},
+            {"caminho": "src/novo.py", "conteudo": "print('novo')\n"},
+            {"caminho": ".github/workflows/ci.yml", "conteudo": "name: CI revisado\n", "sha_esperado": "1" * 40},
+        ],
+    }
+    preparado = client.post("/api/github/pulls/prepare", json=payload)
+    assert preparado.status_code == 200, preparado.text
+    json_preparado = preparado.json()
+    assert json_preparado["confirmacao_necessaria"] is True
+    assert json_preparado["rascunho"] is True
+    assert json_preparado["branch_nova"].startswith("jarvis/pr-")
+    assert [(item["caminho"], item["acao"]) for item in json_preparado["arquivos"]] == [
+        ("README.md", "atualizar"), ("src/novo.py", "criar"), (".github/workflows/ci.yml", "atualizar"),
+    ]
+    assert payload["arquivos"][0]["conteudo"] not in preparado.text
+    assert not any(metodo == "POST" and ("/git/blobs" in url or url.endswith("/pulls")) for metodo, url, _ in chamadas)
+
+    pendente = json_preparado["operacao_id"]
+    cancelamento_cruzado = client.post("/api/github/secrets/cancel", json={"operacao_id": pendente})
+    assert cancelamento_cruzado.status_code == 200
+    assert cancelamento_cruzado.json()["cancelada"] is False
+    assert pendente in client.app.state.github_pending
+    confirmacao_cruzada = client.post("/api/github/secrets/confirm", json={
+        "operacao_id": pendente,
+        "confirmacao": "CONFIRMAR",
+    })
+    assert confirmacao_cruzada.status_code == 409
+    assert pendente in client.app.state.github_pending
+
+    cancelado = client.post("/api/github/pulls/cancel", json={"operacao_id": pendente})
+    assert cancelado.status_code == 200 and cancelado.json()["cancelada"] is True
+    assert pendente not in client.app.state.github_pending
+    assert not any(metodo == "POST" and ("/git/blobs" in url or url.endswith("/pulls")) for metodo, url, _ in chamadas)
+
+
+def test_confirmacao_de_pr_cria_somente_branch_nova_commit_e_pr_draft(
+    client: TestClient,
+    chave_pem: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    requester, chamadas, _ = fake_github(PrivateKey.generate())
+    monkeypatch.setattr(github_actions, "_request_httpx", requester)
+    abrir_cofre(client, chave_pem)
+    preparado = client.post("/api/github/pulls/prepare", json={
+        "installation_id": 77,
+        "repo": "vitor120956-max/Victor-Alexandre-",
+        "branch_base": "main",
+        "titulo": "Atualiza README",
+        "corpo": "Revisar este rascunho.",
+        "arquivos": [
+            {
+                "caminho": "README.md",
+                "conteudo": "# JARVIS atualizado\n",
+                "sha_esperado": SHA_README,
+            },
+            {
+                "caminho": ".github/workflows/ci.yml",
+                "conteudo": "name: CI atualizado\n",
+                "sha_esperado": "1" * 40,
+            },
+        ],
+    })
+    assert preparado.status_code == 200, preparado.text
+    operacao = preparado.json()["operacao_id"]
+    antes = len(chamadas)
+    confirmado = client.post("/api/github/pulls/confirm", json={
+        "operacao_id": operacao,
+        "confirmacao": "CONFIRMAR",
+    })
+    assert confirmado.status_code == 200, confirmado.text
+    assert confirmado.json()["confirmada"] is True
+    pr = confirmado.json()["pull_request"]
+    assert pr["numero"] == 91 and pr["rascunho"] is True
+    assert pr["url"].endswith("/pull/91")
+    novas_chamadas = chamadas[antes:]
+    assert any(metodo == "POST" and url.endswith("/git/blobs") for metodo, url, _ in novas_chamadas)
+    assert any(metodo == "POST" and url.endswith("/git/trees") for metodo, url, _ in novas_chamadas)
+    assert any(metodo == "POST" and url.endswith("/git/commits") for metodo, url, _ in novas_chamadas)
+    assert any(metodo == "POST" and url.endswith("/git/refs") for metodo, url, _ in novas_chamadas)
+    assert any(metodo == "POST" and url.endswith("/pulls") for metodo, url, _ in novas_chamadas)
+    assert not any(metodo == "PUT" for metodo, _, _ in novas_chamadas)
+    assert not any("git/refs/heads/main" in url for _, url, _ in novas_chamadas)
+    escopos = [meta["json_body"]["permissions"] for metodo, url, meta in novas_chamadas if url.endswith("/access_tokens")]
+    assert {"contents": "write", "pull_requests": "write", "workflows": "write"} in escopos
+    repetida = client.post("/api/github/pulls/confirm", json={
+        "operacao_id": operacao,
+        "confirmacao": "CONFIRMAR",
+    })
+    assert repetida.status_code == 409
+
+
+def test_proposta_recusa_versao_de_arquivo_desatualizada_sem_criar_operacao(
+    client: TestClient,
+    chave_pem: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    requester, chamadas, _ = fake_github(PrivateKey.generate())
+    monkeypatch.setattr(github_actions, "_request_httpx", requester)
+    abrir_cofre(client, chave_pem)
+    resposta = client.post("/api/github/pulls/prepare", json={
+        "installation_id": 77,
+        "repo": "vitor120956-max/Victor-Alexandre-",
+        "branch_base": "main",
+        "titulo": "Atualiza README",
+        "arquivos": [{"caminho": "README.md", "conteudo": "texto", "sha_esperado": "0" * 40}],
+    })
+    assert resposta.status_code == 400
+    assert "mudou desde a leitura" in resposta.text
+    assert not client.app.state.github_pending
+    assert not any(metodo == "POST" and ("/git/blobs" in url or url.endswith("/pulls")) for metodo, url, _ in chamadas)
+
+
 def test_desbloqueio_do_cofre_respeita_rate_limit(client: TestClient):
     class RateLimitadorDeTeste:
         def allow(self, key: str, limite: int, janela: int = 60) -> bool:
@@ -218,7 +451,7 @@ def test_github_app_recusa_uma_dona_de_conta_diferente(client: TestClient, chave
             return FakeResponse(200, {
                 "name": "JARVIS Secrets",
                 "owner": {"login": "outra-conta"},
-                "permissions": {"metadata": "read", "secrets": "write"},
+                "permissions": {"metadata": "read", "secrets": "write", "contents": "write", "pull_requests": "write", "workflows": "write"},
             })
         return requester(metodo, url, **kwargs)
 
@@ -240,7 +473,7 @@ def test_instalacoes_de_outras_contas_nao_podem_ser_selecionadas(client: TestCli
                 "id": 88,
                 "account": {"login": "outra-conta", "type": "User"},
                 "repository_selection": "all",
-                "permissions": {"metadata": "read", "secrets": "write"},
+                "permissions": {"metadata": "read", "secrets": "write", "contents": "write", "pull_requests": "write", "workflows": "write"},
             }])
         return requester(metodo, url, **kwargs)
 

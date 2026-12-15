@@ -15,9 +15,11 @@ As garantias são as do upstream:
   com o aviso de que pode ter surtido efeito.
 * **Recibo**: `intent`, `ok`/`erro`, `recusado`, `negado` e `interrompido`, com hora.
 
-O confinamento é o diretório de trabalho e o ambiente do subprocesso (sem `JARVIS_*`,
-sem `.env`). Isso não é uma jaula de sistema operacional — para isso o upstream usa uma
-VM, que este repositório não tem.
+No modo de desenvolvimento, somente chamadas manuais podem usar o repositório selecionado;
+a raiz fica gravada na chamada para que uma aprovação posterior não troque de alvo. As
+automações continuam na área padrão. O confinamento de arquivos é a raiz registrada; o shell
+herda as permissões do servidor e não tem sandbox de sistema operacional — o upstream usa
+uma VM para isso, que este repositório não tem.
 """
 from __future__ import annotations
 
@@ -35,6 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from .estacao import proxima_execucao
+from .repositorios_locais import raiz_repositorio
 from .workspace import safe_path
 
 VERSAO = "0.75.0"
@@ -43,6 +46,10 @@ MAX_ARQUIVO = 2_000_000
 TIMEOUT_PADRAO = 60
 TIMEOUT_MAX = 600
 MAX_CHAMADAS = 500
+DIRETORIOS_PESQUISA_IGNORADOS = frozenset(
+    {".git", ".venv", "venv", "node_modules", "vendor", "build", "dist", "target", ".next", ".cache", "coverage"}
+)
+ARQUIVOS_PRIVADOS_IGNORADOS = frozenset({".netrc", ".npmrc", ".pypirc", "credentials", "secrets.json"})
 
 INTERROMPIDA = (
     "Esta chamada foi interrompida antes de o resultado ser registrado. "
@@ -107,6 +114,8 @@ CREATE TABLE IF NOT EXISTS chamadas (
     decisao TEXT NOT NULL,
     estado TEXT NOT NULL,
     argumentos TEXT NOT NULL,
+    raiz TEXT NOT NULL DEFAULT '',
+    projeto INTEGER NOT NULL DEFAULT 0,
     resultado TEXT NOT NULL DEFAULT '',
     duracao_ms INTEGER NOT NULL DEFAULT 0,
     criado_em TEXT NOT NULL,
@@ -134,7 +143,9 @@ CREATE TABLE IF NOT EXISTS automacoes (
     proxima TEXT NOT NULL,
     ultima TEXT NOT NULL DEFAULT '',
     falhas INTEGER NOT NULL DEFAULT 0,
-    criado_em TEXT NOT NULL
+    criado_em TEXT NOT NULL,
+    raiz TEXT NOT NULL DEFAULT '',
+    projeto INTEGER NOT NULL DEFAULT 0
 );
 """
 
@@ -152,13 +163,134 @@ def _truncar(texto: str) -> tuple[str, bool]:
 class EstacaoRuntime:
     """Fila durável de chamadas com gate de permissão e execução real."""
 
-    def __init__(self, root: Path, db_path: Path | None = None) -> None:
+    def __init__(
+        self,
+        root: Path,
+        db_path: Path | None = None,
+        project_root: Path | None = None,
+    ) -> None:
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.db_path = Path(db_path) if db_path else self.root.parent / "estacao" / "estacao.db"
+        self.project_root = Path(project_root).resolve() if project_root else None
         self._lock = threading.RLock()
         self._em_curso: set[str] = set()
         self._pronto = False
+        # Opt-in e projeto escolhido valem só nesta sessão; nunca são restaurados do banco.
+        self._modo_desenvolvimento = False
+        self._projeto_desenvolvimento: Path | None = None
+        self._projeto_desenvolvimento_automatico = False
+
+    def modo_desenvolvimento(self) -> dict[str, Any]:
+        """Estado do modo de desenvolvimento e do privilégio real do processo.
+
+        O modo não eleva o processo: no Windows, operações administrativas só
+        funcionam quando o próprio Windows já iniciou este processo sob UAC.
+        """
+        with self._lock:
+            ativo = self._modo_desenvolvimento
+        try:
+            # Reutiliza a detecção já adotada pelo fluxo de manutenção do JARVIS.
+            from .arrumar import elevado  # noqa: PLC0415
+
+            elevacao = elevado()
+        except Exception:  # noqa: BLE001 - estado desconhecido não deve derrubar a tela
+            elevacao = None
+        return {"ativo": ativo, "elevado": elevacao, "escopo": "sessao"}
+
+    def definir_modo_desenvolvimento(self, ativo: bool) -> dict[str, Any]:
+        if type(ativo) is not bool:
+            raise EstacaoRuntimeError("`ativo` precisa ser verdadeiro ou falso.")
+        projeto_atual = raiz_repositorio(self.project_root) if ativo else None
+        with self._lock:
+            self._modo_desenvolvimento = ativo
+            self._projeto_desenvolvimento = projeto_atual
+            self._projeto_desenvolvimento_automatico = projeto_atual is not None
+        return self.modo_desenvolvimento()
+
+    def projeto_desenvolvimento(self) -> dict[str, Any]:
+        """Retorna o repositório ativo; a rota que o expõe é local-only."""
+        with self._lock:
+            projeto = self._projeto_desenvolvimento if self._modo_desenvolvimento else None
+            automatico = bool(projeto and self._projeto_desenvolvimento_automatico)
+        return {
+            "caminho": str(projeto) if projeto else "",
+            "automatico": automatico,
+            "selecionado": projeto is not None,
+        }
+
+    def selecionar_projeto_desenvolvimento(self, caminho: str | Path) -> dict[str, Any]:
+        with self._lock:
+            if not self._modo_desenvolvimento:
+                raise EstacaoRuntimeError("Ative o modo de desenvolvimento antes de escolher um projeto.")
+        projeto = raiz_repositorio(caminho)
+        if projeto is None:
+            raise EstacaoRuntimeError("Não encontrei uma raiz Git válida nessa pasta.")
+        with self._lock:
+            if not self._modo_desenvolvimento:
+                raise EstacaoRuntimeError("O modo de desenvolvimento foi desligado; nenhum projeto foi selecionado.")
+            self._projeto_desenvolvimento = projeto
+            self._projeto_desenvolvimento_automatico = False
+        return self.projeto_desenvolvimento()
+
+    def raiz_projeto_para_execucao(self) -> Path | None:
+        """Raiz do projeto para uma chamada manual, se houver seleção ativa.
+
+        A raiz é revalidada no momento do pedido: um repositório removido ou
+        transformado em pasta comum não vira silenciosamente uma área de escrita.
+        """
+        with self._lock:
+            projeto = self._projeto_desenvolvimento if self._modo_desenvolvimento else None
+        if projeto is None:
+            return None
+        atual = raiz_repositorio(projeto)
+        if atual != projeto or not projeto.is_dir():
+            raise EstacaoRuntimeError("O repositório selecionado não está mais disponível como raiz Git.")
+        return projeto
+
+    def contexto_projeto_para_ia(self, raiz_esperada: Path | None = None) -> dict[str, Any] | None:
+        """Metadados modestos do projeto; nunca lê nem envia conteúdo de arquivo.
+
+        Quando uma chamada captura a raiz, o contexto precisa descrever essa
+        mesma raiz; uma troca concorrente de seleção não pode misturar projetos.
+        """
+        with self._lock:
+            projeto = self._projeto_desenvolvimento if self._modo_desenvolvimento else None
+        if projeto is None or (raiz_esperada is not None and projeto != Path(raiz_esperada)):
+            return None
+
+        itens: list[str] = []
+        limitado = False
+        try:
+            if projeto.is_dir():
+                for item in sorted(projeto.iterdir(), key=lambda entrada: entrada.name.casefold()):
+                    # Não transmitir nomes ocultos (por exemplo `.env`) nem
+                    # seguir symlinks. O próprio nome do repositório basta para
+                    # identificar o contexto sem revelar o caminho do usuário.
+                    if (
+                        item.name.startswith(".")
+                        or item.name.casefold() in ARQUIVOS_PRIVADOS_IGNORADOS
+                        or item.is_symlink()
+                    ):
+                        continue
+                    nome = "".join(caractere for caractere in item.name if caractere.isprintable())[:80]
+                    if not nome:
+                        continue
+                    if len(itens) >= 80:
+                        limitado = True
+                        break
+                    itens.append(nome + ("/" if item.is_dir() else ""))
+        except OSError:
+            # A seleção continua válida como rótulo, mas não inventamos um inventário.
+            itens = []
+
+        nome_projeto = "".join(caractere for caractere in projeto.name if caractere.isprintable())[:120]
+        return {
+            "nome": nome_projeto,
+            "itens_visiveis_na_raiz": itens,
+            "inventario_limitado": limitado,
+            "conteudo_de_arquivos_enviado": False,
+        }
 
     # ------------------------------------------------------------- armazenamento
 
@@ -172,6 +304,16 @@ class EstacaoRuntime:
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
             with sqlite3.connect(self.db_path) as conn:
                 conn.executescript(SCHEMA)
+                colunas = {linha[1] for linha in conn.execute("PRAGMA table_info(chamadas)")}
+                if "raiz" not in colunas:
+                    conn.execute("ALTER TABLE chamadas ADD COLUMN raiz TEXT NOT NULL DEFAULT ''")
+                if "projeto" not in colunas:
+                    conn.execute("ALTER TABLE chamadas ADD COLUMN projeto INTEGER NOT NULL DEFAULT 0")
+                colunas_automacoes = {linha[1] for linha in conn.execute("PRAGMA table_info(automacoes)")}
+                if "raiz" not in colunas_automacoes:
+                    conn.execute("ALTER TABLE automacoes ADD COLUMN raiz TEXT NOT NULL DEFAULT ''")
+                if "projeto" not in colunas_automacoes:
+                    conn.execute("ALTER TABLE automacoes ADD COLUMN projeto INTEGER NOT NULL DEFAULT 0")
             self._pronto = True
 
     def _conn(self) -> sqlite3.Connection:
@@ -244,20 +386,38 @@ class EstacaoRuntime:
         return argumentos
 
     def solicitar(
-        self, ferramenta: str, argumentos: dict[str, Any] | None = None, tarefa: str = ""
+        self,
+        ferramenta: str,
+        argumentos: dict[str, Any] | None = None,
+        tarefa: str = "",
+        *,
+        raiz_de_trabalho: Path | None = None,
     ) -> dict[str, Any]:
         ferramenta = (ferramenta or "").strip().lower()
         dados = self._validar(ferramenta, dict(argumentos or {}))
         self._validar_argumentos(ferramenta, dados)
+        raiz = self.root
+        projeto = False
+        if raiz_de_trabalho is not None:
+            try:
+                raiz = Path(raiz_de_trabalho).expanduser().resolve(strict=True)
+            except (OSError, RuntimeError, ValueError) as exc:
+                raise EstacaoRuntimeError("A raiz de trabalho do projeto não está disponível.") from exc
+            selecionada = self.raiz_projeto_para_execucao()
+            if selecionada is None or raiz != selecionada:
+                raise EstacaoRuntimeError("A raiz de trabalho não corresponde ao projeto ativo nesta sessão.")
+            projeto = True
         permissao = FERRAMENTAS[ferramenta]["permissao"]
         decisao = self.decisao(permissao)
         chamada_id = uuid.uuid4().hex[:12]
         agora = _agora()
         with self._conn() as conn:
             conn.execute(
-                "INSERT INTO chamadas (id, tarefa, ferramenta, permissao, decisao, estado, argumentos,"
-                " resultado, duracao_ms, criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?, 'pendente', ?, '', 0, ?, ?)",
-                (chamada_id, tarefa[:200], ferramenta, permissao, decisao, json.dumps(dados, ensure_ascii=False), agora, agora),
+                "INSERT INTO chamadas (id, tarefa, ferramenta, permissao, decisao, estado, argumentos, raiz, projeto,"
+                " resultado, duracao_ms, criado_em, atualizado_em) "
+                "VALUES (?, ?, ?, ?, ?, 'pendente', ?, ?, ?, '', 0, ?, ?)",
+                (chamada_id, tarefa[:200], ferramenta, permissao, decisao,
+                 json.dumps(dados, ensure_ascii=False), str(raiz), int(projeto), agora, agora),
             )
         alvo = self._alvo(ferramenta, dados)
         self._recibo(chamada_id, "intent", f"{ferramenta} {alvo}".strip())
@@ -334,9 +494,13 @@ class EstacaoRuntime:
             self._em_curso.add(chamada_id)
         linha = self._linha(chamada_id)
         argumentos = json.loads(linha["argumentos"])
+        raiz = Path(linha["raiz"] or self.root).resolve()
+        projeto = bool(linha["projeto"])
         inicio = time.monotonic()
         try:
-            resultado, estado = self._rodar(linha["ferramenta"], argumentos)
+            if projeto and (not raiz.is_dir() or raiz_repositorio(raiz) != raiz):
+                raise EstacaoRuntimeError("O repositório desta chamada não está mais disponível como raiz Git.")
+            resultado, estado = self._rodar(linha["ferramenta"], argumentos, raiz, projeto)
         except EstacaoRuntimeError as erro:
             resultado, estado = {"erro": str(erro)}, "erro"
         except OSError as erro:
@@ -358,50 +522,82 @@ class EstacaoRuntime:
 
     # --------------------------------------------------------------- ferramentas
 
-    def _ambiente(self) -> dict[str, str]:
+    def _ambiente(self, raiz: Path | None = None) -> dict[str, str]:
         return {
             "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
-            "HOME": str(self.root),
+            "HOME": str(raiz or self.root),
             "LANG": "C.UTF-8",
             "LC_ALL": "C.UTF-8",
             "TERM": "dumb",
         }
 
-    def _rodar(self, ferramenta: str, argumentos: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    def _rodar(
+        self, ferramenta: str, argumentos: dict[str, Any], raiz: Path, projeto: bool
+    ) -> tuple[dict[str, Any], str]:
         if ferramenta == "exec":
-            return self._exec(argumentos)
+            return self._exec(argumentos, raiz, projeto)
         if ferramenta == "read_file":
-            return self._ler(argumentos)
+            return self._ler(argumentos, raiz, projeto)
         if ferramenta == "write_file":
-            return self._escrever(argumentos)
+            return self._escrever(argumentos, raiz, projeto)
         if ferramenta == "list_dir":
-            return self._listar(argumentos)
+            return self._listar(argumentos, raiz, projeto)
         if ferramenta == "grep":
-            return self._grep(argumentos)
+            return self._grep(argumentos, raiz, projeto)
         if ferramenta == "cron":
-            return self._cron(argumentos)
+            return self._cron(argumentos, raiz, projeto)
         raise EstacaoRuntimeError(f"Ferramenta sem executor: {ferramenta}.")
 
-    def _caminho(self, relativo: str) -> Path:
-        try:
-            return safe_path(self.root, relativo, allow_root=relativo.strip() in {"", "."})
-        except ValueError as exc:
-            raise EstacaoRuntimeError(str(exc)) from exc
+    def _caminho(self, relativo: str, raiz: Path | None = None, projeto: bool = False) -> Path:
+        base = Path(raiz or self.root).resolve()
+        if not projeto:
+            try:
+                return safe_path(base, relativo, allow_root=relativo.strip() in {"", "."})
+            except ValueError as exc:
+                raise EstacaoRuntimeError(str(exc)) from exc
 
-    def _exec(self, argumentos: dict[str, Any]) -> tuple[dict[str, Any], str]:
+        valor = str(relativo or "").strip().replace("\\", "/")
+        if valor in {"", "."}:
+            return base
+        partes = valor.split("/")
+        if (
+            "\x00" in valor
+            or valor.startswith("/")
+            or re.match(r"^[A-Za-z]:", valor)
+            or any(parte in {"", ".", ".."} for parte in partes)
+        ):
+            raise EstacaoRuntimeError("Caminho inválido: use um caminho relativo dentro do repositório.")
+        if any(parte.casefold() == ".git" for parte in partes):
+            raise EstacaoRuntimeError("A pasta interna `.git` não é acessível pelas ferramentas da Estação.")
+        candidato = base
+        for parte in partes:
+            candidato = candidato / parte
+            try:
+                if candidato.is_symlink():
+                    raise EstacaoRuntimeError("Caminhos simbólicos não são acessíveis pelas ferramentas da Estação.")
+            except OSError as exc:
+                raise EstacaoRuntimeError("O caminho do projeto não pôde ser verificado.") from exc
+        try:
+            caminho = candidato.resolve()
+            caminho.relative_to(base)
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise EstacaoRuntimeError("O caminho sai do repositório ou não pode ser resolvido.") from exc
+        return caminho
+
+    def _exec(self, argumentos: dict[str, Any], raiz: Path, projeto: bool) -> tuple[dict[str, Any], str]:
         comando = str(argumentos["comando"])
         timeout = int(argumentos.get("timeout_s", TIMEOUT_PADRAO))
         diretorio = str(argumentos.get("diretorio", "")).strip()
-        cwd = self._caminho(diretorio) if diretorio else self.root
+        cwd = self._caminho(diretorio, raiz, projeto) if diretorio else raiz
         if not cwd.is_dir():
-            raise EstacaoRuntimeError("`diretorio` não é uma pasta da Estação.")
+            raise EstacaoRuntimeError("`diretorio` não é uma pasta da área de trabalho selecionada.")
         processo = subprocess.Popen(
             ["bash", "-lc", comando],
             cwd=str(cwd),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
-            env=self._ambiente(),
+            env=self._ambiente(raiz),
             start_new_session=True,
         )
         estourou = False
@@ -423,22 +619,22 @@ class EstacaoRuntime:
             "saida": texto,
             "truncado": truncado,
             "timeout": estourou,
-            "diretorio": str(cwd.relative_to(self.root)) or ".",
+            "diretorio": str(cwd.relative_to(raiz)) or ".",
         }
         if estourou:
             resultado["erro"] = f"Tempo limite de {timeout}s excedido; o grupo de processos foi encerrado."
             return resultado, "erro"
         return resultado, "ok" if processo.returncode == 0 else "erro"
 
-    def _ler(self, argumentos: dict[str, Any]) -> tuple[dict[str, Any], str]:
-        caminho = self._caminho(str(argumentos["caminho"]))
+    def _ler(self, argumentos: dict[str, Any], raiz: Path, projeto: bool) -> tuple[dict[str, Any], str]:
+        caminho = self._caminho(str(argumentos["caminho"]), raiz, projeto)
         if not caminho.is_file() or caminho.is_symlink():
-            raise EstacaoRuntimeError("Arquivo não encontrado na Estação.")
+            raise EstacaoRuntimeError("Arquivo não encontrado na área de trabalho selecionada.")
         if caminho.stat().st_size > MAX_ARQUIVO:
             raise EstacaoRuntimeError("O arquivo passa de 2 MB.")
         bruto = caminho.read_bytes()
         if b"\x00" in bruto[:4_000]:
-            return {"caminho": str(caminho.relative_to(self.root)), "binario": True, "bytes": len(bruto)}, "ok"
+            return {"caminho": str(caminho.relative_to(raiz)), "binario": True, "bytes": len(bruto)}, "ok"
         texto = bruto.decode("utf-8", errors="replace")
         limite = argumentos.get("limite_linhas")
         linhas = texto.splitlines()
@@ -447,15 +643,15 @@ class EstacaoRuntime:
         texto = "\n".join(linhas)
         cortado, truncado = _truncar(texto)
         return {
-            "caminho": str(caminho.relative_to(self.root)),
+            "caminho": str(caminho.relative_to(raiz)),
             "bytes": len(bruto),
             "linhas": len(linhas),
             "texto": cortado,
             "truncado": truncado,
         }, "ok"
 
-    def _escrever(self, argumentos: dict[str, Any]) -> tuple[dict[str, Any], str]:
-        caminho = self._caminho(str(argumentos["caminho"]))
+    def _escrever(self, argumentos: dict[str, Any], raiz: Path, projeto: bool) -> tuple[dict[str, Any], str]:
+        caminho = self._caminho(str(argumentos["caminho"]), raiz, projeto)
         conteudo = str(argumentos.get("conteudo", ""))
         simular = bool(argumentos.get("simular", False))
         existia = caminho.exists()
@@ -465,43 +661,93 @@ class EstacaoRuntime:
             caminho.parent.mkdir(parents=True, exist_ok=True)
             caminho.write_text(conteudo, encoding="utf-8")
         return {
-            "caminho": str(caminho.relative_to(self.root)),
+            "caminho": str(caminho.relative_to(raiz)),
             "bytes": len(conteudo.encode("utf-8")),
             "criado": not existia,
             "simulado": simular,
         }, "ok"
 
-    def _listar(self, argumentos: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    def _listar(self, argumentos: dict[str, Any], raiz: Path, projeto: bool) -> tuple[dict[str, Any], str]:
         relativo = str(argumentos.get("caminho", "")).strip()
-        base = self._caminho(relativo) if relativo else self.root
+        base = self._caminho(relativo, raiz, projeto) if relativo else raiz
         if not base.is_dir():
-            raise EstacaoRuntimeError("O caminho não é uma pasta da Estação.")
+            raise EstacaoRuntimeError("O caminho não é uma pasta da área de trabalho selecionada.")
         recursivo = bool(argumentos.get("recursivo", False))
         itens: list[dict[str, Any]] = []
-        gerador = base.rglob("*") if recursivo else base.iterdir()
-        for item in sorted(gerador):
+        if not recursivo:
+            candidatos = sorted(base.iterdir(), key=lambda item: item.name.casefold())
+        else:
+            candidatos = []
+            pilha = [base]
+            ignorados = DIRETORIOS_PESQUISA_IGNORADOS
+            while pilha and len(candidatos) < 300:
+                pasta = pilha.pop()
+                try:
+                    filhos = sorted(pasta.iterdir(), key=lambda item: item.name.casefold())
+                except OSError:
+                    continue
+                subpastas: list[Path] = []
+                for filho in filhos:
+                    partes = filho.relative_to(raiz).parts
+                    if filho.is_symlink() or any(parte.casefold() == ".git" for parte in partes):
+                        continue
+                    if not projeto and any(parte.startswith(".") for parte in partes):
+                        continue
+                    if any(parte.casefold() in ignorados - {".git"} for parte in partes):
+                        continue
+                    candidatos.append(filho)
+                    if filho.is_dir():
+                        subpastas.append(filho)
+                    if len(candidatos) >= 300:
+                        break
+                pilha.extend(reversed(subpastas))
+        for item in candidatos:
             if item.is_symlink():
                 continue
-            relativo_item = str(item.relative_to(self.root))
-            if any(parte.startswith(".") for parte in item.relative_to(self.root).parts):
+            partes = item.relative_to(raiz).parts
+            if any(parte.casefold() == ".git" for parte in partes):
                 continue
+            if not projeto and any(parte.startswith(".") for parte in partes):
+                continue
+            if len(itens) >= 300:
+                break
+            relativo_item = str(item.relative_to(raiz))
             itens.append({
                 "caminho": relativo_item,
                 "tipo": "pasta" if item.is_dir() else "arquivo",
                 "bytes": item.stat().st_size if item.is_file() else 0,
             })
-            if len(itens) >= 300:
-                break
-        return {"raiz": str(base.relative_to(self.root)) or ".", "itens": itens, "total": len(itens)}, "ok"
+        return {"raiz": str(base.relative_to(raiz)) or ".", "itens": itens, "total": len(itens)}, "ok"
 
-    def _grep(self, argumentos: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    def _grep(self, argumentos: dict[str, Any], raiz: Path, projeto: bool) -> tuple[dict[str, Any], str]:
         padrao = re.compile(str(argumentos["padrao"]))
         relativo = str(argumentos.get("caminho", "")).strip()
-        base = self._caminho(relativo) if relativo else self.root
+        base = self._caminho(relativo, raiz, projeto) if relativo else raiz
         limite = int(argumentos.get("limite", 50) or 50)
         limite = max(1, min(limite, 200))
         achados: list[dict[str, Any]] = []
-        arquivos = [base] if base.is_file() else sorted(base.rglob("*"))
+        if base.is_file():
+            arquivos = [base]
+        else:
+            arquivos = []
+            for atual, diretorios, nomes in os.walk(base):
+                pasta = Path(atual)
+                diretorios[:] = sorted(
+                    nome for nome in diretorios
+                    if nome.casefold() not in DIRETORIOS_PESQUISA_IGNORADOS
+                    and not (not projeto and nome.startswith("."))
+                    and not (pasta / nome).is_symlink()
+                )
+                for nome in sorted(nomes, key=str.casefold):
+                    if nome.startswith(".env") or nome.casefold() in ARQUIVOS_PRIVADOS_IGNORADOS:
+                        continue
+                    if not projeto and nome.startswith("."):
+                        continue
+                    arquivos.append(pasta / nome)
+                    if len(arquivos) >= 10_000:
+                        break
+                if len(arquivos) >= 10_000:
+                    break
         for arquivo in arquivos:
             if len(achados) >= limite:
                 break
@@ -516,7 +762,7 @@ class EstacaoRuntime:
             for numero, linha in enumerate(conteudo.splitlines(), start=1):
                 if padrao.search(linha):
                     achados.append({
-                        "caminho": str(arquivo.relative_to(self.root)),
+                        "caminho": str(arquivo.relative_to(raiz)),
                         "linha": numero,
                         "texto": linha.strip()[:200],
                     })
@@ -524,12 +770,13 @@ class EstacaoRuntime:
                         break
         return {"achados": achados, "total": len(achados), "limite": limite}, "ok"
 
-    def _cron(self, argumentos: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    def _cron(self, argumentos: dict[str, Any], raiz: Path, projeto: bool) -> tuple[dict[str, Any], str]:
         automacao = self.criar_automacao(
             nome=str(argumentos["nome"]),
             cron=str(argumentos["cron"]),
             comando=str(argumentos["comando"]),
             minutos=int(argumentos.get("minutos", 10) or 10),
+            raiz_de_trabalho=raiz if projeto else None,
         )
         return automacao, "ok"
 
@@ -561,6 +808,8 @@ class EstacaoRuntime:
             "decisao": linha["decisao"],
             "estado": linha["estado"],
             "argumentos": json.loads(linha["argumentos"]),
+            "raiz": linha["raiz"] or str(self.root),
+            "projeto": bool(linha["projeto"]),
             "resultado": resultado,
             "duracao_ms": linha["duracao_ms"],
             "criado_em": linha["criado_em"],
@@ -623,7 +872,15 @@ class EstacaoRuntime:
 
     # ------------------------------------------------------------ automações
 
-    def criar_automacao(self, nome: str, cron: str, comando: str, minutos: int = 10) -> dict[str, Any]:
+    def criar_automacao(
+        self,
+        nome: str,
+        cron: str,
+        comando: str,
+        minutos: int = 10,
+        *,
+        raiz_de_trabalho: Path | None = None,
+    ) -> dict[str, Any]:
         nome = nome.strip()
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", nome.lower()):
             raise EstacaoRuntimeError("O nome aceita de 1 a 40 caracteres: letras minúsculas, números e hífen.")
@@ -634,14 +891,24 @@ class EstacaoRuntime:
             proxima = proxima_execucao(cron, datetime.now(timezone.utc))
         except ValueError as exc:
             raise EstacaoRuntimeError(f"Cron inválido: {exc}") from exc
+        raiz = self.root
+        projeto = False
+        if raiz_de_trabalho is not None:
+            try:
+                raiz = Path(raiz_de_trabalho).expanduser().resolve(strict=True)
+            except (OSError, RuntimeError, ValueError) as exc:
+                raise EstacaoRuntimeError("A raiz da automação não está disponível.") from exc
+            if not raiz.is_dir() or raiz_repositorio(raiz) != raiz:
+                raise EstacaoRuntimeError("A automação só pode ser vinculada à raiz válida de um repositório Git.")
+            projeto = True
         with self._conn() as conn:
             existente = conn.execute("SELECT nome FROM automacoes WHERE nome = ?", (nome.lower(),)).fetchone()
             if existente:
                 raise EstacaoRuntimeError(f"Já existe uma automação chamada `{nome}`.")
             conn.execute(
-                "INSERT INTO automacoes (nome, cron, comando, minutos, ativa, proxima, ultima, falhas, criado_em)"
-                " VALUES (?, ?, ?, ?, 1, ?, '', 0, ?)",
-                (nome.lower(), cron, comando, minutos, proxima.isoformat(timespec="seconds"), _agora()),
+                "INSERT INTO automacoes (nome, cron, comando, minutos, ativa, proxima, ultima, falhas, criado_em, raiz, projeto)"
+                " VALUES (?, ?, ?, ?, 1, ?, '', 0, ?, ?, ?)",
+                (nome.lower(), cron, comando, minutos, proxima.isoformat(timespec="seconds"), _agora(), str(raiz), int(projeto)),
             )
         return self.automacao(nome.lower())
 
@@ -659,6 +926,7 @@ class EstacaoRuntime:
             "proxima": linha["proxima"],
             "ultima": linha["ultima"],
             "falhas": linha["falhas"],
+            "projeto": bool(linha["projeto"]),
             "criado_em": linha["criado_em"],
         }
 
@@ -695,11 +963,22 @@ class EstacaoRuntime:
                 proxima = proxima.replace(tzinfo=timezone.utc)
             if proxima > agora:
                 continue
+            projeto_agendado = bool(linha["projeto"])
+            raiz_agendada = Path(linha["raiz"] or self.root).resolve()
+            if projeto_agendado:
+                # Uma automação do projeto não sobrevive ao opt-out do modo
+                # desenvolvimento nem troca de repositório silenciosamente.
+                with self._lock:
+                    ativo = self._modo_desenvolvimento
+                    selecionada = self._projeto_desenvolvimento if ativo else None
+                if not ativo or selecionada != raiz_agendada:
+                    continue
             try:
                 chamada = self.solicitar(
                     "exec",
                     {"comando": linha["comando"], "timeout_s": min(linha["minutos"] * 60, TIMEOUT_MAX)},
                     tarefa=f"automacao:{linha['nome']}",
+                    raiz_de_trabalho=raiz_agendada if projeto_agendado else None,
                 )
             except EstacaoRuntimeError as erro:
                 with self._conn() as conn:
@@ -765,4 +1044,5 @@ class EstacaoRuntime:
             "contagem": contagem,
             "versao": VERSAO,
             "executado": True,
+            "desenvolvimento": self.modo_desenvolvimento(),
         }

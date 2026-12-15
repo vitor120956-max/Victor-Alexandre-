@@ -2,7 +2,7 @@
 
 Central local-first com interface React, skills Python reais, consulta a legislação brasileira e camada opcional de IA externa. Conversa por texto ou voz, gerencia tarefas e memórias, controla foco, executa automações e processa arquivos em uma área isolada.
 
-**Versão atual: 0.105.4.**
+**Versão atual: 0.105.5.**
 
 ## O que ele faz sem chave de IA
 
@@ -100,7 +100,7 @@ O chat tem um interpretador local: se a frase casar com um comando conhecido, el
 
 **GitHub público, sem Git e sem token:** `ficha do repositório vercel-labs/agent-skills`, `lista os arquivos`, `lê o SKILL.md`, `busca repositório de agent skills` — quatro skills (`github.repo`, `github.arquivos`, `github.arquivo`, `github.buscar`) que falam com a API pública do GitHub: estrelas, linguagem, licença, árvore de arquivos e o texto de qualquer arquivo. Sem `clone`, sem `push`, sem repositório privado; 60 pedidos por hora. É o caminho para achar a habilidade e importar. Em [`docs/HABILIDADES.md`](docs/HABILIDADES.md).
 
-**GitHub App do JARVIS:** acesso independente do Arena com permissão limitada a `Secrets: write`, cofre local cifrado com senha do usuário, confirmação individual para cada alteração e secrets Android iniciais restritos ao repositório `vitor120956-max/Victor-Alexandre-`. O código e o backup local criptografado estão implementados; a App ainda precisa ser criada/instalada pelo dono. **Nenhum secret foi criado e nenhum e-mail enviado.** Passo a passo, limites e recuperação em [`docs/GITHUB-APP-JARVIS.md`](docs/GITHUB-APP-JARVIS.md).
+**GitHub App do JARVIS:** cofre local cifrado, secrets com confirmação individual e automação de código por PR draft. Lê branches/arquivos UTF-8, prepara até 10 arquivos e cria commit em branch nova + pull request em rascunho somente após revisão e confirmação; não faz merge nem altera a branch base. Usa `Metadata: read` e permissões de repositório `Secrets`, `Contents`, `Pull requests` e `Workflows`, com tokens reduzidos por chamada. Secrets Android de assinatura continuam restritos a `vitor120956-max/Victor-Alexandre-`. A App ainda precisa ser criada/instalada pelo dono; nenhum secret, branch ou PR real foi criado. Passo a passo e limites em [`docs/GITHUB-APP-JARVIS.md`](docs/GITHUB-APP-JARVIS.md).
 
 **Mouse e teclado, a seu pedido:** você autorizou o JARVIS a usar o mouse e o teclado quando precisar. `clica em 500 300`, `move o mouse para 800 600`, `digita ola mundo`, `aperta ctrl v`, `foca a janela do bloco de notas` — cada uma pede “sim, pode” antes de encostar no cursor, e se **você mexer o mouse** no meio do movimento ele **para na hora** em vez de clicar em outra coisa. Não há captura de tela nem OCR: ele move para onde você mandou e diz a coordenada na confirmação. `onde esta o mouse` só lê. Em [`docs/AGENTE-LOCAL.md`](docs/AGENTE-LOCAL.md).
 
@@ -452,6 +452,8 @@ Cada chamada gera **recibos** em ordem (`intent`, `aprovado`, `ok`/`erro`, `recu
 As sete skills de análise continuam só lendo texto: plano de tarefa durável, auditoria da matriz de permissões, leitura de recibos, validação de agenda, classificação de efeito e higiene de notas e skills. A classificação é por **efeito** — `liberado`, `confirmar`, `irreversível` —, não por assunto; quem decide executar é a política do executor.
 
 **Confinamento:** caminhos presos ao diretório da Estação, ambiente do subprocesso reduzido a `PATH`/`HOME`/`LANG`/`TERM`, timeout com `SIGKILL` no grupo. **Não é** jaula de sistema operacional: um `exec` aprovado é shell com os seus privilégios. Isolamento real exigiria VM ou contêiner — componente do upstream que este repositório não tem (sem QEMU, imagem dourada, navegador, MCP, Telegram ou WhatsApp).
+
+A orquestração do chat agora delega tarefas entre modelos distintos e acompanha o que falta. Inspetor, executor e operador podem ler, gravar por caminho relativo, criar cron e propor comandos gerais — incluindo instalação e deploy —, sempre pelo broker e pelas mesmas políticas da Estação. Para separar o modelo do trabalhador, limites, configuração e o aviso importante sobre o isolamento de `exec`, consulte [`docs/MINIAGENTES.md`](docs/MINIAGENTES.md).
 
 Consulte [`docs/ESTACAO.md`](docs/ESTACAO.md) e a licença MIT em [`docs/licenses/feder-cr-invisible-dots.txt`](docs/licenses/feder-cr-invisible-dots.txt).
 
@@ -888,7 +890,7 @@ Depois dessa troca, o `atualizar.bat` passa a buscar o ramo certo sozinho.
 **Pelo Git, se preferir na mão:** use os mesmos comandos da migração acima.
 
 Depois de qualquer atualização, confira em `http://127.0.0.1:8000/api/health`:
-`{"version": "0.105.4", "skills": 382}`.
+`{"version": "0.105.5", "skills": 382}`.
 
 ## Verificações
 

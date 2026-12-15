@@ -24,6 +24,7 @@ export interface ChatMessage {
   content: string;
   timestamp: string;
   source?: 'local' | 'python' | 'ai' | 'tempo' | 'calendario' | 'jogo';
+  action?: { label: string; destination: string };
 }
 
 export type AutomationAction = 'summary' | 'focus' | 'organize' | 'backup';

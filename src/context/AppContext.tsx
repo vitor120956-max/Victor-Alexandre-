@@ -8,7 +8,7 @@ import { conferirDia, contagemPara, resumoDeAmanha, resumoDoDia } from '../lib/c
 import { ApiError, ensinarAgente, esquecerAgente, executePythonSkill, getAIStatus, getBackendHealth, listPythonSkills, listarLembretes, listarSkillsLocais, pesquisarAgente, registrarFalhaDeVoz, requestCalendario,
   requestJogos,
   requestJogosWeb,
-  requestJogoAnalisar, requestAgenteLocal, requestAIChat, requestPesquisa, requestTempo } from '../lib/api';
+  requestJogoAnalisar, requestAgenteLocal, requestAIChat, getMiniAgenteRun, requestPesquisa, requestTempo } from '../lib/api';
 import { dividirParaFalar } from '../lib/fala';
 import { juntarPassos, limparMarcacao } from '../lib/vozDiagnostico';
 import { falarCom, mereceLeituraDoAparelho as mereceLeituraDaVoz, relatorioDaVoz, type RelatorioDaVoz } from '../lib/vozSaida';
@@ -296,13 +296,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const fecharRelatorioDeVoz = useCallback(() => setRelatorioDeVoz(null), []);
 
-  const appendJarvisMessage = useCallback((content: string, source: 'local' | 'python' | 'ai' | 'tempo' | 'calendario' | 'jogo' = 'local') => {
+  const appendJarvisMessage = useCallback((
+    content: string,
+    source: 'local' | 'python' | 'ai' | 'tempo' | 'calendario' | 'jogo' = 'local',
+    action?: ChatMessage['action'],
+  ) => {
     const message: ChatMessage = {
       id: createId('message'),
       role: 'jarvis',
       content,
       source,
       timestamp: new Date().toISOString(),
+      ...(action ? { action } : {}),
     };
     setMessages((current) => [...current, message].slice(-120));
     speak(content);
@@ -599,6 +604,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
     desktopNotification('JARVIS · Automação', `${automation.name} foi executada.`);
   }, [automations, buildSummary, desktopNotification, exportBackup, logActivity, pushToast, setAutomations, setMessages, setTasks, startFocus]);
 
+  const acompanharMiniagentes = useCallback((runId: string, conteudoInicial: string) => {
+    void (async () => {
+      let ultimoConteudo = conteudoInicial;
+      const encerraEm = Date.now() + 10 * 60 * 1000;
+      while (Date.now() < encerraEm) {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 4_000));
+        try {
+          const estado = await getMiniAgenteRun(runId);
+          if (estado.content && estado.content !== ultimoConteudo) {
+            const action = estado.state === 'aguardando_aprovacao'
+              ? { label: 'Revisar aprovações na Estação', destination: '/estacao' }
+              : undefined;
+            appendJarvisMessage(estado.content, 'ai', action);
+            ultimoConteudo = estado.content;
+          }
+          if (['concluido', 'bloqueado', 'falhou'].includes(estado.state)) return;
+        } catch {
+          return;
+        }
+      }
+    })();
+  }, [appendJarvisMessage]);
+
   const responderComIA = useCallback((texto: string) => {
     iniciarPedido(texto, 120, 'Consultando a IA externa');
     setProcessing('ai');
@@ -608,7 +636,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       notes: notes.slice(0, 20).map((note) => ({ content: note.content, tag: note.tag })),
     } : undefined;
     void requestAIChat({ message: texto, history, context })
-      .then((response) => appendJarvisMessage(response.content, 'ai'))
+      .then((response) => {
+        const run = response.orchestration;
+        const acao = run?.state === 'aguardando_aprovacao'
+          ? { label: 'Revisar aprovações na Estação', destination: '/estacao' }
+          : undefined;
+        appendJarvisMessage(response.content, 'ai', acao);
+        if (run && !['concluido', 'bloqueado', 'falhou'].includes(run.state)) {
+          acompanharMiniagentes(run.runId, response.content);
+        }
+      })
       .catch((error: unknown) => {
         appendJarvisMessage(`Não consegui concluir pela IA externa: ${error instanceof Error ? error.message : 'falha desconhecida'}\n\nOs comandos locais continuam disponíveis; diga “ajuda” para ver exemplos.`);
         // Se a falha foi cota, o aviso do topo precisa saber agora — não só no
@@ -616,7 +653,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         void refreshBackend();
       })
       .finally(() => setProcessing(null));
-  }, [appendJarvisMessage, iniciarPedido, messages, notes, preferences.shareContextWithAI, refreshBackend, tasks]);
+  }, [acompanharMiniagentes, appendJarvisMessage, iniciarPedido, messages, notes, preferences.shareContextWithAI, refreshBackend, tasks]);
 
   const sendMessage = useCallback((rawText: string) => {
     const text = rawText.trim();

@@ -9,6 +9,8 @@ const examples = [
   { icon: Clock3, label: 'Entrar em foco', command: 'Iniciar foco de 25 minutos' },
   { icon: Globe2, label: 'Pesquisar na web', command: 'Pesquisar por arquitetura de assistentes pessoais' },
   { icon: Code2, label: 'Executar Python', command: 'Analisar texto O JARVIS conecta inteligência e ações com segurança.' },
+  { icon: Code2, label: 'Inspecionar projeto', command: 'Inspecione o projeto e sugira melhorias' },
+  { icon: CheckSquare2, label: 'Executar testes', command: 'Inspecione o projeto e execute os testes' },
   { icon: FileText, label: 'Listar documentos', command: 'Listar documentos' },
   { icon: Shuffle, label: 'Fazer um sorteio', command: 'Sortear 2 entre Ana, Bruno, Carla' },
   { icon: Gauge, label: 'Avaliar Web Vitals', command: 'Avaliar web vitals LCP 2600 INP 180 CLS 0,05' },

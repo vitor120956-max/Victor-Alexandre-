@@ -19,7 +19,7 @@ from typing import Any, Literal
 from urllib.parse import quote, urlparse
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -37,6 +37,7 @@ from . import github_actions as github_actions_mod
 from . import github_vault as github_vault_mod
 from . import conserto
 from . import dados as dados_locais
+from . import repositorios_locais as repositorios_locais_mod
 from .agente_local import (
     RECEITAS,
     AgenteError,
@@ -51,6 +52,7 @@ from .agente_local import (
 )
 from .ai import AIProvider, AIRequest, AIUnavailable, OpenAICompatibleProvider
 from .estacao_runtime import EstacaoRuntime, EstacaoRuntimeError
+from .miniagentes import MiniAgenteOrquestrador, pedido_de_desenvolvimento
 from .pesquisa import responder as pesquisa_responder
 from .reverse import ARTIFACT_EXTENSIONS, MAX_ARTIFACT_BYTES, artifact_file, list_artifacts, reverse_root
 from . import acoes as acoes_mod
@@ -287,6 +289,32 @@ class GitHubSecretCancelRequest(BaseModel):
     operacao_id: str = Field(min_length=20, max_length=80)
 
 
+class GitHubPrFileInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    caminho: str = Field(min_length=1, max_length=400)
+    conteudo: str = Field(max_length=262_144)
+    sha_esperado: str | None = Field(default=None, pattern=r"^[a-fA-F0-9]{40,64}$")
+
+
+class GitHubPrPrepareRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    installation_id: int = Field(gt=0)
+    repo: str = Field(min_length=3, max_length=210)
+    branch_base: str = Field(min_length=1, max_length=120)
+    titulo: str = Field(min_length=5, max_length=120)
+    corpo: str = Field(default="", max_length=4_000)
+    arquivos: list[GitHubPrFileInput] = Field(min_length=1, max_length=10)
+
+
+class GitHubPrConfirmRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    operacao_id: str = Field(min_length=20, max_length=80)
+    confirmacao: Literal["CONFIRMAR"]
+
+
 class ProvedorRequest(BaseModel):
     """Trocar a casa: `groq`, `google`, `openrouter`, `deepseek`…"""
 
@@ -357,6 +385,24 @@ class EstacaoPoliticaRequest(BaseModel):
 
     permissao: str = Field(min_length=3, max_length=40)
     decisao: str = Field(min_length=3, max_length=8)
+
+
+class EstacaoDesenvolvimentoRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ativo: bool
+
+
+class EstacaoBuscarRepositorioRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    consulta: str = Field(default="", max_length=80)
+
+
+class EstacaoSelecionarRepositorioRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    caminho: str = Field(min_length=1, max_length=4_000)
 
 
 class EstacaoAutomacaoRequest(BaseModel):
@@ -511,6 +557,28 @@ def _veio_da_propria_maquina(request: Request) -> bool:
     return bool(request.client) and request.client.host in ENDERECOS_LOCAIS
 
 
+def _erro_estacao_nao_local(request: Request) -> JSONResponse | None:
+    if _veio_da_propria_maquina(request):
+        return None
+    return JSONResponse(
+        status_code=403,
+        content={
+            "ok": False,
+            "error": {
+                "code": "ESTACAO_LOCAL_ONLY",
+                "message": "Esta ação da Estação só pode ser feita neste computador.",
+            },
+        },
+    )
+
+
+def _estacao_chamadas_visiveis(request: Request, chamadas: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Chamadas vinculadas a repositórios locais só aparecem nesta máquina."""
+    if _veio_da_propria_maquina(request):
+        return chamadas
+    return [chamada for chamada in chamadas if not chamada.get("projeto")]
+
+
 def _veio_da_rede_privada(request: Request) -> bool:
     """A gravação móvel não fica exposta a conexões vindas da internet pública."""
     if not request.client:
@@ -622,7 +690,7 @@ def create_app(
     files_root_value = os.getenv("JARVIS_FILES_ROOT", "").strip()
     files_root = Path(files_root_value).expanduser() if files_root_value else PROJECT_ROOT / "storage" / "user-files"
     skill_registry = registry or build_registry(files_root, ai_provider=provider)
-    estacao_runtime = estacao or EstacaoRuntime(root=skill_registry.files_root)
+    estacao_runtime = estacao or EstacaoRuntime(root=skill_registry.files_root, project_root=PROJECT_ROOT)
     pasta_agente = Path(agente_root) if agente_root else PROJECT_ROOT / "storage"
     # A camada de host exige prova de acesso: o token aparece aqui, no terminal de
     # quem subiu a API, e nunca numa resposta HTTP.
@@ -647,6 +715,7 @@ def create_app(
         lifespan=_estacao_lifespan(estacao_runtime),
     )
     application.state.estacao = estacao_runtime
+    application.state.miniagentes = MiniAgenteOrquestrador(provider, estacao_runtime)
     application.state.rate_limiter = RateLimiter()
     # O arquivo é ciphertext local; a senha não é persistida. Desbloqueio e
     # operações pendentes existem só na memória deste processo.
@@ -1996,9 +2065,14 @@ def create_app(
                 if timer:
                     timer.cancel()
 
-    def _github_descartar_pendente(operacao_id: str) -> dict[str, Any] | None:
+    def _github_descartar_pendente(
+        operacao_id: str, *, acoes: set[str] | None = None
+    ) -> dict[str, Any] | None:
         with application.state.github_lock:
-            operacao = application.state.github_pending.pop(operacao_id, None)
+            operacao = application.state.github_pending.get(operacao_id)
+            if operacao is None or (acoes is not None and operacao.get("acao") not in acoes):
+                return None
+            operacao = application.state.github_pending.pop(operacao_id)
             timer = application.state.github_pending_timers.pop(operacao_id, None)
             if timer:
                 timer.cancel()
@@ -2092,6 +2166,188 @@ def create_app(
             return {"ok": True, "repositorios": lista}
         except github_actions_mod.GitHubActionsError as exc:
             return _github_erro(exc, status=502, code="GITHUB_REPOSITORIES_FAILED")
+
+    @application.get("/api/github/branches")
+    def github_branches(
+        request: Request,
+        installation_id: int = Query(gt=0),
+        repo: str = Query(min_length=3, max_length=210),
+    ) -> Any:
+        _github_guard(request)
+        try:
+            repo = github_actions_mod.validar_repositorio(repo)
+        except github_actions_mod.GitHubActionsError as exc:
+            return _github_erro(exc, code="GITHUB_REPOSITORY_INVALID")
+        try:
+            cliente = _github_cliente()
+            _github_validar_dona(cliente)
+            _github_validar_instalacao(cliente, installation_id)
+            if not any(item["repositorio"].casefold() == repo.casefold() for item in cliente.repositorios(installation_id)):
+                raise HTTPException(status_code=403, detail="A instalação selecionada não tem acesso a este repositório.")
+            return {"ok": True, "branches": cliente.listar_branches(installation_id, repo)}
+        except github_actions_mod.GitHubActionsError as exc:
+            return _github_erro(exc, status=502, code="GITHUB_BRANCHES_FAILED")
+
+    @application.get("/api/github/files")
+    def github_files(
+        request: Request,
+        installation_id: int = Query(gt=0),
+        repo: str = Query(min_length=3, max_length=210),
+        branch: str = Query(min_length=1, max_length=120),
+    ) -> Any:
+        _github_guard(request)
+        try:
+            repo = github_actions_mod.validar_repositorio(repo)
+            branch = github_actions_mod.validar_branch(branch)
+        except github_actions_mod.GitHubActionsError as exc:
+            return _github_erro(exc, code="GITHUB_BRANCH_INVALID")
+        try:
+            cliente = _github_cliente()
+            _github_validar_dona(cliente)
+            _github_validar_instalacao(cliente, installation_id)
+            if not any(item["repositorio"].casefold() == repo.casefold() for item in cliente.repositorios(installation_id)):
+                raise HTTPException(status_code=403, detail="A instalação selecionada não tem acesso a este repositório.")
+            return {"ok": True, "arquivos": cliente.listar_arquivos(installation_id, repo, branch)}
+        except github_actions_mod.GitHubActionsError as exc:
+            return _github_erro(exc, status=502, code="GITHUB_FILES_FAILED")
+
+    @application.get("/api/github/file")
+    def github_file(
+        request: Request,
+        installation_id: int = Query(gt=0),
+        repo: str = Query(min_length=3, max_length=210),
+        branch: str = Query(min_length=1, max_length=120),
+        caminho: str = Query(min_length=1, max_length=400),
+    ) -> Any:
+        _github_guard(request)
+        try:
+            repo = github_actions_mod.validar_repositorio(repo)
+            branch = github_actions_mod.validar_branch(branch)
+            caminho = github_actions_mod.validar_caminho_arquivo(caminho)
+        except github_actions_mod.GitHubActionsError as exc:
+            return _github_erro(exc, code="GITHUB_FILE_PATH_INVALID")
+        try:
+            cliente = _github_cliente()
+            _github_validar_dona(cliente)
+            _github_validar_instalacao(cliente, installation_id)
+            if not any(item["repositorio"].casefold() == repo.casefold() for item in cliente.repositorios(installation_id)):
+                raise HTTPException(status_code=403, detail="A instalação selecionada não tem acesso a este repositório.")
+            return {"ok": True, "arquivo": cliente.ler_arquivo(installation_id, repo, branch, caminho)}
+        except github_actions_mod.GitHubActionsError as exc:
+            return _github_erro(exc, status=502, code="GITHUB_FILE_READ_FAILED")
+
+    @application.post("/api/github/pulls/prepare")
+    def github_pull_prepare(request: Request, payload: GitHubPrPrepareRequest) -> Any:
+        _github_guard(request)
+        limite = _github_limiter(request, "preparar-pull-request", limite=5)
+        if limite:
+            return limite
+        try:
+            repo = github_actions_mod.validar_repositorio(payload.repo)
+            branch_base = github_actions_mod.validar_branch(payload.branch_base)
+            if not 5 <= len(payload.titulo.strip()) <= 120 or any(
+                ord(caractere) < 32 or ord(caractere) == 127 for caractere in payload.titulo
+            ):
+                raise github_actions_mod.GitHubActionsError("O título precisa ter de 5 a 120 caracteres em uma linha.")
+            try:
+                payload.titulo.encode("utf-8")
+                corpo_bytes = payload.corpo.encode("utf-8")
+            except UnicodeEncodeError as exc:
+                raise github_actions_mod.GitHubActionsError("O título e a descrição precisam ser texto UTF-8 válido.") from exc
+            if len(corpo_bytes) > 4_000:
+                raise github_actions_mod.GitHubActionsError("A descrição do pull request ultrapassa 4.000 bytes.")
+            if b"\x00" in corpo_bytes:
+                raise github_actions_mod.GitHubActionsError("A descrição do pull request contém um caractere inválido.")
+            cliente = _github_cliente()
+            _github_validar_dona(cliente)
+            _github_validar_instalacao(cliente, payload.installation_id)
+            if not any(item["repositorio"].casefold() == repo.casefold() for item in cliente.repositorios(payload.installation_id)):
+                raise HTTPException(status_code=403, detail="A instalação selecionada não tem acesso a este repositório.")
+            arquivos = [
+                {
+                    "caminho": item.caminho,
+                    "conteudo": item.conteudo,
+                    **({"sha_esperado": item.sha_esperado} if item.sha_esperado else {}),
+                }
+                for item in payload.arquivos
+            ]
+            proposta = cliente.validar_proposta_pr(payload.installation_id, repo, branch_base, arquivos)
+        except github_vault_mod.GitHubVaultError as exc:
+            return _github_erro(exc, status=423, code="GITHUB_VAULT_LOCKED")
+        except github_actions_mod.GitHubActionsError as exc:
+            return _github_erro(exc, code="GITHUB_PR_INVALID")
+        _github_expirar_pendentes()
+        with application.state.github_lock:
+            if len(application.state.github_pending) >= 5:
+                return _github_erro(RuntimeError("Há operações pendentes. Cancele ou aguarde a expiração."), status=429, code="GITHUB_CONFIRMATION_PENDING")
+            operacao_id = secrets.token_urlsafe(32)
+            branch_nova = f"jarvis/pr-{secrets.token_hex(6)}"
+            application.state.github_pending[operacao_id] = {
+                "acao": "abrir_pull_request",
+                "installation_id": payload.installation_id,
+                "repo": repo,
+                "branch_base": branch_base,
+                "sha_base": proposta["sha_base"],
+                "branch_nova": branch_nova,
+                "titulo": payload.titulo.strip(),
+                "corpo": payload.corpo,
+                "arquivos": arquivos,
+                "expira": time.monotonic() + 120,
+            }
+            timer = threading.Timer(120, _github_apagar_pendente_por_tempo, args=(operacao_id,))
+            timer.daemon = True
+            application.state.github_pending_timers[operacao_id] = timer
+        timer.start()
+        return {
+            "ok": True,
+            "operacao_id": operacao_id,
+            "repo": repo,
+            "branch_base": branch_base,
+            "branch_nova": branch_nova,
+            "titulo": payload.titulo.strip(),
+            "arquivos": proposta["arquivos"],
+            "expira_em_segundos": 120,
+            "confirmacao_necessaria": True,
+            "rascunho": True,
+        }
+
+    @application.post("/api/github/pulls/confirm")
+    def github_pull_confirm(request: Request, payload: GitHubPrConfirmRequest) -> Any:
+        _github_guard(request)
+        limite = _github_limiter(request, "confirmar-pull-request", limite=4)
+        if limite:
+            return limite
+        _github_expirar_pendentes()
+        operacao = _github_descartar_pendente(payload.operacao_id, acoes={"abrir_pull_request"})
+        if operacao is None:
+            return _github_erro(RuntimeError("A proposta expirou ou já foi usada. Prepare novamente."), status=409, code="GITHUB_CONFIRMATION_EXPIRED")
+        try:
+            cliente = _github_cliente()
+            _github_validar_dona(cliente)
+            _github_validar_instalacao(cliente, operacao["installation_id"])
+            if not any(item["repositorio"].casefold() == operacao["repo"].casefold() for item in cliente.repositorios(operacao["installation_id"])):
+                raise HTTPException(status_code=403, detail="A instalação selecionada não tem acesso a este repositório.")
+            resultado = cliente.criar_pull_request(
+                operacao["installation_id"],
+                operacao["repo"],
+                operacao["branch_base"],
+                operacao["sha_base"],
+                operacao["branch_nova"],
+                operacao["titulo"],
+                operacao["corpo"],
+                operacao["arquivos"],
+            )
+        except github_actions_mod.GitHubActionsError as exc:
+            return _github_erro(exc, status=502, code="GITHUB_PR_CREATE_FAILED")
+        except HTTPException as exc:
+            return _github_erro(RuntimeError(str(exc.detail)), status=exc.status_code, code="GITHUB_PR_POLICY_BLOCKED")
+        return {"ok": True, "pull_request": resultado, "confirmada": True}
+
+    @application.post("/api/github/pulls/cancel")
+    def github_pull_cancel(request: Request, payload: GitHubSecretCancelRequest) -> dict[str, Any]:
+        _github_guard(request)
+        operacao = _github_descartar_pendente(payload.operacao_id, acoes={"abrir_pull_request"})
+        return {"ok": True, "cancelada": operacao is not None}
 
     @application.get("/api/github/secrets")
     def github_secrets(request: Request, installation_id: int = Query(gt=0), repo: str = Query(min_length=3, max_length=210)) -> Any:
@@ -2195,7 +2451,7 @@ def create_app(
     @application.post("/api/github/secrets/cancel")
     def github_secret_cancel(request: Request, payload: GitHubSecretCancelRequest) -> dict[str, Any]:
         _github_guard(request)
-        operacao = _github_descartar_pendente(payload.operacao_id)
+        operacao = _github_descartar_pendente(payload.operacao_id, acoes={"definir", "apagar"})
         return {"ok": True, "cancelada": operacao is not None}
 
     @application.post("/api/github/secrets/confirm")
@@ -2205,7 +2461,7 @@ def create_app(
         if limite:
             return limite
         _github_expirar_pendentes()
-        operacao = _github_descartar_pendente(payload.operacao_id)
+        operacao = _github_descartar_pendente(payload.operacao_id, acoes={"definir", "apagar"})
         if operacao is None:
             return _github_erro(RuntimeError("A confirmação expirou ou já foi usada. Prepare a operação novamente."), status=409, code="GITHUB_CONFIRMATION_EXPIRED")
         repo = operacao["repo"]
@@ -2529,19 +2785,74 @@ def create_app(
         return {"ok": True, "result": resultado}
 
     @application.post("/api/ai/chat")
-    async def ai_chat(payload: AIRequest) -> dict[str, Any]:
+    async def ai_chat(request: Request, payload: AIRequest) -> dict[str, Any]:
         if not provider.configured:
             return JSONResponse(
                 status_code=503,
                 content={"ok": False, "error": {"code": "AI_NOT_CONFIGURED", "message": "Configure o provedor de IA no arquivo .env do servidor."}},
             )
+        # O cliente nunca escolhe o contexto local do repositório nem o modo do
+        # provedor. Só a máquina local pode acionar miniagentes, e apenas quando
+        # a mensagem atual pede explicitamente uma tarefa de desenvolvimento.
+        local = _veio_da_propria_maquina(request)
+        intencao_desenvolvimento = pedido_de_desenvolvimento(payload.message)
+        contexto = dict(payload.context or {})
+        contexto.pop("projeto_desenvolvimento", None)
+        raiz_projeto: Path | None = None
+        projeto: dict[str, Any] | None = None
+        if local:
+            try:
+                raiz_projeto = estacao_runtime.raiz_projeto_para_execucao()
+                if raiz_projeto is not None:
+                    projeto = estacao_runtime.contexto_projeto_para_ia(raiz_projeto)
+            except EstacaoRuntimeError as exc:
+                if intencao_desenvolvimento:
+                    return _estacao_erro(str(exc))
+        if intencao_desenvolvimento and local and (raiz_projeto is None or projeto is None):
+            return {
+                "ok": True,
+                "content": (
+                    "Este pedido exige o modo de desenvolvimento ativo e um repositório Git selecionado na Estação. "
+                    "A seleção não autoriza ações; nenhum arquivo foi lido e nenhum teste foi executado."
+                ),
+                "provider": provider.status()["provider"],
+                "external": True,
+            }
+        if projeto is not None:
+            contexto["projeto_desenvolvimento"] = projeto
+        if local and raiz_projeto is not None and projeto is not None and intencao_desenvolvimento:
+            try:
+                resultado = await application.state.miniagentes.iniciar(payload.message, raiz_projeto, projeto)
+            except EstacaoRuntimeError as exc:
+                return _estacao_erro(str(exc))
+            return {
+                "ok": True,
+                "content": resultado["content"],
+                "provider": provider.status()["provider"],
+                "external": True,
+                "orchestration": resultado,
+            }
+        pedido_ia = payload.model_copy(update={"context": contexto or None, "modo": "chat", "modelo": None})
         try:
-            content = await provider.generate(payload)
+            content = await provider.generate(pedido_ia)
         except AIUnavailable as exc:
             return JSONResponse(status_code=502, content={"ok": False, "error": {"code": "AI_UNAVAILABLE", "message": str(exc)}})
         except Exception:
             return JSONResponse(status_code=502, content={"ok": False, "error": {"code": "AI_UNAVAILABLE", "message": "A camada de IA não conseguiu concluir a resposta."}})
         return {"ok": True, "content": content, "provider": provider.status()["provider"], "external": True}
+
+    @application.get("/api/ai/orquestracao/{run_id}")
+    def ai_orquestracao_estado(request: Request, run_id: str) -> Any:
+        erro_local = _erro_estacao_nao_local(request)
+        if erro_local is not None:
+            return erro_local
+        resultado = application.state.miniagentes.estado(run_id)
+        if resultado is None:
+            return JSONResponse(
+                status_code=404,
+                content={"ok": False, "error": {"code": "RUN_NOT_FOUND", "message": "O fluxo de miniagentes não está mais disponível nesta sessão do servidor."}},
+            )
+        return {"ok": True, "result": resultado}
 
     @application.post("/api/pesquisa/responder")
     async def pesquisa_responder_rota(payload: PesquisaRequest) -> dict[str, Any]:
@@ -2646,39 +2957,128 @@ def create_app(
     # ------------------------------------------------------------ estação real
 
     @application.get("/api/estacao/estado")
-    def estacao_estado() -> dict[str, Any]:
-        return {"ok": True, "result": estacao_runtime.estado()}
+    def estacao_estado(request: Request) -> dict[str, Any]:
+        estado = estacao_runtime.estado()
+        if not _veio_da_propria_maquina(request):
+            estado["chamadas"] = _estacao_chamadas_visiveis(request, estado["chamadas"])
+            estado["pendentes"] = _estacao_chamadas_visiveis(request, estado["pendentes"])
+            contagem = {nome: 0 for nome in estado["contagem"]}
+            for chamada in estado["chamadas"]:
+                contagem[chamada["estado"]] = contagem.get(chamada["estado"], 0) + 1
+            estado["contagem"] = contagem
+        return {"ok": True, "result": estado}
+
+    @application.post("/api/estacao/desenvolvimento")
+    def estacao_desenvolvimento(
+        request: Request, payload: EstacaoDesenvolvimentoRequest
+    ) -> Any:
+        erro_local = _erro_estacao_nao_local(request)
+        if erro_local is not None:
+            return erro_local
+        try:
+            estado = estacao_runtime.definir_modo_desenvolvimento(payload.ativo)
+        except EstacaoRuntimeError as exc:
+            return _estacao_erro(str(exc))
+        return {"ok": True, "result": estado}
+
+    @application.get("/api/estacao/desenvolvimento/projeto")
+    def estacao_projeto_desenvolvimento(request: Request) -> Any:
+        erro_local = _erro_estacao_nao_local(request)
+        if erro_local is not None:
+            return erro_local
+        return {"ok": True, "result": estacao_runtime.projeto_desenvolvimento()}
+
+    @application.post("/api/estacao/desenvolvimento/projeto")
+    def estacao_selecionar_projeto_desenvolvimento(
+        request: Request, payload: EstacaoSelecionarRepositorioRequest
+    ) -> Any:
+        erro_local = _erro_estacao_nao_local(request)
+        if erro_local is not None:
+            return erro_local
+        try:
+            projeto = estacao_runtime.selecionar_projeto_desenvolvimento(payload.caminho)
+        except EstacaoRuntimeError as exc:
+            return _estacao_erro(str(exc))
+        return {"ok": True, "result": projeto}
+
+    @application.post("/api/estacao/desenvolvimento/repositorios/buscar")
+    def estacao_buscar_repositorios(
+        request: Request, payload: EstacaoBuscarRepositorioRequest
+    ) -> Any:
+        erro_local = _erro_estacao_nao_local(request)
+        if erro_local is not None:
+            return erro_local
+        if not estacao_runtime.modo_desenvolvimento()["ativo"]:
+            return _estacao_erro("Ative o modo de desenvolvimento antes de procurar repositórios.")
+        resultado = repositorios_locais_mod.buscar_repositorios(PROJECT_ROOT, payload.consulta)
+        return {"ok": True, "result": resultado}
 
     @application.post("/api/estacao/executar")
-    def estacao_executar(payload: EstacaoExecutarRequest) -> dict[str, Any]:
+    def estacao_executar(request: Request, payload: EstacaoExecutarRequest) -> dict[str, Any]:
         try:
-            chamada = estacao_runtime.solicitar(payload.ferramenta, payload.argumentos, payload.tarefa)
+            raiz_projeto = None
+            if _veio_da_propria_maquina(request) and payload.ferramenta.strip().lower() != "cron":
+                raiz_projeto = estacao_runtime.raiz_projeto_para_execucao()
+            chamada = estacao_runtime.solicitar(
+                payload.ferramenta,
+                payload.argumentos,
+                payload.tarefa,
+                raiz_de_trabalho=raiz_projeto,
+            )
         except EstacaoRuntimeError as exc:
             return _estacao_erro(str(exc))
         return {"ok": True, "result": chamada}
 
     @application.get("/api/estacao/aprovacoes")
-    def estacao_aprovacoes() -> dict[str, Any]:
-        return {"ok": True, "result": {"pendentes": estacao_runtime.pendentes()}}
+    def estacao_aprovacoes(request: Request) -> dict[str, Any]:
+        pendentes = _estacao_chamadas_visiveis(request, estacao_runtime.pendentes())
+        return {"ok": True, "result": {"pendentes": pendentes}}
 
     @application.post("/api/estacao/aprovacoes/{chamada_id}/decidir")
-    def estacao_decidir(chamada_id: str, payload: EstacaoDecidirRequest) -> dict[str, Any]:
+    async def estacao_decidir(
+        request: Request,
+        chamada_id: str,
+        payload: EstacaoDecidirRequest,
+        background_tasks: BackgroundTasks,
+    ) -> Any:
         try:
-            chamada = estacao_runtime.aprovar(chamada_id, payload.aprovado, payload.nota)
+            existente = await asyncio.to_thread(estacao_runtime.obter, chamada_id)
+            if existente.get("projeto") and not _veio_da_propria_maquina(request):
+                return _erro_estacao_nao_local(request)
+            chamada = await asyncio.to_thread(estacao_runtime.aprovar, chamada_id, payload.aprovado, payload.nota)
         except EstacaoRuntimeError as exc:
             return _estacao_erro(str(exc))
+        # Se esta decisão pertencia a um fluxo de miniagentes, a continuação
+        # usa o resultado persistido da Estação; chamadas manuais seguem iguais.
+        background_tasks.add_task(application.state.miniagentes.apos_decisao, chamada_id, chamada)
         return {"ok": True, "result": chamada}
 
     @application.get("/api/estacao/chamadas")
-    def estacao_chamadas(limite: int = Query(default=30, ge=1, le=500)) -> dict[str, Any]:
-        return {"ok": True, "result": {"chamadas": estacao_runtime.chamadas(limite)}}
+    def estacao_chamadas(
+        request: Request, limite: int = Query(default=30, ge=1, le=500)
+    ) -> dict[str, Any]:
+        chamadas = _estacao_chamadas_visiveis(request, estacao_runtime.chamadas(limite))
+        return {"ok": True, "result": {"chamadas": chamadas}}
 
     @application.get("/api/estacao/recibos")
     def estacao_recibos(
+        request: Request,
         chamada: str = Query(default="", max_length=40),
         limite: int = Query(default=200, ge=1, le=1_000),
-    ) -> dict[str, Any]:
-        return {"ok": True, "result": {"recibos": estacao_runtime.recibos(chamada, limite)}}
+    ) -> Any:
+        if not _veio_da_propria_maquina(request):
+            try:
+                if chamada and estacao_runtime.obter(chamada).get("projeto"):
+                    return _erro_estacao_nao_local(request)
+            except EstacaoRuntimeError as exc:
+                return _estacao_erro(str(exc))
+        recibos = estacao_runtime.recibos(chamada, limite)
+        if not _veio_da_propria_maquina(request) and not chamada:
+            ids_projeto = {
+                item["id"] for item in estacao_runtime.chamadas(500) if item.get("projeto")
+            }
+            recibos = [recibo for recibo in recibos if recibo["chamada"] not in ids_projeto]
+        return {"ok": True, "result": {"recibos": recibos}}
 
     @application.put("/api/estacao/politica")
     def estacao_politica(payload: EstacaoPoliticaRequest) -> dict[str, Any]:
