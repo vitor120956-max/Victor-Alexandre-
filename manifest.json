@@ -1,6 +1,6 @@
 {
  "versao": "0.105.6",
- "gerado": "2026-12-15T14:50:14+00:00",
+ "gerado": "2026-12-15T14:57:28+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -1091,8 +1091,8 @@
    "bytes": 6239
   },
   "docs/ANDROID-AUTONOMO-E-PC-COMPANHEIRO.md": {
-   "sha256": "ce3b15f2648f8341ca546c19481df5272cf74240a8bfcaf5bf958c2e5536b454",
-   "bytes": 5370
+   "sha256": "8d26b4e12ef01aaffd3643885e65a74bf1d389a451a6fcdbef10af634e088aa1",
+   "bytes": 8043
   },
   "docs/ARQUITETURA.md": {
    "sha256": "cd694f86bb6047068136813d88ac9377966ee57f3aa2313dad1aff7ac2b73286",
@@ -1155,8 +1155,8 @@
    "bytes": 12332
   },
   "docs/CONTINUIDADE-JARVIS-ANDROID.md": {
-   "sha256": "d2e0f3c8a7f38947c16ac7e6f58d487450654014048d3760ff9dbbe3d568252e",
-   "bytes": 14391
+   "sha256": "28df1fa7b97e0b0314aebd0b8827ced3b5591beacbd5d12e22a83c50daf72b7f",
+   "bytes": 14603
   },
   "docs/CONTINUIDADE.md": {
    "sha256": "88ca0ad7884248889f3ca5099bf059aee3d62614a990215417cbc02e9cc74fdc",
