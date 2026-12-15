@@ -69,7 +69,14 @@ writeFileSync(
 const resumoDosAssets = () => {
   const linhas = [];
   const visitar = (caminho) => {
-    for (const entrada of readdirSync(caminho, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    // A ordem precisa coincidir com `sorted(Path.rglob(...))` no backend:
+    // localeCompare muda a posição de letras maiúsculas e carimba outro hash.
+    const entradas = readdirSync(caminho, { withFileTypes: true }).sort((a, b) => {
+      if (a.name < b.name) return -1;
+      if (a.name > b.name) return 1;
+      return 0;
+    });
+    for (const entrada of entradas) {
       const completo = join(caminho, entrada.name);
       if (entrada.isDirectory()) visitar(completo);
       else if (entrada.isFile()) {

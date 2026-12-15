@@ -8,7 +8,7 @@
 - Branch ativa: `arena/cb946edc-victor-alexandre`.
 - HEAD ao iniciar a implementação do atualizador: `30c1c82` (`Link Android continuity notes from README`), após `2ff0ef9`, `71ea1d7` e `d99eeee`. Confirmar branch, `HEAD` e `git status` antes de continuar.
 - Não há PR, merge nem deploy no Vercel.
-- Android em trabalho: `applicationId com.vitoralexandre.jarvis`, `minSdk 33`, `targetSdk 35`, `versionCode 4`, `versionName 0.105.6-auto-update`.
+- Android após a implementação da saída nativa: `applicationId com.vitoralexandre.jarvis`, `minSdk 33`, `targetSdk 35`, `versionCode 5`, `versionName 0.105.7-auto-update`. A interface/servidor passa a `0.105.6`.
 - O workflow `.github/workflows/build-android-apk.yml` continua gerando APK de depuração apenas para CI; ele não deve ser usado para atualização por cima. O novo `.github/workflows/release-android-apk.yml` prepara releases assinadas para tags `android-v<versionName>`, mas depende de Actions Secrets ainda não disponíveis nesta sessão. Não existe release GitHub publicada no momento.
 
 ## Funções já implementadas
@@ -28,6 +28,13 @@ O fluxo de histórico parte de uma conversa aberta e escolhida pelo usuário. Li
 - O arquivo herda as permissões da pasta no Drive. HTTP na rede local não criptografa o texto; a interface e o README recomendam Wi-Fi confiável.
 - Decisão confirmada pelo dono: manter a máscara heurística atual. Linhas com rótulos explícitos de credenciais e números de cartão que passam no teste de Luhn são ocultados no arquivo; a heurística pode falhar. Telefone e informações bancárias não secretas podem permanecer. O teste comprova que a linha marcada e o cartão de exemplo são ocultados, enquanto telefone e agência/conta permanecem.
 - A extração de nomes, telefones, datas, fatos e dados bancários para perfil não está implementada; itens futuros exigem confirmação individual. Senhas, PINs, CVV e códigos de acesso não devem ser tratados como memórias sugeridas.
+
+### Entrada e saída de voz (0.105.6)
+
+- `NativeVoiceBridge` continua sendo a ponte de **entrada** (`AudioRecord`/`CAMCORDER` e `SpeechRecognizer`). O texto das capturas recentes foi digitado; não é evidência de reconhecimento.
+- `NativeSpeechOutput` acrescenta uma ponte separada, `jarvisAndroidTts`, para `TextToSpeech` nativo do Android, com idioma `pt-BR` e eventos de início/fim/erro. O manifesto declara a consulta ao serviço TTS; nenhuma permissão de microfone nova é usada para falar.
+- `AppContext` escolhe essa ponte no wrapper Android para o botão de teste e para respostas normais; fora do wrapper mantém `speechSynthesis` para navegadores compatíveis. O teste aguarda os callbacks e emite falha se o mecanismo não iniciar/aceitar português.
+- A captura do usuário mostrou conversas por texto e a mensagem “Este navegador não tem voz”; não há teste físico novo da síntese. Próximo teste: instalar o APK de depuração recém-compilado, informar novamente o endereço do servidor se solicitado, abrir **Configurações → Voz e respostas → Testar a voz**, e só então ativar **Responder por voz** para testar uma resposta do chat. Isso valida apenas a saída; a entrada CAMCORDER continua sendo uma trilha separada.
 
 ## Validação já feita
 

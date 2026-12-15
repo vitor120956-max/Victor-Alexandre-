@@ -70,6 +70,7 @@ const ERROS_DE_INTERRUPCAO = new Set(['canceled', 'interrupted']);
 export function classificarVoz(entrada: EntradaDaVoz): CausaDaVoz {
   const codigo = (entrada.codigo || '').trim().toLowerCase();
   if (codigo === 'sem-suporte') return 'sem-suporte';
+  if (codigo === 'android-tts-timeout') return 'nao-iniciou';
   if (codigo === 'nao-iniciou') return entrada.vozes > 0 ? 'nao-iniciou' : 'sem-vozes';
   if (ERROS_SEM_MOTOR.has(codigo)) return 'sem-motor';
   if (codigo === 'not-allowed') return 'sem-permissao';
@@ -99,6 +100,17 @@ function textoDaCausa(causa: CausaDaVoz, entrada: EntradaDaVoz): { titulo: strin
         passos: PASSOS_DO_MOTOR,
       };
     case 'nao-iniciou':
+      if (entrada.codigo === 'android-tts-timeout') {
+        return {
+          titulo: 'A voz não saiu',
+          texto: `O Android não confirmou o início da fala em ${Math.round(PRAZO_DE_INICIO_MS / 1000)} segundos.`,
+          passos: [
+            'Aumente o volume de mídia do celular: botão de volume → ⋮ → Multimídia.',
+            'Em Ajustes → Acessibilidade → Texto para voz, confira se há um mecanismo instalado e selecione Português.',
+            'Toque em Testar a voz.',
+          ],
+        };
+      }
       return {
         titulo: 'A voz não saiu',
         texto: `O navegador tem ${vozes} ${vozes === 1 ? 'voz' : 'vozes'}, mas a fala não começou em ${Math.round(PRAZO_DE_INICIO_MS / 1000)} segundos.`,
@@ -111,7 +123,7 @@ function textoDaCausa(causa: CausaDaVoz, entrada: EntradaDaVoz): { titulo: strin
     case 'sem-motor':
       return {
         titulo: 'O aparelho não tem voz para este idioma',
-        texto: 'O navegador recusou a fala: não há voz disponível para o português neste aparelho.',
+        texto: 'O mecanismo de voz não encontrou uma voz disponível para o português neste aparelho.',
         passos: PASSOS_DO_MOTOR,
       };
     case 'sem-permissao':
@@ -135,7 +147,7 @@ function textoDaCausa(causa: CausaDaVoz, entrada: EntradaDaVoz): { titulo: strin
     default:
       return {
         titulo: 'A voz falhou',
-        texto: `O navegador encerrou a fala com o código “${(entrada.codigo || '').trim()}”.`,
+        texto: `A saída de voz foi encerrada com o código “${(entrada.codigo || '').trim()}”.`,
         passos: ['Toque em Testar a voz.'],
       };
   }

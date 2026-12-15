@@ -300,6 +300,7 @@ describe('relatorioDaVoz', () => {
     ['sem-suporte', 0, 'sem-suporte'],
     ['nao-iniciou', 0, 'sem-vozes'],
     ['nao-iniciou', 3, 'nao-iniciou'],
+    ['android-tts-timeout', 1, 'nao-iniciou'],
     ['language-unavailable', 2, 'sem-motor'],
     ['voice-unavailable', 2, 'sem-motor'],
     ['synthesis-unavailable', 2, 'sem-motor'],
@@ -347,6 +348,13 @@ describe('relatorioDaVoz', () => {
 
   it('com várias vozes, o plural está certo', () => {
     expect(relatorioDaVoz({ codigo: 'nao-iniciou', vozes: 4 }).texto).toContain('4 vozes');
+  });
+
+  it('explica especificamente quando o TextToSpeech Android não iniciou', () => {
+    const relatorio = relatorioDaVoz({ codigo: 'android-tts-timeout', vozes: 1 });
+    expect(relatorio.causa).toBe('nao-iniciou');
+    expect(relatorio.texto).toContain('Android não confirmou');
+    expect(relatorio.passos.join(' ')).toContain('Texto para voz');
   });
 
   it('código desconhecido aparece no texto', () => {

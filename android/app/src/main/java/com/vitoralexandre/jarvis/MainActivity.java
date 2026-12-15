@@ -53,6 +53,7 @@ public final class MainActivity extends Activity {
     private boolean dialogoServidorAberto;
     private boolean verificacaoAtualizacaoIniciada;
     private NativeVoiceBridge ponteDeVoz;
+    private NativeSpeechOutput ponteDeSaidaDeVoz;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -106,6 +107,8 @@ public final class MainActivity extends Activity {
 
         ponteDeVoz = new NativeVoiceBridge(this, webView);
         webView.addJavascriptInterface(ponteDeVoz, "jarvisAndroidVoice");
+        ponteDeSaidaDeVoz = new NativeSpeechOutput(this, webView);
+        webView.addJavascriptInterface(ponteDeSaidaDeVoz, "jarvisAndroidTts");
 
         String salvo = getSharedPreferences(PREFS, MODE_PRIVATE).getString(CHAVE_SERVIDOR, "");
         if (salvo.isEmpty()) {
@@ -424,9 +427,11 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         JarvisAccessibilityService.pararSessao();
         if (ponteDeVoz != null) ponteDeVoz.destruir();
+        if (ponteDeSaidaDeVoz != null) ponteDeSaidaDeVoz.destruir();
         if (webView != null) {
             webView.stopLoading();
             webView.removeJavascriptInterface("jarvisAndroidVoice");
+            webView.removeJavascriptInterface("jarvisAndroidTts");
             webView.destroy();
         }
         super.onDestroy();

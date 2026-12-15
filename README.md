@@ -2,7 +2,7 @@
 
 Central local-first com interface React, skills Python reais, consulta a legislação brasileira e camada opcional de IA externa. Conversa por texto ou voz, gerencia tarefas e memórias, controla foco, executa automações e processa arquivos em uma área isolada.
 
-**Versão atual: 0.105.5.**
+**Versão atual: 0.105.6.**
 
 ## O que ele faz sem chave de IA
 
@@ -890,7 +890,7 @@ Depois dessa troca, o `atualizar.bat` passa a buscar o ramo certo sozinho.
 **Pelo Git, se preferir na mão:** use os mesmos comandos da migração acima.
 
 Depois de qualquer atualização, confira em `http://127.0.0.1:8000/api/health`:
-`{"version": "0.105.5", "skills": 382}`.
+`{"version": "0.105.6", "skills": 382}`.
 
 ## Verificações
 
@@ -1024,7 +1024,7 @@ Desde a **0.92.0** existe uma camada de efeito real, com trava própria: [`docs/
 - Direção de arte é estática e declarada: a ficha não é desenhada, o sorteio não vê imagens, a quebra de linha do título é estimada por caracteres e as notas do júri vêm de quem revisa. Toda varredura é lexical e pode ter falso positivo.
 - Governo de agentes é declarativo: não executa agentes, não lê runtime, banco, identidade ou fatura e não altera permissões. Orçamento não converte moeda nem incorpora retries; a projeção é linear. A impressão digital cobre a parada e as instruções, não arquivos ou anexos, e a varredura de instruções é lexical.
 - Rotinas agendadas dependem do aplicativo aberto; não há worker 24 horas.
-- No navegador comum, reconhecimento de voz depende do navegador. A prévia Android (`android/`) usa a ponte nativa e o reconhecedor local quando disponíveis; o APK de depuração já pode ser baixado do GitHub Actions. A primeira APK foi instalada no Galaxy A34 e conectada ao servidor local. Vídeos de teste mostram que o Android entrega texto parcial antes de encerrar o serviço com erro; a interface agora preserva esse texto e solicita resposta falada. Ainda falta retestar a correção no telefone e confirmar se o serviço consumiu a entrada `CAMCORDER`; a APK mais recente com o ícone personalizado não teve instalação confirmada. Não há fallback silencioso para a web/nuvem no wrapper.
+- No navegador comum, reconhecimento de voz depende do navegador e a saída usa `speechSynthesis`. A prévia Android (`android/`) mantém entrada pela ponte local quando disponível e agora tem uma ponte separada para saída `TextToSpeech`; o APK de depuração é gerado pelo GitHub Actions. As capturas recentes mostram mensagens digitadas, não reconhecimento por voz; a síntese nativa também ainda precisa de teste físico após instalar o novo APK. Não há fallback silencioso para reconhecimento web/nuvem no wrapper.
 - A migração das rotinas antigas do Lino está fora do escopo atual.
 - Nenhuma publicação em rede social ou renovação de sessão foi ativada.
 

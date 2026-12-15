@@ -10,6 +10,7 @@ import { ApiError, ensinarAgente, esquecerAgente, executePythonSkill, getAIStatu
   requestJogosWeb,
   requestJogoAnalisar, requestAgenteLocal, requestAIChat, getMiniAgenteRun, requestPesquisa, requestTempo } from '../lib/api';
 import { dividirParaFalar } from '../lib/fala';
+import { ponteDeSaidaAndroid, falarComAndroid } from '../lib/vozSaidaAndroid';
 import { juntarPassos, limparMarcacao } from '../lib/vozDiagnostico';
 import { falarCom, mereceLeituraDoAparelho as mereceLeituraDaVoz, relatorioDaVoz, type RelatorioDaVoz } from '../lib/vozSaida';
 import { rotuloDoPedido, type Etapa } from '../lib/progresso';
@@ -265,17 +266,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const falar = useCallback((text: string, teste = false) => {
     if (!teste && !(preferences.voiceResponse || pedidoPorVoz.current)) return;
-    if (typeof speechSynthesis === 'undefined' || typeof SpeechSynthesisUtterance === 'undefined') {
-      relatarFalhaDeVoz('sem-suporte', 0);
-      return;
-    }
     if (!dividirParaFalar(text).length) return;
     const id = (falaIdRef.current += 1);
-    void falarCom(speechSynthesis, (pedaco) => new SpeechSynthesisUtterance(pedaco), text, {
+    const opcoes = {
       taxa: preferences.voiceRate,
       ativo: () => falaIdRef.current === id,
-      aoEstado: setFalando,
-    }).then((resultado) => {
+      aoEstado: (estado: boolean) => {
+        // Um callback atrasado da fala anterior não pode desligar o estado da nova.
+        if (falaIdRef.current === id) setFalando(estado);
+      },
+    };
+    const ponteAndroid = ponteDeSaidaAndroid();
+    let fala: ReturnType<typeof falarCom>;
+    if (ponteAndroid) {
+      // No wrapper Android, usa TextToSpeech nativo mesmo quando a WebView não
+      // oferece `speechSynthesis`; a ponte de entrada continua independente.
+      fala = falarComAndroid(ponteAndroid, text, opcoes);
+    } else {
+      if (typeof speechSynthesis === 'undefined' || typeof SpeechSynthesisUtterance === 'undefined') {
+        relatarFalhaDeVoz('sem-suporte', 0);
+        return;
+      }
+      fala = falarCom(speechSynthesis, (pedaco) => new SpeechSynthesisUtterance(pedaco), text, opcoes);
+    }
+    void fala.then((resultado) => {
       if (falaIdRef.current !== id) return;
       if (resultado.falha) {
         relatarFalhaDeVoz(resultado.falha, resultado.vozes);
