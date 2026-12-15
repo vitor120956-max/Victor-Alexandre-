@@ -83,7 +83,7 @@ Uma compilação local geraria o APK em `android/app/build/outputs/apk/debug/app
 3. Toque no microfone e conceda a permissão de áudio do Android.
 4. Fale uma frase curta em português e confira a transcrição e o estado `CAMCORDER` na tela.
 
-O build Android de depuração da 0.105.9 passou no GitHub Actions e a APK assinada de prévia foi publicada em [android-preview-v0.105.9-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-preview-v0.105.9-auto-update). Ela não altera o canal estável `android-latest`; só depois do teste físico decidiremos uma nova release estável. No modo celular, recursos que exigem API Python, IA externa, Drive ou execução no PC continuam indisponíveis; o app deve informá-lo em vez de alegar que foram executados.
+O build Android de depuração da 0.105.9 passou no GitHub Actions e a APK assinada de prévia foi publicada em [android-preview-v0.105.9-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-preview-v0.105.9-auto-update). O dono confirmou que a interface abre em modo celular sem conexão com o PC; isso valida a abertura do bundle, ainda não a persistência dos dados após reinício nem os recursos que dependem de API Python, IA externa, Drive ou execução no PC. A prévia não altera `android-latest`; só depois de validar esses comportamentos decidiremos uma nova release estável.
 
 A permissão `CAMERA` não está declarada. `RECORD_AUDIO` é solicitada quando você usa o microfone da interface ou escolhe habilitar comandos de voz na sessão de Acessibilidade. Se não quiser conceder, a sessão continua com os botões de toque; não é preciso microfone para ler a tela, avançar, pausar ou encerrar.
 
