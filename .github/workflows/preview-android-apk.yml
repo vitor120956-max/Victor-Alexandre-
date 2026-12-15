@@ -1,0 +1,127 @@
+name: Preview JARVIS Android APK
+
+on:
+  push:
+    tags:
+      - 'android-preview-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  preview-android:
+    name: Build and publish signed Android preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check required signing secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/jarvis-release.p12
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$ANDROID_KEYSTORE_BASE64" || -z "$ANDROID_KEYSTORE_PASSWORD" ]]; then
+            echo "Configure the Android signing secrets in repository Actions settings."
+            exit 1
+          fi
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          test -s "$ANDROID_KEYSTORE_PATH"
+
+      - name: Check out the tagged source
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
+          packages: 'platforms;android-35 build-tools;35.0.0 platform-tools'
+
+      - name: Validate preview tag and build signed APK
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/jarvis-release.p12
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd android
+          version_name=$(sed -n "s/^[[:space:]]*versionName[[:space:]]*'\([^']*\)'.*/\1/p" app/build.gradle | head -n 1)
+          expected="android-preview-v${version_name}"
+          if [[ -z "$version_name" || "$GITHUB_REF_NAME" != "$expected" ]]; then
+            echo "Preview tag $GITHUB_REF_NAME must match $expected from app/build.gradle."
+            exit 1
+          fi
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/jarvis-android-preview.apk"
+          sha256sum "$RUNNER_TEMP/jarvis-android-preview.apk"
+
+      - name: Create preview manifest
+        env:
+          PREVIEW_APK: ${{ runner.temp }}/jarvis-android-preview.apk
+          PREVIEW_MANIFEST: ${{ runner.temp }}/android-preview.json
+          PREVIEW_TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          gradle = Path("android/app/build.gradle").read_text(encoding="utf-8")
+          code = re.search(r"\bversionCode\s+(\d+)", gradle)
+          name = re.search(r"\bversionName\s+'([^']+)'", gradle)
+          if not code or not name:
+              raise SystemExit("Could not read Android versionCode/versionName")
+          tag = os.environ["PREVIEW_TAG"]
+          if tag != f"android-preview-v{name.group(1)}":
+              raise SystemExit("Preview tag does not match Android versionName")
+          apk = Path(os.environ["PREVIEW_APK"])
+          manifest = {
+              "packageName": "com.vitoralexandre.jarvis",
+              "versionCode": int(code.group(1)),
+              "versionName": name.group(1),
+              "releaseTag": tag,
+              "sha256": hashlib.sha256(apk.read_bytes()).hexdigest(),
+              "preview": True,
+          }
+          Path(os.environ["PREVIEW_MANIFEST"]).write_text(
+              json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+          )
+          print(f"Prepared signed preview for {manifest['versionName']} (code {manifest['versionCode']})")
+          PY
+
+      - name: Publish preview without changing the stable update channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_APK: ${{ runner.temp }}/jarvis-android-preview.apk
+          PREVIEW_MANIFEST: ${{ runner.temp }}/android-preview.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" \
+            "$PREVIEW_APK#jarvis-android-preview.apk" \
+            "$PREVIEW_MANIFEST#android-preview.json" \
+            --title "JARVIS Android preview $GITHUB_REF_NAME" \
+            --prerelease \
+            --notes "Prévia assinada para teste manual. Não altera o canal android-latest. Pode atualizar a instalação estável com a mesma chave; confira o destino e faça backup dos dados antes de alternar do modo PC para o modo celular. Ainda não é uma release estável."
+
+      - name: Remove the temporary signing key
+        if: always()
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/jarvis-release.p12
+        shell: bash
+        run: rm -f "$ANDROID_KEYSTORE_PATH"
