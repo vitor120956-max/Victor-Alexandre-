@@ -8,4 +8,6 @@ O APK Android passa a `versionCode 5` / `versionName 0.105.7-auto-update`. A ins
 
 **Validação local:** `npm run build:embutido` passou; a suíte Vitest completa passou com **551 testes**, e a suíte Pytest completa passou com **5.305 testes** (`8 skipped`). `scripts/gerar-manifesto.py --conferir` confere 868 arquivos na árvore preparada para o commit. O build manteve o aviso de bundle acima de 500 kB; Pytest mostrou apenas as depreciações conhecidas do `TestClient` com `httpx` e de `Image.getdata`.
 
-**Ainda pendente:** compilação Android pelo GitHub Actions e teste físico de **Testar a voz** seguido por uma resposta normal. A saída nativa ainda não foi ouvida em aparelho nesta etapa; o APK precisa ser instalado e o servidor/interface do PC atualizado para a versão 0.105.6. O build de depuração não é uma release assinada.
+**Build remoto:** o run [49472029050](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/49472029050) passou em `assembleDebug` e `assembleRelease` e publicou o artefato `jarvis-android-debug-apk` (ID `16846533655`, válido por 30 dias). O APK não foi baixado para este ambiente e continua sendo uma compilação de depuração, não uma release assinada.
+
+**Ainda pendente:** teste físico de **Testar a voz** seguido por uma resposta normal. A saída nativa ainda não foi ouvida em aparelho; antes do teste, o servidor/interface do PC também precisa estar na versão 0.105.6.

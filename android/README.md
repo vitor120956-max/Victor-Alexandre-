@@ -48,7 +48,7 @@ O serviço local do Android precisa estar disponível e ter modelo `pt-BR` insta
 
 A compilação de teste pode rodar no GitHub Actions, sem instalar Android Studio, JDK ou SDK no seu computador. Abra o workflow **Build JARVIS Android APK**, entre na execução concluída com sucesso e baixe o artefato `jarvis-android-debug-apk`. Extraia o ZIP para obter `app-debug.apk`; o artefato expira após 30 dias. Ele é somente para teste e usa a assinatura de depuração da execução; **não o use como atualização por cima**. Para uso e atualizações futuras, use a APK assinada da GitHub Release.
 
-O APK de depuração anterior foi compilado remotamente e aberto no Galaxy A34 5G conectado ao servidor local do PC. As capturas recentes confirmaram conversa por texto, não reconhecimento de fala; também mostraram que a WebView não tem voz. A versão 0.105.6 acrescenta a saída Android `TextToSpeech` e mantém `speechSynthesis` no Chrome/Edge. O build novo e o teste físico desta saída ainda precisam ser concluídos. O dispositivo alvo precisa ser Android 13 (API 33) ou superior.
+O run [49472029050](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/49472029050) compilou `assembleDebug` e `assembleRelease` com sucesso e publicou `jarvis-android-debug-apk` (artefato `16846533655`, válido por 30 dias). O APK novo não foi baixado para este ambiente. A versão 0.105.6 acrescenta `TextToSpeech` nativo e mantém `speechSynthesis` no Chrome/Edge; a saída ainda precisa de teste físico no Galaxy A34. As capturas recentes confirmaram conversa por texto, não reconhecimento de fala, e mostraram que a WebView não tem voz. O dispositivo alvo precisa ser Android 13 (API 33) ou superior.
 
 ## Atualizar pelo próprio app
 
