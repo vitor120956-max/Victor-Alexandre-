@@ -19,6 +19,7 @@ import android.webkit.SslErrorHandler;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
+import androidx.webkit.WebViewAssetLoader;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
@@ -39,7 +40,11 @@ public final class MainActivity extends Activity {
     private static final int PEDIR_MICROFONE_ACESSIBILIDADE = 7315;
     static final String PREFS = "jarvis-android";
     static final String CHAVE_SERVIDOR = "servidor";
+    static final String CHAVE_MODO = "modo";
+    static final String MODO_CELULAR = "celular";
+    static final String MODO_PC = "pc";
     static final String CHAVE_REVISAO_MEMORIAS = "revisao-memorias-drive-em";
+    private static final String URL_APP_LOCAL = "https://appassets.androidplatform.net/assets/jarvis/index.html";
     private static final int COR_FUNDO = Color.rgb(10, 13, 12);
 
     private WebView webView;
@@ -54,6 +59,7 @@ public final class MainActivity extends Activity {
     private boolean verificacaoAtualizacaoIniciada;
     private NativeVoiceBridge ponteDeVoz;
     private NativeSpeechOutput ponteDeSaidaDeVoz;
+    private WebViewAssetLoader assetLoader;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -99,6 +105,10 @@ public final class MainActivity extends Activity {
         barra.addView(botaoAcessibilidade, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
         raiz.addView(barra, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        assetLoader = new WebViewAssetLoader.Builder()
+                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                .build();
+
         webView = new WebView(this);
         webView.setBackgroundColor(COR_FUNDO);
         configurarWebView(webView);
@@ -110,11 +120,13 @@ public final class MainActivity extends Activity {
         ponteDeSaidaDeVoz = new NativeSpeechOutput(this, webView);
         webView.addJavascriptInterface(ponteDeSaidaDeVoz, "jarvisAndroidTts");
 
-        String salvo = getSharedPreferences(PREFS, MODE_PRIVATE).getString(CHAVE_SERVIDOR, "");
-        if (salvo.isEmpty()) {
-            mostrarDialogoDoServidor();
-        } else {
+        android.content.SharedPreferences preferencias = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String salvo = preferencias.getString(CHAVE_SERVIDOR, "");
+        String modo = preferencias.getString(CHAVE_MODO, salvo.isEmpty() ? MODO_CELULAR : MODO_PC);
+        if (MODO_PC.equals(modo) && !salvo.isEmpty()) {
             conectar(salvo);
+        } else {
+            carregarModoCelular();
         }
     }
 
@@ -130,6 +142,11 @@ public final class MainActivity extends Activity {
         settings.setSafeBrowsingEnabled(true);
 
         view.setWebViewClient(new WebViewClient() {
+            @Override
+            public android.webkit.WebResourceResponse shouldInterceptRequest(WebView target, WebResourceRequest request) {
+                return assetLoader.shouldInterceptRequest(request.getUrl());
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView target, WebResourceRequest request) {
                 Uri url = request.getUrl();
@@ -264,14 +281,10 @@ public final class MainActivity extends Activity {
 
         AlertDialog dialogo = new AlertDialog.Builder(this)
                 .setTitle("Conectar ao JARVIS")
-                .setMessage("Digite o endereço do servidor JARVIS no PC. No celular, use o IP local do PC, não localhost (por exemplo, http://192.168.1.20:8000). A fala será reconhecida no aparelho; o texto transcrito segue para esse servidor.")
+                .setMessage("O JARVIS pode abrir a interface local do celular sem o PC. Para usar também o servidor do PC, informe o endereço dele (por exemplo, http://192.168.15.8:8000). A fala continua sendo reconhecida no aparelho.")
                 .setView(campo)
-                .setPositiveButton("Conectar", null)
-                .setNegativeButton("Agora não", (dialog, which) -> {
-                    if (origemConfiavel == null) {
-                        servidorLabel.setText("Servidor não definido");
-                    }
-                })
+                .setPositiveButton("Conectar ao PC", null)
+                .setNegativeButton("Usar só o celular", (dialog, which) -> confirmarModoCelular())
                 .create();
         dialogo.setOnShowListener(ignored -> dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String informado = campo.getText().toString().trim();
@@ -319,6 +332,29 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void confirmarModoCelular() {
+        android.content.SharedPreferences preferencias = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String servidorSalvo = preferencias.getString(CHAVE_SERVIDOR, "");
+        String modoSalvo = preferencias.getString(CHAVE_MODO, servidorSalvo.isEmpty() ? MODO_CELULAR : MODO_PC);
+        if (!MODO_PC.equals(modoSalvo) || servidorSalvo.isEmpty()) {
+            carregarModoCelular();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Trocar para o armazenamento local")
+                .setMessage("O modo celular usa uma origem segura própria do APK. Por isso, os dados locais guardados pela interface no endereço do PC não aparecem automaticamente aqui; eles continuam no modo PC. Antes de trocar, exporte um backup se quiser levar esses dados. Quer abrir o modo celular mesmo assim?")
+                .setPositiveButton("Abrir modo celular", (dialog, which) -> carregarModoCelular())
+                .setNegativeButton("Continuar no PC", null)
+                .show();
+    }
+
+    private void carregarModoCelular() {
+        origemConfiavel = Uri.parse("https://appassets.androidplatform.net");
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(CHAVE_MODO, MODO_CELULAR).apply();
+        servidorLabel.setText("Modo celular");
+        webView.loadUrl(URL_APP_LOCAL);
+    }
+
     private void conectar(String valor) {
         if (!urlDeServidorPermitida(valor)) {
             Toast.makeText(this, "Endereço do servidor inválido.", Toast.LENGTH_LONG).show();
@@ -327,8 +363,11 @@ public final class MainActivity extends Activity {
         }
         Uri uri = Uri.parse(valor);
         origemConfiavel = uri;
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(CHAVE_SERVIDOR, valor).apply();
-        servidorLabel.setText(uri.getHost() + (uri.getPort() > 0 ? ":" + uri.getPort() : ""));
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString(CHAVE_SERVIDOR, valor)
+                .putString(CHAVE_MODO, MODO_PC)
+                .apply();
+        servidorLabel.setText("PC · " + uri.getHost() + (uri.getPort() > 0 ? ":" + uri.getPort() : ""));
         webView.loadUrl(valor);
     }
 

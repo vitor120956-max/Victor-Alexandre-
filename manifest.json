@@ -1,6 +1,6 @@
 {
  "versao": "0.105.6",
- "gerado": "2026-12-15T14:57:28+00:00",
+ "gerado": "2026-12-15T15:05:30+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -907,12 +907,12 @@
    "bytes": 6858
   },
   "android/README.md": {
-   "sha256": "b4b9050d19324eb15eec97efecee198a6ebcfb0f146965923299bf9fdd28d3a8",
-   "bytes": 13520
+   "sha256": "ba5dcc2e0fbf3f919d4b1fd99dd46ea8b95aa7775e2ffdd9be78d4d4647a1656",
+   "bytes": 14402
   },
   "android/app/build.gradle": {
-   "sha256": "1ef664e90903c20dd0de44ef795936eb9fe9f9ae3a40fb4f8d814fae0a8f2ade",
-   "bytes": 2017
+   "sha256": "65a2f9e01d2dc0dc86eea1cb3d4ad9f5d385cb89db435595c1fb91ddaadc48e6",
+   "bytes": 3333
   },
   "android/app/src/main/AndroidManifest.xml": {
    "sha256": "e58808ec913a19ab17164192e4d4cc41a6445633e3299b4918752aebd74d1f4c",
@@ -927,8 +927,8 @@
    "bytes": 80367
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/MainActivity.java": {
-   "sha256": "80ef2379ca49c5e709cfd00ac557dfa9ae0915999c55460527315fd541b73b51",
-   "bytes": 21383
+   "sha256": "e7e2629fbc7b018d085fd42388a619c9a81646289bdb5ba2f6e3f5b83e02098a",
+   "bytes": 23667
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/NativeSpeechOutput.java": {
    "sha256": "0662ebb67145b5a9c0f725154518014e72a923f878d24304f2b4b336801239f9",
@@ -1155,8 +1155,8 @@
    "bytes": 12332
   },
   "docs/CONTINUIDADE-JARVIS-ANDROID.md": {
-   "sha256": "28df1fa7b97e0b0314aebd0b8827ced3b5591beacbd5d12e22a83c50daf72b7f",
-   "bytes": 14603
+   "sha256": "2a947957520578e7ae81f07fc47f031d7b8434ccf80a2a968c2232fb48fc0ed3",
+   "bytes": 15471
   },
   "docs/CONTINUIDADE.md": {
    "sha256": "88ca0ad7884248889f3ca5099bf059aee3d62614a990215417cbc02e9cc74fdc",
@@ -2795,8 +2795,8 @@
    "bytes": 1153
   },
   "src/context/AppContext.tsx": {
-   "sha256": "2cd2b22a1ccdb7b39e598017a2de3ee02158e8e14158fc65530846aa3b78bc03",
-   "bytes": 79808
+   "sha256": "c599d05aabf584fab9bd6fd435ae539301cfeceae73ab781ee748899ca950eac",
+   "bytes": 80387
   },
   "src/contexto.css": {
    "sha256": "d2dcd75f7df2a56141851af01fc162e6a932d5a2f65071443319ee2c848d4a4e",
@@ -2881,6 +2881,14 @@
   "src/lib/agenteResposta.ts": {
    "sha256": "8ff35b3e77b36ab4c4dfb3083bd8a650ef2776de47fe30fe425e86f215867fb1",
    "bytes": 1366
+  },
+  "src/lib/androidStandalone.test.ts": {
+   "sha256": "3ddd1ac3651ad9e120eca9c6d35013fe2071e7fe1b98609e545fde59d8ab6ba6",
+   "bytes": 716
+  },
+  "src/lib/androidStandalone.ts": {
+   "sha256": "b872a2c523a677e822841ce1eaba2a0bef762c3d883074554066cd7e849a017b",
+   "bytes": 368
   },
   "src/lib/api.ts": {
    "sha256": "b7c27feaa4ad1fba02b6fa77f3350393fa9c813f7b4c5afde1a56a20f6305ece",
@@ -3430,13 +3438,13 @@
    "sha256": "bced561d991e3f81c150c08e71f7fa849fcbff523560f6059245f2edce19b600",
    "bytes": 5620
   },
+  "web-dist/assets/index-10S3Vgf4.js": {
+   "sha256": "4440b5e486d200a26eeddb5ee50a46d07e6cf02908dd444bbac7c3e6ce218189",
+   "bytes": 1477396
+  },
   "web-dist/assets/index-BjpPCKK3.css": {
    "sha256": "a8c4486929469b285de78db096fabe486a19b31e806d00b9664b9fae76802178",
    "bytes": 370908
-  },
-  "web-dist/assets/index-CVgTMdfQ.js": {
-   "sha256": "12a20ed099d225b087310c47e07ac6cd5a48c7efdc25eb468d8099abd9ba50ad",
-   "bytes": 1477124
   },
   "web-dist/assets/manrope-cyrillic-wght-normal-Dvxsihut.woff2": {
    "sha256": "c268b459a9329e59fecf39a17618efd44c71735532048d60b12aab76a8c14914",
@@ -3463,7 +3471,7 @@
    "bytes": 155376
   },
   "web-dist/assets.sha256": {
-   "sha256": "bbd6a60b1d81e6ea7d3487d1484a581a126492b8b6461215b29ee4fd405bf553",
+   "sha256": "0a012e55b9ea9a3beeb48638568ad221ee51aad51fb98d993626abf7c79483eb",
    "bytes": 33
   },
   "web-dist/favicon.svg": {
@@ -3471,11 +3479,11 @@
    "bytes": 266
   },
   "web-dist/index.html": {
-   "sha256": "f464d17328116a59ecfa6c4871ef95ad4a01f2f0104289536b1aa1ae39fb843a",
+   "sha256": "65e66ffd35cc1f6f01811a97dd84ee82261062a417bffefeed6c26cba4fdc2a8",
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "e6d9ecc97d81570ce1026f0b654ebae7120d07af97410f7a72fd17634581c5bf",
+   "sha256": "7d5e82136f9b19a47341b8084053c2db371fb9c2917b03f4cb8e7738f48b9b6f",
    "bytes": 68
   }
  }

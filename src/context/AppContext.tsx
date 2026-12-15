@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { ReactNode } from 'react';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import { evaluateExpression, formatCalculation } from '../lib/calculator';
+import { isBundledAndroidUi } from '../lib/androidStandalone';
 import { autorizacaoParaConfirmar, pendenciaDeConfirmacao, respostaAfirmaConfirmacao } from '../lib/confirmacao';
 import { helpText, parseCommand } from '../lib/jarvisEngine';
 import { conferirDia, contagemPara, resumoDeAmanha, resumoDoDia } from '../lib/calendario';
@@ -127,6 +128,10 @@ const enderecoDaApi = (): string =>
   typeof window !== 'undefined' && window.location?.host
     ? window.location.origin
     : 'http://127.0.0.1:8000';
+
+/** The bundled Android UI has no Python server; avoid polling its asset origin. */
+const interfaceAndroidLocal = (): boolean =>
+  typeof window !== 'undefined' && isBundledAndroidUi(window.location);
 
 const AppContext = createContext<AppContextValue | null>(null);
 
@@ -328,6 +333,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [setMessages, speak]);
 
   const refreshBackend = useCallback(async () => {
+    if (interfaceAndroidLocal()) {
+      setBackendOnline(false);
+      setBackendVersion(null);
+      setInterfaceServida({ pasta: 'local', versao: null, velha: false });
+      setModoDono(false);
+      setPythonSkills([]);
+      setAIStatus(initialAIStatus);
+      return false;
+    }
     // A saúde manda: se /api/health responde, a API está de pé. Antes, um erro
     // só em /api/ai/status (ou no catálogo) marcava a API inteira como offline e
     // o chat recusava tudo, inclusive as skills.
@@ -367,7 +381,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // tela volta sozinha no instante em que a API sobe, sem recarregar a página.
     const ciclo = async () => {
       const online = await refreshBackend();
-      if (cancelado) return;
+      if (cancelado || interfaceAndroidLocal()) return;
       timer = window.setTimeout(() => void ciclo(), online ? 30000 : 3000);
     };
     void ciclo();

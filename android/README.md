@@ -2,7 +2,7 @@
 
 > Estado, decisões de atualização e histórico de testes/falhas: [docs/CONTINUIDADE-JARVIS-ANDROID.md](../docs/CONTINUIDADE-JARVIS-ANDROID.md).
 
-Este projeto é o próprio JARVIS dentro de uma WebView — **não é um app auxiliar**. Ele abre a interface/API do servidor JARVIS indicado pelo dono e acrescenta pontes nativas separadas: reconhecimento de entrada pelo microfone e síntese de saída por `TextToSpeech`.
+Este projeto é o próprio JARVIS dentro de uma WebView — **não é um app auxiliar**. A release estável atual é 0.105.8 e usa o servidor JARVIS do PC. Na branch atual está em preparação a versão 0.105.9: ela empacota a interface web no APK e abre por padrão em modo celular, sem o servidor para a tela e os recursos locais. O botão **Servidor** mantém a conexão opcional com o PC. Isso é uma primeira etapa: API Python, IA, integração direta com Google Drive e ações remotas nos dois sentidos ainda não foram migradas.
 
 ## O que a prévia faz
 
@@ -34,7 +34,7 @@ Para gravar no Drive, o Google Drive para computador precisa estar conectado à 
 
 O Serviço de Acessibilidade é uma permissão ampla no nível do Android. Embora a implementação limite o uso à sessão, o próprio sistema mantém a permissão ativa em Configurações até você desligá-la. Alguns APKs instalados manualmente podem exigir que você permita **Configurações restritas** na página de informações do JARVIS antes de habilitar o serviço. Alguns apps não expõem seus textos/botões; nesses casos, a função pode não operar. A prévia ainda precisa ser testada fisicamente no Galaxy A34 5G.
 
-O texto reconhecido pelo botão de microfone da interface volta ao JARVIS; no fluxo atual, esse texto segue para o servidor configurado. O áudio fica local, mas a transcrição não: ela segue pela rede até o backend, e a resposta/IA pode depender da internet. O texto lido pelo Serviço de Acessibilidade fica no aparelho, exceto quando você confirma **Salvar transcrição no Drive**: nesse caso ele segue pela rede local ao servidor do PC e é escrito na pasta sincronizada do Drive; não é enviado ao provedor de IA. Assim, a prévia busca manter **o reconhecimento local/offline**, não promete que o assistente inteiro funcione sem rede.
+No modo conectado ao PC, o texto reconhecido pelo botão de microfone segue para o servidor configurado; o áudio não. No modo celular local, a transcrição e as conversas ficam no armazenamento local do app. O texto lido pelo Serviço de Acessibilidade fica no aparelho, exceto quando você confirma **Salvar transcrição no Drive** — função antiga que depende do servidor do PC. A interface empacotada ainda não acessa diretamente o Drive nem oferece sincronização nativa, então não promete que todos os recursos funcionem sem PC ou internet.
 
 ## Limites que ainda precisam de teste no aparelho
 
@@ -78,10 +78,12 @@ Uma compilação local geraria o APK em `android/app/build/outputs/apk/debug/app
 
 ## Primeiro uso
 
-1. Inicie o servidor JARVIS no PC e deixe o celular na mesma rede local. O servidor precisa escutar na interface da rede (não só em `127.0.0.1`), e o firewall do PC deve permitir a porta usada.
-2. Abra o app e informe o endereço do PC, por exemplo `http://192.168.1.20:8000` — não use `localhost`, que no celular aponta para o próprio aparelho. Para HTTP, o app aceita somente endereços de rede local; HTTPS também é aceito.
+1. A partir da versão de desenvolvimento 0.105.9, uma instalação nova abre por padrão a interface empacotada no APK, sem exigir que o PC esteja ligado. Uma instalação existente que já tenha um servidor salvo continua no modo PC para preservar o comportamento e os dados antigos. Ao trocar para celular, o app avisa que o armazenamento WebView é separado: tarefas, notas, conversas e preferências não são copiados automaticamente e ainda não sincronizam diretamente com o Drive.
+2. Para usar as funções Python do PC, toque em **Servidor**, informe o IP/porta do PC (por exemplo, `http://192.168.15.8:8000`) e mantenha ambos na mesma rede. Não use `localhost`, que no celular aponta para o próprio aparelho. Para HTTP, o app aceita somente endereços de rede local; HTTPS também é aceito. A interface remota do PC substitui a local enquanto conectado.
 3. Toque no microfone e conceda a permissão de áudio do Android.
 4. Fale uma frase curta em português e confira a transcrição e o estado `CAMCORDER` na tela.
+
+A 0.105.9 ainda precisa passar no GitHub Actions e ser testada antes de qualquer release assinada. No modo celular, recursos que exigem API Python, IA externa, Drive ou execução no PC continuam indisponíveis; o app deve informá-lo em vez de alegar que foram executados.
 
 A permissão `CAMERA` não está declarada. `RECORD_AUDIO` é solicitada quando você usa o microfone da interface ou escolhe habilitar comandos de voz na sessão de Acessibilidade. Se não quiser conceder, a sessão continua com os botões de toque; não é preciso microfone para ler a tela, avançar, pausar ou encerrar.
 
