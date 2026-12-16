@@ -1,6 +1,6 @@
 {
- "versao": "0.105.11",
- "gerado": "2026-12-16T16:49:15+00:00",
+ "versao": "0.105.12",
+ "gerado": "2026-12-16T16:59:36+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -1499,7 +1499,7 @@
    "bytes": 82282
   },
   "package.json": {
-   "sha256": "0d154f088330c553aa295273e443bbbe17dfe28b8b2ab00410783fc30fefd2a9",
+   "sha256": "113c398b1a9dda0e9f1d1095de1d65bb123c3456bfdef8eacc775bb62d5837a2",
    "bytes": 1394
   },
   "parar-jarvis.bat": {
@@ -1619,7 +1619,7 @@
    "bytes": 78891
   },
   "server/atualizacao.py": {
-   "sha256": "a88647deeb1213793ed43d3ffcfce020ba9e27b62a0a3d7a94e54bc5e9abd776",
+   "sha256": "45ca2a98a7823960fae9ec5f1505ba4cbc983c643e573b47e8348bee3189b19a",
    "bytes": 57999
   },
   "server/backup.py": {
@@ -3287,8 +3287,8 @@
    "bytes": 28260
   },
   "src/pages/SettingsPage.tsx": {
-   "sha256": "ab4026705208bce8440ef05f5579f5b5347287f59622af45ed46e664cb391449",
-   "bytes": 101758
+   "sha256": "d850f4cd2000a6402286c1054262a50704b13e761ca27f710838b0baa17d3cf0",
+   "bytes": 102635
   },
   "src/pages/SistemaPage.tsx": {
    "sha256": "05f1e59178774caa5a6d83cce8458897477c0f6121d9a2cee666fb5e3226387f",
@@ -3494,9 +3494,9 @@
    "sha256": "a8c4486929469b285de78db096fabe486a19b31e806d00b9664b9fae76802178",
    "bytes": 370908
   },
-  "web-dist/assets/index-zUdNmJhd.js": {
-   "sha256": "d65a29216f98a5c033b097460b59242b01f9ce1fe179252bcc54192c5a01f525",
-   "bytes": 1512720
+  "web-dist/assets/index-C7EmsQ3w.js": {
+   "sha256": "8369a49fad4a5f6b14ced6fd8574e56c0afe48b02971c733bd75206e0c77e415",
+   "bytes": 1513375
   },
   "web-dist/assets/manrope-cyrillic-wght-normal-Dvxsihut.woff2": {
    "sha256": "c268b459a9329e59fecf39a17618efd44c71735532048d60b12aab76a8c14914",
@@ -3523,7 +3523,7 @@
    "bytes": 155376
   },
   "web-dist/assets.sha256": {
-   "sha256": "0188f3239da5a2852e7842cf71137a1375c9a6ba13d3958c73449d82bb7da30c",
+   "sha256": "4134e6dbeff5efb2443d2408dc9a4fef18d572bbc2d5b7a43987190cf6ade37e",
    "bytes": 33
   },
   "web-dist/favicon.svg": {
@@ -3531,11 +3531,11 @@
    "bytes": 266
   },
   "web-dist/index.html": {
-   "sha256": "0076a3a41db2d98d68656652fe124840b5dd23593240281497bf2c017d647224",
+   "sha256": "fc45f896a5c4a50484ecf8b8eed8fa33355888e697e9c8579bfe5da0880001fc",
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "dffeab06475b63e88c2a126256bc5ff8a7d4bbb90797dc4d5eeaeac66b587fe5",
+   "sha256": "29164706b0392c7ec1ccb603614062d9eb278ad2be1a087b218142592da51a40",
    "bytes": 69
   }
  }

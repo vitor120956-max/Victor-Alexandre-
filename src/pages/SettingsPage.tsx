@@ -1331,6 +1331,8 @@ export function SettingsPage() {
                       <p>Refresh tokens ficam cifrados localmente com AES-256-GCM. A senha não é enviada ao Google e não é recuperável.</p>
                       <label className="field"><span>Frase-senha local (mínimo 6 caracteres; recomenda-se maior)</span><input type="password" value={driveSenha} onChange={(event) => setDriveSenha(event.target.value)} autoComplete="new-password" maxLength={1024} /></label>
                       {!driveState.cofre.existe && <label className="field"><span>Repita a frase-senha</span><input type="password" value={driveSenhaConfirmacao} onChange={(event) => setDriveSenhaConfirmacao(event.target.value)} autoComplete="new-password" maxLength={1024} /></label>}
+                      {driveSenha.length > 0 && driveSenha.length < MIN_SENHA_COFRE && <div className="github-inline-error" role="alert">Digite pelo menos 6 caracteres para habilitar o botão.</div>}
+                      {!driveState.cofre.existe && driveSenhaConfirmacao.length > 0 && driveSenha !== driveSenhaConfirmacao && <div className="github-inline-error" role="alert">As duas frases-senha estão diferentes. Digite a mesma nos dois campos.</div>}
                       <button className="button button-primary" onClick={() => void criarOuDesbloquearDriveVault()} disabled={driveOcupado || driveSenha.length < MIN_SENHA_COFRE || (!driveState.cofre.existe && driveSenha !== driveSenhaConfirmacao)}><KeyRound size={14} /> {driveOcupado ? 'Aguarde…' : driveState.cofre.existe ? 'Desbloquear cofre' : 'Criar cofre cifrado'}</button>
                     </div>
                   </div>
@@ -1417,6 +1419,8 @@ export function SettingsPage() {
                   <label className="field"><span>Frase-senha do cofre</span><input type="password" value={githubSenha} onChange={(event) => setGithubSenha(event.target.value)} autoComplete="new-password" maxLength={1024} placeholder="Pelo menos 6 caracteres" /></label>
                   <label className="field"><span>Repita a frase-senha</span><input type="password" value={githubSenhaConfirmacao} onChange={(event) => setGithubSenhaConfirmacao(event.target.value)} autoComplete="new-password" maxLength={1024} /></label>
                 </div>
+                {githubSenha.length > 0 && githubSenha.length < MIN_SENHA_COFRE && <div className="github-inline-error" role="alert">Digite pelo menos 6 caracteres para habilitar o botão.</div>}
+                {githubSenhaConfirmacao.length > 0 && githubSenha !== githubSenhaConfirmacao && <div className="github-inline-error" role="alert">As duas frases-senha estão diferentes. Digite a mesma nos dois campos.</div>}
                 <button className="button button-primary" disabled={githubOcupado || !githubAppId || !githubChavePrivada || githubSenha.length < MIN_SENHA_COFRE || githubSenha !== githubSenhaConfirmacao} onClick={() => void criarCofreGitHub()}>
                   <KeyRound size={15} /> {githubOcupado ? 'Cifrando…' : 'Criar cofre local cifrado'}
                 </button>
