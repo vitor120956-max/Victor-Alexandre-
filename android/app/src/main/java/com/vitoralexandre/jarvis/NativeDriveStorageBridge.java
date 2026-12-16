@@ -16,6 +16,7 @@ import android.webkit.WebView;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.FileNotFoundException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.List;
@@ -189,10 +190,16 @@ public final class NativeDriveStorageBridge {
         }
         if (foundId != null) return foundId;
         Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, parentId);
-        Uri created = DocumentsContract.createDocument(activity.getContentResolver(), parent,
-                DocumentsContract.Document.MIME_TYPE_DIR, SYNC_FOLDER_NAME);
-        if (created == null) throw new IllegalStateException("O provedor não criou a pasta.");
-        return DocumentsContract.getDocumentId(created);
+        try {
+            Uri created = DocumentsContract.createDocument(activity.getContentResolver(), parent,
+                    DocumentsContract.Document.MIME_TYPE_DIR, SYNC_FOLDER_NAME);
+            if (created == null) throw new IllegalStateException("O provedor não criou a pasta.");
+            String createdId = DocumentsContract.getDocumentId(created);
+            if (createdId == null || createdId.isEmpty()) throw new IllegalStateException("O provedor não devolveu o identificador da pasta.");
+            return createdId;
+        } catch (FileNotFoundException error) {
+            throw new IllegalStateException("O provedor não encontrou o local escolhido para criar a pasta.", error);
+        }
     }
 
     private void saveSelectedFolder(Uri tree, String folderId) {
