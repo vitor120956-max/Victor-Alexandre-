@@ -22,7 +22,7 @@ from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import atualizacao as atualizacao_local
@@ -35,6 +35,8 @@ from . import conectores_tokens as tokens_mod
 from . import chaves as chaves_mod
 from . import github_actions as github_actions_mod
 from . import github_vault as github_vault_mod
+from . import google_drive_accounts as google_drive_accounts_mod
+from . import drive_organizer as drive_organizer_mod
 from . import conserto
 from . import dados as dados_locais
 from . import repositorios_locais as repositorios_locais_mod
@@ -256,6 +258,25 @@ class GitHubVaultSenhaRequest(BaseModel):
 
     # O validador do cofre produz erro seguro, sem incluir a senha na resposta.
     senha: str
+
+
+class GoogleDriveVaultSenhaRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    senha: str
+
+
+class GoogleDriveOAuthStartRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    rotulo: Literal["pessoal", "jarvis_memoria", "jarvis_arquivos"]
+
+
+class GoogleDriveAccountRemoveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    conta_id: str = Field(min_length=36, max_length=36, pattern=r"^[a-f0-9-]{36}$")
+    confirmacao: Literal["REMOVER"]
 
 
 class GitHubSecretPrepareRequest(BaseModel):
@@ -726,12 +747,34 @@ def create_app(
     application.state.github_pending = {}
     application.state.github_pending_timers = {}
     application.state.github_lock = threading.RLock()
+    application.state.google_drive_vault = google_drive_accounts_mod.GoogleDriveVault(
+        google_drive_accounts_mod.caminho_cofre(dados_locais.raiz())
+    )
+    oauth_local = google_drive_accounts_mod.carregar_cliente_oauth_local(
+        google_drive_accounts_mod.caminho_config_oauth_local()
+    )
+    if oauth_local:
+        oauth_client_id, oauth_client_secret = oauth_local
+        oauth_redirect_uri = google_drive_accounts_mod.REDIRECT_URI_PADRAO
+    else:
+        # .env segue disponível como fallback explícito para instalações administradas.
+        oauth_client_id = (os.getenv("JARVIS_GOOGLE_OAUTH_CLIENT_ID") or "").strip()
+        oauth_client_secret = (os.getenv("JARVIS_GOOGLE_OAUTH_CLIENT_SECRET") or "").strip()
+        oauth_redirect_uri = (os.getenv("JARVIS_GOOGLE_OAUTH_REDIRECT_URI") or "").strip() or google_drive_accounts_mod.REDIRECT_URI_PADRAO
+    application.state.google_drive_oauth = google_drive_accounts_mod.GoogleDriveOAuth(
+        application.state.google_drive_vault,
+        client_id=oauth_client_id,
+        client_secret=oauth_client_secret,
+        redirect_uri=oauth_redirect_uri,
+    )
+    application.state.google_drive_lock = threading.RLock()
     interface = pasta_da_interface()
 
     @application.middleware("http")
     async def protect_api(request: Request, call_next):  # type: ignore[no-untyped-def]
         if request.url.path.startswith("/api/") and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
-            if not _mesma_origem(request):
+            oauth_callback = request.url.path == "/api/drive/oauth/callback"
+            if not oauth_callback and not _mesma_origem(request):
                 return JSONResponse(
                     status_code=403,
                     content={
@@ -1990,6 +2033,181 @@ def create_app(
     def _so_da_maquina(request: Request) -> None:
         if not _veio_da_propria_maquina(request):
             raise HTTPException(status_code=403, detail="Chave só é gravada da própria máquina.")
+
+    # --------------------------------------------------------- Google Drive OAuth local
+    # OAuth grants start read-only (metadata only). Refresh tokens are held in a
+    # separate encrypted vault and are never returned to the browser/model.
+    def _drive_guard(request: Request) -> None:
+        _so_da_maquina(request)
+        if not _mesma_origem(request):
+            raise HTTPException(status_code=403, detail="Operação Google Drive recusada por origem diferente.")
+
+    def _drive_erro(exc: Exception, *, status: int = 400, code: str = "DRIVE_OAUTH_FAILED") -> JSONResponse:
+        return JSONResponse(status_code=status, content={"ok": False, "error": {"code": code, "message": str(exc)}})
+
+    @application.get("/api/drive/state")
+    def google_drive_state(request: Request) -> dict[str, Any]:
+        _drive_guard(request)
+        return {
+            "ok": True,
+            "oauth_configurado": application.state.google_drive_oauth.configurado,
+            "escopo_inicial": "somente leitura de metadados do Drive",
+            "cofre": application.state.google_drive_vault.estado(),
+        }
+
+    @application.post("/api/drive/oauth/configure")
+    async def google_drive_oauth_configure(request: Request, arquivo: UploadFile = File(...)) -> Any:
+        """Importa o JSON OAuth escolhido e guarda credenciais no perfil local do usuário."""
+        _drive_guard(request)
+        if not application.state.rate_limiter.allow(
+            f"{request.client.host if request.client else 'unknown'}:drive-oauth-configure", 3, 300
+        ):
+            return _drive_erro(google_drive_accounts_mod.DriveOAuthError("Muitas tentativas. Aguarde antes de repetir."), status=429, code="DRIVE_OAUTH_CONFIGURE_RATE_LIMIT")
+        try:
+            if not (arquivo.filename or "").lower().endswith(".json"):
+                raise google_drive_accounts_mod.DriveOAuthError("Selecione o arquivo JSON OAuth baixado do Google.")
+            conteudo = await arquivo.read(64 * 1024 + 1)
+            client_id, client_secret = google_drive_accounts_mod.extrair_cliente_oauth_json(conteudo)
+        except google_drive_accounts_mod.DriveOAuthError as exc:
+            return _drive_erro(exc, status=400, code="DRIVE_OAUTH_CONFIGURE_INVALID")
+        except Exception:
+            return _drive_erro(google_drive_accounts_mod.DriveOAuthError("Não consegui ler o arquivo JSON selecionado."), status=400, code="DRIVE_OAUTH_CONFIGURE_READ_FAILED")
+        finally:
+            await arquivo.close()
+
+        oauth_atual = application.state.google_drive_oauth
+        contas = application.state.google_drive_vault.estado()["contas"]
+        if contas and oauth_atual.client_id != client_id:
+            return _drive_erro(google_drive_accounts_mod.DriveOAuthError("Este cofre já possui contas vinculadas a outro cliente OAuth. Não troque o cliente automaticamente."), status=409, code="DRIVE_OAUTH_CONFIGURE_HAS_ACCOUNTS")
+        try:
+            with application.state.google_drive_lock:
+                google_drive_accounts_mod.gravar_cliente_oauth_local(
+                    google_drive_accounts_mod.caminho_config_oauth_local(), client_id, client_secret
+                )
+                application.state.google_drive_oauth = google_drive_accounts_mod.GoogleDriveOAuth(
+                    application.state.google_drive_vault,
+                    client_id=client_id,
+                    client_secret=client_secret,
+                    redirect_uri=google_drive_accounts_mod.REDIRECT_URI_PADRAO,
+                )
+        except google_drive_accounts_mod.DriveOAuthError as exc:
+            return _drive_erro(exc, status=500, code="DRIVE_OAUTH_CONFIGURE_SAVE_FAILED")
+        return {"ok": True, "oauth_configurado": True, "salvo_localmente": True}
+
+    @application.post("/api/drive/vault/create")
+    def google_drive_vault_create(request: Request, payload: GoogleDriveVaultSenhaRequest) -> Any:
+        _drive_guard(request)
+        try:
+            estado = application.state.google_drive_vault.criar(payload.senha)
+        except google_drive_accounts_mod.DriveOAuthError as exc:
+            return _drive_erro(exc, status=409 if "já existe" in str(exc).lower() else 400, code="DRIVE_VAULT_CREATE_FAILED")
+        return {"ok": True, "cofre": estado}
+
+    @application.post("/api/drive/vault/unlock")
+    def google_drive_vault_unlock(request: Request, payload: GoogleDriveVaultSenhaRequest) -> Any:
+        _drive_guard(request)
+        limite = application.state.rate_limiter.allow(
+            f"{request.client.host if request.client else 'unknown'}:drive-vault-password", 5, 300
+        )
+        if not limite:
+            return _drive_erro(google_drive_accounts_mod.DriveOAuthError("Muitas tentativas. Aguarde antes de repetir."), status=429, code="DRIVE_VAULT_RATE_LIMIT")
+        try:
+            estado = application.state.google_drive_vault.desbloquear(payload.senha)
+        except google_drive_accounts_mod.DriveOAuthError as exc:
+            return _drive_erro(exc, status=400, code="DRIVE_VAULT_UNLOCK_FAILED")
+        return {"ok": True, "cofre": estado}
+
+    @application.post("/api/drive/vault/lock")
+    def google_drive_vault_lock(request: Request) -> dict[str, Any]:
+        _drive_guard(request)
+        return {"ok": True, "cofre": application.state.google_drive_vault.bloquear()}
+
+    @application.post("/api/drive/oauth/start")
+    def google_drive_oauth_start(request: Request, payload: GoogleDriveOAuthStartRequest) -> Any:
+        _drive_guard(request)
+        if not application.state.rate_limiter.allow(
+            f"{request.client.host if request.client else 'unknown'}:drive-oauth-start", 3, 300
+        ):
+            return _drive_erro(google_drive_accounts_mod.DriveOAuthError("Muitas tentativas. Aguarde antes de repetir."), status=429, code="DRIVE_OAUTH_RATE_LIMIT")
+        try:
+            resultado = application.state.google_drive_oauth.iniciar(payload.rotulo)
+        except google_drive_accounts_mod.DriveOAuthError as exc:
+            return _drive_erro(exc, status=409, code="DRIVE_OAUTH_START_FAILED")
+        # state/PKCE ficam também guardados no servidor; não são credenciais de conta.
+        return {"ok": True, "url": resultado["url"], "rotulo": resultado["rotulo"]}
+
+    @application.post("/api/drive/oauth/callback")
+    def google_drive_oauth_callback(
+        request: Request,
+        state: str = Form(default="", max_length=256),
+        code: str = Form(default="", max_length=4096),
+        error: str = Form(default="", max_length=120),
+    ) -> Any:
+        if not _veio_da_propria_maquina(request):
+            raise HTTPException(status_code=403, detail="O retorno OAuth só é aceito neste computador.")
+        oauth = application.state.google_drive_oauth
+        if error:
+            oauth.cancelar(state)
+            return RedirectResponse(url="/configuracoes?drive-oauth=cancelado", status_code=303)
+        try:
+            resultado = oauth.concluir(state=state, code=code)
+        except google_drive_accounts_mod.DriveOAuthError:
+            return RedirectResponse(url="/configuracoes?drive-oauth=erro", status_code=303)
+        # O código chega no corpo POST para não deixar código/state em access logs;
+        # e-mail e tokens nunca entram na URL de retorno.
+        rotulo = resultado["conta"]["rotulo"]
+        return RedirectResponse(url=f"/configuracoes?drive-oauth=conectado&slot={quote(rotulo)}", status_code=303)
+
+    @application.post("/api/drive/accounts/remove")
+    def google_drive_account_remove(request: Request, payload: GoogleDriveAccountRemoveRequest) -> Any:
+        _drive_guard(request)
+        try:
+            estado = application.state.google_drive_vault.remover(payload.conta_id)
+        except google_drive_accounts_mod.DriveOAuthError as exc:
+            return _drive_erro(exc, status=400, code="DRIVE_ACCOUNT_REMOVE_FAILED")
+        return {"ok": True, "cofre": estado, "aviso": "Token local removido. Para revogar totalmente o consentimento, remova o acesso também na Conta Google."}
+
+    @application.get("/api/drive/accounts/{conta_id}/inventory")
+    def google_drive_inventory(
+        request: Request,
+        conta_id: str,
+        max_arquivos: int = Query(default=20_000, ge=1, le=100_000),
+    ) -> Any:
+        _drive_guard(request)
+        if not application.state.rate_limiter.allow(
+            f"{request.client.host if request.client else 'unknown'}:drive-inventory:{conta_id}", 3, 300
+        ):
+            return _drive_erro(google_drive_accounts_mod.DriveOAuthError("Muitas varreduras. Aguarde antes de repetir."), status=429, code="DRIVE_INVENTORY_RATE_LIMIT")
+        try:
+            access_token = application.state.google_drive_oauth.trocar_token(conta_id)
+            inventario = google_drive_accounts_mod.inventariar_metadados(access_token, max_arquivos=max_arquivos)
+            plano = drive_organizer_mod.plano_organizacao(inventario["arquivos"])
+            duplicados = drive_organizer_mod.duplicados_exatos(inventario["arquivos"])
+        except google_drive_accounts_mod.DriveOAuthError as exc:
+            return _drive_erro(exc, status=423 if "Desbloqueie" in str(exc) else 502, code="DRIVE_INVENTORY_FAILED")
+        # Devolve apenas o resumo e no máximo 100 grupos para revisão visual.
+        # Não entrega tokens, não baixa conteúdo e não altera arquivos no Drive.
+        grupos = duplicados["grupos"]
+        return {
+            "ok": True,
+            "conta_id": conta_id,
+            "inventario": {
+                "quantidade": inventario["quantidade"],
+                "truncado": inventario["truncado"],
+                "busca_incompleta": inventario["busca_incompleta"],
+                "somente_metadados": True,
+            },
+            "organizacao": {"por_data": plano["por_data"], "destinos": plano["destinos"]},
+            "duplicados": {
+                "criterio": duplicados["criterio"],
+                "quantidade_grupos": duplicados["quantidade_grupos"],
+                "quantidade_itens": duplicados["quantidade_itens_duplicados"],
+                "grupos": grupos[:100],
+                "grupos_truncados": len(grupos) > 100,
+                "ignorados": duplicados["ignorados"],
+            },
+            "executado": False,
+        }
 
     # --------------------------------------------------------- GitHub App local
     # A chave RSA fica no cofre cifrado, em repouso. A API só pode ser operada

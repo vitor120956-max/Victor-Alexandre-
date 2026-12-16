@@ -20,9 +20,11 @@ storage/
 cofre/
 uploads/
 *.key
-# Arquivo cifrado da GitHub App e temporários de gravação atômica.
+# Arquivos cifrados de credenciais Google/GitHub e temporários de gravação atômica.
 github-app-vault.enc
+drive-vault.enc
 .github-vault-*.tmp
+.drive-vault-*.tmp
 *cookies*.txt
 *session*.json
 *sessao*.json

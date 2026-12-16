@@ -607,6 +607,85 @@ export async function testarConectorToken(id: string): Promise<{ ok: boolean; re
   return resposta.result;
 }
 
+export interface GoogleDriveAccount {
+  id: string;
+  rotulo: 'pessoal' | 'jarvis_memoria' | 'jarvis_arquivos';
+  email_mascarado: string;
+  escopos: string[];
+}
+
+export interface GoogleDriveVaultState {
+  existe: boolean;
+  desbloqueado: boolean;
+  contas: GoogleDriveAccount[];
+  limite: number;
+}
+
+export interface GoogleDriveState {
+  ok: boolean;
+  oauth_configurado: boolean;
+  escopo_inicial: string;
+  cofre: GoogleDriveVaultState;
+}
+
+export interface GoogleDriveInventory {
+  ok: boolean;
+  conta_id: string;
+  inventario: { quantidade: number; truncado: boolean; busca_incompleta: boolean; somente_metadados: boolean };
+  organizacao: { por_data: 'createdTime'; destinos: Record<string, number> };
+  duplicados: {
+    criterio: string;
+    quantidade_grupos: number;
+    quantidade_itens: number;
+    grupos: Array<{ checksum_md5: string; tamanho: number; mime_type: string; quantidade: number; arquivos: Array<{ id: string; nome: string; tamanho: number }> }>;
+    grupos_truncados: boolean;
+    ignorados: Record<string, number>;
+  };
+  executado: false;
+}
+
+export async function inventariarGoogleDrive(contaId: string, maxArquivos = 20_000): Promise<GoogleDriveInventory> {
+  const query = new URLSearchParams({ max_arquivos: String(maxArquivos) });
+  return apiFetch(`/api/drive/accounts/${encodeURIComponent(contaId)}/inventory?${query}`);
+}
+
+export async function getGoogleDriveState(): Promise<GoogleDriveState> {
+  return apiFetch('/api/drive/state');
+}
+
+export async function criarGoogleDriveVault(senha: string): Promise<GoogleDriveState> {
+  await apiFetch('/api/drive/vault/create', { method: 'POST', body: JSON.stringify({ senha }) });
+  return getGoogleDriveState();
+}
+
+export async function desbloquearGoogleDriveVault(senha: string): Promise<GoogleDriveState> {
+  await apiFetch('/api/drive/vault/unlock', { method: 'POST', body: JSON.stringify({ senha }) });
+  return getGoogleDriveState();
+}
+
+export async function bloquearGoogleDriveVault(): Promise<GoogleDriveState> {
+  await apiFetch('/api/drive/vault/lock', { method: 'POST' });
+  return getGoogleDriveState();
+}
+
+export async function iniciarGoogleDriveOAuth(rotulo: GoogleDriveAccount['rotulo']): Promise<{ url: string; rotulo: string }> {
+  return apiFetch('/api/drive/oauth/start', { method: 'POST', body: JSON.stringify({ rotulo }) });
+}
+
+export async function importarClienteOAuthGoogleDrive(arquivo: File): Promise<{ ok: true; oauth_configurado: true; salvo_localmente: true }> {
+  const dados = new FormData();
+  dados.append('arquivo', arquivo, arquivo.name);
+  return apiFetch('/api/drive/oauth/configure', { method: 'POST', body: dados });
+}
+
+export async function removerGoogleDriveAccount(contaId: string): Promise<GoogleDriveState> {
+  await apiFetch('/api/drive/accounts/remove', {
+    method: 'POST',
+    body: JSON.stringify({ conta_id: contaId, confirmacao: 'REMOVER' }),
+  });
+  return getGoogleDriveState();
+}
+
 export interface GitHubVaultState {
   existe: boolean;
   desbloqueado: boolean;

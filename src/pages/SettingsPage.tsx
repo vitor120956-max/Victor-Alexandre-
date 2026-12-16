@@ -4,8 +4,8 @@ import { Modal } from '../components/Modal';
 import { GitHubRepoPanel } from '../components/GitHubRepoPanel';
 import { RelatorioDeVoz } from '../components/RelatorioDeVoz';
 import { useApp } from '../context/AppContext';
-import { apagarChavesIA, bloquearGitHubVault, baixarBackupGitHub, cancelarGitHubSecret, confirmarGitHubSecret, criarGitHubVault, desbloquearGitHubVault, esquecerConectorToken, esquecerEmailConector, getChavesIA, getConectores, getConectoresToken, getGitHubState, getModelosIA, listarGitHubRepositories, listarGitHubSecrets, listarModelosDisponiveis, prepararApagarGitHubSecret, prepararGitHubSecret, restaurarBackupGitHub, salvarChavesIA, salvarConectorToken, salvarEmailConector, salvarModeloIA, testarChavesIA, testarConectorToken, testarEmailConector, testarGitHubApp, trocarProvedorIA } from '../lib/api';
-import type { ChaveTesteResultado, ChavesIA, ConectoresIA, ConectoresToken, GitHubInstallation, GitHubRepository, GitHubSecretEntry, GitHubState, ModelosDescobertos, ModelosIA } from '../lib/api';
+import { apagarChavesIA, bloquearGoogleDriveVault, bloquearGitHubVault, baixarBackupGitHub, cancelarGitHubSecret, confirmarGitHubSecret, criarGoogleDriveVault, criarGitHubVault, desbloquearGoogleDriveVault, desbloquearGitHubVault, esquecerConectorToken, esquecerEmailConector, getChavesIA, getConectores, getConectoresToken, getGoogleDriveState, getGitHubState, getModelosIA, iniciarGoogleDriveOAuth, importarClienteOAuthGoogleDrive, inventariarGoogleDrive, listarGitHubRepositories, listarGitHubSecrets, listarModelosDisponiveis, prepararApagarGitHubSecret, prepararGitHubSecret, removerGoogleDriveAccount, restaurarBackupGitHub, salvarChavesIA, salvarConectorToken, salvarEmailConector, salvarModeloIA, testarChavesIA, testarConectorToken, testarEmailConector, testarGitHubApp, trocarProvedorIA } from '../lib/api';
+import type { ChaveTesteResultado, ChavesIA, ConectoresIA, ConectoresToken, GoogleDriveAccount, GoogleDriveInventory, GoogleDriveState, GitHubInstallation, GitHubRepository, GitHubSecretEntry, GitHubState, ModelosDescobertos, ModelosIA } from '../lib/api';
 import type { Preferences } from '../types';
 
 export function SettingsPage() {
@@ -51,6 +51,17 @@ export function SettingsPage() {
   const [tokenEndereco, setTokenEndereco] = useState('');
   const [salvandoToken, setSalvandoToken] = useState(false);
 
+  // Google Drive: até três contas, refresh tokens apenas no cofre local cifrado.
+  const [driveState, setDriveState] = useState<GoogleDriveState | null>(null);
+  const [driveSenha, setDriveSenha] = useState('');
+  const [driveSenhaConfirmacao, setDriveSenhaConfirmacao] = useState('');
+  const [driveOcupado, setDriveOcupado] = useState(false);
+  const [driveErro, setDriveErro] = useState('');
+  const [driveAviso, setDriveAviso] = useState('');
+  const [driveInventarios, setDriveInventarios] = useState<Record<string, GoogleDriveInventory>>({});
+  const [driveOAuthJson, setDriveOAuthJson] = useState<File | null>(null);
+  const driveOAuthJsonInput = useRef<HTMLInputElement | null>(null);
+
   // GitHub App própria: a chave privada entra direto no JARVIS local e é
   // armazenada apenas dentro do cofre cifrado. Senha/chave nunca vão ao localStorage.
   const [githubState, setGithubState] = useState<GitHubState | null>(null);
@@ -86,6 +97,152 @@ export function SettingsPage() {
   }, [backendOnline]);
 
   useEffect(() => { void recarregarTokens(); }, [recarregarTokens]);
+
+  const recarregarEstadoDrive = useCallback(async () => {
+    if (!backendOnline) {
+      setDriveState(null);
+      return;
+    }
+    try {
+      setDriveState(await getGoogleDriveState());
+      setDriveErro('');
+    } catch (erro) {
+      setDriveState(null);
+      setDriveErro(erro instanceof Error ? erro.message : 'Não consegui ler o estado local do Google Drive.');
+    }
+  }, [backendOnline]);
+
+  useEffect(() => { void recarregarEstadoDrive(); }, [recarregarEstadoDrive]);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const resultado = url.searchParams.get('drive-oauth');
+    if (!resultado) return;
+    setDriveAviso(resultado === 'conectado'
+      ? 'Conta Google autorizada. O inventário ainda é somente leitura.'
+      : resultado === 'cancelado'
+        ? 'Autorização cancelada; nenhuma conta foi conectada.'
+        : 'A autorização não foi concluída. Confira o cliente OAuth/redirect e tente novamente.');
+    url.searchParams.delete('drive-oauth');
+    url.searchParams.delete('slot');
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  }, []);
+  useEffect(() => {
+    window.addEventListener('focus', recarregarEstadoDrive);
+    return () => window.removeEventListener('focus', recarregarEstadoDrive);
+  }, [recarregarEstadoDrive]);
+
+  const criarOuDesbloquearDriveVault = async () => {
+    if (driveSenha.length < 12) {
+      setDriveErro('Use uma frase-senha de pelo menos 12 caracteres.');
+      return;
+    }
+    if (!driveState?.cofre.existe && driveSenha !== driveSenhaConfirmacao) {
+      setDriveErro('As duas frases-senha não coincidem.');
+      return;
+    }
+    setDriveOcupado(true);
+    setDriveErro('');
+    try {
+      const estado = driveState?.cofre.existe
+        ? await desbloquearGoogleDriveVault(driveSenha)
+        : await criarGoogleDriveVault(driveSenha);
+      setDriveState(estado);
+      setDriveSenha('');
+      setDriveSenhaConfirmacao('');
+      setDriveAviso(estado.cofre.existe ? 'Cofre local desbloqueado. A senha não foi armazenada.' : 'Cofre local criado e desbloqueado. Guarde a frase-senha fora do Drive; ela não pode ser recuperada.');
+    } catch (erro) {
+      setDriveErro(erro instanceof Error ? erro.message : 'Não consegui abrir o cofre local.');
+    } finally {
+      setDriveOcupado(false);
+    }
+  };
+
+  const bloquearDriveVault = async () => {
+    setDriveOcupado(true);
+    try {
+      setDriveState(await bloquearGoogleDriveVault());
+      setDriveSenha('');
+      setDriveSenhaConfirmacao('');
+      setDriveAviso('Cofre Google Drive bloqueado.');
+    } catch (erro) {
+      setDriveErro(erro instanceof Error ? erro.message : 'Não consegui bloquear o cofre.');
+    } finally {
+      setDriveOcupado(false);
+    }
+  };
+
+  const importarConfiguracaoOAuthDrive = async () => {
+    if (!driveOAuthJson) {
+      setDriveErro('Escolha o JSON OAuth baixado do Google Cloud.');
+      return;
+    }
+    if (driveOAuthJson.size > 64 * 1024) {
+      setDriveErro('O JSON OAuth precisa ter até 64 KB.');
+      return;
+    }
+    if (!driveOAuthJson.name.toLowerCase().endsWith('.json')) {
+      setDriveErro('Escolha o arquivo JSON OAuth baixado do Google Cloud.');
+      return;
+    }
+    if (!window.confirm('Importar este JSON somente para configurar o OAuth local do JARVIS? O Client ID e o Client Secret serão gravados no perfil local deste usuário do Windows, fora da pasta do projeto/Drive. O arquivo não será enviado ao Google, exibido, nem apagado. Nenhuma conta ou arquivo do Drive será acessado nesta etapa.')) return;
+    setDriveOcupado(true);
+    setDriveErro('');
+    try {
+      await importarClienteOAuthGoogleDrive(driveOAuthJson);
+      setDriveState(await getGoogleDriveState());
+      setDriveOAuthJson(null);
+      if (driveOAuthJsonInput.current) driveOAuthJsonInput.current.value = '';
+      setDriveAviso('Configuração OAuth salva no perfil local deste usuário, fora da pasta do projeto. Nenhuma conta foi conectada e nenhum arquivo do Drive foi acessado. Você pode apagar o JSON baixado depois de conferir que não precisa mais dele.');
+    } catch (erro) {
+      setDriveErro(erro instanceof Error ? erro.message : 'Não consegui importar o JSON OAuth. O arquivo não foi exibido.');
+    } finally {
+      setDriveOcupado(false);
+    }
+  };
+
+  const conectarContaDrive = async (rotulo: GoogleDriveAccount['rotulo']) => {
+    const nomeEspaco = rotulo === 'pessoal' ? 'conta pessoal' : rotulo === 'jarvis_memoria' ? 'JARVIS · memória e processos' : 'JARVIS · arquivos e histórico';
+    if (!window.confirm(`Vincular a conta Google que você escolher na próxima tela ao espaço “${nomeEspaco}”? Nesta etapa o JARVIS pedirá apenas leitura de metadados; nenhum arquivo será movido ou apagado.`)) return;
+    setDriveOcupado(true);
+    setDriveErro('');
+    try {
+      const resultado = await iniciarGoogleDriveOAuth(rotulo);
+      window.location.assign(resultado.url);
+    } catch (erro) {
+      setDriveErro(erro instanceof Error ? erro.message : 'Não consegui iniciar o consentimento do Google.');
+    } finally {
+      setDriveOcupado(false);
+    }
+  };
+
+  const desconectarContaDrive = async (conta: GoogleDriveAccount) => {
+    if (!window.confirm(`Remover ${conta.email_mascarado} do espaço “${conta.rotulo}” deste JARVIS? Isso apaga o refresh token cifrado localmente, mas não apaga arquivos nem revoga sozinho a permissão na Conta Google.`)) return;
+    setDriveOcupado(true);
+    setDriveErro('');
+    try {
+      setDriveState(await removerGoogleDriveAccount(conta.id));
+      setDriveInventarios((atuais) => { const proximo = { ...atuais }; delete proximo[conta.id]; return proximo; });
+      setDriveAviso('Conta removida do cofre local. Se quiser revogar o acesso OAuth, faça isso também nas permissões da Conta Google.');
+    } catch (erro) {
+      setDriveErro(erro instanceof Error ? erro.message : 'Não consegui remover a conta deste JARVIS.');
+    } finally {
+      setDriveOcupado(false);
+    }
+  };
+
+  const inventariarContaDrive = async (conta: GoogleDriveAccount) => {
+    setDriveOcupado(true);
+    setDriveErro('');
+    try {
+      const resultado = await inventariarGoogleDrive(conta.id);
+      setDriveInventarios((atuais) => ({ ...atuais, [conta.id]: resultado }));
+      setDriveAviso(`Inventário somente leitura concluído para ${conta.email_mascarado}. Nenhum conteúdo foi baixado ou alterado.`);
+    } catch (erro) {
+      setDriveErro(erro instanceof Error ? erro.message : 'Não consegui inventariar essa conta do Drive.');
+    } finally {
+      setDriveOcupado(false);
+    }
+  };
 
   const recarregarEstadoGitHub = useCallback(async () => {
     if (!backendOnline) {
@@ -967,6 +1124,77 @@ export function SettingsPage() {
                 </>
               )}
             </div>
+          </section>
+          <section className="panel settings-section github-settings-section drive-accounts-section">
+            <div className="settings-section-heading">
+              <span><Database size={19} /></span>
+              <div><h2>Google Drive · três contas</h2><p>Conectar a conta pessoal e as duas contas do JARVIS pelo consentimento oficial do Google.</p></div>
+            </div>
+            {!backendOnline ? (
+              <div className="github-inline-note">API offline. A autorização é feita neste computador; o app Android local ainda não conecta ao Drive.</div>
+            ) : !driveState ? (
+              <div className="github-inline-note">{driveErro || 'Verificando o cofre local do Drive…'}</div>
+            ) : (
+              <>
+                <p className="modelos-nota">A primeira etapa pede somente leitura dos metadados (nomes, tipos, pastas, datas e tamanhos). Ainda não lê conteúdo, não move e não apaga arquivos. Para organizar ou enviar algo à lixeira será necessário ampliar o consentimento depois, com outra confirmação.</p>
+                {driveErro && <div className="github-inline-error" role="alert">{driveErro}</div>}
+                {driveAviso && <div className="github-inline-note" role="status">{driveAviso}</div>}
+                {!driveState.oauth_configurado && (
+                  <div className="github-vault-setup">
+                    <div className="github-inline-note">OAuth ainda não configurado. Para evitar copiar segredos, selecione o JSON OAuth que você baixou do Google Cloud. O JARVIS envia o arquivo somente à API local, guarda as credenciais no perfil local do Windows e não mostra o Client Secret nem conecta uma conta nesta etapa.</div>
+                    <label className="field"><span>JSON OAuth do Google Cloud (Aplicativo da Web)</span><input ref={driveOAuthJsonInput} type="file" accept=".json,application/json" onChange={(event) => setDriveOAuthJson(event.target.files?.[0] || null)} disabled={driveOcupado} /></label>
+                    <div className="modelos-acoes"><button className="button button-secondary" onClick={() => void importarConfiguracaoOAuthDrive()} disabled={driveOcupado || !driveOAuthJson}><KeyRound size={14} /> {driveOcupado ? 'Importando localmente…' : 'Configurar OAuth local'}</button></div>
+                    <p className="modelos-nota">As credenciais ficam no perfil local do Windows (AppData Local), fora desta pasta do JARVIS, que pode estar no pendrive ou sincronizada. O JSON precisa conter o callback `http://127.0.0.1:8000/api/drive/oauth/callback`. Importar credenciais não autoriza nenhuma conta nem altera o Drive.</p>
+                  </div>
+                )}
+                {!driveState.cofre.existe || !driveState.cofre.desbloqueado ? (
+                  <div className="github-vault-setup">
+                    <div className="github-setup-note">
+                      <strong>{driveState.cofre.existe ? 'Desbloquear cofre local do Drive' : 'Criar cofre local do Drive'}</strong>
+                      <p>Refresh tokens ficam cifrados localmente com AES-256-GCM. A senha não é enviada ao Google e não é recuperável.</p>
+                      <label className="field"><span>Frase-senha local (mínimo 12 caracteres)</span><input type="password" value={driveSenha} onChange={(event) => setDriveSenha(event.target.value)} autoComplete="new-password" maxLength={1024} /></label>
+                      {!driveState.cofre.existe && <label className="field"><span>Repita a frase-senha</span><input type="password" value={driveSenhaConfirmacao} onChange={(event) => setDriveSenhaConfirmacao(event.target.value)} autoComplete="new-password" maxLength={1024} /></label>}
+                      <button className="button button-primary" onClick={() => void criarOuDesbloquearDriveVault()} disabled={driveOcupado || driveSenha.length < 12 || (!driveState.cofre.existe && driveSenha !== driveSenhaConfirmacao)}><KeyRound size={14} /> {driveOcupado ? 'Aguarde…' : driveState.cofre.existe ? 'Desbloquear cofre' : 'Criar cofre cifrado'}</button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="conectores-card">
+                    <div className="settings-section-heading"><div><strong>Cofre local desbloqueado</strong><p>Conecte até três contas — uma por espaço.</p></div><button className="button button-ghost" onClick={() => void bloquearDriveVault()} disabled={driveOcupado}>Bloquear</button></div>
+                    <ul className="conectores-lista">
+                      {([
+                        { rotulo: 'pessoal', nome: 'Conta pessoal', objetivo: 'Inventário e futura organização por tipo e período.' },
+                        { rotulo: 'jarvis_memoria', nome: 'JARVIS · memória e processos', objetivo: 'Memória e dados operacionais do assistente.' },
+                        { rotulo: 'jarvis_arquivos', nome: 'JARVIS · arquivos e histórico', objetivo: 'Arquivos, históricos e backups rotacionados.' },
+                      ] as const).map((slot) => {
+                        const conta = driveState.cofre.contas.find((item) => item.rotulo === slot.rotulo);
+                        const inventario = conta ? driveInventarios[conta.id] : undefined;
+                        return <li key={slot.rotulo}>
+                          <div><strong>{slot.nome}</strong><p>{conta ? `${conta.email_mascarado} · leitura de metadados autorizada` : slot.objetivo}</p></div>
+                          <div className="modelos-acoes">
+                            {conta ? <>
+                              <button className="button button-secondary" onClick={() => void inventariarContaDrive(conta)} disabled={driveOcupado}><Database size={14} /> Inventário somente leitura</button>
+                              <button className="button button-ghost" onClick={() => void desconectarContaDrive(conta)} disabled={driveOcupado}><Trash2 size={14} /> Desconectar</button>
+                            </> : <button className="button button-secondary" onClick={() => void conectarContaDrive(slot.rotulo)} disabled={driveOcupado || !driveState.oauth_configurado || driveState.cofre.contas.length >= driveState.cofre.limite}><Link2 size={14} /> Autorizar conta</button>}
+                          </div>
+                          {inventario && <div className="github-setup-note drive-inventory-result">
+                            <strong>Prévia: {inventario.inventario.quantidade.toLocaleString('pt-BR')} arquivos</strong>
+                            <p>{inventario.inventario.truncado ? 'A lista foi limitada; rode novamente com outro teto antes de concluir um inventário completo.' : 'Inventário completo'}. {inventario.inventario.busca_incompleta ? 'O Google marcou a busca como incompleta.' : ''} Nada foi movido nem excluído.</p>
+                            <p>Pastas sugeridas por tipo e mês de criação:</p>
+                            <ul>{Object.entries(inventario.organizacao.destinos).map(([destino, quantidade]) => <li key={destino}>{destino}: {quantidade.toLocaleString('pt-BR')}</li>)}</ul>
+                            <p>Duplicados exatos: {inventario.duplicados.quantidade_grupos} grupo(s), {inventario.duplicados.quantidade_itens} arquivo(s) candidato(s). Hash igual, tamanho igual e MIME igual. Documentos nativos sem MD5 foram ignorados: {inventario.duplicados.ignorados.sem_hash}.</p>
+                            {inventario.duplicados.grupos.length > 0 && <ul>{inventario.duplicados.grupos.slice(0, 10).map((grupo) => <li key={`${grupo.checksum_md5}-${grupo.mime_type}`}>{grupo.arquivos.map((arquivo) => arquivo.nome).join(' · ')} ({grupo.quantidade} cópias)</li>)}</ul>}
+                            {inventario.duplicados.grupos_truncados && <p>Há mais grupos; esta prévia mostra só os primeiros 100.</p>}
+                          </div>}
+                        </li>;
+                      })}
+                    </ul>
+                  </div>
+                )}
+                <div className="modelos-acoes">
+                  <button className="button button-ghost" onClick={() => void recarregarEstadoDrive()} disabled={driveOcupado}><RotateCcw size={14} /> Atualizar estado</button>
+                </div>
+              </>
+            )}
           </section>
           <section className="panel settings-section github-settings-section">
             <div className="settings-section-heading">

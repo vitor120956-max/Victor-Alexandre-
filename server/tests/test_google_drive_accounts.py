@@ -1,0 +1,283 @@
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+
+from server import google_drive_accounts as drive
+
+PASSWORD = "frase local forte para o cofre"
+# Montagem fragmentada para que secret scanners não confundam fixtures com credenciais reais.
+TEST_CLIENT_ID = "123456789012-" + "abcdefghijklmnopqrstuv" + ".apps.googleusercontent.com"
+TEST_CLIENT_SECRET = "GOCSPX-" + "test_secret-value-0123456789"
+
+
+class FakeResponse:
+    def __init__(self, payload: dict, status: int = 200) -> None:
+        self.payload = payload
+        self.status_code = status
+
+    def raise_for_status(self) -> None:
+        if self.status_code >= 400:
+            raise RuntimeError("HTTP error with secret response")
+
+    def json(self) -> dict:
+        return self.payload
+
+
+def test_vault_encrypts_tokens_and_requires_unlock(tmp_path: Path):
+    arquivo = tmp_path / "vault.enc"
+    cofre = drive.GoogleDriveVault(arquivo)
+    estado = cofre.criar(PASSWORD)
+    assert estado["existe"] and estado["desbloqueado"]
+    cofre.adicionar({
+        "id": "11111111-1111-4111-8111-111111111111",
+        "rotulo": "pessoal",
+        "email": "victor@example.com",
+        "refresh_token": "refresh-token-private-marker",
+        "escopos": list(drive.ESCOPO),
+        "conectada_em": "2026-12-11T00:00:00Z",
+    })
+    bruto = arquivo.read_bytes()
+    assert bruto.startswith(drive.MAGIC)
+    assert b"refresh-token-private-marker" not in bruto
+    assert b"victor@example.com" not in bruto
+    assert "v…@example.com" in str(cofre.estado())
+    cofre.bloquear()
+    with pytest.raises(drive.DriveOAuthError, match="Desbloqueie"):
+        cofre.token_renovacao("11111111-1111-4111-8111-111111111111")
+    reaberto = drive.GoogleDriveVault(arquivo)
+    assert not reaberto.desbloqueado
+    reaberto.desbloquear(PASSWORD)
+    assert reaberto.token_renovacao("11111111-1111-4111-8111-111111111111") == "refresh-token-private-marker"
+    assert reaberto.remover("11111111-1111-4111-8111-111111111111")["contas"] == []
+
+
+def test_vault_rejeita_senha_errada_e_segundo_create(tmp_path: Path):
+    cofre = drive.GoogleDriveVault(tmp_path / "vault.enc")
+    cofre.criar(PASSWORD)
+    with pytest.raises(drive.DriveOAuthError, match="já existe"):
+        cofre.criar(PASSWORD)
+    with pytest.raises(drive.DriveOAuthError, match="Senha incorreta"):
+        drive.GoogleDriveVault(cofre.path).desbloquear("senha diferente e grande")
+
+
+def test_vault_rejeita_slots_e_emails_repetidos_e_liga_tres_contas(tmp_path: Path):
+    cofre = drive.GoogleDriveVault(tmp_path / "vault.enc")
+    cofre.criar(PASSWORD)
+
+    def conta(i: int, slot: str, email: str | None = None):
+        return {
+            "id": f"00000000-0000-4000-8000-{i:012d}",
+            "rotulo": slot,
+            "email": email or f"user{i}@example.com",
+            "refresh_token": f"refresh-{i}",
+            "escopos": list(drive.ESCOPO),
+            "conectada_em": "2026-12-11T00:00:00Z",
+        }
+
+    cofre.adicionar(conta(1, "pessoal"))
+    with pytest.raises(drive.DriveOAuthError, match="repetidos"):
+        cofre.adicionar(conta(2, "pessoal"))
+    with pytest.raises(drive.DriveOAuthError, match="repetidos"):
+        cofre.adicionar(conta(2, "jarvis_memoria", "user1@example.com"))
+    cofre.adicionar(conta(2, "jarvis_memoria"))
+    cofre.adicionar(conta(3, "jarvis_arquivos"))
+    assert len(cofre.estado()["contas"]) == 3
+    oauth = drive.GoogleDriveOAuth(cofre, client_id="id", client_secret="secret")
+    with pytest.raises(drive.DriveOAuthError, match="limite de três"):
+        oauth.iniciar("pessoal")
+
+
+def test_oauth_start_usa_pkce_select_account_e_escopo_metadata(tmp_path: Path):
+    vault = drive.GoogleDriveVault(tmp_path / "vault.enc")
+    vault.criar(PASSWORD)
+    oauth = drive.GoogleDriveOAuth(vault, client_id="client-id", client_secret="local-secret")
+    iniciado = oauth.iniciar("jarvis_memoria")
+    query = parse_qs(urlparse(iniciado["url"]).query)
+    assert iniciado["rotulo"] == "jarvis_memoria"
+    assert query["client_id"] == ["client-id"]
+    assert query["prompt"] == ["consent select_account"]
+    assert query["access_type"] == ["offline"]
+    assert query["response_mode"] == ["form_post"]
+    assert query["code_challenge_method"] == ["S256"]
+    assert re.fullmatch(r"[A-Za-z0-9_-]{43}", query["code_challenge"][0])
+    assert drive.ESCOPO_METADATA in query["scope"][0]
+    assert "drive.readonly" not in query["scope"][0]
+    assert "local-secret" not in iniciado["url"]
+
+
+def test_oauth_callback_exchange_e_salva_apenas_refresh_cifrado(tmp_path: Path):
+    vault = drive.GoogleDriveVault(tmp_path / "vault.enc")
+    vault.criar(PASSWORD)
+    chamadas: list[dict] = []
+
+    def post(url: str, *, data: dict, timeout: int):
+        chamadas.append({"url": url, "data": dict(data)})
+        return FakeResponse({
+            "access_token": "access-private-marker",
+            "refresh_token": "refresh-private-marker",
+            "scope": " ".join(drive.ESCOPO),
+        })
+
+    def get(url: str, *, headers: dict, timeout: int):
+        chamadas.append({"url": url, "headers": dict(headers)})
+        return FakeResponse({"email": "user@example.com", "email_verified": True})
+
+    oauth = drive.GoogleDriveOAuth(vault, client_id="client-id", client_secret="local-secret", post=post, get=get)
+    inicio = oauth.iniciar("pessoal")
+    resultado = oauth.concluir(state=inicio["state"], code="one-time-code")
+    assert resultado["conta"]["rotulo"] == "pessoal"
+    assert resultado["conta"]["email_mascarado"] == "u…@example.com"
+    assert "refresh_token" not in resultado["conta"]
+    assert "access_token" not in json.dumps(resultado)
+    assert "refresh_token" not in json.dumps(resultado)
+    assert "local-secret" not in json.dumps(resultado)
+    assert chamadas[0]["data"]["code_verifier"]
+    assert chamadas[1]["headers"]["Authorization"] == "Bearer access-private-marker"
+    assert b"refresh-private-marker" not in vault.path.read_bytes()
+
+
+def test_oauth_recusa_state_falso_e_callback_nao_pode_ser_repetido(tmp_path: Path):
+    vault = drive.GoogleDriveVault(tmp_path / "vault.enc")
+    vault.criar(PASSWORD)
+    oauth = drive.GoogleDriveOAuth(
+        vault,
+        client_id="client-id",
+        client_secret="secret",
+        post=lambda *args, **kwargs: FakeResponse({"access_token": "access", "refresh_token": "refresh", "scope": " ".join(drive.ESCOPO)}),
+        get=lambda *args, **kwargs: FakeResponse({"email": "user@example.com", "email_verified": True}),
+    )
+    inicio = oauth.iniciar("pessoal")
+    with pytest.raises(drive.DriveOAuthError, match="expirou ou o estado"):
+        oauth.concluir(state="state-falso", code="code")
+    oauth.concluir(state=inicio["state"], code="code")
+    with pytest.raises(drive.DriveOAuthError, match="expirou ou o estado"):
+        oauth.concluir(state=inicio["state"], code="code")
+
+
+def test_oauth_recusa_resposta_sem_refresh_token_e_nao_persiste_conta(tmp_path: Path):
+    vault = drive.GoogleDriveVault(tmp_path / "vault.enc")
+    vault.criar(PASSWORD)
+    oauth = drive.GoogleDriveOAuth(
+        vault,
+        client_id="client-id",
+        client_secret="secret",
+        post=lambda *args, **kwargs: FakeResponse({"access_token": "access", "scope": " ".join(drive.ESCOPO)}),
+    )
+    inicio = oauth.iniciar("pessoal")
+    with pytest.raises(drive.DriveOAuthError, match="token renovável"):
+        oauth.concluir(state=inicio["state"], code="code")
+    assert vault.estado()["contas"] == []
+
+
+def test_oauth_exige_vault_configurado_slot_valido_e_client_id(tmp_path: Path):
+    vault = drive.GoogleDriveVault(tmp_path / "vault.enc")
+    oauth = drive.GoogleDriveOAuth(vault)
+    with pytest.raises(drive.DriveOAuthError, match="cliente OAuth"):
+        oauth.iniciar("pessoal")
+    vault.criar(PASSWORD)
+    oauth = drive.GoogleDriveOAuth(vault, client_id="id", client_secret="secret")
+    with pytest.raises(drive.DriveOAuthError, match="três espaços"):
+        oauth.iniciar("terceira")
+    vault.bloquear()
+    with pytest.raises(drive.DriveOAuthError, match="Desbloqueie"):
+        oauth.iniciar("pessoal")
+
+
+def test_inventario_paginate_so_metadados_sem_devolver_token():
+    respostas = [
+        FakeResponse({"files": [{"id": "f1", "name": "a.jpg", "mimeType": "image/jpeg", "md5Checksum": "a" * 32, "size": "10"}], "nextPageToken": "page-2"}),
+        FakeResponse({"files": [{"id": "f2", "name": "b.pdf", "mimeType": "application/pdf", "size": "20"}]}),
+    ]
+    chamadas: list[dict] = []
+
+    def get(url: str, *, headers: dict, params: dict, timeout: int):
+        chamadas.append({"url": url, "headers": dict(headers), "params": dict(params), "timeout": timeout})
+        return respostas.pop(0)
+
+    resultado = drive.inventariar_metadados("access-secret", get=get)
+    assert resultado["quantidade"] == 2
+    assert resultado["truncado"] is False
+    assert resultado["somente_metadados"] is True
+    assert len(chamadas) == 2
+    assert chamadas[0]["params"]["q"] == "trashed = false"
+    assert "md5Checksum" in chamadas[0]["params"]["fields"]
+    assert chamadas[1]["params"]["pageToken"] == "page-2"
+    assert chamadas[0]["headers"]["Authorization"] == "Bearer access-secret"
+    assert "access-secret" not in str(resultado)
+
+
+def test_inventario_explica_limite_sem_ultrapassar_o_teto():
+    chamadas: list[dict] = []
+
+    def get(url: str, *, headers: dict, params: dict, timeout: int):
+        chamadas.append(dict(params))
+        return FakeResponse({"files": [{"id": "f1"}], "nextPageToken": "more"})
+
+    resultado = drive.inventariar_metadados("access", max_arquivos=1, get=get)
+    assert resultado["quantidade"] == 1
+    assert resultado["truncado"] is True
+    assert chamadas[0]["pageSize"] == 1
+    with pytest.raises(drive.DriveOAuthError, match="entre 1 e 100 000"):
+        drive.inventariar_metadados("access", max_arquivos=0, get=get)
+
+
+def test_oauth_recusa_redirect_nao_loopback():
+    vault = drive.GoogleDriveVault("unused.enc")
+    oauth = drive.GoogleDriveOAuth(
+        vault,
+        client_id="client-id",
+        client_secret="client-secret",
+        redirect_uri="https://attacker.example/api/drive/oauth/callback",
+    )
+    assert oauth.configurado is False
+    with pytest.raises(drive.DriveOAuthError, match="cliente OAuth local"):
+        oauth.iniciar("pessoal")
+
+
+def test_importar_json_cliente_web_valida_callback_sem_expor_segredos():
+    client_id = TEST_CLIENT_ID
+    client_secret = TEST_CLIENT_SECRET
+    conteudo = json.dumps({"web": {
+        "client_id": client_id,
+        "client_secret": client_secret,
+        "redirect_uris": [drive.REDIRECT_URI_PADRAO],
+    }}).encode()
+
+    resultado_id, resultado_secret = drive.extrair_cliente_oauth_json(conteudo)
+
+    assert resultado_id == client_id
+    assert resultado_secret == client_secret
+
+
+def test_importar_json_recusa_tipo_desktop_callback_errado_e_arquivo_grande():
+    desktop = json.dumps({"installed": {"client_id": TEST_CLIENT_ID, "client_secret": TEST_CLIENT_SECRET}}).encode()
+    callback_errado = json.dumps({"web": {
+        "client_id": TEST_CLIENT_ID,
+        "client_secret": TEST_CLIENT_SECRET,
+        "redirect_uris": ["https://example.invalid/callback"],
+    }}).encode()
+    with pytest.raises(drive.DriveOAuthError, match="Aplicativo da Web"):
+        drive.extrair_cliente_oauth_json(desktop)
+    with pytest.raises(drive.DriveOAuthError, match="callback local"):
+        drive.extrair_cliente_oauth_json(callback_errado)
+    with pytest.raises(drive.DriveOAuthError, match="máximo 64 KB"):
+        drive.extrair_cliente_oauth_json(b"x" * (64 * 1024 + 1))
+
+
+def test_config_oauth_local_fica_fora_do_projeto_e_pode_ser_carregada(tmp_path: Path):
+    perfil_local = tmp_path / "perfil-local"
+    arquivo = drive.caminho_config_oauth_local(perfil_local)
+    client_id = TEST_CLIENT_ID
+    client_secret = TEST_CLIENT_SECRET
+
+    drive.gravar_cliente_oauth_local(arquivo, client_id, client_secret)
+
+    assert arquivo == perfil_local / "google-drive-oauth.json"
+    assert drive.carregar_cliente_oauth_local(arquivo) == (client_id, client_secret)
+    assert not (tmp_path / ".env").exists()
+    assert client_secret.encode() in arquivo.read_bytes()
