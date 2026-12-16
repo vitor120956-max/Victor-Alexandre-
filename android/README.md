@@ -2,7 +2,18 @@
 
 > Estado, decisões de atualização e histórico de testes/falhas: [docs/CONTINUIDADE-JARVIS-ANDROID.md](../docs/CONTINUIDADE-JARVIS-ANDROID.md).
 
-Este projeto é o próprio JARVIS dentro de uma WebView — **não é um app auxiliar**. A release estável atual é 0.105.8 e usa o servidor JARVIS do PC. Na branch atual está em preparação a versão 0.105.10: ela empacota a interface web no APK, abre por padrão em modo celular em instalações novas e identifica explicitamente esse estado na conversa. O botão **Servidor** mantém a conexão opcional com o PC. Isso é uma primeira etapa: API Python, IA, integração direta com Google Drive e ações remotas nos dois sentidos ainda não foram migradas.
+Este projeto é o próprio JARVIS dentro de uma WebView — **não é um app auxiliar**. A release estável atual é 0.105.8; a branch prepara a interface celular autônoma e o acesso manual ao Drive. O botão **Servidor** mantém a conexão opcional com o PC. O Android agora tem uma ponte Storage Access Framework para copiar/recuperar snapshots cifrados numa pasta Drive escolhida por você; isso não é OAuth direto, sync contínua nem acesso ao restante do Drive. Ações gerais sobre arquivos continuam no backend do PC.
+
+## Cópia cifrada no Google Drive (modo celular autônomo)
+
+A interface do APK usa o seletor oficial de pastas do Android. No app, abra **Configurações → Google Drive → Conectar Google Drive**, escolha o provedor Google Drive, selecione a conta apresentada pelo Google e escolha uma pasta dedicada. O JARVIS guarda somente a permissão SAF dessa pasta; não recebe senha, código 2FA, access token ou refresh token e não pode navegar fora dela. Para completar o vínculo, no PC autorize a mesma conta pelo fluxo OAuth local, inventarie-a e escolha exatamente a mesma pasta.
+
+- **Enviar cópia cifrada** grava `jarvis-shared-data.enc` com estado do workspace cifrado no navegador via AES-256-GCM/PBKDF2; confirma antes de substituir a cópia existente.
+- **Restaurar do Drive** exige a mesma frase-senha e confirmação antes de substituir o estado local.
+- Limite de 5 MiB de dados por cópia; operação manual, sem mesclagem, resolução de conflito ou sync em segundo plano. Faça uma cópia local antes de restaurar.
+- No Android e no PC, selecione a mesma conta e pasta. A escolha no Android pode ser revogada nas Configurações do sistema/fornecedor de arquivos.
+- O cofre OAuth do PC pode ser copiado cifrado separadamente pelo PC; o APK não consegue usar esse refresh token como credencial Android. A ponte nativa limita os nomes de arquivo permitidos e só lê/escreve os dois artefatos cifrados nessa pasta.
+- Ainda falta validar a seleção, envio e restauração com uma conta Google real no aparelho. A integração não acessa/organiza os demais arquivos do Drive.
 
 ## O que a prévia faz
 
@@ -34,7 +45,7 @@ Para gravar no Drive, o Google Drive para computador precisa estar conectado à 
 
 O Serviço de Acessibilidade é uma permissão ampla no nível do Android. Embora a implementação limite o uso à sessão, o próprio sistema mantém a permissão ativa em Configurações até você desligá-la. Alguns APKs instalados manualmente podem exigir que você permita **Configurações restritas** na página de informações do JARVIS antes de habilitar o serviço. Alguns apps não expõem seus textos/botões; nesses casos, a função pode não operar. A prévia ainda precisa ser testada fisicamente no Galaxy A34 5G.
 
-No modo conectado ao PC, o texto reconhecido pelo botão de microfone segue para o servidor configurado; o áudio não. No modo celular local, a transcrição e as conversas ficam no armazenamento local do app. O texto lido pelo Serviço de Acessibilidade fica no aparelho, exceto quando você confirma **Salvar transcrição no Drive** — função antiga que depende do servidor do PC. A interface empacotada ainda não acessa diretamente o Drive nem oferece sincronização nativa, então não promete que todos os recursos funcionem sem PC ou internet.
+No modo conectado ao PC, o texto reconhecido pelo botão de microfone segue para o servidor configurado; o áudio não. No modo celular local, a transcrição e as conversas ficam no armazenamento local do app. O texto lido pelo Serviço de Acessibilidade fica no aparelho, exceto quando você confirma **Salvar transcrição no Drive** — função antiga que depende do servidor do PC. A interface empacotada também oferece cópia cifrada manual do workspace pela pasta Drive escolhida; não oferece sincronização automática nem gestão geral de arquivos.
 
 ## Limites que ainda precisam de teste no aparelho
 

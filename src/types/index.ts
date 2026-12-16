@@ -84,4 +84,6 @@ export interface WorkspaceBackup {
   automations: Automation[];
   messages: ChatMessage[];
   preferences: Preferences;
+  activities?: Activity[];
+  focus?: FocusState;
 }

@@ -114,6 +114,8 @@ interface AppContextValue {
   resumeFocus: () => void;
   stopFocus: () => void;
   exportBackup: () => void;
+  getWorkspaceBackup: () => WorkspaceBackup;
+  restoreWorkspaceBackup: (backup: unknown) => void;
   resetWorkspace: () => void;
   dismissToast: (id: string) => void;
   pushToast: (title: string, description?: string, tone?: Toast['tone']) => void;
@@ -581,20 +583,43 @@ export function AppProvider({ children }: { children: ReactNode }) {
     ].join('\n\n');
   }, [focus.elapsedToday, notes.length, tasks]);
 
+  const getWorkspaceBackup = useCallback((): WorkspaceBackup => ({
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    tasks,
+    notes,
+    automations,
+    messages,
+    preferences,
+    activities,
+    focus,
+  }), [activities, automations, focus, messages, notes, preferences, tasks]);
+
+  const restoreWorkspaceBackup = useCallback((value: unknown) => {
+    if (!value || typeof value !== 'object') throw new Error('O arquivo de sincronização não contém dados JARVIS.');
+    const backup = value as Partial<WorkspaceBackup>;
+    if (backup.version !== 1 || !Array.isArray(backup.tasks) || !Array.isArray(backup.notes)
+        || !Array.isArray(backup.automations) || !Array.isArray(backup.messages)
+        || !backup.preferences || typeof backup.preferences !== 'object'
+        || (backup.activities !== undefined && !Array.isArray(backup.activities))) {
+      throw new Error('A estrutura dos dados JARVIS está incompleta ou não é compatível.');
+    }
+    setTasks(backup.tasks);
+    setNotes(backup.notes);
+    setAutomations(backup.automations);
+    setMessages(backup.messages);
+    setPreferences(backup.preferences);
+    if (backup.activities) setActivities(backup.activities);
+    if (backup.focus && typeof backup.focus === 'object') setFocus(backup.focus);
+    pushToast('Sincronização aplicada', 'Os dados locais foram substituídos pela cópia descriptografada do Drive.', 'success');
+  }, [pushToast, setActivities, setAutomations, setFocus, setMessages, setNotes, setPreferences, setTasks]);
+
   const exportBackup = useCallback(() => {
-    const backup: WorkspaceBackup = {
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      tasks,
-      notes,
-      automations,
-      messages,
-      preferences,
-    };
+    const backup = getWorkspaceBackup();
     downloadJSON(`jarvis-backup-${todayISO()}.json`, backup);
     logActivity('Backup exportado', 'Arquivo JSON gerado neste dispositivo', 'system');
     pushToast('Backup preparado', 'O download do arquivo JSON foi solicitado.');
-  }, [automations, logActivity, messages, notes, preferences, pushToast, tasks]);
+  }, [getWorkspaceBackup, logActivity, pushToast]);
 
   const runAutomation = useCallback((id: string) => {
     const automation = automations.find((item) => item.id === id);
@@ -1615,6 +1640,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     resumeFocus,
     stopFocus,
     exportBackup,
+    getWorkspaceBackup,
+    restoreWorkspaceBackup,
     resetWorkspace,
     dismissToast,
     pushToast,

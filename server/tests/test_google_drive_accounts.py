@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import re
 from pathlib import Path
@@ -26,6 +27,13 @@ class FakeResponse:
 
     def json(self) -> dict:
         return self.payload
+
+
+class FakeDriveResponse(FakeResponse):
+    def __init__(self, payload: dict | None = None, content: bytes = b"", headers: dict | None = None, status: int = 200) -> None:
+        super().__init__(payload or {}, status)
+        self.content = content
+        self.headers = headers or {}
 
 
 def test_vault_encrypts_tokens_and_requires_unlock(tmp_path: Path):
@@ -118,7 +126,7 @@ def test_oauth_start_usa_pkce_select_account_e_escopo_metadata(tmp_path: Path):
     assert query["response_mode"] == ["form_post"]
     assert query["code_challenge_method"] == ["S256"]
     assert re.fullmatch(r"[A-Za-z0-9_-]{43}", query["code_challenge"][0])
-    assert drive.ESCOPO_METADATA in query["scope"][0]
+    assert drive.ESCOPO_DRIVE in query["scope"][0]
     assert "drive.readonly" not in query["scope"][0]
     assert "local-secret" not in iniciado["url"]
 
@@ -224,6 +232,73 @@ def test_inventario_paginate_so_metadados_sem_devolver_token():
     assert "access-secret" not in str(resultado)
 
 
+def test_leitura_de_conteudo_tem_teto_e_exporta_documento_google():
+    chamadas: list[tuple[str, dict]] = []
+
+    def get(url: str, *, headers: dict, params: dict, timeout: int):
+        chamadas.append((url, dict(params)))
+        if url.endswith("/files/doc-123"):
+            return FakeDriveResponse({"id": "doc-123", "name": "Notas", "mimeType": "application/vnd.google-apps.document", "trashed": False})
+        return FakeDriveResponse(content=b"conteudo do documento", headers={"content-type": "text/plain; charset=utf-8"})
+
+    resultado = drive.baixar_conteudo_arquivo("access-token", "doc-123", get=get)
+    assert resultado["nome"] == "Notas"
+    assert resultado["mime_type"] == "text/plain"
+    assert resultado["bytes"] == b"conteudo do documento"
+    assert chamadas[1][0].endswith("/files/doc-123/export")
+    assert chamadas[1][1]["mimeType"] == "text/plain"
+
+
+def test_leitura_de_conteudo_rejeita_tamanho_acima_do_teto():
+    def get(url: str, **kwargs):
+        if url.endswith("/files/file-1") and kwargs.get("params", {}).get("alt") != "media":
+            return FakeDriveResponse({"id": "file-1", "name": "large.bin", "mimeType": "application/octet-stream"})
+        return FakeDriveResponse(content=b"x" * 11)
+
+    with pytest.raises(drive.DriveOAuthError, match="excede o limite"):
+        drive.baixar_conteudo_arquivo("access-token", "file-1", max_bytes=10, get=get)
+
+
+def test_mover_arquivo_revalida_destino_e_enviar_a_lixeira_so_marca_trashed():
+    chamadas_patch: list[dict] = []
+
+    def get(url: str, **kwargs):
+        if url.endswith("/files/source1"):
+            return FakeDriveResponse({"id": "source1", "name": "foto.jpg", "mimeType": "image/jpeg", "parents": ["old-folder"]})
+        return FakeDriveResponse({"id": "folder1", "name": "Imagens", "mimeType": drive.GOOGLE_FOLDER_MIME, "parents": []})
+
+    def patch(url: str, **kwargs):
+        chamadas_patch.append({"url": url, **kwargs})
+        return FakeDriveResponse({})
+
+    moved = drive.mover_arquivo_drive("access-token", "source1", "folder1", get=get, patch=patch)
+    assert moved["nome"] == "foto.jpg"
+    assert chamadas_patch[0]["params"]["addParents"] == "folder1"
+    assert chamadas_patch[0]["params"]["removeParents"] == "old-folder"
+
+    trashed = drive.enviar_para_lixeira_drive("access-token", "source1", get=get, patch=patch)
+    assert trashed["na_lixeira"] is True
+    assert chamadas_patch[1]["json"] == {"trashed": True}
+
+
+def test_propostas_drive_exigem_confirmacao_correta_sao_de_uso_unico_e_expiram():
+    agora = [0.0]
+    propostas = drive.GoogleDriveActionProposals(clock=lambda: agora[0], ttl=10)
+    proposta = propostas.criar(conta_id="acct", acao="lixeira", arquivo_id="file1", nome="foto.jpg")
+    with pytest.raises(drive.DriveOAuthError, match="não corresponde"):
+        propostas.consumir(proposta["ticket"], "MOVER")
+    # Uma tentativa incorreta consome o ticket; preparar outra exige uma nova prévia.
+    segunda = propostas.criar(conta_id="acct", acao="lixeira", arquivo_id="file1", nome="foto.jpg")
+    consumida = propostas.consumir(segunda["ticket"], "ENVIAR_A_LIXEIRA")
+    assert consumida["nome"] == "foto.jpg"
+    with pytest.raises(drive.DriveOAuthError, match="expirou"):
+        propostas.consumir(segunda["ticket"], "ENVIAR_A_LIXEIRA")
+    terceira = propostas.criar(conta_id="acct", acao="mover", arquivo_id="file1", nome="foto.jpg")
+    agora[0] = 11.0
+    with pytest.raises(drive.DriveOAuthError, match="expirou"):
+        propostas.consumir(terceira["ticket"], "MOVER")
+
+
 def test_inventario_explica_limite_sem_ultrapassar_o_teto():
     chamadas: list[dict] = []
 
@@ -294,3 +369,87 @@ def test_config_oauth_local_fica_fora_do_projeto_e_pode_ser_carregada(tmp_path: 
     assert drive.carregar_cliente_oauth_local(arquivo) == (client_id, client_secret)
     assert not (tmp_path / ".env").exists()
     assert client_secret.encode() in arquivo.read_bytes()
+
+
+def test_shared_store_uploada_somente_blob_e_rejeita_arquivo_grande():
+    chamadas: list[dict] = []
+
+    def get(url: str, **kwargs):
+        assert kwargs["params"]["spaces"] == "drive"
+        assert "'folder-1' in parents" in kwargs["params"]["q"]
+        return FakeDriveResponse({"files": []})
+
+    def post(url: str, **kwargs):
+        chamadas.append({"url": url, **kwargs})
+        return FakeDriveResponse({"id": "shared1", "modifiedTime": "2026-12-11T00:00:00Z"})
+
+    store = drive.GoogleDriveSharedStore(get=get, post=post)
+    blob = b"AES-GCM-ciphertext-fixture"
+    saved = store.salvar("access-token", drive.ARQUIVO_DADOS_COMPARTILHADOS, "folder-1", blob)
+    assert saved["id"] == "shared1"
+    assert chamadas
+    assert chamadas[0]["headers"]["Content-Type"].startswith("multipart/related; boundary=")
+    assert base64.b64encode(blob) in chamadas[0]["content"]
+    assert b"folder-1" in chamadas[0]["content"]
+    with pytest.raises(drive.DriveOAuthError, match="limite de sincronização"):
+        store.salvar("access-token", drive.ARQUIVO_DADOS_COMPARTILHADOS, "folder-1", b"x" * (drive.MAX_SYNC_BYTES + 1))
+
+
+def test_shared_store_download_com_teto_e_nome_whitelist():
+    def get(url: str, **kwargs):
+        if url == drive.GoogleDriveSharedStore.BASE_FILES:
+            return FakeDriveResponse({"files": [{"id": "shared1"}]})
+        assert kwargs["params"] == {"alt": "media"}
+        return FakeDriveResponse(content=b"encrypted-payload")
+
+    store = drive.GoogleDriveSharedStore(get=get)
+    assert store.baixar("access-token", drive.ARQUIVO_COFRE_COMPARTILHADO, "folder-1") == b"encrypted-payload"
+    with pytest.raises(drive.DriveOAuthError, match="não é permitido"):
+        store.baixar("access-token", "arbitrary.txt", "folder-1")
+
+
+def test_drive_vault_restores_only_after_ciphertext_password_validation(tmp_path: Path):
+    original = drive.GoogleDriveVault(tmp_path / "original.enc")
+    original.criar(PASSWORD)
+    original.adicionar({
+        "id": "11111111-1111-4111-8111-111111111111",
+        "rotulo": "pessoal",
+        "email": "owner@example.com",
+        "refresh_token": "private-refresh-token",
+        "escopos": list(drive.ESCOPO),
+        "conectada_em": "2026-12-11T00:00:00Z",
+    })
+    backup = original.backup_criptografado()
+    target = drive.GoogleDriveVault(tmp_path / "target.enc")
+    target.criar(PASSWORD)
+    before = target.path.read_bytes()
+    with pytest.raises(drive.DriveOAuthError):
+        target.restaurar_backup(backup, "wrong password long enough")
+    assert target.path.read_bytes() == before
+    state = target.restaurar_backup(backup, PASSWORD)
+    assert state["desbloqueado"] is True
+    assert state["contas"][0]["email_mascarado"] == "o…@example.com"
+    assert b"private-refresh-token" not in target.path.read_bytes()
+
+
+def test_google_drive_oauth_requires_reconsent_for_legacy_metadata_scope(tmp_path: Path):
+    vault = drive.GoogleDriveVault(tmp_path / "vault.enc")
+    vault.criar(PASSWORD)
+    vault.adicionar({
+        "id": "22222222-2222-4222-8222-222222222222",
+        "rotulo": "pessoal",
+        "email": "legacy@example.com",
+        "refresh_token": "old-refresh-token",
+        "escopos": [drive.ESCOPO_METADATA, "openid", "https://www.googleapis.com/auth/userinfo.email"],
+        "conectada_em": "2026-12-11T00:00:00Z",
+    })
+    calls: list[str] = []
+    oauth = drive.GoogleDriveOAuth(
+        vault,
+        client_id="client-id",
+        client_secret="client-secret",
+        post=lambda *args, **kwargs: calls.append("refresh") or FakeResponse({"access_token": "unexpected"}),
+    )
+    with pytest.raises(drive.DriveOAuthError, match="autorizada apenas para metadados"):
+        oauth.trocar_token("22222222-2222-4222-8222-222222222222")
+    assert calls == []

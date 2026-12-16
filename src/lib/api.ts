@@ -632,7 +632,12 @@ export interface GoogleDriveInventory {
   ok: boolean;
   conta_id: string;
   inventario: { quantidade: number; truncado: boolean; busca_incompleta: boolean; somente_metadados: boolean };
-  organizacao: { por_data: 'createdTime'; destinos: Record<string, number> };
+  organizacao: {
+    por_data: 'createdTime';
+    destinos: Record<string, number>;
+    itens: Array<{ id: string; nome: string; destino_sugerido: string; categoria: string; periodo: string; tamanho: number | null; pais_atuais: string[] }>;
+  };
+  pastas: Array<{ id: string; nome: string; pais: string[] }>;
   duplicados: {
     criterio: string;
     quantidade_grupos: number;
@@ -647,6 +652,68 @@ export interface GoogleDriveInventory {
 export async function inventariarGoogleDrive(contaId: string, maxArquivos = 20_000): Promise<GoogleDriveInventory> {
   const query = new URLSearchParams({ max_arquivos: String(maxArquivos) });
   return apiFetch(`/api/drive/accounts/${encodeURIComponent(contaId)}/inventory?${query}`);
+}
+
+export async function baixarBackupGoogleDriveVault(): Promise<Uint8Array> {
+  const resposta = await fetch('/api/drive/vault/backup', { cache: 'no-store' });
+  if (!resposta.ok) throw new Error(`Não consegui abrir o backup cifrado local (${resposta.status}).`);
+  return new Uint8Array(await resposta.arrayBuffer());
+}
+
+export async function restaurarBackupGoogleDriveVault(bytes: Uint8Array, senha: string): Promise<GoogleDriveState> {
+  const form = new FormData();
+  form.append('arquivo', new Blob([bytes as BlobPart], { type: 'application/octet-stream' }), 'jarvis-drive-vault.enc');
+  form.append('senha', senha);
+  form.append('confirmacao', 'RESTAURAR');
+  const resposta = await apiFetch<{ ok: boolean; cofre: GoogleDriveState['cofre'] }>('/api/drive/vault/restore', { method: 'POST', body: form });
+  return { ok: resposta.ok, oauth_configurado: true, escopo_inicial: 'leitura de conteúdo e gestão de arquivos', cofre: resposta.cofre };
+}
+
+export async function baixarSincronizacaoGoogleDrive(contaId: string, pastaId: string, artefato: 'cofre' | 'dados'): Promise<Uint8Array | null> {
+  const query = new URLSearchParams({ pasta_id: pastaId });
+  const resposta = await fetch(`/api/drive/accounts/${encodeURIComponent(contaId)}/sync/${artefato}?${query}`, { cache: 'no-store' });
+  if (resposta.status === 404) return null;
+  if (!resposta.ok) {
+    let mensagem = `Erro HTTP ${resposta.status}`;
+    try { const corpo = await resposta.json(); mensagem = corpo?.error?.message || corpo?.detail || mensagem; } catch { /* resposta não JSON */ }
+    throw new Error(mensagem);
+  }
+  return new Uint8Array(await resposta.arrayBuffer());
+}
+
+export async function enviarSincronizacaoGoogleDrive(contaId: string, pastaId: string, artefato: 'cofre' | 'dados', conteudo: Uint8Array): Promise<{ ok: boolean; atualizado_em: string; cifrado: boolean }> {
+  const query = new URLSearchParams({ pasta_id: pastaId });
+  const resposta = await fetch(`/api/drive/accounts/${encodeURIComponent(contaId)}/sync/${artefato}?${query}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: new Blob([conteudo as BlobPart], { type: 'application/octet-stream' }),
+  });
+  if (!resposta.ok) {
+    let mensagem = `Erro HTTP ${resposta.status}`;
+    try { const corpo = await resposta.json(); mensagem = corpo?.error?.message || corpo?.detail || mensagem; } catch { /* resposta não JSON */ }
+    throw new Error(mensagem);
+  }
+  return resposta.json();
+}
+
+export async function prepararAcaoGoogleDrive(
+  contaId: string,
+  acao: 'mover' | 'lixeira',
+  arquivoId: string,
+  pastaDestinoId = '',
+): Promise<{ proposta: { ticket: string; acao: 'mover' | 'lixeira'; arquivo_id: string; nome: string; pasta_destino_id: string; pasta_destino_nome: string; expira_segundos: number }; executado: false }> {
+  return apiFetch(`/api/drive/accounts/${encodeURIComponent(contaId)}/actions/prepare`, {
+    method: 'POST',
+    body: JSON.stringify({ acao, arquivo_id: arquivoId, pasta_destino_id: pastaDestinoId }),
+  });
+}
+
+export async function confirmarAcaoGoogleDrive(ticket: string, acao: 'mover' | 'lixeira'): Promise<{ resultado: Record<string, unknown>; aviso: string }> {
+  const confirmacao = acao === 'mover' ? 'MOVER' : 'ENVIAR_A_LIXEIRA';
+  return apiFetch('/api/drive/accounts/actions/confirm', {
+    method: 'POST',
+    body: JSON.stringify({ ticket, confirmacao }),
+  });
 }
 
 export async function getGoogleDriveState(): Promise<GoogleDriveState> {

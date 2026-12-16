@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 from fastapi.testclient import TestClient
 
@@ -129,7 +130,7 @@ def test_drive_oauth_state_e_vault_sao_local_e_nao_expoem_segredos(tmp_path: Pat
     inicio = client.post("/api/drive/oauth/start", json={"rotulo": "pessoal"})
     assert inicio.status_code == 200
     assert "test-client-secret" not in inicio.text
-    assert "drive.metadata.readonly" in inicio.json()["url"]
+    assert google_drive_accounts.ESCOPO_DRIVE in parse_qs(urlparse(inicio.json()["url"]).query)["scope"][0]
     conta_adicional = client.post("/api/drive/oauth/start", json={"rotulo": "conta_20"})
     assert conta_adicional.status_code == 200
     invalida = client.post("/api/drive/oauth/start", json={"rotulo": "conta_21"})
@@ -168,6 +169,45 @@ def test_callback_oauth_so_local_e_codigo_nao_volta_na_url(tmp_path: Path, monke
     assert app.state.google_drive_oauth.canceled == ["cancel-state"]
 
 
+def test_acoes_drive_exigem_proposta_e_ticket_de_confirmacao_de_uso_unico(tmp_path: Path, monkeypatch):
+    app, client = make_client(tmp_path, monkeypatch)
+    conta_id = "11111111-1111-4111-8111-111111111111"
+
+    class OAuth:
+        def trocar_token(self, recebido: str) -> str:
+            assert recebido == conta_id
+            return "private-access-token"
+
+    app.state.google_drive_oauth = OAuth()
+    monkeypatch.setattr(google_drive_accounts, "obter_metadados_arquivo", lambda token, file_id: {
+        "id": file_id,
+        "name": "relatorio.pdf" if file_id == "file-1" else "Documentos",
+        "mimeType": "application/pdf" if file_id == "file-1" else drive_organizer.GOOGLE_FOLDER,
+        "parents": ["old-folder"] if file_id == "file-1" else [],
+        "trashed": False,
+    })
+    chamadas: list[dict] = []
+    monkeypatch.setattr(google_drive_accounts, "mover_arquivo_drive", lambda *args: chamadas.append({"acao": "mover", "args": args}) or {"id": "file-1", "nome": "relatorio.pdf"})
+
+    preparada = client.post(
+        f"/api/drive/accounts/{conta_id}/actions/prepare",
+        json={"acao": "mover", "arquivo_id": "file-1", "pasta_destino_id": "folder-1"},
+    )
+    assert preparada.status_code == 200
+    proposta = preparada.json()["proposta"]
+    assert proposta["nome"] == "relatorio.pdf"
+    assert proposta["pasta_destino_nome"] == "Documentos"
+    assert preparada.json()["executado"] is False
+    assert chamadas == []
+
+    confirmada = client.post("/api/drive/accounts/actions/confirm", json={"ticket": proposta["ticket"], "confirmacao": "MOVER"})
+    assert confirmada.status_code == 200
+    assert chamadas[0]["acao"] == "mover"
+    repetida = client.post("/api/drive/accounts/actions/confirm", json={"ticket": proposta["ticket"], "confirmacao": "MOVER"})
+    assert repetida.status_code == 400
+    assert len(chamadas) == 1
+
+
 def test_inventario_api_e_somente_leitura_e_nao_devolve_token(tmp_path: Path, monkeypatch):
     app, client = make_client(tmp_path, monkeypatch)
     app.state.google_drive_oauth = FakeOAuth()
@@ -197,3 +237,37 @@ def test_drive_inventory_recusa_origem_remota(tmp_path: Path, monkeypatch):
     resposta = cliente.get("/api/drive/accounts/11111111-1111-4111-8111-111111111111/inventory")
 
     assert resposta.status_code == 403
+
+
+def test_drive_sync_endpoint_repassa_ciphertext_opaco_sem_expor_token(tmp_path: Path, monkeypatch):
+    app, client = make_client(tmp_path, monkeypatch)
+    app.state.google_drive_oauth = FakeOAuth()
+    received: list[tuple[str, bytes]] = []
+
+    class SharedStore:
+        def salvar(self, token: str, name: str, folder_id: str, content: bytes):
+            assert token == "access-token-never-returned"
+            assert folder_id == "folder-1"
+            received.append((name, content))
+            return {"id": "opaque-id", "modified_time": "2026-12-11T00:00:00Z"}
+
+        def baixar(self, token: str, name: str, folder_id: str):
+            assert token == "access-token-never-returned"
+            assert name == google_drive_accounts.ARQUIVO_DADOS_COMPARTILHADOS
+            assert folder_id == "folder-1"
+            return b"opaque-ciphertext"
+
+    app.state.google_drive_shared_store = SharedStore()
+    monkeypatch.setattr(google_drive_accounts, "obter_metadados_arquivo", lambda *args: {
+        "id": "folder-1", "name": "JARVIS-SYNC", "mimeType": drive_organizer.GOOGLE_FOLDER, "trashed": False,
+    })
+    path = "/api/drive/accounts/11111111-1111-4111-8111-111111111111/sync/dados?pasta_id=folder-1"
+    uploaded = client.put(path, content=b"encrypted-browser-payload", headers={"Content-Type": "application/octet-stream"})
+    assert uploaded.status_code == 200
+    assert uploaded.json()["cifrado"] is True
+    assert received == [(google_drive_accounts.ARQUIVO_DADOS_COMPARTILHADOS, b"encrypted-browser-payload")]
+    downloaded = client.get(path)
+    assert downloaded.status_code == 200
+    assert downloaded.content == b"opaque-ciphertext"
+    assert downloaded.headers["cache-control"] == "no-store"
+    assert "access-token-never-returned" not in downloaded.text

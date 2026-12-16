@@ -59,6 +59,7 @@ public final class MainActivity extends Activity {
     private boolean verificacaoAtualizacaoIniciada;
     private NativeVoiceBridge ponteDeVoz;
     private NativeSpeechOutput ponteDeSaidaDeVoz;
+    private NativeDriveStorageBridge ponteDrive;
     private WebViewAssetLoader assetLoader;
 
     @Override
@@ -119,6 +120,8 @@ public final class MainActivity extends Activity {
         webView.addJavascriptInterface(ponteDeVoz, "jarvisAndroidVoice");
         ponteDeSaidaDeVoz = new NativeSpeechOutput(this, webView);
         webView.addJavascriptInterface(ponteDeSaidaDeVoz, "jarvisAndroidTts");
+        ponteDrive = new NativeDriveStorageBridge(this, webView);
+        webView.addJavascriptInterface(ponteDrive, "jarvisAndroidDrive");
 
         android.content.SharedPreferences preferencias = getSharedPreferences(PREFS, MODE_PRIVATE);
         String salvo = preferencias.getString(CHAVE_SERVIDOR, "");
@@ -384,6 +387,14 @@ public final class MainActivity extends Activity {
 
     void pedirPermissaoDeAudio() {
         requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, PEDIR_MICROFONE);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == NativeDriveStorageBridge.REQUEST_PICK_DRIVE_FOLDER && ponteDrive != null) {
+            ponteDrive.onFolderPickerResult(resultCode, data);
+        }
     }
 
     @Override

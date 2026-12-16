@@ -279,6 +279,21 @@ class GoogleDriveAccountRemoveRequest(BaseModel):
     confirmacao: Literal["REMOVER"]
 
 
+class GoogleDriveActionPrepareRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    acao: Literal["mover", "lixeira"]
+    arquivo_id: str = Field(min_length=1, max_length=256, pattern=r"^[A-Za-z0-9_-]+$")
+    pasta_destino_id: str = Field(default="", max_length=256, pattern=r"^[A-Za-z0-9_-]*$")
+
+
+class GoogleDriveActionConfirmRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ticket: str = Field(min_length=32, max_length=256)
+    confirmacao: Literal["MOVER", "ENVIAR_A_LIXEIRA"]
+
+
 class GitHubSecretPrepareRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -750,6 +765,8 @@ def create_app(
     application.state.google_drive_vault = google_drive_accounts_mod.GoogleDriveVault(
         google_drive_accounts_mod.caminho_cofre(dados_locais.raiz())
     )
+    application.state.google_drive_action_proposals = google_drive_accounts_mod.GoogleDriveActionProposals()
+    application.state.google_drive_shared_store = google_drive_accounts_mod.GoogleDriveSharedStore()
     oauth_local = google_drive_accounts_mod.carregar_cliente_oauth_local(
         google_drive_accounts_mod.caminho_config_oauth_local()
     )
@@ -794,6 +811,8 @@ def create_app(
                 body_limit = jogo_mod.MAXIMO_BYTES + 1_000_000
             elif request.url.path in {"/api/files/upload", "/api/reverse/upload"}:
                 body_limit = MAX_UPLOAD_BODY_BYTES
+            elif request.url.path.startswith("/api/drive/accounts/") and "/sync/" in request.url.path:
+                body_limit = google_drive_accounts_mod.MAX_SYNC_BYTES
             else:
                 body_limit = MAX_BODY_BYTES
             try:
@@ -2051,7 +2070,7 @@ def create_app(
         return {
             "ok": True,
             "oauth_configurado": application.state.google_drive_oauth.configurado,
-            "escopo_inicial": "somente leitura de metadados do Drive",
+            "escopo_inicial": "leitura de conteúdo e gestão de arquivos; cada alteração exige confirmação separada",
             "cofre": application.state.google_drive_vault.estado(),
         }
 
@@ -2121,6 +2140,37 @@ def create_app(
     def google_drive_vault_lock(request: Request) -> dict[str, Any]:
         _drive_guard(request)
         return {"ok": True, "cofre": application.state.google_drive_vault.bloquear()}
+
+    @application.get("/api/drive/vault/backup")
+    def google_drive_vault_backup(request: Request) -> Any:
+        _drive_guard(request)
+        try:
+            blob = application.state.google_drive_vault.backup_criptografado()
+        except google_drive_accounts_mod.DriveOAuthError as exc:
+            return _drive_erro(exc, status=404, code="DRIVE_VAULT_BACKUP_UNAVAILABLE")
+        return Response(content=blob, media_type="application/octet-stream", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+    @application.post("/api/drive/vault/restore")
+    async def google_drive_vault_restore(
+        request: Request,
+        arquivo: UploadFile = File(...),
+        senha: str = Form(...),
+        confirmacao: str = Form(...),
+    ) -> Any:
+        _drive_guard(request)
+        if confirmacao != "RESTAURAR":
+            return _drive_erro(google_drive_accounts_mod.DriveOAuthError("Confirme a substituição do cofre digitando RESTAURAR."), code="DRIVE_VAULT_RESTORE_CONFIRMATION_REQUIRED")
+        try:
+            blob = await arquivo.read(google_drive_accounts_mod.MAX_VAULT_BYTES + 1)
+        finally:
+            await arquivo.close()
+        if len(blob) > google_drive_accounts_mod.MAX_VAULT_BYTES:
+            return _drive_erro(google_drive_accounts_mod.DriveOAuthError("O backup excede o limite permitido."), status=413, code="DRIVE_VAULT_BACKUP_TOO_LARGE")
+        try:
+            estado = application.state.google_drive_vault.restaurar_backup(blob, senha)
+        except google_drive_accounts_mod.DriveOAuthError as exc:
+            return _drive_erro(exc, status=400, code="DRIVE_VAULT_RESTORE_FAILED")
+        return {"ok": True, "cofre": estado, "restaurado": True}
 
     @application.post("/api/drive/oauth/start")
     def google_drive_oauth_start(request: Request, payload: GoogleDriveOAuthStartRequest) -> Any:
@@ -2197,7 +2247,16 @@ def create_app(
                 "busca_incompleta": inventario["busca_incompleta"],
                 "somente_metadados": True,
             },
-            "organizacao": {"por_data": plano["por_data"], "destinos": plano["destinos"]},
+            "organizacao": {
+                "por_data": plano["por_data"],
+                "destinos": plano["destinos"],
+                "itens": plano["itens"][:200],
+            },
+            "pastas": [
+                {"id": str(item.get("id") or ""), "nome": str(item.get("name") or "Pasta"), "pais": list(item.get("parents") or [])}
+                for item in inventario["arquivos"]
+                if item.get("mimeType") == drive_organizer_mod.GOOGLE_FOLDER and item.get("trashed") is not True
+            ][:500],
             "duplicados": {
                 "criterio": duplicados["criterio"],
                 "quantidade_grupos": duplicados["quantidade_grupos"],
@@ -2208,6 +2267,142 @@ def create_app(
             },
             "executado": False,
         }
+
+    @application.get("/api/drive/accounts/{conta_id}/sync/{artefato}")
+    def google_drive_sync_download(
+        request: Request,
+        conta_id: str,
+        artefato: str,
+        pasta_id: str = Query(min_length=1, max_length=256, pattern=r"^[A-Za-z0-9_-]{1,256}$"),
+    ) -> Any:
+        _drive_guard(request)
+        nomes = {
+            "cofre": google_drive_accounts_mod.ARQUIVO_COFRE_COMPARTILHADO,
+            "dados": google_drive_accounts_mod.ARQUIVO_DADOS_COMPARTILHADOS,
+        }
+        nome = nomes.get(artefato)
+        if not nome:
+            raise HTTPException(status_code=404, detail="Artefato de sincronização desconhecido.")
+        try:
+            token = application.state.google_drive_oauth.trocar_token(conta_id)
+            pasta = google_drive_accounts_mod.obter_metadados_arquivo(token, pasta_id)
+            if pasta.get("trashed") is True or pasta.get("mimeType") != drive_organizer_mod.GOOGLE_FOLDER:
+                raise google_drive_accounts_mod.DriveOAuthError("A pasta compartilhada selecionada não é válida.")
+            conteudo = application.state.google_drive_shared_store.baixar(token, nome, pasta_id)
+        except google_drive_accounts_mod.DriveOAuthError as exc:
+            return _drive_erro(exc, status=423 if "Desbloqueie" in str(exc) else 502, code="DRIVE_SYNC_DOWNLOAD_FAILED")
+        if conteudo is None:
+            return JSONResponse(status_code=404, content={"ok": False, "error": {"code": "DRIVE_SYNC_NOT_FOUND", "message": "Ainda não há cópia compartilhada neste Drive."}})
+        return Response(content=conteudo, media_type="application/octet-stream", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+    @application.put("/api/drive/accounts/{conta_id}/sync/{artefato}")
+    async def google_drive_sync_upload(
+        request: Request,
+        conta_id: str,
+        artefato: str,
+        pasta_id: str = Query(min_length=1, max_length=256, pattern=r"^[A-Za-z0-9_-]{1,256}$"),
+    ) -> Any:
+        _drive_guard(request)
+        nomes = {
+            "cofre": google_drive_accounts_mod.ARQUIVO_COFRE_COMPARTILHADO,
+            "dados": google_drive_accounts_mod.ARQUIVO_DADOS_COMPARTILHADOS,
+        }
+        nome = nomes.get(artefato)
+        if not nome:
+            raise HTTPException(status_code=404, detail="Artefato de sincronização desconhecido.")
+        if not application.state.rate_limiter.allow(
+            f"{request.client.host if request.client else 'unknown'}:drive-sync:{conta_id}:{artefato}", 10, 300
+        ):
+            return _drive_erro(google_drive_accounts_mod.DriveOAuthError("Muitas sincronizações. Aguarde antes de repetir."), status=429, code="DRIVE_SYNC_RATE_LIMIT")
+        buffer = bytearray()
+        async for bloco in request.stream():
+            if len(buffer) + len(bloco) > google_drive_accounts_mod.MAX_SYNC_BYTES:
+                raise HTTPException(status_code=413, detail="O arquivo cifrado está vazio ou excede 8 MiB.")
+            buffer.extend(bloco)
+        conteudo = bytes(buffer)
+        if not conteudo:
+            raise HTTPException(status_code=413, detail="O arquivo cifrado está vazio ou excede 8 MiB.")
+        try:
+            token = application.state.google_drive_oauth.trocar_token(conta_id)
+            pasta = google_drive_accounts_mod.obter_metadados_arquivo(token, pasta_id)
+            if pasta.get("trashed") is True or pasta.get("mimeType") != drive_organizer_mod.GOOGLE_FOLDER:
+                raise google_drive_accounts_mod.DriveOAuthError("A pasta compartilhada selecionada não é válida.")
+            registro = application.state.google_drive_shared_store.salvar(token, nome, pasta_id, conteudo)
+        except google_drive_accounts_mod.DriveOAuthError as exc:
+            return _drive_erro(exc, status=423 if "Desbloqueie" in str(exc) else 502, code="DRIVE_SYNC_UPLOAD_FAILED")
+        return {"ok": True, "artefato": artefato, "arquivo_id": registro["id"], "atualizado_em": registro["modified_time"], "cifrado": True}
+
+    @application.get("/api/drive/accounts/{conta_id}/files/{arquivo_id}/content")
+    def google_drive_file_content(request: Request, conta_id: str, arquivo_id: str) -> Any:
+        _drive_guard(request)
+        if not application.state.rate_limiter.allow(
+            f"{request.client.host if request.client else 'unknown'}:drive-content:{conta_id}", 10, 60
+        ):
+            return _drive_erro(google_drive_accounts_mod.DriveOAuthError("Muitas leituras. Aguarde um pouco."), status=429, code="DRIVE_CONTENT_RATE_LIMIT")
+        try:
+            token = application.state.google_drive_oauth.trocar_token(conta_id)
+            resultado = google_drive_accounts_mod.baixar_conteudo_arquivo(token, arquivo_id)
+        except google_drive_accounts_mod.DriveOAuthError as exc:
+            return _drive_erro(exc, status=423 if "Desbloqueie" in str(exc) else 502, code="DRIVE_CONTENT_FAILED")
+        nome = str(resultado["nome"]).replace("\\r", " ").replace("\\n", " ").replace('"', "'")[:180]
+        return Response(
+            content=resultado["bytes"],
+            media_type=resultado["mime_type"],
+            headers={"Content-Disposition": f'attachment; filename="{nome}"', "Cache-Control": "no-store"},
+        )
+
+    @application.post("/api/drive/accounts/{conta_id}/actions/prepare")
+    def google_drive_action_prepare(
+        request: Request, conta_id: str, payload: GoogleDriveActionPrepareRequest
+    ) -> Any:
+        _drive_guard(request)
+        if not application.state.rate_limiter.allow(
+            f"{request.client.host if request.client else 'unknown'}:drive-action-prepare", 20, 300
+        ):
+            return _drive_erro(google_drive_accounts_mod.DriveOAuthError("Muitas propostas. Aguarde antes de repetir."), status=429, code="DRIVE_ACTION_RATE_LIMIT")
+        try:
+            token = application.state.google_drive_oauth.trocar_token(conta_id)
+            origem = google_drive_accounts_mod.obter_metadados_arquivo(token, payload.arquivo_id)
+            if origem.get("trashed") is True or origem.get("mimeType") == drive_organizer_mod.GOOGLE_FOLDER:
+                raise google_drive_accounts_mod.DriveOAuthError("Escolha um arquivo ativo, não uma pasta ou item já na lixeira.")
+            destino: dict[str, Any] | None = None
+            if payload.acao == "mover":
+                if not payload.pasta_destino_id:
+                    raise google_drive_accounts_mod.DriveOAuthError("Escolha a pasta de destino para preparar a movimentação.")
+                destino = google_drive_accounts_mod.obter_metadados_arquivo(token, payload.pasta_destino_id)
+                if destino.get("trashed") is True or destino.get("mimeType") != drive_organizer_mod.GOOGLE_FOLDER:
+                    raise google_drive_accounts_mod.DriveOAuthError("A pasta de destino não é válida.")
+            elif payload.pasta_destino_id:
+                raise google_drive_accounts_mod.DriveOAuthError("A ação para a lixeira não recebe pasta de destino.")
+            proposta = application.state.google_drive_action_proposals.criar(
+                conta_id=conta_id,
+                acao=payload.acao,
+                arquivo_id=payload.arquivo_id,
+                nome=str(origem.get("name") or "Arquivo"),
+                pasta_destino_id=payload.pasta_destino_id,
+                pasta_destino_nome=str((destino or {}).get("name") or ""),
+            )
+        except google_drive_accounts_mod.DriveOAuthError as exc:
+            return _drive_erro(exc, status=423 if "Desbloqueie" in str(exc) else 400, code="DRIVE_ACTION_PREPARE_FAILED")
+        return {"ok": True, "proposta": proposta, "executado": False}
+
+    @application.post("/api/drive/accounts/actions/confirm")
+    def google_drive_action_confirm(request: Request, payload: GoogleDriveActionConfirmRequest) -> Any:
+        _drive_guard(request)
+        try:
+            proposta = application.state.google_drive_action_proposals.consumir(payload.ticket, payload.confirmacao)
+            token = application.state.google_drive_oauth.trocar_token(proposta["conta_id"])
+            if proposta["acao"] == "mover":
+                resultado = google_drive_accounts_mod.mover_arquivo_drive(
+                    token, proposta["arquivo_id"], proposta["pasta_destino_id"]
+                )
+                mensagem = "Arquivo movido após sua confirmação."
+            else:
+                resultado = google_drive_accounts_mod.enviar_para_lixeira_drive(token, proposta["arquivo_id"])
+                mensagem = "Arquivo enviado à lixeira após sua confirmação."
+        except google_drive_accounts_mod.DriveOAuthError as exc:
+            return _drive_erro(exc, status=423 if "Desbloqueie" in str(exc) else 400, code="DRIVE_ACTION_CONFIRM_FAILED")
+        return {"ok": True, "resultado": resultado, "aviso": mensagem}
 
     # --------------------------------------------------------- GitHub App local
     # A chave RSA fica no cofre cifrado, em repouso. A API só pode ser operada

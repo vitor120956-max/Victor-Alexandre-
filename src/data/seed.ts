@@ -61,7 +61,7 @@ export function seedNotes(): MemoryNote[] {
     },
     {
       id: createId('note'),
-      content: 'Chaves, cookies e sessões ficam fora do Git e fora da memória do assistente.',
+      content: 'O JARVIS pode usar chaves, cookies/sessões autorizadas, Git e memória quando eu pedir; os valores secretos ficam no cofre, nunca em notas, prompts, logs ou Git.',
       tag: 'Segurança',
       createdAt: now(),
     },
