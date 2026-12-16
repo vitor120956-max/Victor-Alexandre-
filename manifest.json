@@ -1,6 +1,6 @@
 {
- "versao": "0.105.6",
- "gerado": "2026-12-15T15:22:35+00:00",
+ "versao": "0.105.7",
+ "gerado": "2026-12-16T13:30:42+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -19,8 +19,8 @@
    "bytes": 5834
   },
   ".gitignore": {
-   "sha256": "f5d4f12a7173da94865ad9cbcfe69a9f229f1a53a7519ee0356d0a11cbe7a6c4",
-   "bytes": 1029
+   "sha256": "4145b8665ecaf70a006455f3b5e29a434b9aac8713b8dd1f703782a31b49283f",
+   "bytes": 1081
   },
   "NOVO-0.100.0.md": {
    "sha256": "cb6fb84adcc0e5d169eaa90d835b63ab8d24604268bf591bba83073adc6dc3c1",
@@ -1491,7 +1491,7 @@
    "bytes": 82282
   },
   "package.json": {
-   "sha256": "8f094bba3be8492acf779e41813e1a8967d5b259c3295123293dfd4225dad1b4",
+   "sha256": "712bd197b0d5a46aa6a650f6b457fb5a3b42d3d8f4c4c52aca48d1a96c76bcbe",
    "bytes": 1393
   },
   "parar-jarvis.bat": {
@@ -1591,8 +1591,8 @@
    "bytes": 40482
   },
   "server/app.py": {
-   "sha256": "905b4b3d36e98648bfcc211c9cc41b42c72897a65ae80744a7530a3db409136c",
-   "bytes": 155257
+   "sha256": "5050794d008abc9aaddfc72d4d87b98ccb0260b4ba6de10114ab515c15c5077d",
+   "bytes": 167436
   },
   "server/area_transferencia.py": {
    "sha256": "9a83bf5809480c18d10b26a39ab7739addd7ff03649b547a7726cecaee4274c0",
@@ -1734,6 +1734,10 @@
    "sha256": "d8484c0c4545776c62debd1e57cd9efd1bc46c31d37041a7a4f691dcaf1e45fa",
    "bytes": 15936
   },
+  "server/drive_organizer.py": {
+   "sha256": "3ae96d833769f56225165fd1b28f6c09781955e9242edc5856662b24bb49181a",
+   "bytes": 6704
+  },
   "server/drive_setup.py": {
    "sha256": "71ed6990888854bde743360d69962129ad2ef97eb5c1514f3a9fa520df5dba27",
    "bytes": 26853
@@ -1809,6 +1813,10 @@
   "server/github_vault.py": {
    "sha256": "8b3e7da8f585b9b26c6791bcf6d388fad24338eef139d7a1a4aed777d94aa452",
    "bytes": 10998
+  },
+  "server/google_drive_accounts.py": {
+   "sha256": "03e1a881ead33c45c1104ba9fa426888ef5c96c2f919fc6630a419b4671a3b57",
+   "bytes": 26551
   },
   "server/habilidades.py": {
    "sha256": "b38128da1079ee35abc296b9ac72494f8f3610bef7be5891d01af24159ee41ce",
@@ -2286,6 +2294,10 @@
    "sha256": "34ca82c16f0b0e38b397d060593308b35356e82ec1a5bbe76235e2f47b948050",
    "bytes": 5357
   },
+  "server/tests/test_drive_organizer.py": {
+   "sha256": "e229a5ec9463e932db889bf754a0eaa71560d0570241c2d99e25fa91a69cd63d",
+   "bytes": 4461
+  },
   "server/tests/test_drive_setup.py": {
    "sha256": "c8258269416d3c794a2d64400a5b70028972e8a101e195dbea778f208cf7bc30",
    "bytes": 14580
@@ -2369,6 +2381,14 @@
   "server/tests/test_github_app_api.py": {
    "sha256": "b40a2fc1997d47c5fa37b1f82771d6f167034eed499589de79c527a594ff96b1",
    "bytes": 26757
+  },
+  "server/tests/test_google_drive_accounts.py": {
+   "sha256": "c4e3070c0190f8149a6dddd9214191a02a7f269e79d84c6f10fbef7efafb08b3",
+   "bytes": 12238
+  },
+  "server/tests/test_google_drive_oauth_api.py": {
+   "sha256": "fa71bfd1aca3166137e7a9175f32b982b78f6c2f6c49dccc4f9405a5f9500653",
+   "bytes": 8562
   },
   "server/tests/test_habilidades.py": {
    "sha256": "2d44a7fffce57c79fd92b88ce21c05a16adbaa33fa7d38edecabe52c15f3c519",
@@ -2895,8 +2915,8 @@
    "bytes": 368
   },
   "src/lib/api.ts": {
-   "sha256": "b7c27feaa4ad1fba02b6fa77f3350393fa9c813f7b4c5afde1a56a20f6305ece",
-   "bytes": 62597
+   "sha256": "4c984cce8b78b57b6dd073156ac63c40b85e4c141478f1c6abab50c09051a672",
+   "bytes": 65511
   },
   "src/lib/artefatos.test.ts": {
    "sha256": "16e8f7d54c7e04b91cd461c10fd932196c7dadf4a072755c6188e9786f6b7829",
@@ -3239,8 +3259,8 @@
    "bytes": 28260
   },
   "src/pages/SettingsPage.tsx": {
-   "sha256": "5bb8737a55fa03443f84c67be85dddb1d0fde9ca2395d92f09861253d55920e9",
-   "bytes": 69114
+   "sha256": "8d0e88da698aef88c34cc95b44d46aa577b4a178b3c1bbbb438b9bcf6f8e3272",
+   "bytes": 84995
   },
   "src/pages/SistemaPage.tsx": {
    "sha256": "05f1e59178774caa5a6d83cce8458897477c0f6121d9a2cee666fb5e3226387f",
@@ -3446,9 +3466,9 @@
    "sha256": "a8c4486929469b285de78db096fabe486a19b31e806d00b9664b9fae76802178",
    "bytes": 370908
   },
-  "web-dist/assets/index-BmbK6rr-.js": {
-   "sha256": "4f7b0af7568dcb7adc8deb3940135687b557c6fba8133db1dcc67c2397bf23b6",
-   "bytes": 1477504
+  "web-dist/assets/index-b47FRgp9.js": {
+   "sha256": "5cdd74a58c2e84085396498924b5b8156be64a8bf1592db306001f29cd629f7d",
+   "bytes": 1489428
   },
   "web-dist/assets/manrope-cyrillic-wght-normal-Dvxsihut.woff2": {
    "sha256": "c268b459a9329e59fecf39a17618efd44c71735532048d60b12aab76a8c14914",
@@ -3475,7 +3495,7 @@
    "bytes": 155376
   },
   "web-dist/assets.sha256": {
-   "sha256": "33d65e9f957c94bc11131ba2d19e8d395ed76c71c4da640c0769eec1cf205468",
+   "sha256": "e226f66d33435ab87bacc03e15046c6cd81715b51bc292eacdb56c0c6a0c02c1",
    "bytes": 33
   },
   "web-dist/favicon.svg": {
@@ -3483,11 +3503,11 @@
    "bytes": 266
   },
   "web-dist/index.html": {
-   "sha256": "25d81162ca6b758652ddf88a3c5366d4123f3bd236951381681f5a0f69f52f64",
+   "sha256": "05fb91fbf26438d68d999d5d425664d3a5f96de076bcc356604862592deffd79",
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "c26a3a27e34ca6b44a5ac9b6f75368ba9cd2fc61c5ba12be3ba5d6bb1d66c09c",
+   "sha256": "09f4d63b58a2efe55c217c51bfddeffa41cc6420be70114b3eced4ee33ca3b44",
    "bytes": 68
   }
  }
