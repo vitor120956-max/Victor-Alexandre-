@@ -346,13 +346,21 @@ def test_backup_cifrado_restaura_somente_com_senha(tmp_path: Path, pem: str):
     assert destino.backup_criptografado() == backup
 
 
-def test_criar_recusa_cofre_existente_e_senha_fraca(tmp_path: Path, pem: str):
+def test_criar_recusa_cofre_existente_e_senha_com_menos_de_seis(tmp_path: Path, pem: str):
     cofre = github_vault.GitHubVault(tmp_path / "github.enc")
-    with pytest.raises(github_vault.GitHubVaultError, match="12 caracteres"):
-        cofre.criar("curta", "12345", pem)
-    cofre.criar("senha com 12 caracteres", "12345", pem)
+    with pytest.raises(github_vault.GitHubVaultError, match="6 caracteres"):
+        cofre.criar("12345", "12345", pem)
+    cofre.criar("123456", "12345", pem)
     with pytest.raises(github_vault.GitHubVaultError, match="Já existe"):
         cofre.criar("outra senha bem longa", "12345", pem)
+
+
+def test_cofre_github_reabre_com_senha_de_seis_caracteres(tmp_path: Path, pem: str):
+    arquivo = tmp_path / "github.enc"
+    github_vault.GitHubVault(arquivo).criar("123456", "12345", pem)
+    reaberto = github_vault.GitHubVault(arquivo)
+    reaberto.desbloquear("123456")
+    assert reaberto.dados_internos()["app_id"] == "12345"
 
 
 def test_cofre_recusa_backup_truncado(tmp_path: Path):

@@ -49,6 +49,7 @@ KDF_N = 1 << 15
 KDF_R = 8
 KDF_P = 1
 KEY_BYTES = 32
+MIN_SENHA_CARACTERES = 6
 SALT_BYTES = 16
 NONCE_BYTES = 12
 MAX_VAULT_BYTES = 256 * 1024
@@ -275,8 +276,8 @@ class GoogleDriveVault:
 
     @staticmethod
     def _senha(senha: str) -> str:
-        if not isinstance(senha, str) or len(senha) < 12 or len(senha) > 1024:
-            raise DriveOAuthError("Use uma frase-senha de pelo menos 12 caracteres.")
+        if not isinstance(senha, str) or len(senha) < MIN_SENHA_CARACTERES or len(senha) > 1024:
+            raise DriveOAuthError("Use uma frase-senha de pelo menos 6 caracteres.")
         return senha
 
     def _gravar(self) -> None:

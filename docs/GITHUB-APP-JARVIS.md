@@ -29,7 +29,7 @@ Faça os passos no GitHub com sua própria sessão. A URL de criação é <https
 3. Em **Repository permissions**, selecione exatamente a tabela acima. Mantenha Metadata somente leitura.
 4. Salve a App. Em **Install App**, instale em **All repositories** da conta `vitor120956-max`.
 5. Em **Private keys**, gere uma chave RSA PEM. Não a envie por e-mail, chat, Git, issue ou formulário externo.
-6. No computador que executa o JARVIS, abra **Configurações → GitHub App do JARVIS**. Informe App ID, PEM e uma frase-senha local forte (mínimo de 12 caracteres, recomendável maior); repita-a e crie o cofre cifrado. A chave privada é enviada somente à API local.
+6. No computador que executa o JARVIS, abra **Configurações → GitHub App do JARVIS**. Informe App ID, PEM e uma frase-senha local com pelo menos 6 caracteres (uma frase maior é mais segura); repita-a e crie o cofre cifrado. A chave privada é enviada somente à API local.
 7. Clique **Verificar App e instalações**. A tela mostra as permissões e a seleção `todos os repositórios`. Escolha a instalação da conta permitida.
 
 Se o GitHub pedir aprovação da atualização das permissões, aprove-a na página da instalação. Não conceda permissões adicionais para contornar um erro.

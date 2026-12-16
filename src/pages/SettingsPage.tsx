@@ -11,6 +11,8 @@ import type { ChaveTesteResultado, ChavesIA, ConectoresIA, ConectoresToken, Goog
 import type { Preferences, WorkspaceBackup } from '../types';
 import { criptografarSyncDrive, descriptografarSyncDrive } from '../lib/driveSyncCrypto';
 
+const MIN_SENHA_COFRE = 6;
+
 const DRIVE_SLOTS_PRINCIPAIS = [
   { rotulo: 'pessoal', nome: 'Conta pessoal', objetivo: 'Inventário e futura organização por tipo e período.' },
   { rotulo: 'jarvis_memoria', nome: 'JARVIS · memória e processos', objetivo: 'Memória e dados operacionais do assistente.' },
@@ -173,8 +175,8 @@ export function SettingsPage() {
   }, [recarregarEstadoDrive]);
 
   const criarOuDesbloquearDriveVault = async () => {
-    if (driveSenha.length < 12) {
-      setDriveErro('Use uma frase-senha de pelo menos 12 caracteres.');
+    if (driveSenha.length < MIN_SENHA_COFRE) {
+      setDriveErro('Use uma frase-senha de pelo menos 6 caracteres.');
       return;
     }
     if (!driveState?.cofre.existe && driveSenha !== driveSenhaConfirmacao) {
@@ -368,7 +370,7 @@ export function SettingsPage() {
   };
 
   const restaurarCofreDrive = async () => {
-    if (!driveSyncContaId || !driveSyncPastaId || driveSenha.length < 12) { setDriveErro('Selecione a conta e pasta Drive e informe a senha atual do cofre.'); return; }
+    if (!driveSyncContaId || !driveSyncPastaId || driveSenha.length < MIN_SENHA_COFRE) { setDriveErro('Selecione a conta e pasta Drive e informe a senha atual do cofre.'); return; }
     if (!window.confirm('Baixar o cofre cifrado do Drive e substituir o cofre local atual? A senha será usada apenas pela API local para validar o arquivo; a cópia do Drive não será removida.')) return;
     setDriveOcupado(true);
     setDriveErro('');
@@ -469,8 +471,8 @@ export function SettingsPage() {
   useEffect(() => { void recarregarSecretsGitHub(); }, [recarregarSecretsGitHub]);
 
   const criarCofreGitHub = async () => {
-    if (githubSenha.length < 12 || githubSenha !== githubSenhaConfirmacao) {
-      setGithubErro(githubSenha !== githubSenhaConfirmacao ? 'As duas senhas do cofre não coincidem.' : 'Use uma senha/frase de pelo menos 12 caracteres.');
+    if (githubSenha.length < MIN_SENHA_COFRE || githubSenha !== githubSenhaConfirmacao) {
+      setGithubErro(githubSenha !== githubSenhaConfirmacao ? 'As duas senhas do cofre não coincidem.' : 'Use uma senha/frase de pelo menos 6 caracteres.');
       return;
     }
     setGithubOcupado(true);
@@ -1327,9 +1329,9 @@ export function SettingsPage() {
                     <div className="github-setup-note">
                       <strong>{driveState.cofre.existe ? 'Desbloquear cofre local do Drive' : 'Criar cofre local do Drive'}</strong>
                       <p>Refresh tokens ficam cifrados localmente com AES-256-GCM. A senha não é enviada ao Google e não é recuperável.</p>
-                      <label className="field"><span>Frase-senha local (mínimo 12 caracteres)</span><input type="password" value={driveSenha} onChange={(event) => setDriveSenha(event.target.value)} autoComplete="new-password" maxLength={1024} /></label>
+                      <label className="field"><span>Frase-senha local (mínimo 6 caracteres; recomenda-se maior)</span><input type="password" value={driveSenha} onChange={(event) => setDriveSenha(event.target.value)} autoComplete="new-password" maxLength={1024} /></label>
                       {!driveState.cofre.existe && <label className="field"><span>Repita a frase-senha</span><input type="password" value={driveSenhaConfirmacao} onChange={(event) => setDriveSenhaConfirmacao(event.target.value)} autoComplete="new-password" maxLength={1024} /></label>}
-                      <button className="button button-primary" onClick={() => void criarOuDesbloquearDriveVault()} disabled={driveOcupado || driveSenha.length < 12 || (!driveState.cofre.existe && driveSenha !== driveSenhaConfirmacao)}><KeyRound size={14} /> {driveOcupado ? 'Aguarde…' : driveState.cofre.existe ? 'Desbloquear cofre' : 'Criar cofre cifrado'}</button>
+                      <button className="button button-primary" onClick={() => void criarOuDesbloquearDriveVault()} disabled={driveOcupado || driveSenha.length < MIN_SENHA_COFRE || (!driveState.cofre.existe && driveSenha !== driveSenhaConfirmacao)}><KeyRound size={14} /> {driveOcupado ? 'Aguarde…' : driveState.cofre.existe ? 'Desbloquear cofre' : 'Criar cofre cifrado'}</button>
                     </div>
                   </div>
                 ) : (
@@ -1346,7 +1348,7 @@ export function SettingsPage() {
                       <label className="field"><span>Frase-senha de sincronização (12+ caracteres)</span><input type="password" value={driveSyncSenha} onChange={(event) => setDriveSyncSenha(event.target.value)} autoComplete="new-password" maxLength={1024} /></label>
                       <label className="field"><span>Repita a frase-senha para conferir</span><input type="password" value={driveSyncSenhaConfirmacao} onChange={(event) => setDriveSyncSenhaConfirmacao(event.target.value)} autoComplete="new-password" maxLength={1024} /></label>
                       <div className="modelos-acoes"><button className="button button-secondary" onClick={() => void sincronizarDadosJarvisDrive()} disabled={driveOcupado || !driveSyncContaId || !driveSyncPastaId || driveSyncSenha.length < 12 || driveSyncSenha !== driveSyncSenhaConfirmacao}>Enviar dados JARVIS cifrados</button><button className="button button-secondary" onClick={() => void restaurarDadosJarvisDrive()} disabled={driveOcupado || !driveSyncContaId || !driveSyncPastaId || driveSyncSenha.length < 12}>Restaurar dados do Drive</button></div>
-                      <div className="modelos-acoes"><button className="button button-ghost" onClick={() => void sincronizarCofreDrive()} disabled={driveOcupado || !driveSyncContaId || !driveSyncPastaId}>Enviar cofre OAuth cifrado</button><button className="button button-ghost" onClick={() => void restaurarCofreDrive()} disabled={driveOcupado || !driveSyncContaId || !driveSyncPastaId || driveSenha.length < 12}>Restaurar cofre OAuth</button></div>
+                      <div className="modelos-acoes"><button className="button button-ghost" onClick={() => void sincronizarCofreDrive()} disabled={driveOcupado || !driveSyncContaId || !driveSyncPastaId}>Enviar cofre OAuth cifrado</button><button className="button button-ghost" onClick={() => void restaurarCofreDrive()} disabled={driveOcupado || !driveSyncContaId || !driveSyncPastaId || driveSenha.length < MIN_SENHA_COFRE}>Restaurar cofre OAuth</button></div>
                       <p className="modelos-nota">O cofre usa sua própria senha, nunca enviada junto ao arquivo. O JARVIS Android autônomo acessa apenas a pasta que você selecionar no seletor seguro do Android; no PC, selecione aqui exatamente a mesma pasta. O consentimento Android não entrega tokens Google ao JARVIS.</p>
                     </div>
                     <ul className="conectores-lista">
@@ -1405,17 +1407,17 @@ export function SettingsPage() {
                     <li><a href="https://github.com/settings/apps/new" target="_blank" rel="noreferrer">Crie uma GitHub App</a> na conta <code>vitor120956-max</code>, com instalação apenas nessa conta.</li>
                     <li>Em permissões de repositório, selecione somente <code>Secrets: read and write</code>, <code>Contents: read and write</code>, <code>Pull requests: read and write</code> e <code>Workflows: read and write</code>; Metadata é obrigatório e somente leitura. Não habilite Actions, administração, permissões de organização/conta/empresa ou outros recursos.</li>
                     <li>Desative webhooks, gere uma chave privada e instale a App em <strong>todos os repositórios</strong> da conta.</li>
-                    <li>Cole o App ID e o PEM abaixo. Crie uma frase-senha local de 12+ caracteres e guarde-a separadamente; ela não pode ser recuperada.</li>
+                    <li>Cole o App ID e o PEM abaixo. Crie uma frase-senha local de 6+ caracteres e guarde-a separadamente; uma frase maior é mais segura; ela não pode ser recuperada.</li>
                   </ol>
                 </div>
                 <label className="field"><span>App ID</span><input value={githubAppId} onChange={(event) => setGithubAppId(event.target.value)} autoComplete="off" inputMode="numeric" maxLength={20} placeholder="Somente números" /></label>
                 <label className="field"><span>Chave privada PEM</span><textarea value={githubChavePrivada} onChange={(event) => setGithubChavePrivada(event.target.value)} className={githubMostrarChave ? 'github-key-visible' : 'github-key-hidden'} autoComplete="off" spellCheck={false} rows={5} placeholder="-----BEGIN RSA PRIVATE KEY-----" /></label>
                 <div className="github-actions-row"><button className="button button-ghost" onClick={() => setGithubMostrarChave((atual) => !atual)}>{githubMostrarChave ? 'Ocultar chave' : 'Mostrar chave'}</button></div>
                 <div className="field-row github-password-row">
-                  <label className="field"><span>Frase-senha do cofre</span><input type="password" value={githubSenha} onChange={(event) => setGithubSenha(event.target.value)} autoComplete="new-password" maxLength={1024} placeholder="Pelo menos 12 caracteres" /></label>
+                  <label className="field"><span>Frase-senha do cofre</span><input type="password" value={githubSenha} onChange={(event) => setGithubSenha(event.target.value)} autoComplete="new-password" maxLength={1024} placeholder="Pelo menos 6 caracteres" /></label>
                   <label className="field"><span>Repita a frase-senha</span><input type="password" value={githubSenhaConfirmacao} onChange={(event) => setGithubSenhaConfirmacao(event.target.value)} autoComplete="new-password" maxLength={1024} /></label>
                 </div>
-                <button className="button button-primary" disabled={githubOcupado || !githubAppId || !githubChavePrivada || githubSenha.length < 12 || githubSenha !== githubSenhaConfirmacao} onClick={() => void criarCofreGitHub()}>
+                <button className="button button-primary" disabled={githubOcupado || !githubAppId || !githubChavePrivada || githubSenha.length < MIN_SENHA_COFRE || githubSenha !== githubSenhaConfirmacao} onClick={() => void criarCofreGitHub()}>
                   <KeyRound size={15} /> {githubOcupado ? 'Cifrando…' : 'Criar cofre local cifrado'}
                 </button>
               </div>

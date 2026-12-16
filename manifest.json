@@ -1,6 +1,6 @@
 {
- "versao": "0.105.10",
- "gerado": "2026-12-16T16:33:19+00:00",
+ "versao": "0.105.11",
+ "gerado": "2026-12-16T16:49:15+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -1231,8 +1231,8 @@
    "bytes": 6758
   },
   "docs/GITHUB-APP-JARVIS.md": {
-   "sha256": "ec49955791606ce31a0513ce65320a550bdbad556f97786a7516b63e426e3333",
-   "bytes": 8710
+   "sha256": "a78cd00cc30e5c7571db0b07e33dfd10be7c75534c0bb5d6a0a76db12d33aa8e",
+   "bytes": 8717
   },
   "docs/GOOGLE-DRIVE.md": {
    "sha256": "093a72bcdb8242d650c74a78eff162fc28b55c0b87f393542ecfa1d1a32ae0d7",
@@ -1499,7 +1499,7 @@
    "bytes": 82282
   },
   "package.json": {
-   "sha256": "10bbdea6db6bf13d12fca977b57c976076a07ebb15227dec276f21e9f9c6c7a9",
+   "sha256": "0d154f088330c553aa295273e443bbbe17dfe28b8b2ab00410783fc30fefd2a9",
    "bytes": 1394
   },
   "parar-jarvis.bat": {
@@ -1619,7 +1619,7 @@
    "bytes": 78891
   },
   "server/atualizacao.py": {
-   "sha256": "963b5688463633ebca5a7b3c87fb723de5317480b30374c61528a13ccf0a7d07",
+   "sha256": "a88647deeb1213793ed43d3ffcfce020ba9e27b62a0a3d7a94e54bc5e9abd776",
    "bytes": 57999
   },
   "server/backup.py": {
@@ -1819,12 +1819,12 @@
    "bytes": 35839
   },
   "server/github_vault.py": {
-   "sha256": "8b3e7da8f585b9b26c6791bcf6d388fad24338eef139d7a1a4aed777d94aa452",
-   "bytes": 10998
+   "sha256": "0e2c3f803f86b98c04fd63e46c7700d2b383b61c7c0daf0dfd052704e8d0333d",
+   "bytes": 11040
   },
   "server/google_drive_accounts.py": {
-   "sha256": "47292d3b766b3b585cec30020b6e97c7053e4f8c9b3909c4f32f51059a754191",
-   "bytes": 48186
+   "sha256": "1837de2fce636efb519385161cdebd9cbc7df4c75d01c40932f17537f59afeed",
+   "bytes": 48228
   },
   "server/habilidades.py": {
    "sha256": "b38128da1079ee35abc296b9ac72494f8f3610bef7be5891d01af24159ee41ce",
@@ -2082,10 +2082,6 @@
    "sha256": "3ef2144dbaee55c6d08d2af88c078c3ca622b3fa9dcb2744331da4c17d0713c4",
    "bytes": 12353
   },
-  "server/test_atualizacao.py": {
-   "sha256": "5e6d0f6e11bc1fe43d5d8c3178ffa2678df9b17c04cf984d39dee7d48e253018",
-   "bytes": 62346
-  },
   "server/tests/_axml.py": {
    "sha256": "c972d334f232a84a67a994d00b0e4a69cb3f7d7b31a06f9b44324c669ad136eb",
    "bytes": 6896
@@ -2143,8 +2139,8 @@
    "bytes": 70497
   },
   "server/tests/test_atualizacao.py": {
-   "sha256": "1cdd35989fe7b310cc03dc69d88a63f371b1be62fcb83bebf18c0085bddc4fe5",
-   "bytes": 60035
+   "sha256": "5e6d0f6e11bc1fe43d5d8c3178ffa2678df9b17c04cf984d39dee7d48e253018",
+   "bytes": 62346
   },
   "server/tests/test_atualizador.py": {
    "sha256": "1db49674fbfa5566bb2ec25728b5a2a69d15db2ef2ceb2d8003e94b498719b7d",
@@ -2387,16 +2383,16 @@
    "bytes": 5718
   },
   "server/tests/test_github_actions.py": {
-   "sha256": "81a30cbb101fc7916ca1810c253058a3a6533c61a0679c0fbeadfa80491fa4ef",
-   "bytes": 18067
+   "sha256": "fcc47705650a7b592c817bf4684276f5e7c13915059cf4ff57a8a73babc84144",
+   "bytes": 18396
   },
   "server/tests/test_github_app_api.py": {
    "sha256": "b40a2fc1997d47c5fa37b1f82771d6f167034eed499589de79c527a594ff96b1",
    "bytes": 26757
   },
   "server/tests/test_google_drive_accounts.py": {
-   "sha256": "5b82a9f98af1258ac1bcb9caecfaad6a429330bcfe352726ce479c68c0242518",
-   "bytes": 22413
+   "sha256": "d49187c710add80c3fb294f70fb2427710a7b30737f56e91567f6ceedac718fc",
+   "bytes": 22806
   },
   "server/tests/test_google_drive_oauth_api.py": {
    "sha256": "641a168605135560936a8c88055c00ca5e1a87d96ab66d15020fba80254e07fd",
@@ -3291,8 +3287,8 @@
    "bytes": 28260
   },
   "src/pages/SettingsPage.tsx": {
-   "sha256": "b3fae8a36ef27ae61e4319f2313d0ca4008a47a7ba8fe73d6b707b51fbdb56f2",
-   "bytes": 101605
+   "sha256": "ab4026705208bce8440ef05f5579f5b5347287f59622af45ed46e664cb391449",
+   "bytes": 101758
   },
   "src/pages/SistemaPage.tsx": {
    "sha256": "05f1e59178774caa5a6d83cce8458897477c0f6121d9a2cee666fb5e3226387f",
@@ -3498,9 +3494,9 @@
    "sha256": "a8c4486929469b285de78db096fabe486a19b31e806d00b9664b9fae76802178",
    "bytes": 370908
   },
-  "web-dist/assets/index-duqyelOf.js": {
-   "sha256": "456a2752cc187a3ecbded3da7d4abb824c790224f26af28e9417996f442ed051",
-   "bytes": 1512668
+  "web-dist/assets/index-zUdNmJhd.js": {
+   "sha256": "d65a29216f98a5c033b097460b59242b01f9ce1fe179252bcc54192c5a01f525",
+   "bytes": 1512720
   },
   "web-dist/assets/manrope-cyrillic-wght-normal-Dvxsihut.woff2": {
    "sha256": "c268b459a9329e59fecf39a17618efd44c71735532048d60b12aab76a8c14914",
@@ -3527,7 +3523,7 @@
    "bytes": 155376
   },
   "web-dist/assets.sha256": {
-   "sha256": "af732ce7a22245a3b59a6c60aa9df0b915f48bbb21190325166dc11fa83a9a49",
+   "sha256": "0188f3239da5a2852e7842cf71137a1375c9a6ba13d3958c73449d82bb7da30c",
    "bytes": 33
   },
   "web-dist/favicon.svg": {
@@ -3535,11 +3531,11 @@
    "bytes": 266
   },
   "web-dist/index.html": {
-   "sha256": "efc28ab4c2248b7cd39e7b5dc834fecf5977fd71cfcc4e95b93c5ec0154c7cfa",
+   "sha256": "0076a3a41db2d98d68656652fe124840b5dd23593240281497bf2c017d647224",
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "19aea613abece86e218353cabb6a69830fd896237000a3fb19febce0e3afae47",
+   "sha256": "dffeab06475b63e88c2a126256bc5ff8a7d4bbb90797dc4d5eeaeac66b587fe5",
    "bytes": 69
   }
  }

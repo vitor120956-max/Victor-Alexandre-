@@ -64,6 +64,17 @@ def test_vault_encrypts_tokens_and_requires_unlock(tmp_path: Path):
     assert reaberto.remover("11111111-1111-4111-8111-111111111111")["contas"] == []
 
 
+def test_vault_aceita_senha_de_seis_caracteres_e_rejeita_menos(tmp_path: Path):
+    arquivo = tmp_path / "vault.enc"
+    with pytest.raises(drive.DriveOAuthError, match="6 caracteres"):
+        drive.GoogleDriveVault(arquivo).criar("12345")
+
+    cofre = drive.GoogleDriveVault(arquivo)
+    cofre.criar("123456")
+    cofre.bloquear()
+    drive.GoogleDriveVault(arquivo).desbloquear("123456")
+
+
 def test_vault_rejeita_senha_errada_e_segundo_create(tmp_path: Path):
     cofre = drive.GoogleDriveVault(tmp_path / "vault.enc")
     cofre.criar(PASSWORD)

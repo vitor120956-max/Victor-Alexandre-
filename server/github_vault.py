@@ -31,6 +31,7 @@ KDF_N = 1 << 15
 KDF_R = 8
 KDF_P = 1
 KEY_BYTES = 32
+MIN_SENHA_CARACTERES = 6
 SALT_BYTES = 16
 NONCE_BYTES = 12
 MAX_VAULT_BYTES = 128 * 1024
@@ -157,8 +158,8 @@ class GitHubVault:
             return self._key is not None and self._data is not None
 
     def _senha_valida(self, password: str) -> str:
-        if not isinstance(password, str) or len(password) < 12 or len(password) > 1024:
-            raise GitHubVaultError("Use uma senha/frase com pelo menos 12 caracteres; ela nunca será enviada por e-mail.")
+        if not isinstance(password, str) or len(password) < MIN_SENHA_CARACTERES or len(password) > 1024:
+            raise GitHubVaultError("Use uma senha/frase com pelo menos 6 caracteres; ela nunca será enviada por e-mail.")
         return password
 
     def _gravar_atomico(self, blob: bytes) -> None:
