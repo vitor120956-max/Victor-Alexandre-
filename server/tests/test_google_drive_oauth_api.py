@@ -130,6 +130,10 @@ def test_drive_oauth_state_e_vault_sao_local_e_nao_expoem_segredos(tmp_path: Pat
     assert inicio.status_code == 200
     assert "test-client-secret" not in inicio.text
     assert "drive.metadata.readonly" in inicio.json()["url"]
+    conta_adicional = client.post("/api/drive/oauth/start", json={"rotulo": "conta_20"})
+    assert conta_adicional.status_code == 200
+    invalida = client.post("/api/drive/oauth/start", json={"rotulo": "conta_21"})
+    assert invalida.status_code == 409
 
     origem_estranha = client.post(
         "/api/drive/oauth/start",

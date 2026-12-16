@@ -61,7 +61,7 @@ from typing import Any, Callable
 
 from . import dados as dados_locais
 
-VERSAO = "0.105.6"
+VERSAO = "0.105.8"
 NOME_MANIFESTO = "manifest.json"
 
 # Onde o manifesto e os arquivos moram. Trocável por `JARVIS_ATUALIZACAO_URL`
@@ -379,12 +379,16 @@ def _buscar_manifesto(baixar: Callable[[str], bytes] | None = None) -> dict[str,
     sha256 conferido depois por arquivo.
     """
     obter = baixar or _baixar_url
-    try:
+    if baixar is not None:
+        # Executor injetado representa toda a rede nos testes.
         bruto = obter(f"{_base()}/{NOME_MANIFESTO}")
-    except Exception:  # noqa: BLE001 - a próxima rota decide
-        if baixar is not None:
-            raise  # executor injetado é a rede inteira nos testes
-        bruto = _baixar_pela_api(NOME_MANIFESTO)
+    else:
+        # A API identifica a branch remota sem depender do cache CDN do raw,
+        # que pode continuar servindo um manifesto antigo após um push.
+        try:
+            bruto = _baixar_pela_api(NOME_MANIFESTO)
+        except Exception:  # noqa: BLE001 - raw continua sendo a rota alternativa
+            bruto = obter(f"{_base()}/{NOME_MANIFESTO}")
     try:
         return json.loads(bruto.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -661,6 +665,16 @@ def preparar(
         elif not conteudo:
             falhas.append({"caminho": caminho, "motivo": erro_raw or "conteúdo vazio"})
             continue
+        if hashlib.sha256(conteudo).hexdigest() != item["sha256"] and baixar is None:
+            # Um CDN raw pode servir uma cópia antiga mesmo com HTTP 200. Tenta
+            # a API antes de marcar falha; o SHA-256 do manifesto continua sendo
+            # a autoridade e conteúdo divergente nunca entra no palco.
+            try:
+                alternativo = _baixar_pela_api(caminho)
+                if hashlib.sha256(alternativo).hexdigest() == item["sha256"]:
+                    conteudo = alternativo
+            except Exception:  # noqa: BLE001 - a falha final fica nominal abaixo
+                pass
         if hashlib.sha256(conteudo).hexdigest() != item["sha256"]:
             # Não “aplica assim mesmo”: arquivo que não confere é recusado.
             falhas.append({"caminho": caminho, "motivo": "sha256 não confere com o manifesto"})

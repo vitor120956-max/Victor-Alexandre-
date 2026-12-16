@@ -909,6 +909,23 @@ def test_a_skill_de_aplicar_reinicia_por_padrao():
 
 # ------------------------------------------------- rota da API (0.99.1)
 
+def test_manifesto_prefere_api_para_evitar_cache_raw_antigo(monkeypatch):
+    fresco = b'{"versao":"0.0.1","arquivos":{"x":{"sha256":"abc","bytes":1}}}'
+    chamadas: list[str] = []
+
+    def api(caminho: str) -> bytes:
+        chamadas.append(caminho)
+        return fresco
+
+    def raw(_url: str) -> bytes:
+        raise AssertionError("raw não deve ser consultado quando a API responde")
+
+    monkeypatch.setattr(atualizacao, "_baixar_pela_api", api)
+    monkeypatch.setattr(atualizacao, "_baixar_url", raw)
+    assert atualizacao._buscar_manifesto()["versao"] == "0.0.1"
+    assert chamadas == [atualizacao.NOME_MANIFESTO]
+
+
 def test_quando_o_raw_cai_o_delta_continua_pela_api(dados: Path, projeto: Path, monkeypatch):
     """O caso real do dono: `raw` devolve 000 e o updater baixava o zip inteiro.
 
@@ -962,6 +979,23 @@ def test_a_rota_da_api_nao_afrouxa_a_verificacao_do_sha256(dados: Path, projeto:
     assert resultado["preparado"] is False
     assert resultado["baixados"] == 0
     assert resultado["falhas"][0]["motivo"] == "sha256 não confere com o manifesto"
+
+
+def test_raw_com_cache_antigo_e_corrigido_pela_api_se_o_hash_nao_bater(dados: Path, projeto: Path, monkeypatch):
+    _, fonte = _remoto_alterando(projeto, {"server/app.py": b"print('novo')\n"})
+    import json as _json
+
+    manifest = _json.dumps(atualizacao._buscar_manifesto(baixar=_rede(fonte))).encode()
+
+    def api(caminho: str) -> bytes:
+        return manifest if caminho == atualizacao.NOME_MANIFESTO else fonte[caminho]
+
+    monkeypatch.setattr(atualizacao, "_baixar_pela_api", api)
+    monkeypatch.setattr(atualizacao, "_baixar_url", lambda _url: b"conteudo antigo em cache")
+    resultado = atualizacao.preparar(projeto=projeto)
+    assert resultado["preparado"] is True, resultado
+    palco = Path(resultado["palco"])
+    assert (palco / "files" / "server" / "app.py").read_bytes() == b"print('novo')\n"
 
 
 def test_com_executor_injetado_a_api_nao_e_chamada_por_engano(dados: Path, projeto: Path, monkeypatch):

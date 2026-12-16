@@ -36,8 +36,9 @@ ESCOPO_OPENID = "openid"
 ESCOPO_EMAIL = "https://www.googleapis.com/auth/userinfo.email"
 ESCOPO = (ESCOPO_OPENID, ESCOPO_EMAIL, ESCOPO_METADATA)
 REDIRECT_URI_PADRAO = "http://127.0.0.1:8000/api/drive/oauth/callback"
-ROTULOS = {"pessoal", "jarvis_memoria", "jarvis_arquivos"}
-MAX_CONTAS = 3
+ROTULOS_PRINCIPAIS = {"pessoal", "jarvis_memoria", "jarvis_arquivos"}
+MAX_CONTAS = 20
+ROTULOS = ROTULOS_PRINCIPAIS | {f"conta_{numero}" for numero in range(4, MAX_CONTAS + 1)}
 MAGIC = b"JARVIS-GOOGLE-DRIVE-VAULT\n"
 SCHEMA = 1
 KDF_N = 1 << 15
@@ -46,7 +47,7 @@ KDF_P = 1
 KEY_BYTES = 32
 SALT_BYTES = 16
 NONCE_BYTES = 12
-MAX_VAULT_BYTES = 128 * 1024
+MAX_VAULT_BYTES = 256 * 1024
 AAD = b"JARVIS-GOOGLE-DRIVE-VAULT\x00schema=1"
 
 
@@ -508,13 +509,13 @@ class GoogleDriveOAuth:
         if not self.configurado:
             raise DriveOAuthError("Falta configurar o cliente OAuth local do Google no arquivo .env do JARVIS.")
         if rotulo not in ROTULOS:
-            raise DriveOAuthError("Escolha um dos três espaços: pessoal, JARVIS memória ou JARVIS arquivos.")
+            raise DriveOAuthError("Escolha uma conta principal ou um espaço adicional entre 4 e 20.")
         if not self.vault.desbloqueado:
             raise DriveOAuthError("Desbloqueie o cofre local antes de conectar uma conta Google.")
         estado = self.vault.estado()
         contas = estado["contas"]
         if len(contas) >= MAX_CONTAS:
-            raise DriveOAuthError("O limite de três contas Google já foi atingido.")
+            raise DriveOAuthError(f"O limite de {MAX_CONTAS} contas Google já foi atingido.")
         if any(item["rotulo"] == rotulo for item in contas):
             raise DriveOAuthError("Esse espaço já tem uma conta conectada; remova-a primeiro para trocar.")
 

@@ -65,7 +65,7 @@ def test_vault_rejeita_senha_errada_e_segundo_create(tmp_path: Path):
         drive.GoogleDriveVault(cofre.path).desbloquear("senha diferente e grande")
 
 
-def test_vault_rejeita_slots_e_emails_repetidos_e_liga_tres_contas(tmp_path: Path):
+def test_vault_rejeita_slots_e_emails_repetidos_e_aceita_ate_vinte_contas(tmp_path: Path):
     cofre = drive.GoogleDriveVault(tmp_path / "vault.enc")
     cofre.criar(PASSWORD)
 
@@ -86,10 +86,23 @@ def test_vault_rejeita_slots_e_emails_repetidos_e_liga_tres_contas(tmp_path: Pat
         cofre.adicionar(conta(2, "jarvis_memoria", "user1@example.com"))
     cofre.adicionar(conta(2, "jarvis_memoria"))
     cofre.adicionar(conta(3, "jarvis_arquivos"))
-    assert len(cofre.estado()["contas"]) == 3
+    for numero in range(4, drive.MAX_CONTAS + 1):
+        cofre.adicionar(conta(numero, f"conta_{numero}"))
+    assert len(cofre.estado()["contas"]) == 20
+    assert cofre.estado()["limite"] == 20
     oauth = drive.GoogleDriveOAuth(cofre, client_id="id", client_secret="secret")
-    with pytest.raises(drive.DriveOAuthError, match="limite de três"):
-        oauth.iniciar("pessoal")
+    with pytest.raises(drive.DriveOAuthError, match="limite de 20"):
+        oauth.iniciar("conta_4")
+
+
+def test_oauth_aceita_slot_adicional_ate_conta_vinte(tmp_path: Path):
+    vault = drive.GoogleDriveVault(tmp_path / "vault.enc")
+    vault.criar(PASSWORD)
+    oauth = drive.GoogleDriveOAuth(vault, client_id="client-id", client_secret="local-secret")
+    iniciado = oauth.iniciar("conta_20")
+    assert iniciado["rotulo"] == "conta_20"
+    with pytest.raises(drive.DriveOAuthError, match="conta principal ou um espaço adicional"):
+        oauth.iniciar("conta_21")
 
 
 def test_oauth_start_usa_pkce_select_account_e_escopo_metadata(tmp_path: Path):
@@ -181,7 +194,7 @@ def test_oauth_exige_vault_configurado_slot_valido_e_client_id(tmp_path: Path):
         oauth.iniciar("pessoal")
     vault.criar(PASSWORD)
     oauth = drive.GoogleDriveOAuth(vault, client_id="id", client_secret="secret")
-    with pytest.raises(drive.DriveOAuthError, match="três espaços"):
+    with pytest.raises(drive.DriveOAuthError, match="conta principal ou um espaço adicional"):
         oauth.iniciar("terceira")
     vault.bloquear()
     with pytest.raises(drive.DriveOAuthError, match="Desbloqueie"):

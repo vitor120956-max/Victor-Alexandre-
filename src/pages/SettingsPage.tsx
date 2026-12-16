@@ -8,6 +8,38 @@ import { apagarChavesIA, bloquearGoogleDriveVault, bloquearGitHubVault, baixarBa
 import type { ChaveTesteResultado, ChavesIA, ConectoresIA, ConectoresToken, GoogleDriveAccount, GoogleDriveInventory, GoogleDriveState, GitHubInstallation, GitHubRepository, GitHubSecretEntry, GitHubState, ModelosDescobertos, ModelosIA } from '../lib/api';
 import type { Preferences } from '../types';
 
+const DRIVE_SLOTS_PRINCIPAIS = [
+  { rotulo: 'pessoal', nome: 'Conta pessoal', objetivo: 'Inventário e futura organização por tipo e período.' },
+  { rotulo: 'jarvis_memoria', nome: 'JARVIS · memória e processos', objetivo: 'Memória e dados operacionais do assistente.' },
+  { rotulo: 'jarvis_arquivos', nome: 'JARVIS · arquivos e histórico', objetivo: 'Arquivos, históricos e backups rotacionados.' },
+] as const;
+
+function nomeSlotGoogleDrive(rotulo: string): string {
+  const principal = DRIVE_SLOTS_PRINCIPAIS.find((slot) => slot.rotulo === rotulo);
+  if (principal) return principal.nome;
+  const adicional = /^conta_(\d+)$/.exec(rotulo);
+  return adicional ? `Conta adicional ${adicional[1]}` : 'Conta Google';
+}
+
+function slotsGoogleDrive(cofre: GoogleDriveState['cofre']) {
+  const conectados = new Set(cofre.contas.map((conta) => conta.rotulo));
+  const adicionaisConectados = [...conectados]
+    .filter((rotulo) => /^conta_\d+$/.test(rotulo))
+    .map((rotulo) => ({ rotulo, nome: nomeSlotGoogleDrive(rotulo), objetivo: 'Conta Google adicional.' }))
+    .sort((a, b) => Number(a.rotulo.slice(6)) - Number(b.rotulo.slice(6)));
+  const proximoNumero = Array.from({ length: Math.max(0, cofre.limite - 3) }, (_, indice) => indice + 4)
+    .find((numero) => !conectados.has(`conta_${numero}`));
+  return [
+    ...DRIVE_SLOTS_PRINCIPAIS,
+    ...adicionaisConectados,
+    ...(proximoNumero === undefined ? [] : [{
+      rotulo: `conta_${proximoNumero}`,
+      nome: `Conta adicional ${proximoNumero}`,
+      objetivo: 'Autorize outra conta Google. Os arquivos não serão alterados.',
+    }]),
+  ];
+}
+
 export function SettingsPage() {
   const { preferences, updatePreferences, exportBackup, resetWorkspace, pushToast, aiStatus, backendOnline, backendVersion, refreshBackend, testarVoz } = useApp();
   const [resetOpen, setResetOpen] = useState(false);
@@ -51,7 +83,7 @@ export function SettingsPage() {
   const [tokenEndereco, setTokenEndereco] = useState('');
   const [salvandoToken, setSalvandoToken] = useState(false);
 
-  // Google Drive: até três contas, refresh tokens apenas no cofre local cifrado.
+  // Google Drive: até 20 contas, refresh tokens apenas no cofre local cifrado.
   const [driveState, setDriveState] = useState<GoogleDriveState | null>(null);
   const [driveSenha, setDriveSenha] = useState('');
   const [driveSenhaConfirmacao, setDriveSenhaConfirmacao] = useState('');
@@ -200,8 +232,8 @@ export function SettingsPage() {
     }
   };
 
-  const conectarContaDrive = async (rotulo: GoogleDriveAccount['rotulo']) => {
-    const nomeEspaco = rotulo === 'pessoal' ? 'conta pessoal' : rotulo === 'jarvis_memoria' ? 'JARVIS · memória e processos' : 'JARVIS · arquivos e histórico';
+  const conectarContaDrive = async (rotulo: string) => {
+    const nomeEspaco = nomeSlotGoogleDrive(rotulo);
     if (!window.confirm(`Vincular a conta Google que você escolher na próxima tela ao espaço “${nomeEspaco}”? Nesta etapa o JARVIS pedirá apenas leitura de metadados; nenhum arquivo será movido ou apagado.`)) return;
     setDriveOcupado(true);
     setDriveErro('');
@@ -216,7 +248,7 @@ export function SettingsPage() {
   };
 
   const desconectarContaDrive = async (conta: GoogleDriveAccount) => {
-    if (!window.confirm(`Remover ${conta.email_mascarado} do espaço “${conta.rotulo}” deste JARVIS? Isso apaga o refresh token cifrado localmente, mas não apaga arquivos nem revoga sozinho a permissão na Conta Google.`)) return;
+    if (!window.confirm(`Remover ${conta.email_mascarado} do espaço “${nomeSlotGoogleDrive(conta.rotulo)}” deste JARVIS? Isso apaga o refresh token cifrado localmente, mas não apaga arquivos nem revoga sozinho a permissão na Conta Google.`)) return;
     setDriveOcupado(true);
     setDriveErro('');
     try {
@@ -1128,7 +1160,7 @@ export function SettingsPage() {
           <section className="panel settings-section github-settings-section drive-accounts-section">
             <div className="settings-section-heading">
               <span><Database size={19} /></span>
-              <div><h2>Google Drive · três contas</h2><p>Conectar a conta pessoal e as duas contas do JARVIS pelo consentimento oficial do Google.</p></div>
+              <div><h2>Google Drive · até 20 contas</h2><p>Conecte contas Google adicionais por consentimento oficial, até o limite local de 20.</p></div>
             </div>
             {!backendOnline ? (
               <div className="github-inline-note">API offline. A autorização é feita neste computador; o app Android local ainda não conecta ao Drive.</div>
@@ -1159,13 +1191,9 @@ export function SettingsPage() {
                   </div>
                 ) : (
                   <div className="conectores-card">
-                    <div className="settings-section-heading"><div><strong>Cofre local desbloqueado</strong><p>Conecte até três contas — uma por espaço.</p></div><button className="button button-ghost" onClick={() => void bloquearDriveVault()} disabled={driveOcupado}>Bloquear</button></div>
+                    <div className="settings-section-heading"><div><strong>Cofre local desbloqueado</strong><p>{driveState.cofre.contas.length} de {driveState.cofre.limite} contas conectadas.</p></div><button className="button button-ghost" onClick={() => void bloquearDriveVault()} disabled={driveOcupado}>Bloquear</button></div>
                     <ul className="conectores-lista">
-                      {([
-                        { rotulo: 'pessoal', nome: 'Conta pessoal', objetivo: 'Inventário e futura organização por tipo e período.' },
-                        { rotulo: 'jarvis_memoria', nome: 'JARVIS · memória e processos', objetivo: 'Memória e dados operacionais do assistente.' },
-                        { rotulo: 'jarvis_arquivos', nome: 'JARVIS · arquivos e histórico', objetivo: 'Arquivos, históricos e backups rotacionados.' },
-                      ] as const).map((slot) => {
+                      {slotsGoogleDrive(driveState.cofre).map((slot) => {
                         const conta = driveState.cofre.contas.find((item) => item.rotulo === slot.rotulo);
                         const inventario = conta ? driveInventarios[conta.id] : undefined;
                         return <li key={slot.rotulo}>

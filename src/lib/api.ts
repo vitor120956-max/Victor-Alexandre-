@@ -609,7 +609,7 @@ export async function testarConectorToken(id: string): Promise<{ ok: boolean; re
 
 export interface GoogleDriveAccount {
   id: string;
-  rotulo: 'pessoal' | 'jarvis_memoria' | 'jarvis_arquivos';
+  rotulo: string;
   email_mascarado: string;
   escopos: string[];
 }
@@ -668,7 +668,7 @@ export async function bloquearGoogleDriveVault(): Promise<GoogleDriveState> {
   return getGoogleDriveState();
 }
 
-export async function iniciarGoogleDriveOAuth(rotulo: GoogleDriveAccount['rotulo']): Promise<{ url: string; rotulo: string }> {
+export async function iniciarGoogleDriveOAuth(rotulo: string): Promise<{ url: string; rotulo: string }> {
   return apiFetch('/api/drive/oauth/start', { method: 'POST', body: JSON.stringify({ rotulo }) });
 }
 

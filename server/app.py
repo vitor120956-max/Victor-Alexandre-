@@ -269,7 +269,7 @@ class GoogleDriveVaultSenhaRequest(BaseModel):
 class GoogleDriveOAuthStartRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    rotulo: Literal["pessoal", "jarvis_memoria", "jarvis_arquivos"]
+    rotulo: str = Field(min_length=1, max_length=32)
 
 
 class GoogleDriveAccountRemoveRequest(BaseModel):
@@ -2126,7 +2126,7 @@ def create_app(
     def google_drive_oauth_start(request: Request, payload: GoogleDriveOAuthStartRequest) -> Any:
         _drive_guard(request)
         if not application.state.rate_limiter.allow(
-            f"{request.client.host if request.client else 'unknown'}:drive-oauth-start", 3, 300
+            f"{request.client.host if request.client else 'unknown'}:drive-oauth-start", 20, 300
         ):
             return _drive_erro(google_drive_accounts_mod.DriveOAuthError("Muitas tentativas. Aguarde antes de repetir."), status=429, code="DRIVE_OAUTH_RATE_LIMIT")
         try:
