@@ -1,6 +1,6 @@
 {
- "versao": "0.105.9",
- "gerado": "2026-12-16T16:14:04+00:00",
+ "versao": "0.105.10",
+ "gerado": "2026-12-16T16:33:19+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -1019,8 +1019,8 @@
    "bytes": 15076
   },
   "atualizar.bat": {
-   "sha256": "c0ef34d9def7e4a3942cee81d910f6dd263c1e54ce4d6ce50acfb215115e7859",
-   "bytes": 8566
+   "sha256": "03381d5da1e912a2c0ff25a7063a1e42f08b2de3999f42dcaf4858415d4b1578",
+   "bytes": 9485
   },
   "chave-no-navegador.py": {
    "sha256": "beb81758318a6da94662f9fffeea1d3cc515fe9ac045285f9681c2014896a874",
@@ -1499,8 +1499,8 @@
    "bytes": 82282
   },
   "package.json": {
-   "sha256": "24c32c77e05aa0332c2dbf2392675e57c8e136057aca477e4cb5b216053a580d",
-   "bytes": 1393
+   "sha256": "10bbdea6db6bf13d12fca977b57c976076a07ebb15227dec276f21e9f9c6c7a9",
+   "bytes": 1394
   },
   "parar-jarvis.bat": {
    "sha256": "6e1be4796a6a1da0246953466d96d10c645d52533be4055a0ea623955c44ce5c",
@@ -1619,8 +1619,8 @@
    "bytes": 78891
   },
   "server/atualizacao.py": {
-   "sha256": "52219db597ff90b011e10ee1df9e38cf26abd2f38db483c049c805605ba81604",
-   "bytes": 56509
+   "sha256": "963b5688463633ebca5a7b3c87fb723de5317480b30374c61528a13ccf0a7d07",
+   "bytes": 57999
   },
   "server/backup.py": {
    "sha256": "9c429a7a103a2f285596ae4986bf1323518f9826180847b857e85dbd336d8bc0",
@@ -2081,6 +2081,10 @@
   "server/tempo.py": {
    "sha256": "3ef2144dbaee55c6d08d2af88c078c3ca622b3fa9dcb2744331da4c17d0713c4",
    "bytes": 12353
+  },
+  "server/test_atualizacao.py": {
+   "sha256": "5e6d0f6e11bc1fe43d5d8c3178ffa2678df9b17c04cf984d39dee7d48e253018",
+   "bytes": 62346
   },
   "server/tests/_axml.py": {
    "sha256": "c972d334f232a84a67a994d00b0e4a69cb3f7d7b31a06f9b44324c669ad136eb",
@@ -3535,8 +3539,8 @@
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "2beb43a646f06596158c5c2f6167053c271264dbb775a6a396d80d670ae80e19",
-   "bytes": 68
+   "sha256": "19aea613abece86e218353cabb6a69830fd896237000a3fb19febce0e3afae47",
+   "bytes": 69
   }
  }
 }

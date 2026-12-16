@@ -80,7 +80,9 @@ if errorlevel 1 goto delta_falhou
 echo.
 echo   [delta] Aplicando (com backup do que for substituido)...
 ".venv\Scripts\python.exe" -m server.atualizacao --aplicar --sim --reiniciar
+if errorlevel 5 goto delta_reinicio_falhou
 if errorlevel 1 goto delta_falhou
+set JARVIS_REINICIOU=1
 echo.
 echo   [delta] Pronto, sem zip e sem copiar a pasta inteira.
 goto copiou
@@ -90,9 +92,16 @@ echo   [delta] Sem .venv nesta pasta: vou pelo zip inteiro.
 goto zip_inteiro
 
 :ja_atualizado
+set JARVIS_SEM_ATUALIZACAO=1
 echo.
 echo   Ja esta na ultima versao. Nada a baixar, nada a copiar.
 goto checar_dist
+
+:delta_reinicio_falhou
+set JARVIS_REINICIO_FALHOU=1
+echo.
+echo   [delta] Os arquivos foram aplicados, mas a API nao iniciou. Nao vou repetir pelo zip.
+goto copiou
 
 :delta_falhou
 echo.
@@ -162,7 +171,22 @@ echo   Se depois de subir a tela continuar velha ou faltar algum cartao,
 echo   rode o conferir-versao.bat: ele diz qual versao esta no disco, qual a
 echo   API responde e o que fazer. E nao e preciso reinstalar nada.
 echo.
-echo   Pronto. A API ja foi reiniciada sozinha - nao feche janela nenhuma.
+if defined JARVIS_SEM_ATUALIZACAO goto status_sem_atualizacao
+if defined JARVIS_REINICIOU goto status_reiniciado
+if defined JARVIS_REINICIO_FALHOU goto status_reinicio_falhou
+echo   Arquivos copiados. Esta rota nao iniciou a API automaticamente.
+echo   Rode iniciar-jarvis.bat para abrir a versao instalada.
+goto status_final
+:status_sem_atualizacao
+echo   Nenhuma atualizacao foi necessaria; nao tentei reiniciar a API.
+goto status_final
+:status_reiniciado
+echo   O comando para iniciar a API foi aberto com a versao atualizada.
+goto status_final
+:status_reinicio_falhou
+echo   A atualizacao esta no disco, mas a API nao iniciou.
+echo   Corrija a falha informada acima e rode iniciar-jarvis.bat.
+:status_final
 echo   Se a tela do navegador ficar velha, um F5 resolve.
 echo.
 echo   Se a API nao tiver voltado:

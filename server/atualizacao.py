@@ -61,7 +61,7 @@ from typing import Any, Callable
 
 from . import dados as dados_locais
 
-VERSAO = "0.105.9"
+VERSAO = "0.105.10"
 NOME_MANIFESTO = "manifest.json"
 
 # Onde o manifesto e os arquivos moram. Trocável por `JARVIS_ATUALIZACAO_URL`
@@ -1210,14 +1210,22 @@ def _cli(argv: list[str] | None = None) -> int:
     if dados.get("aplicado") and dados.get("reinicio"):
         reinicio = dados["reinicio"]
         if reinicio.get("reiniciado"):
-            print("  API reiniciada: a versao nova ja esta no ar.")
+            if reinicio.get("iniciada_sem_anterior"):
+                print("  A API estava parada; iniciei a versao nova.")
+            else:
+                print("  API reiniciada: a versao nova ja esta no ar.")
         else:
             print(f"  Aplicado, mas o reinicio nao completou: {reinicio.get('motivo')}")
-            print("  Rode atualizar.bat de novo ou abra iniciar-jarvis.bat.")
+            print("  A atualizacao esta no disco, mas a API nao foi iniciada. Corrija o erro acima e rode iniciar-jarvis.bat.")
     # Códigos que o `atualizar.bat` lê: 0 seguiu, 1 falhou (cai no zip),
-    # 2 palco com falha (cai no zip), 3 já está na última (não faz nada).
+    # 2 palco com falha (cai no zip), 3 já está na última (não faz nada),
+    # 5 arquivos aplicados, mas reinício falhou (não repetir pelo zip).
     if dados.get("falhas"):
         return 2
+    if args.reiniciar and dados.get("aplicado") and not (dados.get("reinicio") or {}).get("reiniciado"):
+        # 5 = arquivos aplicados, mas a API não iniciou. O atualizar.bat não pode
+        # confundir isso com falha de download e sobrescrever tudo pelo zip.
+        return 5
     if dados.get("checou") is False:
         return 1
     if dados.get("preparado") is False and not dados.get("aplicado"):
@@ -1288,13 +1296,16 @@ def reiniciar(
 
     raiz = Path(projeto) if projeto is not None else Path(__file__).resolve().parents[1]
     plano = plano_de_reinicio(porta=porta, projeto=raiz)
-    if encerrar is None or abrir is None:
-        try:
-            from . import instancia  # noqa: PLC0415
-        except Exception:  # noqa: BLE001 - sem o módulo, só o plano
-            instancia = None  # type: ignore[assignment]
-        encerrar = encerrar or (getattr(instancia, "encerrar", None) if instancia else None)
-        abrir = abrir or _abrir_processo
+    instancia = None
+    try:
+        from . import instancia as modulo_instancia  # noqa: PLC0415
+        instancia = modulo_instancia
+    except Exception:  # noqa: BLE001 - sem o módulo, só o plano
+        instancia = None
+    if encerrar is None:
+        encerrar = getattr(instancia, "encerrar", None) if instancia else None
+    if abrir is None:
+        abrir = _abrir_processo
 
     if encerrar is None:
         return {
@@ -1304,30 +1315,47 @@ def reiniciar(
         }
 
     encerrado = encerrar(porta=porta)
+    iniciada_sem_anterior = False
     if not encerrado.get("encerrado"):
-        return {
-            "reiniciado": False,
-            "plano": plano,
-            "encerrado": encerrado,
-            "motivo": encerrado.get("motivo") or "Não consegui encerrar o processo antigo.",
-        }
+        # O próprio atualizar.bat pede para fechar a janela da API antes da
+        # cópia. Nesse caso não há processo para encerrar: se a porta estiver
+        # realmente livre, iniciar.py deve subir a versão recém-aplicada.
+        # Se há outro programa na porta, não o toque nem tente iniciar por cima.
+        sem_api_respondendo = encerrado.get("motivo") == "Não há JARVIS respondendo nessa porta."
+        porta_livre = bool(
+            sem_api_respondendo
+            and instancia is not None
+            and not instancia.porta_ocupada("127.0.0.1", porta)
+        )
+        if not porta_livre:
+            return {
+                "reiniciado": False,
+                "plano": plano,
+                "encerrado": encerrado,
+                "motivo": encerrado.get("motivo") or "Não consegui encerrar o processo antigo.",
+            }
+        iniciada_sem_anterior = True
 
     try:
         abrir([sys.executable, "iniciar.py", "--sem-atualizar"], raiz)
     except OSError as exc:
+        acao = "iniciar a API" if iniciada_sem_anterior else "subir o novo processo"
         return {
             "reiniciado": False,
             "plano": plano,
             "encerrado": encerrado,
-            "motivo": f"Encerrei o processo antigo, mas não consegui subir o novo: {exc}",
+            "motivo": f"Não consegui {acao}: {exc}",
         }
     return {
         "reiniciado": True,
+        "iniciada_sem_anterior": iniciada_sem_anterior,
         "plano": plano,
         "encerrado": encerrado,
         "resposta": (
-            "Encerrei a API antiga e subi a nova. A tela reconecta em alguns segundos — "
-            "se ela pedir para recarregar, o F5 resolve."
+            "A API estava parada e subi a versão nova."
+            if iniciada_sem_anterior
+            else "Encerrei a API antiga e subi a nova. A tela reconecta em alguns segundos — "
+                 "se ela pedir para recarregar, o F5 resolve."
         ),
     }
 

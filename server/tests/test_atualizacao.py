@@ -796,6 +796,71 @@ def test_reiniciar_encerra_o_antigo_e_sobe_o_novo(tmp_path):
     )
 
 
+def test_reiniciar_sobe_a_api_quando_usuario_ja_fechou_a_janela(tmp_path, monkeypatch):
+    """O atualizar.bat orienta fechar a API antes; porta livre deve virar cold start."""
+    from server import atualizacao, instancia
+
+    chamadas = {}
+    monkeypatch.setattr(instancia, "porta_ocupada", lambda host, porta: False)
+
+    def abrir_falso(argumentos, cwd):
+        chamadas["argumentos"] = argumentos
+        chamadas["cwd"] = cwd
+
+    resultado = atualizacao.reiniciar(
+        porta=8000,
+        projeto=tmp_path,
+        encerrar=lambda *, porta: {
+            "encerrado": False,
+            "motivo": "Não há JARVIS respondendo nessa porta.",
+        },
+        abrir=abrir_falso,
+    )
+
+    assert resultado["reiniciado"] is True
+    assert resultado["iniciada_sem_anterior"] is True
+    assert "iniciar.py" in chamadas["argumentos"]
+    assert "--sem-atualizar" in chamadas["argumentos"]
+
+
+def test_reiniciar_nao_sobe_por_cima_de_outro_programa(tmp_path, monkeypatch):
+    """Porta ocupada sem health JARVIS não autoriza abrir outro processo."""
+    from server import atualizacao, instancia
+
+    chamadas = []
+    monkeypatch.setattr(instancia, "porta_ocupada", lambda host, porta: True)
+    resultado = atualizacao.reiniciar(
+        porta=8000,
+        projeto=tmp_path,
+        encerrar=lambda *, porta: {
+            "encerrado": False,
+            "motivo": "Não há JARVIS respondendo nessa porta.",
+        },
+        abrir=lambda *args: chamadas.append(args),
+    )
+
+    assert resultado["reiniciado"] is False
+    assert chamadas == []
+
+
+def test_cli_separa_falha_de_reinicio_de_falha_de_download(monkeypatch):
+    """Exit code 5 impede o .bat de reaplicar o ZIP depois de delta já aplicado."""
+    from server import atualizacao
+
+    monkeypatch.setattr(
+        atualizacao,
+        "aplicar",
+        lambda **kwargs: {"aplicado": True, "versao": "9.9.9", "backup": "backup"},
+    )
+    monkeypatch.setattr(
+        atualizacao,
+        "reiniciar",
+        lambda: {"reiniciado": False, "motivo": "API não pode iniciar"},
+    )
+
+    assert atualizacao._cli(["--aplicar", "--sim", "--reiniciar"]) == 5
+
+
 def test_reiniciar_nao_mente_quando_nao_consegue_encerrar(tmp_path):
     """Se o processo não morrer, dizer "reiniciei" seria pior que não reiniciar."""
     from server import atualizacao
@@ -865,6 +930,8 @@ def test_o_bat_de_atualizar_reinicia_sozinho():
     texto = (raiz / "atualizar.bat").read_text(encoding="utf-8", errors="replace")
     assert "--reiniciar" in texto, "o .bat aplica mas não reinicia sozinho"
     assert "feche a janela da API no X" not in texto, "ainda manda fechar a janela"
+    assert "if errorlevel 5 goto delta_reinicio_falhou" in texto
+    assert "Pronto. A API ja foi reiniciada sozinha" not in texto, "a tela mente mesmo quando o reinicio falha"
 
 
 def test_o_bat_de_atualizar_continua_ascii_e_crlf():
