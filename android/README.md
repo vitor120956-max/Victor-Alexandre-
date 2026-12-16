@@ -6,7 +6,7 @@ Este projeto é o próprio JARVIS dentro de uma WebView — **não é um app aux
 
 ## Cópia cifrada no Google Drive (modo celular autônomo)
 
-A interface do APK usa o seletor oficial de pastas do Android. No app, abra **Configurações → Google Drive → Conectar Google Drive**, escolha o provedor Google Drive, selecione a conta apresentada pelo Google e escolha uma pasta dedicada. O JARVIS guarda somente a permissão SAF dessa pasta; não recebe senha, código 2FA, access token ou refresh token e não pode navegar fora dela. Para completar o vínculo, no PC autorize a mesma conta pelo fluxo OAuth local, inventarie-a e escolha exatamente a mesma pasta.
+A interface do APK usa o seletor oficial de pastas do Android. No app, abra **Configurações → Google Drive** e escolha **Criar JARVIS-SYNC-TEST**: selecione uma pasta pai no Google Drive; o JARVIS cria ou reutiliza `JARVIS-SYNC-TEST` nela. Como alternativa, escolha uma pasta existente. O JARVIS guarda somente a permissão SAF do local escolhido; não recebe senha, código 2FA, access token ou refresh token. Para completar o vínculo, no PC autorize a mesma conta pelo fluxo OAuth local e escolha a pasta criada (ou crie/reutilize uma pasta com esse nome na raiz do Meu Drive).
 
 - **Enviar cópia cifrada** grava `jarvis-shared-data.enc` com estado do workspace cifrado no navegador via AES-256-GCM/PBKDF2; confirma antes de substituir a cópia existente.
 - **Restaurar do Drive** exige a mesma frase-senha e confirmação antes de substituir o estado local.

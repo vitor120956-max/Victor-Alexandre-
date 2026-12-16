@@ -239,6 +239,24 @@ def test_drive_inventory_recusa_origem_remota(tmp_path: Path, monkeypatch):
     assert resposta.status_code == 403
 
 
+def test_drive_sync_folder_endpoint_creates_or_reuses_only_after_confirmation(tmp_path: Path, monkeypatch):
+    app, client = make_client(tmp_path, monkeypatch)
+    app.state.google_drive_oauth = FakeOAuth()
+    calls = []
+
+    def create(token: str):
+        calls.append(token)
+        return {"id": "folder-1", "nome": "JARVIS-SYNC-TEST", "criada": True}
+
+    monkeypatch.setattr(google_drive_accounts, "criar_ou_obter_pasta_sincronizacao", create)
+    response = client.post("/api/drive/accounts/11111111-1111-4111-8111-111111111111/sync-folder")
+
+    assert response.status_code == 200
+    assert response.json()["pasta"] == {"id": "folder-1", "nome": "JARVIS-SYNC-TEST", "criada": True}
+    assert "access-token-never-returned" not in response.text
+    assert calls == ["access-token-never-returned"]
+
+
 def test_drive_sync_endpoint_repassa_ciphertext_opaco_sem_expor_token(tmp_path: Path, monkeypatch):
     app, client = make_client(tmp_path, monkeypatch)
     app.state.google_drive_oauth = FakeOAuth()

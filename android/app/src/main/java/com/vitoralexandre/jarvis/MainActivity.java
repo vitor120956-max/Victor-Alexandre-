@@ -392,8 +392,9 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == NativeDriveStorageBridge.REQUEST_PICK_DRIVE_FOLDER && ponteDrive != null) {
-            ponteDrive.onFolderPickerResult(resultCode, data);
+        if ((requestCode == NativeDriveStorageBridge.REQUEST_PICK_DRIVE_FOLDER
+                || requestCode == NativeDriveStorageBridge.REQUEST_CREATE_DRIVE_FOLDER) && ponteDrive != null) {
+            ponteDrive.onFolderPickerResult(requestCode, resultCode, data);
         }
     }
 

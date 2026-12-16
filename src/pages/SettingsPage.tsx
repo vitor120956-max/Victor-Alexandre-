@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, BrainCircuit, Check, Database, Globe, Inbox, Link2, Download, Eye, EyeOff, KeyRound, Mic2, Palette, RotateCcw, ShieldCheck, Trash2, UserRound, Volume2, Zap } from 'lucide-react';
+import { Bell, BrainCircuit, Check, Database, FolderOpen, Globe, Inbox, Link2, Download, Eye, EyeOff, KeyRound, Mic2, Palette, RotateCcw, ShieldCheck, Trash2, UserRound, Volume2, Zap } from 'lucide-react';
 import { Modal } from '../components/Modal';
 import { AndroidDriveSyncPanel } from '../components/AndroidDriveSyncPanel';
 import { androidDriveDisponivel } from '../lib/androidDriveStorage';
 import { GitHubRepoPanel } from '../components/GitHubRepoPanel';
 import { RelatorioDeVoz } from '../components/RelatorioDeVoz';
 import { useApp } from '../context/AppContext';
-import { apagarChavesIA, bloquearGoogleDriveVault, bloquearGitHubVault, baixarBackupGitHub, cancelarGitHubSecret, confirmarGitHubSecret, criarGoogleDriveVault, criarGitHubVault, desbloquearGoogleDriveVault, desbloquearGitHubVault, esquecerConectorToken, esquecerEmailConector, getChavesIA, getConectores, getConectoresToken, getGoogleDriveState, getGitHubState, getModelosIA, iniciarGoogleDriveOAuth, importarClienteOAuthGoogleDrive, inventariarGoogleDrive, prepararAcaoGoogleDrive, confirmarAcaoGoogleDrive, baixarBackupGoogleDriveVault, baixarSincronizacaoGoogleDrive, enviarSincronizacaoGoogleDrive, restaurarBackupGoogleDriveVault, listarGitHubRepositories, listarGitHubSecrets, listarModelosDisponiveis, prepararApagarGitHubSecret, prepararGitHubSecret, removerGoogleDriveAccount, restaurarBackupGitHub, salvarChavesIA, salvarConectorToken, salvarEmailConector, salvarModeloIA, testarChavesIA, testarConectorToken, testarEmailConector, testarGitHubApp, trocarProvedorIA } from '../lib/api';
+import { apagarChavesIA, bloquearGoogleDriveVault, bloquearGitHubVault, baixarBackupGitHub, cancelarGitHubSecret, confirmarGitHubSecret, criarGoogleDriveVault, criarGitHubVault, desbloquearGoogleDriveVault, desbloquearGitHubVault, esquecerConectorToken, esquecerEmailConector, getChavesIA, getConectores, getConectoresToken, getGoogleDriveState, getGitHubState, getModelosIA, iniciarGoogleDriveOAuth, importarClienteOAuthGoogleDrive, inventariarGoogleDrive, criarPastaSincronizacaoGoogleDrive, prepararAcaoGoogleDrive, confirmarAcaoGoogleDrive, baixarBackupGoogleDriveVault, baixarSincronizacaoGoogleDrive, enviarSincronizacaoGoogleDrive, restaurarBackupGoogleDriveVault, listarGitHubRepositories, listarGitHubSecrets, listarModelosDisponiveis, prepararApagarGitHubSecret, prepararGitHubSecret, removerGoogleDriveAccount, restaurarBackupGitHub, salvarChavesIA, salvarConectorToken, salvarEmailConector, salvarModeloIA, testarChavesIA, testarConectorToken, testarEmailConector, testarGitHubApp, trocarProvedorIA } from '../lib/api';
 import type { ChaveTesteResultado, ChavesIA, ConectoresIA, ConectoresToken, GoogleDriveAccount, GoogleDriveInventory, GoogleDriveState, GitHubInstallation, GitHubRepository, GitHubSecretEntry, GitHubState, ModelosDescobertos, ModelosIA } from '../lib/api';
 import type { Preferences, WorkspaceBackup } from '../types';
 import { criptografarSyncDrive, descriptografarSyncDrive } from '../lib/driveSyncCrypto';
@@ -97,6 +97,7 @@ export function SettingsPage() {
   const [drivePastaDestino, setDrivePastaDestino] = useState<Record<string, string>>({});
   const [driveSyncContaId, setDriveSyncContaId] = useState('');
   const [driveSyncPastaId, setDriveSyncPastaId] = useState('');
+  const [driveSyncPastaCriada, setDriveSyncPastaCriada] = useState<{ contaId: string; id: string; nome: string } | null>(null);
   const [driveSyncSenha, setDriveSyncSenha] = useState('');
   const [driveSyncSenhaConfirmacao, setDriveSyncSenhaConfirmacao] = useState('');
   const [driveOAuthJson, setDriveOAuthJson] = useState<File | null>(null);
@@ -279,6 +280,28 @@ export function SettingsPage() {
       setDriveAviso(`Inventário somente leitura concluído para ${conta.email_mascarado}. Nenhum conteúdo foi baixado ou alterado.`);
     } catch (erro) {
       setDriveErro(erro instanceof Error ? erro.message : 'Não consegui inventariar essa conta do Drive.');
+    } finally {
+      setDriveOcupado(false);
+    }
+  };
+
+  const criarPastaSincronizacaoDrive = async () => {
+    if (!driveSyncContaId) {
+      setDriveErro('Selecione primeiro a conta Google onde o JARVIS poderá criar a pasta.');
+      return;
+    }
+    if (!window.confirm('Criar ou reutilizar a pasta JARVIS-SYNC-TEST na raiz do Meu Drive desta conta? Isso cria somente a pasta; nenhum arquivo será enviado.')) return;
+    setDriveOcupado(true);
+    setDriveErro('');
+    try {
+      const resultado = await criarPastaSincronizacaoGoogleDrive(driveSyncContaId);
+      setDriveSyncPastaId(resultado.pasta.id);
+      setDriveSyncPastaCriada({ contaId: driveSyncContaId, ...resultado.pasta });
+      setDriveAviso(resultado.pasta.criada
+        ? 'Pasta JARVIS-SYNC-TEST criada na raiz do Meu Drive. Nenhum arquivo foi enviado.'
+        : 'A pasta JARVIS-SYNC-TEST já existia na raiz e foi selecionada. Nenhum arquivo foi alterado.');
+    } catch (erro) {
+      setDriveErro(erro instanceof Error ? erro.message : 'Não consegui criar ou localizar a pasta JARVIS-SYNC-TEST.');
     } finally {
       setDriveOcupado(false);
     }
@@ -1316,8 +1339,9 @@ export function SettingsPage() {
                       <strong>Cópia cifrada manual entre dispositivos</strong>
                       <p>O JARVIS guarda apenas dois arquivos cifrados na pasta que você escolher. A cópia do workspace é cifrada neste navegador; o arquivo do cofre OAuth já chega cifrado. É cópia manual, não sincronização contínua nem mesclagem automática. Cada envio pede confirmação; restaurar dados substitui o estado local. Mantenha as frases-senha fora do Drive.</p>
                       <label className="field"><span>Conta Google usada para sincronizar</span><select value={driveSyncContaId} onChange={(event) => { setDriveSyncContaId(event.target.value); setDriveSyncPastaId(''); }}><option value="">Escolha uma conta vinculada</option>{driveState.cofre.contas.filter((conta) => conta.escopos.includes('https://www.googleapis.com/auth/drive')).map((conta) => <option key={conta.id} value={conta.id}>{nomeSlotGoogleDrive(conta.rotulo)} · {conta.email_mascarado}</option>)}</select></label>
-                      <label className="field"><span>Pasta compartilhada do Drive</span><select value={driveSyncPastaId} onChange={(event) => setDriveSyncPastaId(event.target.value)} disabled={!driveSyncContaId}><option value="">{driveInventarios[driveSyncContaId]?.pastas.length ? 'Escolha a mesma pasta no Android' : 'Rode o inventário da conta e escolha uma pasta'}</option>{(driveInventarios[driveSyncContaId]?.pastas || []).map((pasta) => <option key={pasta.id} value={pasta.id}>{pasta.nome} · {pasta.id.slice(0, 8)}</option>)}</select></label>
-                      {driveSyncContaId && !driveInventarios[driveSyncContaId] && <p className="modelos-nota">Clique em “Inventário somente leitura” na conta selecionada para carregar as pastas. No Android, selecione exatamente essa mesma pasta pelo seletor Google Drive.</p>}
+                      <label className="field"><span>Pasta compartilhada do Drive</span><select value={driveSyncPastaId} onChange={(event) => setDriveSyncPastaId(event.target.value)} disabled={!driveSyncContaId}><option value="">{driveInventarios[driveSyncContaId]?.pastas.length ? 'Escolha a mesma pasta no Android' : 'Rode o inventário da conta e escolha uma pasta'}</option>{(driveInventarios[driveSyncContaId]?.pastas || []).map((pasta) => <option key={pasta.id} value={pasta.id}>{pasta.nome} · {pasta.id.slice(0, 8)}</option>)}{driveSyncPastaCriada?.contaId === driveSyncContaId && !driveInventarios[driveSyncContaId]?.pastas.some((pasta) => pasta.id === driveSyncPastaCriada.id) && <option value={driveSyncPastaCriada.id}>{driveSyncPastaCriada.nome} · criada agora</option>}</select></label>
+                      <div className="modelos-acoes"><button className="button button-secondary" onClick={() => void criarPastaSincronizacaoDrive()} disabled={driveOcupado || !driveSyncContaId}><FolderOpen size={14} /> Criar/reutilizar JARVIS-SYNC-TEST</button></div>
+                      {driveSyncContaId && !driveInventarios[driveSyncContaId] && <p className="modelos-nota">Use “Criar/reutilizar” para criar a pasta na raiz do Meu Drive ou rode o inventário para selecionar uma existente. No Android, escolha exatamente essa pasta pelo seletor Google Drive.</p>}
                       {driveState.cofre.contas.length > 0 && !driveState.cofre.contas.some((conta) => conta.escopos.includes('https://www.googleapis.com/auth/drive')) && <p className="modelos-nota">Nenhuma conta tem o escopo amplo necessário. Desconecte uma conta antiga e autorize-a novamente.</p>}
                       <label className="field"><span>Frase-senha de sincronização (12+ caracteres)</span><input type="password" value={driveSyncSenha} onChange={(event) => setDriveSyncSenha(event.target.value)} autoComplete="new-password" maxLength={1024} /></label>
                       <label className="field"><span>Repita a frase-senha para conferir</span><input type="password" value={driveSyncSenhaConfirmacao} onChange={(event) => setDriveSyncSenhaConfirmacao(event.target.value)} autoComplete="new-password" maxLength={1024} /></label>

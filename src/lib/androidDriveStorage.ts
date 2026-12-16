@@ -5,6 +5,7 @@ interface AndroidDriveBridge {
   hasFolder(): boolean;
   folderLabel(): string;
   chooseFolder(): void;
+  chooseParentAndCreateSyncFolder(): void;
   readFileBase64(name: AndroidDriveSyncFile): string;
   writeFileBase64(name: AndroidDriveSyncFile, encoded: string): string;
 }
@@ -48,6 +49,11 @@ export function androidDriveNomePasta(): string {
 export function escolherPastaAndroidDrive(): void {
   if (!androidDriveDisponivel()) throw new Error('O armazenamento Drive nativo não está disponível neste aparelho.');
   window.jarvisAndroidDrive!.chooseFolder();
+}
+
+export function criarPastaSincronizacaoAndroidDrive(): void {
+  if (!androidDriveDisponivel()) throw new Error('O armazenamento Drive nativo não está disponível neste aparelho.');
+  window.jarvisAndroidDrive!.chooseParentAndCreateSyncFolder();
 }
 
 function decodeResult(raw: string): BridgeResult {

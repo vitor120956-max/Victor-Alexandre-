@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   androidDriveDisponivel,
   androidDriveTemPasta,
+  criarPastaSincronizacaoAndroidDrive,
   gravarArquivoAndroidDrive,
   lerArquivoAndroidDrive,
 } from './androidDriveStorage';
@@ -13,6 +14,7 @@ function installBridge(overrides: Partial<Window['jarvisAndroidDrive']> = {}) {
     hasFolder: () => true,
     folderLabel: () => 'JARVIS-SYNC',
     chooseFolder: () => undefined,
+    chooseParentAndCreateSyncFolder: () => undefined,
     readFileBase64: () => JSON.stringify({ ok: true, message: 'not-found' }),
     writeFileBase64: (_name: string, encoded: string) => {
       saved = encoded;
@@ -31,6 +33,13 @@ describe('ponte SAF cifrada do Android', () => {
     installBridge();
     expect(androidDriveDisponivel()).toBe(true);
     expect(androidDriveTemPasta()).toBe(true);
+  });
+
+  it('solicita ao bridge SAF a criação da pasta no local escolhido pelo usuário', () => {
+    const create = vi.fn();
+    installBridge({ chooseParentAndCreateSyncFolder: create });
+    criarPastaSincronizacaoAndroidDrive();
+    expect(create).toHaveBeenCalledOnce();
   });
 
   it('transporta bytes opacos nos dois sentidos e trata ausência de cópia', () => {

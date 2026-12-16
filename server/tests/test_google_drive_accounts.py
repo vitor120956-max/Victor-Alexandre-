@@ -408,6 +408,51 @@ def test_shared_store_download_com_teto_e_nome_whitelist():
         store.baixar("access-token", "arbitrary.txt", "folder-1")
 
 
+def test_create_sync_folder_creates_fixed_name_only_under_my_drive_root():
+    requests = []
+
+    def get(_url, **kwargs):
+        assert kwargs["headers"]["Authorization"] == "Bearer access-token"
+        assert "'root' in parents" in kwargs["params"]["q"]
+        return FakeDriveResponse({"files": []})
+
+    def post(_url, **kwargs):
+        requests.append(kwargs)
+        return FakeDriveResponse({"id": "folder_123", "name": drive.SYNC_FOLDER_NAME, "mimeType": drive.GOOGLE_FOLDER_MIME})
+
+    result = drive.criar_ou_obter_pasta_sincronizacao("access-token", get=get, post=post)
+
+    assert result == {"id": "folder_123", "nome": "JARVIS-SYNC-TEST", "criada": True}
+    assert requests[0]["json"] == {
+        "name": "JARVIS-SYNC-TEST",
+        "mimeType": drive.GOOGLE_FOLDER_MIME,
+        "parents": ["root"],
+    }
+
+
+def test_create_sync_folder_reuses_single_existing_folder_without_write():
+    def get(_url, **_kwargs):
+        return FakeDriveResponse({"files": [{"id": "existing_123", "name": drive.SYNC_FOLDER_NAME, "mimeType": drive.GOOGLE_FOLDER_MIME}]})
+
+    def post(*_args, **_kwargs):
+        raise AssertionError("Existing sync folder must be reused, not duplicated")
+
+    result = drive.criar_ou_obter_pasta_sincronizacao("access-token", get=get, post=post)
+
+    assert result == {"id": "existing_123", "nome": "JARVIS-SYNC-TEST", "criada": False}
+
+
+def test_create_sync_folder_does_not_choose_between_duplicate_folders():
+    def get(_url, **_kwargs):
+        return FakeDriveResponse({"files": [
+            {"id": "folder_1", "name": drive.SYNC_FOLDER_NAME, "mimeType": drive.GOOGLE_FOLDER_MIME},
+            {"id": "folder_2", "name": drive.SYNC_FOLDER_NAME, "mimeType": drive.GOOGLE_FOLDER_MIME},
+        ]})
+
+    with pytest.raises(drive.DriveOAuthError, match="várias pastas"):
+        drive.criar_ou_obter_pasta_sincronizacao("access-token", get=get, post=lambda *_a, **_k: None)
+
+
 def test_drive_vault_restores_only_after_ciphertext_password_validation(tmp_path: Path):
     original = drive.GoogleDriveVault(tmp_path / "original.enc")
     original.criar(PASSWORD)

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Database, FolderOpen, RefreshCw, Upload } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { criptografarSyncDrive, descriptografarSyncDrive } from '../lib/driveSyncCrypto';
-import { androidDriveNomePasta, androidDriveTemPasta, escolherPastaAndroidDrive, gravarArquivoAndroidDrive, lerArquivoAndroidDrive } from '../lib/androidDriveStorage';
+import { androidDriveNomePasta, androidDriveTemPasta, criarPastaSincronizacaoAndroidDrive, escolherPastaAndroidDrive, gravarArquivoAndroidDrive, lerArquivoAndroidDrive } from '../lib/androidDriveStorage';
 import type { WorkspaceBackup } from '../types';
 
 export function AndroidDriveSyncPanel() {
@@ -32,6 +32,17 @@ export function AndroidDriveSyncPanel() {
     setAviso('');
     try {
       escolherPastaAndroidDrive();
+    } catch (cause) {
+      setErro(cause instanceof Error ? cause.message : 'Não consegui abrir o seletor de pastas.');
+    }
+  };
+
+  const criarPasta = () => {
+    if (!window.confirm('Escolha uma pasta do Google Drive onde o JARVIS poderá criar ou reutilizar JARVIS-SYNC-TEST. Se já houver uma pasta com esse nome nesse local, ela será reutilizada.')) return;
+    setErro('');
+    setAviso('');
+    try {
+      criarPastaSincronizacaoAndroidDrive();
     } catch (cause) {
       setErro(cause instanceof Error ? cause.message : 'Não consegui abrir o seletor de pastas.');
     }
@@ -82,10 +93,11 @@ export function AndroidDriveSyncPanel() {
   return (
     <div className="github-setup-note drive-sync-panel">
       <strong>Drive neste celular · cópia cifrada manual</strong>
-      <p>Conecte uma pasta pelo seletor seguro do Android. O Google Drive pedirá que você escolha a conta e a pasta; o JARVIS recebe permissão somente para essa pasta e não recebe senha, token Google nem acesso ao restante do Drive. No PC, escolha a mesma conta e pasta em Configurações → Google Drive.</p>
+      <p>Use uma pasta existente ou peça ao JARVIS para criar JARVIS-SYNC-TEST dentro da pasta do Drive que você selecionar. O seletor Android permite escolher a conta e o local pai; o JARVIS recebe permissão somente nessa área e não recebe senha nem token Google. No PC, escolha a mesma conta e a pasta criada em Configurações → Google Drive.</p>
       <p>{pastaConectada ? `Pasta vinculada: ${nomePasta || 'Drive selecionado'}.` : 'Nenhuma pasta foi autorizada neste aparelho.'} A sincronização é manual, não mescla alterações e não mantém uma cópia offline atualizada automaticamente.</p>
       <div className="modelos-acoes">
-        <button className="button button-secondary" onClick={escolherPasta} disabled={ocupado}><FolderOpen size={14} /> {pastaConectada ? 'Trocar pasta/conta' : 'Conectar Google Drive'}</button>
+        <button className="button button-secondary" onClick={escolherPasta} disabled={ocupado}><FolderOpen size={14} /> {pastaConectada ? 'Usar pasta existente / trocar' : 'Usar pasta existente'}</button>
+        <button className="button button-ghost" onClick={criarPasta} disabled={ocupado}><FolderOpen size={14} /> Criar JARVIS-SYNC-TEST</button>
       </div>
       <label className="field"><span>Frase-senha de sincronização (12+ caracteres)</span><input type="password" value={senha} onChange={(event) => setSenha(event.target.value)} autoComplete="new-password" maxLength={1024} /></label>
       <label className="field"><span>Repita a frase-senha para enviar</span><input type="password" value={senhaConfirmacao} onChange={(event) => setSenhaConfirmacao(event.target.value)} autoComplete="new-password" maxLength={1024} /></label>

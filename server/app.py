@@ -2217,6 +2217,20 @@ def create_app(
             return _drive_erro(exc, status=400, code="DRIVE_ACCOUNT_REMOVE_FAILED")
         return {"ok": True, "cofre": estado, "aviso": "Token local removido. Para revogar totalmente o consentimento, remova o acesso também na Conta Google."}
 
+    @application.post("/api/drive/accounts/{conta_id}/sync-folder")
+    def google_drive_create_sync_folder(request: Request, conta_id: str) -> Any:
+        _drive_guard(request)
+        if not application.state.rate_limiter.allow(
+            f"{request.client.host if request.client else 'unknown'}:drive-sync-folder:{conta_id}", 5, 300
+        ):
+            return _drive_erro(google_drive_accounts_mod.DriveOAuthError("Muitas tentativas de criar a pasta. Aguarde antes de repetir."), status=429, code="DRIVE_SYNC_FOLDER_RATE_LIMIT")
+        try:
+            token = application.state.google_drive_oauth.trocar_token(conta_id)
+            pasta = google_drive_accounts_mod.criar_ou_obter_pasta_sincronizacao(token)
+        except google_drive_accounts_mod.DriveOAuthError as exc:
+            return _drive_erro(exc, status=423 if "Desbloqueie" in str(exc) else 502, code="DRIVE_SYNC_FOLDER_FAILED")
+        return {"ok": True, "pasta": pasta, "aviso": "A pasta fica na raiz do Meu Drive; nenhum arquivo foi enviado."}
+
     @application.get("/api/drive/accounts/{conta_id}/inventory")
     def google_drive_inventory(
         request: Request,

@@ -654,6 +654,10 @@ export async function inventariarGoogleDrive(contaId: string, maxArquivos = 20_0
   return apiFetch(`/api/drive/accounts/${encodeURIComponent(contaId)}/inventory?${query}`);
 }
 
+export async function criarPastaSincronizacaoGoogleDrive(contaId: string): Promise<{ ok: boolean; pasta: { id: string; nome: string; criada: boolean }; aviso: string }> {
+  return apiFetch(`/api/drive/accounts/${encodeURIComponent(contaId)}/sync-folder`, { method: 'POST' });
+}
+
 export async function baixarBackupGoogleDriveVault(): Promise<Uint8Array> {
   const resposta = await fetch('/api/drive/vault/backup', { cache: 'no-store' });
   if (!resposta.ok) throw new Error(`Não consegui abrir o backup cifrado local (${resposta.status}).`);

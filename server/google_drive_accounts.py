@@ -57,6 +57,7 @@ MAX_SYNC_BYTES = 8 * 1024 * 1024
 ARQUIVO_COFRE_COMPARTILHADO = "jarvis-shared-vault.enc"
 ARQUIVO_DADOS_COMPARTILHADOS = "jarvis-shared-data.enc"
 GOOGLE_FOLDER_MIME = "application/vnd.google-apps.folder"
+SYNC_FOLDER_NAME = "JARVIS-SYNC-TEST"
 AAD = b"JARVIS-GOOGLE-DRIVE-VAULT\x00schema=1"
 GOOGLE_EXPORT_MIME = {
     "application/vnd.google-apps.document": "text/plain",
@@ -531,6 +532,67 @@ def _validar_token_e_id(access_token: str, file_id: str) -> str:
     if not isinstance(file_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", file_id):
         raise DriveOAuthError("O arquivo selecionado não é válido.")
     return file_id
+
+
+def criar_ou_obter_pasta_sincronizacao(
+    access_token: str,
+    *,
+    get: Callable[..., Any] | None = None,
+    post: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    """Cria uma única pasta de sync na raiz do Meu Drive, ou reutiliza a existente."""
+    if not isinstance(access_token, str) or not access_token or len(access_token) > 8192:
+        raise DriveOAuthError("A sessão Google não está disponível para criar a pasta.")
+    token = access_token
+    buscar = get or httpx.get
+    criar = post or httpx.post
+    try:
+        resposta = buscar(
+            "https://www.googleapis.com/drive/v3/files",
+            headers={"Authorization": f"Bearer {token}"},
+            params={
+                "q": "'root' in parents and name = 'JARVIS-SYNC-TEST' and "
+                f"mimeType = '{GOOGLE_FOLDER_MIME}' and trashed = false",
+                "fields": "files(id,name,mimeType,parents,trashed)",
+                "pageSize": 10,
+                "supportsAllDrives": "true",
+                "includeItemsFromAllDrives": "true",
+            },
+            timeout=20,
+        )
+        resposta.raise_for_status()
+        payload = resposta.json()
+        pastas = payload.get("files") if isinstance(payload, dict) else None
+        if not isinstance(pastas, list):
+            raise DriveOAuthError("O Google devolveu uma lista de pastas inválida.")
+        if len(pastas) > 1:
+            raise DriveOAuthError("Há várias pastas JARVIS-SYNC-TEST na raiz. Escolha uma delas no inventário; não criei outra.")
+        if pastas:
+            pasta = pastas[0]
+            folder_id = str(pasta.get("id") or "") if isinstance(pasta, dict) else ""
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", folder_id):
+                raise DriveOAuthError("A pasta encontrada não tem um identificador válido.")
+            return {"id": folder_id, "nome": SYNC_FOLDER_NAME, "criada": False}
+
+        resposta = criar(
+            "https://www.googleapis.com/drive/v3/files",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"name": SYNC_FOLDER_NAME, "mimeType": GOOGLE_FOLDER_MIME, "parents": ["root"]},
+            params={"fields": "id,name,mimeType", "supportsAllDrives": "true"},
+            timeout=20,
+        )
+        resposta.raise_for_status()
+        criada = resposta.json()
+        folder_id = str(criada.get("id") or "") if isinstance(criada, dict) else ""
+        if (not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", folder_id)
+                or criada.get("name") != SYNC_FOLDER_NAME
+                or criada.get("mimeType") != GOOGLE_FOLDER_MIME):
+            raise DriveOAuthError("O Google não confirmou a pasta de sincronização criada.")
+        return {"id": folder_id, "nome": SYNC_FOLDER_NAME, "criada": True}
+    except DriveOAuthError:
+        raise
+    except (httpx.HTTPError, ValueError, TypeError) as exc:
+        raise DriveOAuthError("Não consegui criar ou localizar a pasta JARVIS-SYNC-TEST no Meu Drive.") from exc
 
 
 def obter_metadados_arquivo(
