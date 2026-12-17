@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+from concurrent.futures import ThreadPoolExecutor
 import json
 import mimetypes
 import re
@@ -308,6 +309,28 @@ class GoogleDriveActionConfirmRequest(BaseModel):
 
     ticket: str = Field(min_length=32, max_length=256)
     confirmacao: Literal["MOVER", "ENVIAR_A_LIXEIRA"]
+
+
+class GoogleDriveTrashBatchPrepareRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    arquivo_ids: list[str] = Field(min_length=2, max_length=1000)
+
+    @field_validator("arquivo_ids")
+    @classmethod
+    def ids_unicos_validos(cls, valores: list[str]) -> list[str]:
+        if len(set(valores)) != len(valores):
+            raise ValueError("Cada arquivo pode aparecer uma única vez no lote.")
+        if any(not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", valor) for valor in valores):
+            raise ValueError("O lote contém um identificador de arquivo inválido.")
+        return valores
+
+
+class GoogleDriveTrashBatchConfirmRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ticket: str = Field(min_length=32, max_length=256)
+    confirmacao: Literal["ENVIAR_A_LIXEIRA"]
 
 
 class GitHubSecretPrepareRequest(BaseModel):
@@ -2505,6 +2528,64 @@ def create_app(
         except google_drive_accounts_mod.DriveOAuthError as exc:
             return _drive_erro(exc, status=423 if "Desbloqueie" in str(exc) else 400, code="DRIVE_ACTION_CONFIRM_FAILED")
         return {"ok": True, "resultado": resultado, "aviso": mensagem}
+
+    @application.post("/api/drive/accounts/{conta_id}/actions/trash-batch/prepare")
+    def google_drive_trash_batch_prepare(
+        request: Request, conta_id: str, payload: GoogleDriveTrashBatchPrepareRequest
+    ) -> Any:
+        _drive_guard(request)
+        host = request.client.host if request.client else "unknown"
+        if not application.state.rate_limiter.allow(f"{host}:drive-trash-batch-prepare", 3, 300):
+            return _drive_erro(google_drive_accounts_mod.DriveOAuthError("Muitos lotes. Aguarde alguns minutos."), status=429, code="DRIVE_TRASH_BATCH_RATE_LIMIT")
+        try:
+            token = application.state.google_drive_oauth.trocar_token(conta_id)
+            with ThreadPoolExecutor(max_workers=min(12, len(payload.arquivo_ids))) as pool:
+                metadados = list(pool.map(
+                    lambda arquivo_id: google_drive_accounts_mod.obter_metadados_arquivo(token, arquivo_id),
+                    payload.arquivo_ids,
+                ))
+            if any(item.get("trashed") is True or item.get("mimeType") == drive_organizer_mod.GOOGLE_FOLDER for item in metadados):
+                raise google_drive_accounts_mod.DriveOAuthError("O lote contém pasta ou arquivo que já está na lixeira; atualize o inventário.")
+            arquivos = [{"id": str(item["id"]), "nome": str(item.get("name") or "Arquivo")} for item in metadados]
+            proposta = application.state.google_drive_action_proposals.criar_lote_lixeira(conta_id=conta_id, arquivos=arquivos)
+        except google_drive_accounts_mod.DriveOAuthError as exc:
+            return _drive_erro(exc, status=423 if "Desbloqueie" in str(exc) else 400, code="DRIVE_TRASH_BATCH_PREPARE_FAILED")
+        return {"ok": True, "proposta": proposta, "executado": False}
+
+    @application.post("/api/drive/accounts/actions/trash-batch/confirm")
+    def google_drive_trash_batch_confirm(
+        request: Request, payload: GoogleDriveTrashBatchConfirmRequest
+    ) -> Any:
+        _drive_guard(request)
+        host = request.client.host if request.client else "unknown"
+        if not application.state.rate_limiter.allow(f"{host}:drive-trash-batch-confirm", 3, 300):
+            return _drive_erro(google_drive_accounts_mod.DriveOAuthError("Muitos lotes. Aguarde alguns minutos."), status=429, code="DRIVE_TRASH_BATCH_RATE_LIMIT")
+        try:
+            proposta = application.state.google_drive_action_proposals.consumir_lote_lixeira(payload.ticket, payload.confirmacao)
+            token = application.state.google_drive_oauth.trocar_token(proposta["conta_id"])
+        except google_drive_accounts_mod.DriveOAuthError as exc:
+            return _drive_erro(exc, status=423 if "Desbloqueie" in str(exc) else 400, code="DRIVE_TRASH_BATCH_CONFIRM_FAILED")
+
+        def enviar(item: dict[str, str]) -> dict[str, Any]:
+            try:
+                resultado = google_drive_accounts_mod.enviar_para_lixeira_drive(token, item["id"])
+                return {"ok": True, "id": item["id"], "nome": resultado.get("nome") or item["nome"]}
+            except google_drive_accounts_mod.DriveOAuthError as exc:
+                return {"ok": False, "id": item["id"], "nome": item["nome"], "erro": str(exc)}
+            except Exception:  # noqa: BLE001 - mantém registro seguro de falha parcial
+                return {"ok": False, "id": item["id"], "nome": item["nome"], "erro": "Falha inesperada ao enviar este item à lixeira."}
+
+        with ThreadPoolExecutor(max_workers=min(8, len(proposta["arquivos"]))) as pool:
+            resultados = list(pool.map(enviar, proposta["arquivos"]))
+        confirmados = [{"id": item["id"], "nome": item["nome"]} for item in resultados if item["ok"]]
+        falhas = [{"id": item["id"], "nome": item["nome"], "erro": item["erro"]} for item in resultados if not item["ok"]]
+        return {
+            "ok": not falhas,
+            "executado": True,
+            "confirmados": confirmados,
+            "falhas": falhas,
+            "aviso": f"{len(confirmados)} de {len(resultados)} item(ns) foram confirmados na lixeira; nada foi apagado permanentemente.",
+        }
 
     # --------------------------------------------------------- GitHub App local
     # A chave RSA fica no cofre cifrado, em repouso. A API só pode ser operada

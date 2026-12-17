@@ -208,6 +208,49 @@ def test_acoes_drive_exigem_proposta_e_ticket_de_confirmacao_de_uso_unico(tmp_pa
     assert len(chamadas) == 1
 
 
+def test_lote_lixeira_exige_preparacao_e_confirmacao_unica_e_limita_ate_mil(tmp_path: Path, monkeypatch):
+    app, client = make_client(tmp_path, monkeypatch)
+    conta_id = "11111111-1111-4111-8111-111111111111"
+    app.state.google_drive_oauth = FakeOAuth()
+    ids = [f"file-{numero}" for numero in range(3)]
+    monkeypatch.setattr(google_drive_accounts, "obter_metadados_arquivo", lambda token, file_id: {
+        "id": file_id,
+        "name": f"foto-{file_id}.jpg",
+        "mimeType": "image/jpeg",
+        "trashed": False,
+    })
+    enviados = []
+    monkeypatch.setattr(google_drive_accounts, "enviar_para_lixeira_drive", lambda token, file_id: enviados.append(file_id) or {"id": file_id, "nome": f"foto-{file_id}.jpg", "na_lixeira": True})
+
+    preparada = client.post(
+        f"/api/drive/accounts/{conta_id}/actions/trash-batch/prepare",
+        json={"arquivo_ids": ids},
+    )
+    assert preparada.status_code == 200
+    proposta = preparada.json()["proposta"]
+    assert len(proposta["arquivos"]) == 3
+    assert preparada.json()["executado"] is False
+    assert enviados == []
+
+    confirmada = client.post("/api/drive/accounts/actions/trash-batch/confirm", json={
+        "ticket": proposta["ticket"], "confirmacao": "ENVIAR_A_LIXEIRA",
+    })
+    assert confirmada.status_code == 200
+    assert confirmada.json()["ok"] is True
+    assert {item["id"] for item in confirmada.json()["confirmados"]} == set(ids)
+    assert set(enviados) == set(ids)
+    repetida = client.post("/api/drive/accounts/actions/trash-batch/confirm", json={
+        "ticket": proposta["ticket"], "confirmacao": "ENVIAR_A_LIXEIRA",
+    })
+    assert repetida.status_code == 400
+
+    acima_do_limite = client.post(
+        f"/api/drive/accounts/{conta_id}/actions/trash-batch/prepare",
+        json={"arquivo_ids": [f"f-{numero}" for numero in range(1001)]},
+    )
+    assert acima_do_limite.status_code == 422
+
+
 def test_inventario_api_e_somente_leitura_e_nao_devolve_token(tmp_path: Path, monkeypatch):
     app, client = make_client(tmp_path, monkeypatch)
     app.state.google_drive_oauth = FakeOAuth()

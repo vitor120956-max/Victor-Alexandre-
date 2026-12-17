@@ -746,6 +746,34 @@ export async function confirmarAcaoGoogleDrive(ticket: string, acao: 'mover' | '
   });
 }
 
+export interface GoogleDriveTrashBatchProposal {
+  ticket: string;
+  conta_id: string;
+  acao: 'lixeira_lote';
+  arquivos: Array<{ id: string; nome: string }>;
+  expira_segundos: number;
+}
+
+export async function prepararLixeiraLoteGoogleDrive(contaId: string, arquivoIds: string[]): Promise<{ proposta: GoogleDriveTrashBatchProposal; executado: false }> {
+  return apiFetch(`/api/drive/accounts/${encodeURIComponent(contaId)}/actions/trash-batch/prepare`, {
+    method: 'POST',
+    body: JSON.stringify({ arquivo_ids: arquivoIds }),
+  });
+}
+
+export async function confirmarLixeiraLoteGoogleDrive(ticket: string): Promise<{
+  ok: boolean;
+  executado: true;
+  confirmados: Array<{ id: string; nome: string }>;
+  falhas: Array<{ id: string; nome: string; erro: string }>;
+  aviso: string;
+}> {
+  return apiFetch('/api/drive/accounts/actions/trash-batch/confirm', {
+    method: 'POST',
+    body: JSON.stringify({ ticket, confirmacao: 'ENVIAR_A_LIXEIRA' }),
+  });
+}
+
 export async function getGoogleDriveState(): Promise<GoogleDriveState> {
   return apiFetch('/api/drive/state');
 }

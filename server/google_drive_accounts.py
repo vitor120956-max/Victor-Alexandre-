@@ -893,13 +893,48 @@ class GoogleDriveActionProposals:
             self._pendentes[ticket] = proposta
         return {key: value for key, value in proposta.items() if key != "expira_em"} | {"ticket": ticket, "expira_segundos": self._ttl}
 
+    def criar_lote_lixeira(self, *, conta_id: str, arquivos: list[dict[str, Any]]) -> dict[str, Any]:
+        if not isinstance(arquivos, list) or not 2 <= len(arquivos) <= 1000:
+            raise DriveOAuthError("O lote precisa conter entre 2 e 1.000 arquivos.")
+        ids = [str(item.get("id") or "") for item in arquivos if isinstance(item, dict)]
+        if len(ids) != len(arquivos) or len(set(ids)) != len(ids) or any(not item for item in ids):
+            raise DriveOAuthError("O lote contém identificadores repetidos ou inválidos.")
+        ticket = secrets.token_urlsafe(32)
+        proposta = {
+            "conta_id": conta_id,
+            "acao": "lixeira_lote",
+            "arquivos": [{"id": str(item["id"]), "nome": str(item.get("nome") or "Arquivo")} for item in arquivos],
+            "expira_em": self._clock() + self._ttl,
+        }
+        with self._lock:
+            expiradas = [key for key, item in self._pendentes.items() if item["expira_em"] <= self._clock()]
+            for key in expiradas:
+                self._pendentes.pop(key, None)
+            self._pendentes[ticket] = proposta
+        return {key: value for key, value in proposta.items() if key != "expira_em"} | {"ticket": ticket, "expira_segundos": self._ttl}
+
+    def consumir_lote_lixeira(self, ticket: str, confirmacao: str) -> dict[str, Any]:
+        if not isinstance(ticket, str) or not 32 <= len(ticket) <= 256:
+            raise DriveOAuthError("A proposta do lote expirou; prepare-a novamente.")
+        with self._lock:
+            proposta = self._pendentes.get(ticket)
+            if not proposta or proposta.get("acao") != "lixeira_lote" or proposta["expira_em"] <= self._clock():
+                self._pendentes.pop(ticket, None)
+                raise DriveOAuthError("A proposta do lote expirou; prepare-a novamente.")
+            self._pendentes.pop(ticket, None)
+        if confirmacao != "ENVIAR_A_LIXEIRA":
+            raise DriveOAuthError("A confirmação não corresponde ao lote; nada foi alterado.")
+        return {key: value for key, value in proposta.items() if key != "expira_em"}
+
     def consumir(self, ticket: str, confirmacao: str) -> dict[str, Any]:
         if not isinstance(ticket, str) or not 32 <= len(ticket) <= 256:
             raise DriveOAuthError("A proposta de alteração expirou; prepare-a novamente.")
         with self._lock:
-            proposta = self._pendentes.pop(ticket, None)
-        if not proposta or proposta["expira_em"] <= self._clock():
-            raise DriveOAuthError("A proposta de alteração expirou; prepare-a novamente.")
+            proposta = self._pendentes.get(ticket)
+            if not proposta or proposta.get("acao") not in {"mover", "lixeira"} or proposta["expira_em"] <= self._clock():
+                self._pendentes.pop(ticket, None)
+                raise DriveOAuthError("A proposta de alteração expirou; prepare-a novamente.")
+            self._pendentes.pop(ticket, None)
         esperado = "MOVER" if proposta["acao"] == "mover" else "ENVIAR_A_LIXEIRA"
         if confirmacao != esperado:
             raise DriveOAuthError("A confirmação não corresponde à ação proposta; nada foi alterado.")

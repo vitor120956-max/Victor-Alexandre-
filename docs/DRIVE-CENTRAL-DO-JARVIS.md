@@ -56,7 +56,7 @@ A presença da pasta `Cofre-Cifrado/` **não** significa que segredos já esteja
 - Decisão do dono: detectar **somente duplicados exatos**, usando hash do conteúdo (quando disponível), tamanho e tipo; não usar apenas nome ou data. Mesmo nome não prova duplicidade.
 - Não incluir busca de fotos visualmente parecidas nem documentos com versões diferentes nesta limpeza; não apagar arquivos que apenas parecem semelhantes.
 - Exibir grupos candidatos com nome, conta, caminho, tamanho, data e motivo da correspondência; preservar por padrão o original mais antigo/maior resolução, mas deixar o usuário escolher.
-- Para excluir: enviar para a lixeira do Drive, nunca apagar permanentemente por padrão. Mostrar total e amostra/lista completa e pedir confirmação final do grupo selecionado. Não executar lote futuro sem nova confirmação; registrar recibo não sensível e oferecer restauração.
+- Para excluir duplicados: selecionar as cópias específicas (máximo 1.000 por lote), mostrar a lista completa validada pelo Google e pedir uma confirmação final para aquele lote. O JARVIS bloqueia a seleção de todas as cópias de um grupo; a lixeira é reversível e não há exclusão permanente. Falhas parciais são discriminadas e exigem atualizar o inventário antes de tentar de novo.
 
 ## Segurança e consentimento
 
@@ -73,7 +73,7 @@ A presença da pasta `Cofre-Cifrado/` **não** significa que segredos já esteja
 2. **Implementado, aguardando configuração local:** OAuth por PKCE, até 20 slots e cofre cifrado de refresh tokens; escopo `drive` para leitura e gestão. Configurar o cliente no Google Cloud e autorizar contas em cada aparelho que suportar OAuth.
 3. **Implementado e testado com mocks, sem conta real:** inventário individual e análise somente leitura de até três contas ao mesmo tempo; cria grupos de duplicados binários exatos por MD5/tamanho/MIME e sugere pastas por tipo e `createdTime`. Google Docs/Sheets/Slides sem hash são explicitamente não verificados; nenhum arquivo é alterado nesta etapa.
 4. **Implementado como prévia parcial:** seleção de arquivo/pasta e confirmação da movimentação; ainda sem migração em lote entre contas, relatório durável nem histórico para desfazer.
-5. **Implementado parcialmente:** grupos de duplicados exatos podem ser enviados à lixeira um por vez após confirmação; exclusão permanente não existe.
+5. **Implementado parcialmente:** grupos de duplicados exatos podem ser selecionados em sequência, com lote de até 1.000 cópias, revisão da lista completa e confirmação explícita; o JARVIS preserva pelo menos uma cópia de cada grupo. A lixeira é reversível e exclusão permanente não existe.
 6. **Pendente:** sync contínua/merge de memória, histórico segmentado, anexos sob demanda, cache/offline e resolução de conflitos.
 7. **Implementado como cópia manual:** backup/restauração do estado principal do workspace cifrado no navegador e do blob cifrado do cofre; sem rotação, fila offline ou negociação de conflitos.
 8. **Implementado no código, ainda sem teste físico:** o APK Android pode selecionar uma pasta via SAF e trocar os mesmos arquivos cifrados manualmente. Ainda faltam instalar/buildar a prévia, conectar a mesma conta/pasta em PC e celular e validar envio/restauração reais. OAuth direto para operações gerais de Drive continua restrito ao backend do PC.
