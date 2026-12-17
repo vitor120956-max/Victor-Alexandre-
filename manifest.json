@@ -1,6 +1,6 @@
 {
- "versao": "0.105.14",
- "gerado": "2026-12-17T15:45:31+00:00",
+ "versao": "0.105.15",
+ "gerado": "2026-12-17T16:24:53+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -1043,8 +1043,8 @@
    "bytes": 17504
   },
   "conferir-versao.bat": {
-   "sha256": "edc0fee000e869e17d93b4f67978f23173f9c8b57bb5cb20a12d05f2666cb3ee",
-   "bytes": 762
+   "sha256": "aa50ec3ddce81715e29b84a22078459362ce2f9e60f8013fb98222a0cbcc1e61",
+   "bytes": 763
   },
   "configurar-celular.py": {
    "sha256": "f1c256dc6d378626e7eda02a078f9725d7b0202710ac04e43b4ed2fa3ff9512d",
@@ -1057,6 +1057,10 @@
   "consertar-arquivos.bat": {
    "sha256": "736d152eba3162c34678bf824d3289272c24f78e9dc272ffadaddd087e071703",
    "bytes": 5033
+  },
+  "deliverables/JARVIS-Drive-Test.zip": {
+   "sha256": "0665e989527046013a3162ae47c137a68cf12e421914219f5400ed9ad3bfaaeb",
+   "bytes": 4379977
   },
   "desfazer-limpeza.bat": {
    "sha256": "9fcd7ed22eb860b5f589c591ac54deb40a1a458d779bca41a64bd6d346fc8a54",
@@ -1203,8 +1207,8 @@
    "bytes": 19472
   },
   "docs/DRIVE-CENTRAL-DO-JARVIS.md": {
-   "sha256": "85982dc113b26a1fc776c1ae82c44326114872f38591a3e546f7ac1fe58a75e8",
-   "bytes": 14524
+   "sha256": "c276f0f67af64655cd97a0727a9fadc2e6ac33662bc539d98aa8ee4786b1958d",
+   "bytes": 15685
   },
   "docs/ENGENHARIA-REVERSA.md": {
    "sha256": "ffc0fb45a7e020fde81242add6981c160d119f1dd551aaa589e6cab1366c443c",
@@ -1462,6 +1466,230 @@
    "sha256": "ec3b173a971ef95e303c0104c547707eb69fe389f4f04cbb40f44664eb14e80f",
    "bytes": 13113
   },
+  "google_drive/download_completo_311797296875749362872368871018.zip": {
+   "sha256": "da894de3a1afc2ebcc7897e5740b6aac34f52a31e60b34fe91732a6c9da3616a",
+   "bytes": 5833502
+  },
+  "google_drive/page_images/page-02-Im9.png": {
+   "sha256": "4907a7b96ba95993f46afd32bde737a024d0da1bf1b5d6ac15c7ac8b581d6779",
+   "bytes": 243
+  },
+  "google_drive/page_images/page-11-Im6.png": {
+   "sha256": "729076e6d838165cd4f8c9e9dc1ebbfd9c50c8a027ddcb1a9656d6cf658b8b1a",
+   "bytes": 397565
+  },
+  "google_drive/page_images/page-12-Im6.png": {
+   "sha256": "729076e6d838165cd4f8c9e9dc1ebbfd9c50c8a027ddcb1a9656d6cf658b8b1a",
+   "bytes": 397565
+  },
+  "google_drive/page_images/page-13-Im6.png": {
+   "sha256": "a8b9e206027e24ce4a8fbcbb04f5f910060c60bb1be925670077bd48c0c8fe3f",
+   "bytes": 395963
+  },
+  "google_drive/page_images/page-14-Im6.png": {
+   "sha256": "a8b9e206027e24ce4a8fbcbb04f5f910060c60bb1be925670077bd48c0c8fe3f",
+   "bytes": 395963
+  },
+  "google_drive/page_images/page-15-Im8.png": {
+   "sha256": "f8cc67c4adb44598fb5485ddd10e7bcb1930e75632297447eb55402bb838d17e",
+   "bytes": 294719
+  },
+  "google_drive/page_images/page-16-Im8.png": {
+   "sha256": "f8cc67c4adb44598fb5485ddd10e7bcb1930e75632297447eb55402bb838d17e",
+   "bytes": 294719
+  },
+  "google_drive/page_images/page-17-Im8.png": {
+   "sha256": "f8cc67c4adb44598fb5485ddd10e7bcb1930e75632297447eb55402bb838d17e",
+   "bytes": 294719
+  },
+  "google_drive/page_images/page-18-img0.png": {
+   "sha256": "369899d322b94dc6cdebeeaf979ff8545a93902d1f4a874baeb08cbef9bea87b",
+   "bytes": 2960
+  },
+  "google_drive/page_images/page-18-img1.png": {
+   "sha256": "972d1bdad8954afe2ea0135dab1222e45ee96e40c64c08f7afe14d8a89cca612",
+   "bytes": 48794
+  },
+  "google_drive/page_images/page-18-img2.png": {
+   "sha256": "16b8da4b784281d051d4392a5f43b0cf3a3797477352b954d382c4d2a63f13a6",
+   "bytes": 76718
+  },
+  "google_drive/page_images/page-19-img2.png": {
+   "sha256": "16b8da4b784281d051d4392a5f43b0cf3a3797477352b954d382c4d2a63f13a6",
+   "bytes": 76718
+  },
+  "google_drive/page_images/page-19-img3.png": {
+   "sha256": "369899d322b94dc6cdebeeaf979ff8545a93902d1f4a874baeb08cbef9bea87b",
+   "bytes": 2960
+  },
+  "google_drive/page_images/page-19-img4.png": {
+   "sha256": "972d1bdad8954afe2ea0135dab1222e45ee96e40c64c08f7afe14d8a89cca612",
+   "bytes": 48794
+  },
+  "google_drive/page_images/page-20-Im6.png": {
+   "sha256": "92dbcca957e49b2f28fae1781aad6c59edbe1647f4881e5af5d70d6b75b53b95",
+   "bytes": 733603
+  },
+  "google_drive/page_images/page-21-Im6.png": {
+   "sha256": "92dbcca957e49b2f28fae1781aad6c59edbe1647f4881e5af5d70d6b75b53b95",
+   "bytes": 733603
+  },
+  "google_drive/page_images/page-22-Im6.png": {
+   "sha256": "54c724baa25529ef8264e4b92046c8bba46d09d7f0d491638bea2054e0c86e2a",
+   "bytes": 1006603
+  },
+  "google_drive/page_images/page-23-Im6.png": {
+   "sha256": "54c724baa25529ef8264e4b92046c8bba46d09d7f0d491638bea2054e0c86e2a",
+   "bytes": 1006603
+  },
+  "google_drive/page_images/page-24-Im6.png": {
+   "sha256": "39812525679a8829e3eec5dbdec0d6fc36cbdcee0c5abc3d3aac5c4766a2ad69",
+   "bytes": 7488517
+  },
+  "google_drive/page_images/page-31-Im6.png": {
+   "sha256": "b6b8f501f95d580d6954fa66603a66e5b32ef770c7ee88e32a6e42c8a89c7a1f",
+   "bytes": 362906
+  },
+  "google_drive/page_images/page-32-Im6.png": {
+   "sha256": "b6b8f501f95d580d6954fa66603a66e5b32ef770c7ee88e32a6e42c8a89c7a1f",
+   "bytes": 362906
+  },
+  "google_drive/page_images/page-33-Im6.png": {
+   "sha256": "f75036e3404837a41a6881a1204725b128d83bcaeabeed07a76d58e70775d1e3",
+   "bytes": 1495516
+  },
+  "google_drive/page_images/page-34-Im6.png": {
+   "sha256": "f75036e3404837a41a6881a1204725b128d83bcaeabeed07a76d58e70775d1e3",
+   "bytes": 1495516
+  },
+  "google_drive/page_images/page-35-img0.png": {
+   "sha256": "369899d322b94dc6cdebeeaf979ff8545a93902d1f4a874baeb08cbef9bea87b",
+   "bytes": 2960
+  },
+  "google_drive/page_images/page-35-img1.png": {
+   "sha256": "972d1bdad8954afe2ea0135dab1222e45ee96e40c64c08f7afe14d8a89cca612",
+   "bytes": 48794
+  },
+  "google_drive/page_images/page-35-img2.png": {
+   "sha256": "16b8da4b784281d051d4392a5f43b0cf3a3797477352b954d382c4d2a63f13a6",
+   "bytes": 76718
+  },
+  "google_drive/page_images/page-36-img2.png": {
+   "sha256": "16b8da4b784281d051d4392a5f43b0cf3a3797477352b954d382c4d2a63f13a6",
+   "bytes": 76718
+  },
+  "google_drive/page_images/page-36-img3.png": {
+   "sha256": "369899d322b94dc6cdebeeaf979ff8545a93902d1f4a874baeb08cbef9bea87b",
+   "bytes": 2960
+  },
+  "google_drive/page_images/page-36-img4.png": {
+   "sha256": "972d1bdad8954afe2ea0135dab1222e45ee96e40c64c08f7afe14d8a89cca612",
+   "bytes": 48794
+  },
+  "google_drive/page_images/page-37-Im1.png": {
+   "sha256": "a9cf062a89c18c56b2d8c273b9f8db0cce42f5d05a48b119a75e8ea1ab02e7fe",
+   "bytes": 9935
+  },
+  "google_drive/page_images/page-46-Im6.png": {
+   "sha256": "d8dc2fb98bb749e21aaff90bd08160ce02de96aaf496ed0e600acf322186ab11",
+   "bytes": 298817
+  },
+  "google_drive/page_images/page-47-Im6.png": {
+   "sha256": "d8dc2fb98bb749e21aaff90bd08160ce02de96aaf496ed0e600acf322186ab11",
+   "bytes": 298817
+  },
+  "google_drive/page_images/page-48-Im6.png": {
+   "sha256": "54c724baa25529ef8264e4b92046c8bba46d09d7f0d491638bea2054e0c86e2a",
+   "bytes": 1006603
+  },
+  "google_drive/page_images/page-49-Im6.png": {
+   "sha256": "54c724baa25529ef8264e4b92046c8bba46d09d7f0d491638bea2054e0c86e2a",
+   "bytes": 1006603
+  },
+  "google_drive/page_images/page-50-Im6.png": {
+   "sha256": "448ee0288ae0f9cd235b26c65aa5357d0ec97816a97c1ee81c9acfb2f05c0da9",
+   "bytes": 784452
+  },
+  "google_drive/page_images/page-51-Im6.png": {
+   "sha256": "448ee0288ae0f9cd235b26c65aa5357d0ec97816a97c1ee81c9acfb2f05c0da9",
+   "bytes": 784452
+  },
+  "google_drive/page_images/page-52-Im6.png": {
+   "sha256": "ab6347a16ffb4cd536a0431fc21502c04936567d0ff89450234acd1bdce5b7e0",
+   "bytes": 1013115
+  },
+  "google_drive/page_images/page-58-Image16.png": {
+   "sha256": "98616a17f829030eaaeeda64665482a943d45eda3bbfa50d6aaa90e22243a75d",
+   "bytes": 9522
+  },
+  "google_drive/page_images/page-65-X13.png": {
+   "sha256": "d81c4d957f431519c7b3e2f8d3a030f6252d2e6db5f331cace008d640f9df0d2",
+   "bytes": 2013
+  },
+  "google_drive/page_images/page-65-X4.png": {
+   "sha256": "7885466d63777aa8254134a9811d02d231cb49145f9a4a4d43a1cc35078cc4b4",
+   "bytes": 11896
+  },
+  "google_drive/page_images/page-67-X19.png": {
+   "sha256": "dfab68bea4c89bb26540c152ae9e0d4030cfbd89fe228ff565acab03f5540793",
+   "bytes": 2210
+  },
+  "google_drive/page_images/page-69-X28.png": {
+   "sha256": "f34c07a973e1ae54e0917f81bd174fa71fb70678db15e1fb359380fddbd989f0",
+   "bytes": 479
+  },
+  "google_drive/page_images/page-69-X30.png": {
+   "sha256": "86e47c398adb168fba01a585bd083fc0425676611c6636cd64d885f5d61b1c4e",
+   "bytes": 683
+  },
+  "google_drive/page_images/page-69-X32.png": {
+   "sha256": "a2334d9eec2aa9d19379b8474837f118fb41c4a882c52e749f1094e464c39db7",
+   "bytes": 1131
+  },
+  "google_drive/page_images/page-69-X34.png": {
+   "sha256": "19749030b2fcc825da61b97e8878abba226c92cb1d45124d25298d8d2435e1d2",
+   "bytes": 759
+  },
+  "google_drive/page_images/page-69-X36.png": {
+   "sha256": "69ec42831fc013c82e00b0ab4136a74fa3ec9bd7cd1145b8aab9f24b9e011d48",
+   "bytes": 882
+  },
+  "google_drive/page_images/page-69-X38.png": {
+   "sha256": "4cc9ce08e414ec469233f01126416eaa868dd3a6aee84712785c4412b4e35e1d",
+   "bytes": 544
+  },
+  "google_drive/page_images/page-70-FormXob.82974a9aaf1afa060eea1daf34df6039.png": {
+   "sha256": "4a3ef6f1650a4695a00066efc5140c187a40a0eb528306e56a4da45a20657483",
+   "bytes": 983153
+  },
+  "google_drive/page_images/page-71-FormXob.1c207e6db84a260567575a73279b583d.png": {
+   "sha256": "276e082f2c09a8d0b1a22fafb4ec0a927561281311bfb4cab7742c06d3293fed",
+   "bytes": 1545421
+  },
+  "google_drive/page_images/page-72-FormXob.8e0ac2be507941aa4986fa0f86ee7516.png": {
+   "sha256": "a5bf5d9f87afc40cc30a91c3de88e538fded53a904fb56c1ca7787993d1468e5",
+   "bytes": 905774
+  },
+  "google_drive/page_images/page-73-FormXob.cb89e4e394326c498702da8f18846f1e.png": {
+   "sha256": "ebc50192f8590d52c9cc7132c9fe7a35f84f326f9e241d290da8099012e0ae07",
+   "bytes": 1032505
+  },
+  "google_drive/page_images/page-75-Im8.png": {
+   "sha256": "3c043dad7a4c3605b1c7d2b1f820c632219d55209a54bfa4f4da71075a566417",
+   "bytes": 39046
+  },
+  "google_drive/page_images/page-84-Im13.png": {
+   "sha256": "d70c3dc23dee68787720771b2cc8e28e358188f4e03dbc2ecf916ed2a7a86766",
+   "bytes": 5454
+  },
+  "google_drive/page_images/page-84-Im16.png": {
+   "sha256": "82d8a37d266d3bfac1b5533ea2f3c746a5f844210bc2609146e54a12eb959b89",
+   "bytes": 1744
+  },
+  "google_drive/page_images/page-84-Im9.png": {
+   "sha256": "3c043dad7a4c3605b1c7d2b1f820c632219d55209a54bfa4f4da71075a566417",
+   "bytes": 39046
+  },
   "icone-do-jogo-exemplo.png": {
    "sha256": "9a1dd70da2b3668dddf0e30e208f3f865b996f825447b8383f3350f1b5024bbf",
    "bytes": 3749
@@ -1499,7 +1727,7 @@
    "bytes": 82282
   },
   "package.json": {
-   "sha256": "23b38ce1f6019cc99915ff5ed75515af85f5094fd4e692bccd8a25328e4f5c12",
+   "sha256": "3e3eb9bbf3f3043bcb9b66935b56b7e57a9f97c12b0f8ead999928148910cb54",
    "bytes": 1394
   },
   "parar-jarvis.bat": {
@@ -1599,8 +1827,8 @@
    "bytes": 40482
   },
   "server/app.py": {
-   "sha256": "9732b2fb7c18d87b5104c9ae049d6348d1433db25139ee19b798a28104bd712c",
-   "bytes": 189979
+   "sha256": "f4e6b39a60918f78832afd8d9cf0527a3c03c55078d1ad72ace82dc9a1b94ca8",
+   "bytes": 196279
   },
   "server/area_transferencia.py": {
    "sha256": "9a83bf5809480c18d10b26a39ab7739addd7ff03649b547a7726cecaee4274c0",
@@ -1619,7 +1847,7 @@
    "bytes": 78891
   },
   "server/atualizacao.py": {
-   "sha256": "1db41bba885c0ba46b77e50f508f4429cc467d36c6216f78c2fef25596811cc8",
+   "sha256": "513416f7007d980606a5c160d1e2bda1f657d3e76ad543a8c936a14b7664c4be",
    "bytes": 57999
   },
   "server/backup.py": {
@@ -1823,8 +2051,8 @@
    "bytes": 11040
   },
   "server/google_drive_accounts.py": {
-   "sha256": "e534d4834b3fdba41a424b66c7ebecbfa5dbf6bf859f8efc661046f028ba294a",
-   "bytes": 50484
+   "sha256": "bfd8f8ac1777a0d02e1c57848866d3f55755bcd3dd6a4197083bfd70c18e5e93",
+   "bytes": 55491
   },
   "server/habilidades.py": {
    "sha256": "b38128da1079ee35abc296b9ac72494f8f3610bef7be5891d01af24159ee41ce",
@@ -2391,12 +2619,12 @@
    "bytes": 26757
   },
   "server/tests/test_google_drive_accounts.py": {
-   "sha256": "d49187c710add80c3fb294f70fb2427710a7b30737f56e91567f6ceedac718fc",
-   "bytes": 22806
+   "sha256": "b29153861d5b3139fff932704041cc730ac114f72012d6eb357267b7fc90d684",
+   "bytes": 24243
   },
   "server/tests/test_google_drive_oauth_api.py": {
-   "sha256": "4e4d064f6317ce4f787c45777d99090cc61651ba7795f8f6f3430ba35c056a07",
-   "bytes": 18267
+   "sha256": "fb95162abf8fda5b178628f3f37ab17c799bf7c21582cf0f46e2be7f9f007de1",
+   "bytes": 20648
   },
   "server/tests/test_habilidades.py": {
    "sha256": "2d44a7fffce57c79fd92b88ce21c05a16adbaa33fa7d38edecabe52c15f3c519",
@@ -2935,8 +3163,8 @@
    "bytes": 368
   },
   "src/lib/api.ts": {
-   "sha256": "8682490e77e1036c3b94298ccdb33c031c80d33f9ade9052275e1e233b166f73",
-   "bytes": 71489
+   "sha256": "9fafdeb9c5b54cbfd13292a01a4c535863f25754ca9aec58696fc8e54eacd6b9",
+   "bytes": 72274
   },
   "src/lib/artefatos.test.ts": {
    "sha256": "16e8f7d54c7e04b91cd461c10fd932196c7dadf4a072755c6188e9786f6b7829",
@@ -3287,8 +3515,8 @@
    "bytes": 28260
   },
   "src/pages/SettingsPage.tsx": {
-   "sha256": "0b0da90da53f5cdc5c4f5f48445d135e18935d8624c6e4a6072af11b53ba053b",
-   "bytes": 118743
+   "sha256": "43143eb080b0e459b3cac7798ad9c4bf8dacb38fe30f34443bcce0210886df13",
+   "bytes": 123469
   },
   "src/pages/SistemaPage.tsx": {
    "sha256": "05f1e59178774caa5a6d83cce8458897477c0f6121d9a2cee666fb5e3226387f",
@@ -3359,8 +3587,8 @@
    "bytes": 38
   },
   "teclado-pelo-pc.bat": {
-   "sha256": "b7c554338e95faca056680ebca54530ccd2c6c81fd12afe3c3456d858fdcc054",
-   "bytes": 5845
+   "sha256": "b2de04c61253c8c9da7cdfabbe92f3aff0af87ae5be26bf79bb94648c274d128",
+   "bytes": 5846
   },
   "testar-no-iphone.bat": {
    "sha256": "796852538b0d2763fac17e886c94e844101ada4d0d8d00402809b38808e3a61d",
@@ -3494,9 +3722,9 @@
    "sha256": "10846103c79f09318fbf5ee4dcb20075c284cd0b3401565b438a9c8f13e32d7d",
    "bytes": 371910
   },
-  "web-dist/assets/index-Do6wPP8z.js": {
-   "sha256": "8cba916042ed64084e79156997bbe2dbb10b14c6595899302723263d8fef9d92",
-   "bytes": 1522390
+  "web-dist/assets/index-D_rx4GFu.js": {
+   "sha256": "a731f6d0628f8450262b603f0660c5e8d40404d3a87ffb181a42416a14e8743e",
+   "bytes": 1525559
   },
   "web-dist/assets/manrope-cyrillic-wght-normal-Dvxsihut.woff2": {
    "sha256": "c268b459a9329e59fecf39a17618efd44c71735532048d60b12aab76a8c14914",
@@ -3523,7 +3751,7 @@
    "bytes": 155376
   },
   "web-dist/assets.sha256": {
-   "sha256": "9ff4e0792ed6c67e0c8812a6f1190f2ae80c072fbb6e3bc7f64b535c934bb160",
+   "sha256": "89e7c18975143968f1ccf36ba5394a0f0fcdedda499522d1c166274c32f53d77",
    "bytes": 33
   },
   "web-dist/favicon.svg": {
@@ -3531,11 +3759,11 @@
    "bytes": 266
   },
   "web-dist/index.html": {
-   "sha256": "96b390e81d90e7487ac2c5d7edd8c7943befd961d56add5716f4dc3ad4785ec1",
+   "sha256": "907da61160052f3f543f22502c0fd49745408e3e832f6314d3c12c2b6588120b",
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "eeb1947109e19e8e6b67b82a08a60f335d98ec394977827d8ed0ac7a46fc9e5d",
+   "sha256": "a4f46d6ee2ad7b1dcc8e4f591799009aa9f51c4bd9e589e32ce095a51c0cdb5b",
    "bytes": 69
   }
  }
