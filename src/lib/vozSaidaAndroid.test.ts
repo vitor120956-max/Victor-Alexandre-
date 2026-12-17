@@ -110,6 +110,20 @@ describe('saída de voz nativa Android', () => {
     expect(relogio.quantos()).toBe(0);
   });
 
+  it('envia o tom ao APK novo sem quebrar a ponte dos APKs antigos', async () => {
+    const falarComTom = vi.fn();
+    const ponte = { ...criarPonte(), falarComTom } satisfies PonteDeSaidaAndroid;
+    const promise = falarComAndroid(ponte, 'Olá.', { tom: 0.92 });
+    const [texto, id, taxa, tom] = falarComTom.mock.calls[0];
+
+    expect(texto).toBe('Olá.');
+    expect(taxa).toBe(1);
+    expect(tom).toBe(0.92);
+    emitir('start', id);
+    emitir('done', id);
+    await expect(promise).resolves.toMatchObject({ terminou: true, falha: '' });
+  });
+
   it('dá um diagnóstico se o Android não confirmar o início e interrompe a fala atrasada', async () => {
     const ponte = criarPonte();
     const relogio = criarRelogio();

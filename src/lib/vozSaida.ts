@@ -193,6 +193,7 @@ export function mereceLeituraDoAparelho(causa: CausaDaVoz): boolean {
 export interface UtteranceLike {
   lang: string;
   rate: number;
+  pitch: number;
   voice: unknown;
   onstart: ((event: never) => void) | null;
   onend: ((event: never) => void) | null;
@@ -213,6 +214,7 @@ export interface RelogioLike {
 
 export interface OpcoesDaFala {
   taxa?: number;
+  tom?: number;
   idioma?: string;
   /** Devolve `false` quando uma fala mais nova começou: esta sai do caminho. */
   ativo?: () => boolean;
@@ -305,6 +307,7 @@ export function falarCom(
       const utterance = criar(pedaco);
       utterance.lang = idioma;
       utterance.rate = opcoes.taxa ?? 1;
+      utterance.pitch = Math.max(0.5, Math.min(2, opcoes.tom ?? 1));
       const voz = vozDoIdioma(sintetizador.getVoices(), idioma);
       if (voz) utterance.voice = voz;
 

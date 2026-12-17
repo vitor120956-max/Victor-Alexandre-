@@ -59,6 +59,7 @@ export interface Preferences {
   name: string;
   voiceResponse: boolean;
   voiceRate: number;
+  voiceStyle: 'calmo-observador' | 'neutro';
   notifications: boolean;
   aiEnabled: boolean;
   shareContextWithAI: boolean;

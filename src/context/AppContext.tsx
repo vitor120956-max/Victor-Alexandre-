@@ -275,8 +275,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!teste && !(preferences.voiceResponse || pedidoPorVoz.current)) return;
     if (!dividirParaFalar(text).length) return;
     const id = (falaIdRef.current += 1);
+    const perfilVoz = preferences.voiceStyle ?? 'calmo-observador';
     const opcoes = {
-      taxa: preferences.voiceRate,
+      taxa: preferences.voiceRate * (perfilVoz === 'calmo-observador' ? 0.94 : 1),
+      tom: perfilVoz === 'calmo-observador' ? 0.92 : 1,
       ativo: () => falaIdRef.current === id,
       aoEstado: (estado: boolean) => {
         // Um callback atrasado da fala anterior não pode desligar o estado da nova.
@@ -307,7 +309,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setRelatorioDeVoz(null);
       if (teste) pushToast('A voz funcionou', 'O JARVIS falou no aparelho.', 'success');
     });
-  }, [preferences.voiceRate, preferences.voiceResponse, pushToast, relatarFalhaDeVoz]);
+  }, [preferences.voiceRate, preferences.voiceResponse, preferences.voiceStyle, pushToast, relatarFalhaDeVoz]);
 
   const speak = useCallback((text: string) => falar(text), [falar]);
 

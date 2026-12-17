@@ -7,6 +7,8 @@ export const EVENTO_DE_SAIDA_ANDROID = 'jarvis-native-tts';
 export interface PonteDeSaidaAndroid {
   /** Valor relativo ao volume configurado, entre 0,7 e 1,4. */
   falar: (texto: string, id: string, taxa: number) => void;
+  /** Ponte nova, opcional para continuar compatível com APKs já instalados. */
+  falarComTom?: (texto: string, id: string, taxa: number, tom: number) => void;
   /** Interrompe apenas a fala cujo ID foi informado. */
   parar: (id: string) => void;
 }
@@ -61,6 +63,7 @@ export function falarComAndroid(
   const relogio = opcoes.relogio ?? relogioPadrao;
   const ativo = opcoes.ativo ?? (() => true);
   const taxa = opcoes.taxa ?? 1;
+  const tom = Math.max(0.5, Math.min(2, opcoes.tom ?? 1));
   const prazoDeInicio = opcoes.prazoDeInicioMs ?? PRAZO_DE_INICIO_MS;
   const chamada = `jarvis-tts-${Date.now().toString(36)}-${++sequenciaDeFalas}`;
 
@@ -118,7 +121,8 @@ export function falarComAndroid(
       }, prazoDeInicio);
 
       try {
-        ponte.falar(pedaco, id, taxa);
+        if (ponte.falarComTom) ponte.falarComTom(pedaco, id, taxa, tom);
+        else ponte.falar(pedaco, id, taxa);
       } catch {
         concluir(false, 'synthesis-unavailable', true);
       }

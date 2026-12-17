@@ -89,6 +89,7 @@ const criar = (texto: string): UtteranceFalso => ({
   texto,
   lang: '',
   rate: 1,
+  pitch: 1,
   voice: null,
   onstart: null,
   onend: null,
@@ -242,11 +243,12 @@ describe('falarCom', () => {
     const sintetizador = new SintetizadorFalso([{ lang: 'en-US' }, { lang: 'pt-BR' }]);
     const relogio = relogioFalso();
 
-    void falarCom(sintetizador, criar, 'Olá.', { relogio, taxa: 1.2 });
+    void falarCom(sintetizador, criar, 'Olá.', { relogio, taxa: 1.2, tom: 0.92 });
     relogio.avancar(PAUSA_APOS_CANCELAR_MS);
 
     expect(sintetizador.falas[0].voice).toBe(sintetizador.vozes[1]);
     expect(sintetizador.falas[0].rate).toBe(1.2);
+    expect(sintetizador.falas[0].pitch).toBe(0.92);
   });
 
   it('sem voz em português, fala sem voz escolhida', () => {

@@ -36,11 +36,13 @@ public final class NativeSpeechOutput {
         final String texto;
         final String id;
         final float taxa;
+        final float tom;
 
-        FalaPendente(String texto, String id, float taxa) {
+        FalaPendente(String texto, String id, float taxa, float tom) {
             this.texto = texto;
             this.id = id;
             this.taxa = taxa;
+            this.tom = tom;
         }
     }
 
@@ -62,13 +64,20 @@ public final class NativeSpeechOutput {
         return !destruido && inicializacaoConcluida && motorDisponivel && idiomaDisponivel;
     }
 
-    /** Fala um trecho curto e devolve o resultado por `jarvis-native-tts`. */
+    /** Compatibilidade com WebViews de APKs anteriores ao suporte de tom. */
     @JavascriptInterface
     public void falar(String texto, String id, float taxa) {
+        falarComTom(texto, id, taxa, 1.0f);
+    }
+
+    /** Fala um trecho curto com tom configurável e devolve resultado por `jarvis-native-tts`. */
+    @JavascriptInterface
+    public void falarComTom(String texto, String id, float taxa, float tom) {
         String corpo = texto == null ? "" : texto.trim();
         String identificador = id == null ? "" : id.trim();
         float velocidade = Float.isFinite(taxa) ? Math.max(0.7f, Math.min(1.4f, taxa)) : 1.0f;
-        main.post(() -> falarNaUi(corpo, identificador, velocidade));
+        float altura = Float.isFinite(tom) ? Math.max(0.5f, Math.min(2.0f, tom)) : 1.0f;
+        main.post(() -> falarNaUi(corpo, identificador, velocidade, altura));
     }
 
     /** Interrompe só a fala indicada; ID vazio significa qualquer fala atual. */
@@ -152,7 +161,7 @@ public final class NativeSpeechOutput {
                 && resultado != TextToSpeech.LANG_NOT_SUPPORTED;
     }
 
-    private void falarNaUi(String texto, String id, float taxa) {
+    private void falarNaUi(String texto, String id, float taxa, float tom) {
         if (destruido) {
             emitir("error", id, "synthesis-unavailable");
             return;
@@ -169,7 +178,7 @@ public final class NativeSpeechOutput {
             emitir("error", id, "text-too-long");
             return;
         }
-        FalaPendente nova = new FalaPendente(texto, id, taxa);
+        FalaPendente nova = new FalaPendente(texto, id, taxa, tom);
         if (!inicializacaoConcluida) {
             if (pendente != null) emitir("error", pendente.id, "interrupted");
             pendente = nova;
@@ -205,6 +214,7 @@ public final class NativeSpeechOutput {
         int resultado;
         try {
             sintetizador.setSpeechRate(fala.taxa);
+            sintetizador.setPitch(fala.tom);
             resultado = sintetizador.speak(fala.texto, TextToSpeech.QUEUE_FLUSH, parametros, fala.id);
         } catch (RuntimeException erro) {
             resultado = TextToSpeech.ERROR;

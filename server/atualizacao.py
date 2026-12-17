@@ -61,7 +61,7 @@ from typing import Any, Callable
 
 from . import dados as dados_locais
 
-VERSAO = "0.105.15"
+VERSAO = "0.105.16"
 NOME_MANIFESTO = "manifest.json"
 
 # Onde o manifesto e os arquivos moram. Trocável por `JARVIS_ATUALIZACAO_URL`
@@ -111,7 +111,9 @@ AMBIENTE_AUTO = "JARVIS_AUTO_ATUALIZAR"
 PASTAS_IGNORADAS = {
     ".git", ".venv", "storage", "node_modules", "__pycache__", "dist",
     ".pytest_cache", ".mypy_cache", ".ruff_cache", "coverage", ".next", "out",
-    "build", ".idea", ".vscode",
+    "build", ".idea", ".vscode", "deliverables",
+    # Artefatos entregáveis/arquivos de teste locais não fazem parte do app do PC
+    # nem devem ser enviados pelo atualizador.
     # O perfil do Chrome do JARVIS (0.91.33). Milhares de arquivos, centenas de
     # MB e dados de login: jamais no manifesto — e jamais baixado por cima do
     # perfil do dono.

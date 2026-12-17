@@ -139,6 +139,7 @@ export const defaultPreferences: Preferences = {
   name: 'Victor',
   voiceResponse: false,
   voiceRate: 1,
+  voiceStyle: 'calmo-observador',
   notifications: false,
   aiEnabled: true,
   shareContextWithAI: false,

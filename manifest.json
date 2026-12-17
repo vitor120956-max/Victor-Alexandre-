@@ -1,6 +1,6 @@
 {
- "versao": "0.105.15",
- "gerado": "2026-12-17T16:24:53+00:00",
+ "versao": "0.105.16",
+ "gerado": "2026-12-17T16:41:10+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -939,8 +939,8 @@
    "bytes": 15446
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/NativeSpeechOutput.java": {
-   "sha256": "0662ebb67145b5a9c0f725154518014e72a923f878d24304f2b4b336801239f9",
-   "bytes": 10165
+   "sha256": "fc4352a37050e50010e444fe3b262fd84d0886ba358def2cac8e1984088932ec",
+   "bytes": 10639
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java": {
    "sha256": "c04c73f1c72338f43c268c9a408fa5853db510e1e3b3ba7132dc24cafb9e0219",
@@ -1043,7 +1043,7 @@
    "bytes": 17504
   },
   "conferir-versao.bat": {
-   "sha256": "aa50ec3ddce81715e29b84a22078459362ce2f9e60f8013fb98222a0cbcc1e61",
+   "sha256": "99830658ab0e2fcb91ed620885e2a1e67eb3211ed5ebcdc5300ed228c80183fe",
    "bytes": 763
   },
   "configurar-celular.py": {
@@ -1057,10 +1057,6 @@
   "consertar-arquivos.bat": {
    "sha256": "736d152eba3162c34678bf824d3289272c24f78e9dc272ffadaddd087e071703",
    "bytes": 5033
-  },
-  "deliverables/JARVIS-Drive-Test.zip": {
-   "sha256": "0665e989527046013a3162ae47c137a68cf12e421914219f5400ed9ad3bfaaeb",
-   "bytes": 4379977
   },
   "desfazer-limpeza.bat": {
    "sha256": "9fcd7ed22eb860b5f589c591ac54deb40a1a458d779bca41a64bd6d346fc8a54",
@@ -1322,6 +1318,10 @@
    "sha256": "4269a8f50211d7f168a582f13c6cbbffac2249061010afc930c5d6d56f19c663",
    "bytes": 7491
   },
+  "docs/RASCUNHO-LICENCA-VOZ.md": {
+   "sha256": "313d114e062c8101dca7c2a145364eab395ba1c502327e49f257d57ce7daedb9",
+   "bytes": 3505
+  },
   "docs/REPOSITORIOS.md": {
    "sha256": "60c34004e7e39e663a8dec168085082dae85848c883290553a4bcbccf3a46f1a",
    "bytes": 4811
@@ -1357,6 +1357,10 @@
   "docs/VOZ-ANDROID.md": {
    "sha256": "fbc766585f9cbb9bf9cd32bd206b13ca029b757e8cb769b6139184a1e87ab713",
    "bytes": 4002
+  },
+  "docs/VOZ-JARVIS.md": {
+   "sha256": "aeda74a6cb3ec8c1910d75fa8af8518dc6283a8ff90a77d5f749c74355946216",
+   "bytes": 1846
   },
   "docs/licenses/addyosmani-agent-skills.txt": {
    "sha256": "6f202f8bd568cd730dbb2b0d1f8e243bc74c2fa1f64dbce9b2c7ea08bd5c9fd7",
@@ -1727,7 +1731,7 @@
    "bytes": 82282
   },
   "package.json": {
-   "sha256": "3e3eb9bbf3f3043bcb9b66935b56b7e57a9f97c12b0f8ead999928148910cb54",
+   "sha256": "ddada568e1fd61e2285b87f8f8994625e2f394c8039b8aa98de4188c4649a06c",
    "bytes": 1394
   },
   "parar-jarvis.bat": {
@@ -1847,8 +1851,8 @@
    "bytes": 78891
   },
   "server/atualizacao.py": {
-   "sha256": "513416f7007d980606a5c160d1e2bda1f657d3e76ad543a8c936a14b7664c4be",
-   "bytes": 57999
+   "sha256": "6b762286efbce379414f88a099e24309ff9efff56bae4c0ca5aed603f985d120",
+   "bytes": 58146
   },
   "server/backup.py": {
    "sha256": "9c429a7a103a2f285596ae4986bf1323518f9826180847b857e85dbd336d8bc0",
@@ -3059,8 +3063,8 @@
    "bytes": 1153
   },
   "src/context/AppContext.tsx": {
-   "sha256": "6d6230efad9dfb462f316cba534ed94377fac75f92113b7b1e1feabcf6e4f580",
-   "bytes": 81893
+   "sha256": "1c265960ea94fb62deb78117b89f31c2f8ec6960575ba2648905255bcac6082e",
+   "bytes": 82089
   },
   "src/contexto.css": {
    "sha256": "d2dcd75f7df2a56141851af01fc162e6a932d5a2f65071443319ee2c848d4a4e",
@@ -3075,8 +3079,8 @@
    "bytes": 1697
   },
   "src/data/seed.ts": {
-   "sha256": "2e1dc8efab733cd423a093574f29ce25c21c0abe1ee0f9956ab6ddf977077162",
-   "bytes": 4330
+   "sha256": "7890b09733068e0282bc4e3dbae131fbca9c507ab267a1799e81677a5e89e68d",
+   "bytes": 4364
   },
   "src/data/skills.ts": {
    "sha256": "4d706c9b1ec8d56657e1f32a621ff36a63b96180c86562f78504d48637c31e8f",
@@ -3327,20 +3331,20 @@
    "bytes": 13601
   },
   "src/lib/vozSaida.test.ts": {
-   "sha256": "546e90f7a4c4f52dc0fdf322cb2eff4f3e0717cab07fb68e2a7201caa4108183",
-   "bytes": 13500
+   "sha256": "c52a75e9a4461a9287e3cc6d45448362774cbeab41ad07b39b6ed74e50ab7c17",
+   "bytes": 13575
   },
   "src/lib/vozSaida.ts": {
-   "sha256": "025f171d0a1df2adba0bc330238a1f1a394a30ddaf814d390327ee2561235ada",
-   "bytes": 13522
+   "sha256": "a5725f35e9e3c32d8d6b3d06f492154bf61e12f479a0019c54adb19bc45f6a25",
+   "bytes": 13624
   },
   "src/lib/vozSaidaAndroid.test.ts": {
-   "sha256": "edc35faf2cf2f130f5cc40bd353425fb2ce605b6b176bf4507bba39b58fc0bad",
-   "bytes": 5419
+   "sha256": "e6e6bb85b9c0d9478e1dd0676c93790a80f43717ff90b6e8545b177ced02ed4e",
+   "bytes": 5972
   },
   "src/lib/vozSaidaAndroid.ts": {
-   "sha256": "4dfb8cef0fe82394b73c73bf4f30c49fc7f94ba803de2087664e4fe0e8ced003",
-   "bytes": 5376
+   "sha256": "84b5911573b45937f79ef1b08adc412ed16980925c32fe063b7cd185364fc11d",
+   "bytes": 5675
   },
   "src/main.tsx": {
    "sha256": "c3fea349351ba89144f395b74cf81c5a239f990c871a124a69a0d7ec2e275377",
@@ -3515,8 +3519,8 @@
    "bytes": 28260
   },
   "src/pages/SettingsPage.tsx": {
-   "sha256": "43143eb080b0e459b3cac7798ad9c4bf8dacb38fe30f34443bcce0210886df13",
-   "bytes": 123469
+   "sha256": "25cc8b53b51eed3ea464dc50de8387862482a8b5600ec149df48ab500dad52a1",
+   "bytes": 123933
   },
   "src/pages/SistemaPage.tsx": {
    "sha256": "05f1e59178774caa5a6d83cce8458897477c0f6121d9a2cee666fb5e3226387f",
@@ -3575,8 +3579,8 @@
    "bytes": 18380
   },
   "src/types/index.ts": {
-   "sha256": "cfd16a5c63f0d3eece9b1af0783e70b50ad7eae070dd26121f8e09b1f5f64fa1",
-   "bytes": 1904
+   "sha256": "b2dacc686bc1b1908cb283db389c486ad9e8d6cda7a63606e0ac7e1a58528fbd",
+   "bytes": 1949
   },
   "src/vigia.css": {
    "sha256": "db0fca8a03c7fb7cb3177f3bfbe82f9ff19ebdb64dc40ce116ce84eadf97d6e7",
@@ -3587,7 +3591,7 @@
    "bytes": 38
   },
   "teclado-pelo-pc.bat": {
-   "sha256": "b2de04c61253c8c9da7cdfabbe92f3aff0af87ae5be26bf79bb94648c274d128",
+   "sha256": "a9774569e7b5043b12bd45c7fd1838abb21c4c6032b05a8ea66cfad3b0ed09e8",
    "bytes": 5846
   },
   "testar-no-iphone.bat": {
@@ -3722,9 +3726,9 @@
    "sha256": "10846103c79f09318fbf5ee4dcb20075c284cd0b3401565b438a9c8f13e32d7d",
    "bytes": 371910
   },
-  "web-dist/assets/index-D_rx4GFu.js": {
-   "sha256": "a731f6d0628f8450262b603f0660c5e8d40404d3a87ffb181a42416a14e8743e",
-   "bytes": 1525559
+  "web-dist/assets/index-CJ58dUdl.js": {
+   "sha256": "af0d3b45460c64c8e3841ecd44016a05feeaef4ff0c1da2f9c88a2b53b7f7a62",
+   "bytes": 1526295
   },
   "web-dist/assets/manrope-cyrillic-wght-normal-Dvxsihut.woff2": {
    "sha256": "c268b459a9329e59fecf39a17618efd44c71735532048d60b12aab76a8c14914",
@@ -3751,7 +3755,7 @@
    "bytes": 155376
   },
   "web-dist/assets.sha256": {
-   "sha256": "89e7c18975143968f1ccf36ba5394a0f0fcdedda499522d1c166274c32f53d77",
+   "sha256": "a8142c0a857c3021c9093ccdd964379f5dac7a43cdc6303e904f34252df4be1d",
    "bytes": 33
   },
   "web-dist/favicon.svg": {
@@ -3759,11 +3763,11 @@
    "bytes": 266
   },
   "web-dist/index.html": {
-   "sha256": "907da61160052f3f543f22502c0fd49745408e3e832f6314d3c12c2b6588120b",
+   "sha256": "5f2e2f8339f7c590280f6db8aeba814a50cba28ec869db807913b9cd21b89f4b",
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "a4f46d6ee2ad7b1dcc8e4f591799009aa9f51c4bd9e589e32ce095a51c0cdb5b",
+   "sha256": "bfb466cae8934bbaf4c0623b42304c50acbf4aae2378cc9f794766e5ceb9efb6",
    "bytes": 69
   }
  }
