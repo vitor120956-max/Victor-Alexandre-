@@ -43,6 +43,7 @@ import { SkillsPage } from './pages/SkillsPage';
 import { AgentePage } from './pages/AgentePage';
 import { GuiaPage } from './pages/GuiaPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { FinanceiroPage } from './pages/FinanceiroPage';
 
 export default function App() {
   return (
@@ -91,6 +92,7 @@ export default function App() {
         <Route path="agente" element={<AgentePage />} />
         <Route path="guia" element={<GuiaPage />} />
         <Route path="configuracoes" element={<SettingsPage />} />
+        <Route path="financeiro" element={<FinanceiroPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

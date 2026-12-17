@@ -102,6 +102,7 @@ interface AppContextValue {
   relatorioDeVoz: RelatorioDaVoz | null;
   /** Fala uma frase de teste, mesmo com "Responder por voz" desligado. */
   testarVoz: () => void;
+  falarTexto: (text: string, forcar?: boolean) => void;
   fecharRelatorioDeVoz: () => void;
   clearMessages: () => void;
   updatePreferences: (patch: Partial<Preferences>) => void;
@@ -271,8 +272,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
   }, []);
 
-  const falar = useCallback((text: string, teste = false) => {
-    if (!teste && !(preferences.voiceResponse || pedidoPorVoz.current)) return;
+  const falar = useCallback((text: string, teste = false, forcar = false) => {
+    if (!teste && !forcar && !(preferences.voiceResponse || pedidoPorVoz.current)) return;
     if (!dividirParaFalar(text).length) return;
     const id = (falaIdRef.current += 1);
     const perfilVoz = preferences.voiceStyle ?? 'calmo-observador';
@@ -312,6 +313,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [preferences.voiceRate, preferences.voiceResponse, preferences.voiceStyle, pushToast, relatarFalhaDeVoz]);
 
   const speak = useCallback((text: string) => falar(text), [falar]);
+  const falarTexto = useCallback((text: string, forcar = false) => falar(text, false, forcar), [falar]);
 
   const testarVoz = useCallback(() => {
     falar(`Olá, ${preferences.name}. Este é um teste de voz do JARVIS.`, true);
@@ -1630,6 +1632,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     falando,
     relatorioDeVoz,
     testarVoz,
+    falarTexto,
     fecharRelatorioDeVoz,
     clearMessages,
     updatePreferences,

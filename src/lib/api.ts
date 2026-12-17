@@ -654,6 +654,51 @@ export async function inventariarGoogleDrive(contaId: string, maxArquivos = 20_0
   return apiFetch(`/api/drive/accounts/${encodeURIComponent(contaId)}/inventory?${query}`);
 }
 
+export interface GoogleDriveFinanceEntry {
+  id: string;
+  tipo: 'receita' | 'despesa';
+  valor_centavos: number;
+  descricao: string;
+  categoria: string;
+  conta: string;
+  data: string;
+  criado_em: string;
+}
+
+export interface GoogleDriveFinanceLedger {
+  schema: 1;
+  saldo_inicial_centavos: number;
+  data_saldo_inicial: string;
+  saldo_inicial_em: string;
+  lancamentos: GoogleDriveFinanceEntry[];
+}
+
+export interface GoogleDriveFinanceFolder {
+  id: string;
+  nome: string;
+  criada: boolean;
+}
+
+export async function criarPastaFinanceiraGoogleDrive(contaId: string): Promise<{ pasta: GoogleDriveFinanceFolder; aviso: string }> {
+  return apiFetch(`/api/drive/accounts/${encodeURIComponent(contaId)}/finance/folder`, { method: 'POST' });
+}
+
+export async function lerLivroFinanceiroGoogleDrive(contaId: string, pastaId: string): Promise<{ livro: GoogleDriveFinanceLedger | null; md5: string; modificado_em: string; cifrado: false }> {
+  return apiFetch(`/api/drive/accounts/${encodeURIComponent(contaId)}/finance/${encodeURIComponent(pastaId)}`);
+}
+
+export async function salvarLivroFinanceiroGoogleDrive(
+  contaId: string,
+  pastaId: string,
+  livro: GoogleDriveFinanceLedger,
+  md5Esperado: string,
+): Promise<{ md5: string; modificado_em: string; aviso: string }> {
+  return apiFetch(`/api/drive/accounts/${encodeURIComponent(contaId)}/finance/${encodeURIComponent(pastaId)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ livro, md5_esperado: md5Esperado }),
+  });
+}
+
 export interface GoogleDriveGlobalInventory {
   ok: boolean;
   somente_metadados: true;

@@ -38,6 +38,7 @@ from . import chaves as chaves_mod
 from . import github_actions as github_actions_mod
 from . import github_vault as github_vault_mod
 from . import google_drive_accounts as google_drive_accounts_mod
+from . import google_drive_finance as google_drive_finance_mod
 from . import drive_organizer as drive_organizer_mod
 from . import conserto
 from . import dados as dados_locais
@@ -317,6 +318,13 @@ class GoogleDriveCrossAccountCopyPrepareRequest(BaseModel):
     conta_destino_id: str = Field(pattern=r"^[a-f0-9-]{36}$")
     pasta_destino_id: str = Field(min_length=1, max_length=256, pattern=r"^[A-Za-z0-9_-]+$")
     arquivo_id: str = Field(min_length=1, max_length=256, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class GoogleDriveFinanceLedgerWriteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    md5_esperado: str = Field(default="", max_length=32, pattern=r"^[a-fA-F0-9]*$")
+    livro: dict[str, Any]
 
 
 class GoogleDriveTrashBatchPrepareRequest(BaseModel):
@@ -814,6 +822,7 @@ def create_app(
     )
     application.state.google_drive_action_proposals = google_drive_accounts_mod.GoogleDriveActionProposals()
     application.state.google_drive_shared_store = google_drive_accounts_mod.GoogleDriveSharedStore()
+    application.state.google_drive_finance_store = google_drive_finance_mod.GoogleDriveFinanceStore()
     oauth_local = google_drive_accounts_mod.carregar_cliente_oauth_local(
         google_drive_accounts_mod.caminho_config_oauth_local()
     )
@@ -2277,6 +2286,58 @@ def create_app(
         except google_drive_accounts_mod.DriveOAuthError as exc:
             return _drive_erro(exc, status=423 if "Desbloqueie" in str(exc) else 502, code="DRIVE_SYNC_FOLDER_FAILED")
         return {"ok": True, "pasta": pasta, "aviso": "A pasta fica na raiz do Meu Drive; nenhum arquivo foi enviado."}
+
+    def _validar_conta_pessoal_financeira(conta_id: str) -> None:
+        contas = application.state.google_drive_vault.estado().get("contas") or []
+        conta = next((item for item in contas if isinstance(item, dict) and item.get("id") == conta_id), None)
+        if not conta or conta.get("rotulo") != "pessoal":
+            raise google_drive_accounts_mod.DriveOAuthError("O financeiro está configurado para usar somente o slot Conta pessoal; escolha essa conta em Configurações.")
+
+    @application.post("/api/drive/accounts/{conta_id}/finance/folder")
+    def google_drive_finance_folder_create(request: Request, conta_id: str) -> Any:
+        _drive_guard(request)
+        if not application.state.rate_limiter.allow(
+            f"{request.client.host if request.client else 'unknown'}:drive-finance-folder:{conta_id}", 3, 300
+        ):
+            return _drive_erro(google_drive_accounts_mod.DriveOAuthError("Muitas tentativas de configurar a pasta financeira. Aguarde."), status=429, code="DRIVE_FINANCE_RATE_LIMIT")
+        try:
+            _validar_conta_pessoal_financeira(conta_id)
+            token = application.state.google_drive_oauth.trocar_token(conta_id)
+            pasta = application.state.google_drive_finance_store.criar_ou_obter_pasta_raiz(token)
+        except google_drive_accounts_mod.DriveOAuthError as exc:
+            return _drive_erro(exc, status=423 if "Desbloqueie" in str(exc) else 400, code="DRIVE_FINANCE_FOLDER_FAILED")
+        return {
+            "ok": True,
+            "pasta": pasta,
+            "aviso": "A pasta fica na raiz do Meu Drive da Conta pessoal. O livro será texto simples e herdará as permissões da pasta; o JARVIS não alterou o compartilhamento.",
+        }
+
+    @application.get("/api/drive/accounts/{conta_id}/finance/{pasta_id}")
+    def google_drive_finance_get(request: Request, conta_id: str, pasta_id: str) -> Any:
+        _drive_guard(request)
+        try:
+            _validar_conta_pessoal_financeira(conta_id)
+            token = application.state.google_drive_oauth.trocar_token(conta_id)
+            resultado = application.state.google_drive_finance_store.baixar(token, pasta_id)
+        except google_drive_accounts_mod.DriveOAuthError as exc:
+            return _drive_erro(exc, status=423 if "Desbloqueie" in str(exc) else 400, code="DRIVE_FINANCE_READ_FAILED")
+        return {"ok": True, **resultado, "cifrado": False}
+
+    @application.put("/api/drive/accounts/{conta_id}/finance/{pasta_id}")
+    def google_drive_finance_put(request: Request, conta_id: str, pasta_id: str, payload: GoogleDriveFinanceLedgerWriteRequest) -> Any:
+        _drive_guard(request)
+        if not application.state.rate_limiter.allow(
+            f"{request.client.host if request.client else 'unknown'}:drive-finance-save:{conta_id}", 30, 300
+        ):
+            return _drive_erro(google_drive_accounts_mod.DriveOAuthError("Muitos salvamentos financeiros. Aguarde antes de repetir."), status=429, code="DRIVE_FINANCE_SAVE_RATE_LIMIT")
+        try:
+            _validar_conta_pessoal_financeira(conta_id)
+            token = application.state.google_drive_oauth.trocar_token(conta_id)
+            resultado = application.state.google_drive_finance_store.salvar(token, pasta_id, payload.livro, md5_esperado=payload.md5_esperado)
+        except google_drive_accounts_mod.DriveOAuthError as exc:
+            status = 409 if "mudou no Drive" in str(exc) else 423 if "Desbloqueie" in str(exc) else 400
+            return _drive_erro(exc, status=status, code="DRIVE_FINANCE_SAVE_FAILED")
+        return {"ok": True, **resultado, "cifrado": False, "aviso": "Livro salvo como texto simples no Drive; não alterei as permissões da pasta."}
 
     @application.get("/api/drive/accounts/{conta_id}/inventory")
     def google_drive_inventory(

@@ -11,6 +11,7 @@ import { avisoDaSituacao, formatarDecorrido, situacao } from '../lib/progresso';
 import { classNames } from '../lib/utils';
 import { isBundledAndroidUi } from '../lib/androidStandalone';
 import { temAplicativoAndroidNativo } from '../lib/vozAndroid';
+import { analisarComandoFinanceiro } from '../lib/financeiro';
 
 export function ChatPanel({ full = false }: { full?: boolean }) {
   const { messages, sendMessage, enviarPorVoz, falando, clearMessages, pushToast, processing, etapa, cancelarProcessamento, backendOnline, aiStatus, preferences } = useApp();
@@ -50,10 +51,19 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
     if (escuta.erro) pushToast('Não foi possível ligar a escuta', escuta.erro, 'warning');
   }, [escuta.erro, pushToast]);
 
+  const enviarComando = (text: string, viaVoz = false) => {
+    if (analisarComandoFinanceiro(text)) {
+      navigate('/financeiro', { state: { financeCommand: text, viaVoz } });
+      return;
+    }
+    if (viaVoz) enviarPorVoz(text);
+    else sendMessage(text);
+  };
+
   const submit = () => {
     const value = input.trim();
     if (!value || processing) return;
-    sendMessage(value);
+    enviarComando(value);
     setInput('');
   };
 
@@ -76,7 +86,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
     if (escuta.ativa) escuta.desligar();
     voice.toggle((text) => {
       setInput('');
-      enviarPorVoz(text);
+      enviarComando(text, true);
     });
   };
 

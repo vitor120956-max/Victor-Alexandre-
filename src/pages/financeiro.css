@@ -1,0 +1,51 @@
+.finance-page { display: grid; gap: 18px; max-width: 1120px; margin: 0 auto; padding-bottom: 42px; }
+.finance-page .page-heading { align-items: center; }
+.finance-page .page-heading h1 { margin: 7px 0 8px; }
+.finance-page .page-heading p { max-width: 690px; color: var(--text-secondary); line-height: 1.65; }
+.finance-page .eyebrow { color: var(--accent, #7c9cff); font-size: .72rem; font-weight: 750; letter-spacing: .12em; }
+.finance-page .panel { border: 1px solid var(--border, rgba(255,255,255,.1)); border-radius: 18px; background: var(--surface, rgba(20,24,34,.8)); padding: 20px; }
+.finance-warning { display: flex; gap: 13px; color: #f4ca7a; background: rgba(153, 105, 27, .12) !important; }
+.finance-warning svg { flex: 0 0 auto; margin-top: 2px; }
+.finance-warning strong { color: #ffdb96; }
+.finance-warning p, .finance-setup p { margin: 6px 0 0; color: var(--text-secondary); line-height: 1.6; }
+.finance-setup { display: grid; justify-items: start; gap: 12px; }
+.finance-setup h2, .finance-panel-heading h2 { margin: 0; font-size: 1.08rem; }
+.finance-setup p { margin-top: -6px; max-width: 760px; }
+.finance-icon { width: 42px; height: 42px; display: inline-grid; place-items: center; flex: 0 0 auto; border-radius: 13px; color: #b4c7ff; background: rgba(105, 132, 220, .15); }
+.finance-summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.finance-stat { display: grid; gap: 9px; min-width: 0; }
+.finance-stat > span { color: var(--text-secondary); font-size: .85rem; }
+.finance-stat > strong { font-size: clamp(1.3rem, 3vw, 1.8rem); letter-spacing: -.04em; overflow-wrap: anywhere; }
+.finance-stat > small { color: var(--text-secondary); font-size: .78rem; }
+.finance-panel-heading { display: flex; align-items: center; gap: 13px; }
+.finance-panel-heading p { margin: 5px 0 0; color: var(--text-secondary); font-size: .86rem; }
+.finance-command-form { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 9px; margin-top: 20px; }
+.finance-command-form input { min-width: 0; border: 1px solid var(--border, rgba(255,255,255,.12)); border-radius: 11px; padding: 0 14px; min-height: 46px; color: var(--text-primary, #fff); background: rgba(0,0,0,.16); font: inherit; }
+.finance-command-form input:focus { outline: 2px solid rgba(126, 152, 255, .58); outline-offset: 1px; }
+.finance-examples { margin: 12px 0 0; color: var(--text-secondary); font-size: .8rem; line-height: 1.6; }
+.finance-pending { margin-top: 18px; padding: 16px; border: 1px solid rgba(239, 187, 93, .4); border-radius: 13px; background: rgba(168, 119, 30, .1); }
+.finance-pending > strong { color: #ffdb96; }
+.finance-pending p { line-height: 1.6; }
+.finance-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.finance-notice { color: var(--text-secondary); line-height: 1.6; }
+.finance-error { border-color: rgba(235, 104, 104, .38) !important; color: #ffb6b6; }
+.finance-error p { margin: 7px 0 12px; }
+.finance-history h2 { margin: 0; }
+.finance-history > p { color: var(--text-secondary); }
+.finance-history ul { list-style: none; margin: 14px 0 0; padding: 0; }
+.finance-history li { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 13px 0; border-top: 1px solid var(--border, rgba(255,255,255,.08)); }
+.finance-history li > span { display: grid; gap: 4px; min-width: 0; }
+.finance-history li strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.finance-history li small { color: var(--text-secondary); }
+.finance-history li b { white-space: nowrap; }
+.finance-income { color: #81d5ab; }
+.finance-expense { color: #ffaaa4; }
+@media (max-width: 700px) {
+  .finance-summary-grid { grid-template-columns: 1fr; }
+  .finance-command-form { grid-template-columns: 1fr 1fr; }
+  .finance-command-form input { grid-column: 1 / -1; min-height: 48px; }
+  .finance-command-form button { justify-content: center; }
+  .finance-page .page-heading { align-items: flex-start; }
+  .finance-page .page-heading > .button { align-self: stretch; justify-content: center; }
+  .finance-page .panel { padding: 16px; }
+}
