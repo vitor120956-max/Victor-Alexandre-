@@ -738,8 +738,20 @@ export async function prepararAcaoGoogleDrive(
   });
 }
 
-export async function confirmarAcaoGoogleDrive(ticket: string, acao: 'mover' | 'lixeira'): Promise<{ resultado: Record<string, unknown>; aviso: string }> {
-  const confirmacao = acao === 'mover' ? 'MOVER' : 'ENVIAR_A_LIXEIRA';
+export async function prepararCopiaGoogleDrive(
+  contaOrigemId: string,
+  contaDestinoId: string,
+  arquivoId: string,
+  pastaDestinoId: string,
+): Promise<{ proposta: { ticket: string; acao: 'copiar_entre_contas'; arquivo_id: string; nome: string; conta_destino_id: string; pasta_destino_id: string; pasta_destino_nome: string; md5_checksum: string; tamanho: number | null; mime_type: string; expira_segundos: number }; server_side_copy: true; executado: false; aviso: string }> {
+  return apiFetch(`/api/drive/accounts/${encodeURIComponent(contaOrigemId)}/copy/prepare`, {
+    method: 'POST',
+    body: JSON.stringify({ conta_destino_id: contaDestinoId, arquivo_id: arquivoId, pasta_destino_id: pastaDestinoId }),
+  });
+}
+
+export async function confirmarAcaoGoogleDrive(ticket: string, acao: 'mover' | 'lixeira' | 'copiar'): Promise<{ resultado: Record<string, unknown>; aviso: string }> {
+  const confirmacao = acao === 'mover' ? 'MOVER' : acao === 'copiar' ? 'COPIAR_PARA_OUTRA_CONTA' : 'ENVIAR_A_LIXEIRA';
   return apiFetch('/api/drive/accounts/actions/confirm', {
     method: 'POST',
     body: JSON.stringify({ ticket, confirmacao }),

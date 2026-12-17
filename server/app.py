@@ -308,7 +308,15 @@ class GoogleDriveActionConfirmRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     ticket: str = Field(min_length=32, max_length=256)
-    confirmacao: Literal["MOVER", "ENVIAR_A_LIXEIRA"]
+    confirmacao: Literal["MOVER", "ENVIAR_A_LIXEIRA", "COPIAR_PARA_OUTRA_CONTA"]
+
+
+class GoogleDriveCrossAccountCopyPrepareRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    conta_destino_id: str = Field(pattern=r"^[a-f0-9-]{36}$")
+    pasta_destino_id: str = Field(min_length=1, max_length=256, pattern=r"^[A-Za-z0-9_-]+$")
+    arquivo_id: str = Field(min_length=1, max_length=256, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class GoogleDriveTrashBatchPrepareRequest(BaseModel):
@@ -2511,20 +2519,95 @@ def create_app(
             return _drive_erro(exc, status=423 if "Desbloqueie" in str(exc) else 400, code="DRIVE_ACTION_PREPARE_FAILED")
         return {"ok": True, "proposta": proposta, "executado": False}
 
+    @application.post("/api/drive/accounts/{conta_id}/copy/prepare")
+    def google_drive_cross_account_copy_prepare(
+        request: Request, conta_id: str, payload: GoogleDriveCrossAccountCopyPrepareRequest
+    ) -> Any:
+        _drive_guard(request)
+        if conta_id == payload.conta_destino_id:
+            return _drive_erro(google_drive_accounts_mod.DriveOAuthError("A conta destino precisa ser diferente da conta origem."), status=400, code="DRIVE_COPY_TARGET_SAME_ACCOUNT")
+        host = request.client.host if request.client else "unknown"
+        if not application.state.rate_limiter.allow(f"{host}:drive-copy-prepare", 10, 300):
+            return _drive_erro(google_drive_accounts_mod.DriveOAuthError("Muitas propostas de cópia. Aguarde alguns minutos."), status=429, code="DRIVE_COPY_RATE_LIMIT")
+        try:
+            token_origem = application.state.google_drive_oauth.trocar_token(conta_id)
+            token_destino = application.state.google_drive_oauth.trocar_token(payload.conta_destino_id)
+            origem = google_drive_accounts_mod.obter_metadados_arquivo(token_origem, payload.arquivo_id)
+            if origem.get("trashed") is True or origem.get("mimeType") == drive_organizer_mod.GOOGLE_FOLDER:
+                raise google_drive_accounts_mod.DriveOAuthError("Escolha um arquivo ativo, não uma pasta ou item já na lixeira.")
+            pasta = google_drive_accounts_mod.obter_metadados_arquivo(token_destino, payload.pasta_destino_id)
+            if pasta.get("trashed") is True or pasta.get("mimeType") != drive_organizer_mod.GOOGLE_FOLDER:
+                raise google_drive_accounts_mod.DriveOAuthError("A pasta da conta destino não é válida.")
+            try:
+                visivel_no_destino = google_drive_accounts_mod.obter_metadados_arquivo(token_destino, payload.arquivo_id)
+            except google_drive_accounts_mod.DriveOAuthError as exc:
+                raise google_drive_accounts_mod.DriveOAuthError(
+                    "A conta destino ainda não tem acesso ao arquivo. Nada foi compartilhado ou alterado; compartilhe o arquivo/pasta com a conta destino e prepare novamente."
+                ) from exc
+            if visivel_no_destino.get("trashed") is True or visivel_no_destino.get("mimeType") == drive_organizer_mod.GOOGLE_FOLDER:
+                raise google_drive_accounts_mod.DriveOAuthError("A conta destino não consegue copiar esse arquivo ativo.")
+            proposta = application.state.google_drive_action_proposals.criar_copia_entre_contas(
+                conta_id=conta_id,
+                conta_destino_id=payload.conta_destino_id,
+                arquivo_id=payload.arquivo_id,
+                nome=str(origem.get("name") or "Arquivo"),
+                pasta_destino_id=payload.pasta_destino_id,
+                pasta_destino_nome=str(pasta.get("name") or "Pasta destino"),
+                md5_checksum=str(origem.get("md5Checksum") or ""),
+                tamanho=int(origem["size"]) if str(origem.get("size") or "").isdigit() else None,
+                mime_type=str(origem.get("mimeType") or ""),
+            )
+        except google_drive_accounts_mod.DriveOAuthError as exc:
+            return _drive_erro(exc, status=423 if "Desbloqueie" in str(exc) else 400, code="DRIVE_COPY_PREPARE_FAILED")
+        return {
+            "ok": True,
+            "proposta": proposta,
+            "origem": {"conta_id": conta_id, "nome": proposta["nome"], "mime_type": proposta["mime_type"], "tamanho": proposta["tamanho"], "md5_checksum": proposta["md5_checksum"]},
+            "destino": {"conta_id": payload.conta_destino_id, "pasta_id": proposta["pasta_destino_id"], "pasta_nome": proposta["pasta_destino_nome"]},
+            "server_side_copy": True,
+            "executado": False,
+            "aviso": "A cópia será feita pela API Google Drive sem baixar conteúdo para o PC; só é possível se a conta destino já tiver acesso ao arquivo. A origem será mantida.",
+        }
+
     @application.post("/api/drive/accounts/actions/confirm")
     def google_drive_action_confirm(request: Request, payload: GoogleDriveActionConfirmRequest) -> Any:
         _drive_guard(request)
         try:
             proposta = application.state.google_drive_action_proposals.consumir(payload.ticket, payload.confirmacao)
-            token = application.state.google_drive_oauth.trocar_token(proposta["conta_id"])
-            if proposta["acao"] == "mover":
-                resultado = google_drive_accounts_mod.mover_arquivo_drive(
-                    token, proposta["arquivo_id"], proposta["pasta_destino_id"]
+            token_origem = application.state.google_drive_oauth.trocar_token(proposta["conta_id"])
+            if proposta["acao"] == "copiar_entre_contas":
+                token_destino = application.state.google_drive_oauth.trocar_token(proposta["conta_destino_id"])
+                atual = google_drive_accounts_mod.obter_metadados_arquivo(token_origem, proposta["arquivo_id"])
+                tamanho_atual = int(atual["size"]) if str(atual.get("size") or "").isdigit() else None
+                if (
+                    atual.get("trashed") is True
+                    or atual.get("mimeType") == drive_organizer_mod.GOOGLE_FOLDER
+                    or str(atual.get("name") or "Arquivo") != proposta["nome"]
+                    or str(atual.get("md5Checksum") or "") != proposta["md5_checksum"]
+                    or tamanho_atual != proposta["tamanho"]
+                    or str(atual.get("mimeType") or "") != proposta["mime_type"]
+                ):
+                    raise google_drive_accounts_mod.DriveOAuthError("O arquivo mudou desde a revisão. Nenhuma cópia foi criada; atualize o inventário e prepare novamente.")
+                resultado = google_drive_accounts_mod.copiar_arquivo_entre_contas_drive(
+                    token_destino, proposta["arquivo_id"], proposta["pasta_destino_id"]
                 )
-                mensagem = "Arquivo movido após sua confirmação."
+                verificacao = resultado.get("verificacao")
+                mensagem = "Cópia criada dentro do Google Drive; o arquivo de origem foi mantido."
+                if verificacao == "md5_tamanho_mime":
+                    mensagem += " MD5, tamanho e tipo conferem nos metadados retornados pelo Google."
+                elif verificacao == "divergente":
+                    mensagem += " Atenção: os metadados da cópia divergem da origem; confira o inventário antes de tentar novamente."
+                else:
+                    mensagem += " O Google não forneceu hash comparável; foram confirmados apenas os metadados disponíveis."
             else:
-                resultado = google_drive_accounts_mod.enviar_para_lixeira_drive(token, proposta["arquivo_id"])
-                mensagem = "Arquivo enviado à lixeira após sua confirmação."
+                if proposta["acao"] == "mover":
+                    resultado = google_drive_accounts_mod.mover_arquivo_drive(
+                        token_origem, proposta["arquivo_id"], proposta["pasta_destino_id"]
+                    )
+                    mensagem = "Arquivo movido após sua confirmação."
+                else:
+                    resultado = google_drive_accounts_mod.enviar_para_lixeira_drive(token_origem, proposta["arquivo_id"])
+                    mensagem = "Arquivo enviado à lixeira após sua confirmação."
         except google_drive_accounts_mod.DriveOAuthError as exc:
             return _drive_erro(exc, status=423 if "Desbloqueie" in str(exc) else 400, code="DRIVE_ACTION_CONFIRM_FAILED")
         return {"ok": True, "resultado": resultado, "aviso": mensagem}

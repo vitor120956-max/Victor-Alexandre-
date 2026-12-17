@@ -6,7 +6,7 @@ import { androidDriveDisponivel } from '../lib/androidDriveStorage';
 import { GitHubRepoPanel } from '../components/GitHubRepoPanel';
 import { RelatorioDeVoz } from '../components/RelatorioDeVoz';
 import { useApp } from '../context/AppContext';
-import { apagarChavesIA, bloquearGoogleDriveVault, bloquearGitHubVault, baixarBackupGitHub, cancelarGitHubSecret, confirmarGitHubSecret, criarGoogleDriveVault, criarGitHubVault, desbloquearGoogleDriveVault, desbloquearGitHubVault, esquecerConectorToken, esquecerEmailConector, getChavesIA, getConectores, getConectoresToken, getGoogleDriveState, getGitHubState, getModelosIA, iniciarGoogleDriveOAuth, importarClienteOAuthGoogleDrive, inventariarGoogleDrive, inventariarContasGoogleDrive, criarPastaSincronizacaoGoogleDrive, prepararAcaoGoogleDrive, confirmarAcaoGoogleDrive, prepararLixeiraLoteGoogleDrive, confirmarLixeiraLoteGoogleDrive, baixarBackupGoogleDriveVault, baixarSincronizacaoGoogleDrive, enviarSincronizacaoGoogleDrive, restaurarBackupGoogleDriveVault, listarGitHubRepositories, listarGitHubSecrets, listarModelosDisponiveis, prepararApagarGitHubSecret, prepararGitHubSecret, removerGoogleDriveAccount, restaurarBackupGitHub, salvarChavesIA, salvarConectorToken, salvarEmailConector, salvarModeloIA, testarChavesIA, testarConectorToken, testarEmailConector, testarGitHubApp, trocarProvedorIA } from '../lib/api';
+import { apagarChavesIA, bloquearGoogleDriveVault, bloquearGitHubVault, baixarBackupGitHub, cancelarGitHubSecret, confirmarGitHubSecret, criarGoogleDriveVault, criarGitHubVault, desbloquearGoogleDriveVault, desbloquearGitHubVault, esquecerConectorToken, esquecerEmailConector, getChavesIA, getConectores, getConectoresToken, getGoogleDriveState, getGitHubState, getModelosIA, iniciarGoogleDriveOAuth, importarClienteOAuthGoogleDrive, inventariarGoogleDrive, inventariarContasGoogleDrive, criarPastaSincronizacaoGoogleDrive, prepararAcaoGoogleDrive, prepararCopiaGoogleDrive, confirmarAcaoGoogleDrive, prepararLixeiraLoteGoogleDrive, confirmarLixeiraLoteGoogleDrive, baixarBackupGoogleDriveVault, baixarSincronizacaoGoogleDrive, enviarSincronizacaoGoogleDrive, restaurarBackupGoogleDriveVault, listarGitHubRepositories, listarGitHubSecrets, listarModelosDisponiveis, prepararApagarGitHubSecret, prepararGitHubSecret, removerGoogleDriveAccount, restaurarBackupGitHub, salvarChavesIA, salvarConectorToken, salvarEmailConector, salvarModeloIA, testarChavesIA, testarConectorToken, testarEmailConector, testarGitHubApp, trocarProvedorIA } from '../lib/api';
 import type { ChaveTesteResultado, ChavesIA, ConectoresIA, ConectoresToken, GoogleDriveAccount, GoogleDriveGlobalInventory, GoogleDriveInventory, GoogleDriveState, GoogleDriveTrashBatchProposal, GitHubInstallation, GitHubRepository, GitHubSecretEntry, GitHubState, ModelosDescobertos, ModelosIA } from '../lib/api';
 import type { Preferences, WorkspaceBackup } from '../types';
 import { criptografarSyncDrive, descriptografarSyncDrive } from '../lib/driveSyncCrypto';
@@ -153,6 +153,8 @@ export function SettingsPage() {
   const driveShiftDuplicado = useRef(false);
   const [driveInventarioGlobal, setDriveInventarioGlobal] = useState<GoogleDriveGlobalInventory | null>(null);
   const [drivePastaDestino, setDrivePastaDestino] = useState<Record<string, string>>({});
+  const [driveContaCopiaDestino, setDriveContaCopiaDestino] = useState<Record<string, string>>({});
+  const [drivePastaCopiaDestino, setDrivePastaCopiaDestino] = useState<Record<string, string>>({});
   const [driveSyncContaId, setDriveSyncContaId] = useState('');
   const [driveSyncPastaId, setDriveSyncPastaId] = useState('');
   const [driveSyncPastaCriada, setDriveSyncPastaCriada] = useState<{ contaId: string; id: string; nome: string } | null>(null);
@@ -503,6 +505,50 @@ export function SettingsPage() {
       }
     } catch (erro) {
       setDriveErro(erro instanceof Error ? erro.message : 'Não consegui concluir a ação confirmada.');
+    } finally {
+      setDriveOcupado(false);
+    }
+  };
+
+  const prepararCopiaEntreContasDrive = async (
+    contaOrigem: GoogleDriveAccount,
+    arquivo: { id: string; nome: string },
+  ) => {
+    const contaDestinoId = driveContaCopiaDestino[contaOrigem.id] || '';
+    const pastaDestinoId = drivePastaCopiaDestino[contaOrigem.id] || '';
+    const contaDestino = driveState?.cofre.contas.find((item) => item.id === contaDestinoId);
+    if (!contaDestino || contaDestino.id === contaOrigem.id || !pastaDestinoId) {
+      setDriveErro('Escolha uma conta Google diferente e uma pasta inventariada nessa conta antes de preparar a cópia.');
+      return;
+    }
+    setDriveOcupado(true);
+    setDriveErro('');
+    try {
+      const { proposta } = await prepararCopiaGoogleDrive(contaOrigem.id, contaDestino.id, arquivo.id, pastaDestinoId);
+      const tamanho = proposta.tamanho === null ? 'não informado' : `${proposta.tamanho.toLocaleString('pt-BR')} bytes`;
+      const revisar = [
+        `Revisão — cópia entre contas (a origem será mantida)`,
+        `Arquivo: ${proposta.nome}`,
+        `De: ${contaOrigem.email_mascarado}`,
+        `Para: ${contaDestino.email_mascarado} · ${proposta.pasta_destino_nome}`,
+        `Tipo: ${proposta.mime_type} · ${tamanho}`,
+        `MD5: ${proposta.md5_checksum || 'não disponível'}`,
+        '',
+        'O Google fará a cópia server-side. O arquivo não será baixado para o PC. Confirmar agora?',
+      ].join('\n');
+      if (!window.confirm(revisar)) {
+        setDriveAviso('Cópia cancelada na revisão. Nenhum arquivo foi alterado.');
+        return;
+      }
+      const resultado = await confirmarAcaoGoogleDrive(proposta.ticket, 'copiar');
+      setDriveAviso(resultado.aviso);
+      setDriveInventarios((atuais) => {
+        const proximos = { ...atuais };
+        delete proximos[contaDestino.id];
+        return proximos;
+      });
+    } catch (erro) {
+      setDriveErro(erro instanceof Error ? erro.message : 'Não consegui preparar ou concluir a cópia confirmada.');
     } finally {
       setDriveOcupado(false);
     }
@@ -1590,8 +1636,15 @@ export function SettingsPage() {
                             <p>Destinos sugeridos por categoria e mês (prévia somente leitura):</p>
                             <ul>{Object.entries(inventario.organizacao.destinos).map(([destino, quantidade]) => <li key={destino}>{destino}: {quantidade.toLocaleString('pt-BR')}</li>)}</ul>
                             {inventario.pastas.length > 0 && <label className="field"><span>Pasta para movimentações solicitadas</span><select value={drivePastaDestino[conta.id] || ''} onChange={(event) => setDrivePastaDestino((atuais) => ({ ...atuais, [conta.id]: event.target.value }))}><option value="">Escolha uma pasta do Drive</option>{inventario.pastas.map((pasta) => <option key={pasta.id} value={pasta.id}>{pasta.nome}</option>)}</select></label>}
+                            {driveState && driveState.cofre.contas.filter((destino) => destino.id !== conta.id && destino.escopos.includes('https://www.googleapis.com/auth/drive')).length > 0 && <div className="drive-sync-panel github-setup-note">
+                              <strong>Cópia server-side para outra conta</strong>
+                              <p>Escolha explicitamente a conta e a pasta. O Google precisa permitir que a conta de destino acesse o arquivo de origem; se não permitir, compartilhe-o no Google Drive e prepare novamente. A origem permanece intacta.</p>
+                              <label className="field"><span>Conta de destino</span><select value={driveContaCopiaDestino[conta.id] || ''} onChange={(event) => { const id = event.target.value; setDriveContaCopiaDestino((atuais) => ({ ...atuais, [conta.id]: id })); setDrivePastaCopiaDestino((atuais) => ({ ...atuais, [conta.id]: '' })); }}><option value="">Selecione outra conta conectada</option>{driveState.cofre.contas.filter((destino) => destino.id !== conta.id && destino.escopos.includes('https://www.googleapis.com/auth/drive')).map((destino) => <option key={destino.id} value={destino.id}>{nomeSlotGoogleDrive(destino.rotulo)} · {destino.email_mascarado}</option>)}</select></label>
+                              {(() => { const id = driveContaCopiaDestino[conta.id] || ''; const invDestino = driveInventarios[id]; return <label className="field"><span>Pasta de destino</span><select value={drivePastaCopiaDestino[conta.id] || ''} onChange={(event) => setDrivePastaCopiaDestino((atuais) => ({ ...atuais, [conta.id]: event.target.value }))} disabled={!id || !invDestino}><option value="">{id ? (invDestino ? 'Selecione uma pasta inventariada' : 'Faça inventário da conta de destino') : 'Selecione a conta primeiro'}</option>{(invDestino?.pastas || []).map((pasta) => <option key={pasta.id} value={pasta.id}>{pasta.nome}</option>)}</select></label>; })()}
+                              {driveContaCopiaDestino[conta.id] && !driveInventarios[driveContaCopiaDestino[conta.id]] && <p>Para listar pastas, volte ao cartão da conta de destino e rode “Inventário somente leitura”.</p>}
+                            </div>}
                             <p>Arquivos no inventário: {inventario.organizacao.itens.length} exibidos, ordenados pela sugestão. Ler conteúdo ou mover exige sua ação; cada movimento mostra o arquivo e o destino antes de confirmar.</p>
-                            <ul>{inventario.organizacao.itens.slice(0, 20).map((arquivo) => <li key={arquivo.id}><strong>{arquivo.nome}</strong> · {arquivo.destino_sugerido}<div className="modelos-acoes"><button className="button button-ghost" onClick={() => window.open(`/api/drive/accounts/${encodeURIComponent(conta.id)}/files/${encodeURIComponent(arquivo.id)}/content`, '_blank', 'noopener,noreferrer')} disabled={driveOcupado}>Ler/baixar conteúdo</button><button className="button button-secondary" onClick={() => void prepararAcaoArquivoDrive(conta, arquivo, 'mover', drivePastaDestino[conta.id] || '')} disabled={driveOcupado || !drivePastaDestino[conta.id]}>Preparar movimentação</button></div></li>)}</ul>
+                            <ul>{inventario.organizacao.itens.slice(0, 20).map((arquivo) => <li key={arquivo.id}><strong>{arquivo.nome}</strong> · {arquivo.destino_sugerido}<div className="modelos-acoes"><button className="button button-ghost" onClick={() => window.open(`/api/drive/accounts/${encodeURIComponent(conta.id)}/files/${encodeURIComponent(arquivo.id)}/content`, '_blank', 'noopener,noreferrer')} disabled={driveOcupado}>Ler/baixar conteúdo</button><button className="button button-secondary" onClick={() => void prepararAcaoArquivoDrive(conta, arquivo, 'mover', drivePastaDestino[conta.id] || '')} disabled={driveOcupado || !drivePastaDestino[conta.id]}>Preparar movimentação</button><button className="button button-secondary" onClick={() => void prepararCopiaEntreContasDrive(conta, arquivo)} disabled={driveOcupado || !driveContaCopiaDestino[conta.id] || !drivePastaCopiaDestino[conta.id]}>Revisar cópia para outra conta</button></div></li>)}</ul>
                             {inventario.organizacao.itens.length > 20 && <p>A lista mostra os primeiros 20 itens de até 200 resultados. Revise e rode outro inventário antes de continuar.</p>}
                             <p>Duplicados exatos: {inventario.duplicados.quantidade_grupos} grupo(s), {inventario.duplicados.quantidade_itens} arquivo(s) candidato(s). Só hash MD5, tamanho e MIME idênticos entram na lista; documentos nativos sem hash são ignorados ({inventario.duplicados.ignorados.sem_hash}).</p>
                             {inventario.duplicados.grupos.length > 0 && <>

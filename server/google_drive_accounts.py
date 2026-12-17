@@ -609,7 +609,7 @@ def obter_metadados_arquivo(
         resposta = enviar(
             f"https://www.googleapis.com/drive/v3/files/{file_id}",
             headers={"Authorization": f"Bearer {access_token}"},
-            params={"supportsAllDrives": "true", "fields": "id,name,mimeType,size,parents,trashed,modifiedTime"},
+            params={"supportsAllDrives": "true", "fields": "id,name,mimeType,size,md5Checksum,parents,trashed,modifiedTime"},
             timeout=20,
         )
         resposta.raise_for_status()
@@ -701,6 +701,65 @@ def mover_arquivo_drive(
         raise
     except (httpx.HTTPError, ValueError, TypeError) as exc:
         raise DriveOAuthError("Não consegui mover o arquivo. Nenhuma outra ação foi feita.") from exc
+
+
+def copiar_arquivo_entre_contas_drive(
+    access_token_destino: str,
+    file_id: str,
+    pasta_destino_id: str,
+    *,
+    get: Callable[..., Any] | None = None,
+    post: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    """Pede ao Google uma cópia interna para outra conta; nunca baixa o conteúdo."""
+    file_id = _validar_token_e_id(access_token_destino, file_id)
+    pasta_destino_id = _validar_token_e_id(access_token_destino, pasta_destino_id)
+    origem = obter_metadados_arquivo(access_token_destino, file_id, get=get)
+    if origem.get("trashed") is True or origem.get("mimeType") == GOOGLE_FOLDER_MIME:
+        raise DriveOAuthError("Escolha um arquivo ativo, não uma pasta ou item na lixeira.")
+    destino = obter_metadados_arquivo(access_token_destino, pasta_destino_id, get=get)
+    if destino.get("trashed") is True or destino.get("mimeType") != GOOGLE_FOLDER_MIME:
+        raise DriveOAuthError("A pasta selecionada na conta destino não é válida.")
+    enviar = post or httpx.post
+    try:
+        resposta = enviar(
+            f"https://www.googleapis.com/drive/v3/files/{file_id}/copy",
+            headers={"Authorization": f"Bearer {access_token_destino}"},
+            params={"supportsAllDrives": "true", "fields": "id,name,mimeType,size,md5Checksum,parents,trashed"},
+            json={"name": str(origem.get("name") or "Arquivo"), "parents": [pasta_destino_id]},
+            timeout=60,
+        )
+        resposta.raise_for_status()
+        copiado = resposta.json()
+        novo_id = copiado.get("id") if isinstance(copiado, dict) else None
+        pais = copiado.get("parents") if isinstance(copiado, dict) else None
+        if not isinstance(novo_id, str) or not novo_id or novo_id == file_id or not isinstance(pais, list) or pasta_destino_id not in pais:
+            raise DriveOAuthError("O Google não confirmou a cópia na pasta destino; confira o inventário antes de tentar novamente.")
+        tamanho_origem = int(origem["size"]) if str(origem.get("size") or "").isdigit() else None
+        tamanho_copiado = int(copiado["size"]) if str(copiado.get("size") or "").isdigit() else None
+        hash_origem = str(origem.get("md5Checksum") or "")
+        hash_copiado = str(copiado.get("md5Checksum") or "")
+        mime_origem = str(origem.get("mimeType") or "")
+        mime_copiado = str(copiado.get("mimeType") or mime_origem)
+        verificacao = "metadados_sem_hash"
+        if hash_origem and hash_copiado:
+            verificacao = "md5_tamanho_mime" if (
+                hash_origem == hash_copiado and tamanho_origem == tamanho_copiado and mime_origem == mime_copiado
+            ) else "divergente"
+        return {
+            "id": novo_id,
+            "nome": str(copiado.get("name") or origem.get("name") or "Arquivo"),
+            "mime_type": mime_copiado,
+            "tamanho": tamanho_copiado,
+            "md5_checksum": hash_copiado,
+            "pasta_destino_id": pasta_destino_id,
+            "na_lixeira": copiado.get("trashed") is True,
+            "verificacao": verificacao,
+        }
+    except DriveOAuthError:
+        raise
+    except (httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
+        raise DriveOAuthError("Não consegui pedir ao Google para copiar o arquivo na conta destino.") from exc
 
 
 def enviar_para_lixeira_drive(
@@ -893,6 +952,44 @@ class GoogleDriveActionProposals:
             self._pendentes[ticket] = proposta
         return {key: value for key, value in proposta.items() if key != "expira_em"} | {"ticket": ticket, "expira_segundos": self._ttl}
 
+    def criar_copia_entre_contas(
+        self,
+        *,
+        conta_id: str,
+        conta_destino_id: str,
+        arquivo_id: str,
+        nome: str,
+        pasta_destino_id: str,
+        pasta_destino_nome: str,
+        md5_checksum: str = "",
+        tamanho: int | None = None,
+        mime_type: str = "",
+    ) -> dict[str, Any]:
+        if not all(isinstance(valor, str) and valor for valor in (conta_id, conta_destino_id, arquivo_id, pasta_destino_id)):
+            raise DriveOAuthError("A conta, o arquivo e a pasta destino precisam ser selecionados.")
+        if conta_id == conta_destino_id:
+            raise DriveOAuthError("Escolha uma conta destino diferente da origem.")
+        ticket = secrets.token_urlsafe(32)
+        proposta = {
+            "conta_id": conta_id,
+            "conta_destino_id": conta_destino_id,
+            "acao": "copiar_entre_contas",
+            "arquivo_id": arquivo_id,
+            "nome": nome,
+            "pasta_destino_id": pasta_destino_id,
+            "pasta_destino_nome": pasta_destino_nome,
+            "md5_checksum": md5_checksum,
+            "tamanho": tamanho,
+            "mime_type": mime_type,
+            "expira_em": self._clock() + self._ttl,
+        }
+        with self._lock:
+            expiradas = [key for key, item in self._pendentes.items() if item["expira_em"] <= self._clock()]
+            for key in expiradas:
+                self._pendentes.pop(key, None)
+            self._pendentes[ticket] = proposta
+        return {key: value for key, value in proposta.items() if key != "expira_em"} | {"ticket": ticket, "expira_segundos": self._ttl}
+
     def criar_lote_lixeira(self, *, conta_id: str, arquivos: list[dict[str, Any]]) -> dict[str, Any]:
         if not isinstance(arquivos, list) or not 2 <= len(arquivos) <= 1000:
             raise DriveOAuthError("O lote precisa conter entre 2 e 1.000 arquivos.")
@@ -931,11 +1028,11 @@ class GoogleDriveActionProposals:
             raise DriveOAuthError("A proposta de alteração expirou; prepare-a novamente.")
         with self._lock:
             proposta = self._pendentes.get(ticket)
-            if not proposta or proposta.get("acao") not in {"mover", "lixeira"} or proposta["expira_em"] <= self._clock():
+            if not proposta or proposta.get("acao") not in {"mover", "lixeira", "copiar_entre_contas"} or proposta["expira_em"] <= self._clock():
                 self._pendentes.pop(ticket, None)
                 raise DriveOAuthError("A proposta de alteração expirou; prepare-a novamente.")
             self._pendentes.pop(ticket, None)
-        esperado = "MOVER" if proposta["acao"] == "mover" else "ENVIAR_A_LIXEIRA"
+        esperado = {"mover": "MOVER", "lixeira": "ENVIAR_A_LIXEIRA", "copiar_entre_contas": "COPIAR_PARA_OUTRA_CONTA"}[proposta["acao"]]
         if confirmacao != esperado:
             raise DriveOAuthError("A confirmação não corresponde à ação proposta; nada foi alterado.")
         return {key: value for key, value in proposta.items() if key != "expira_em"}

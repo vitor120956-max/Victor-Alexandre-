@@ -208,6 +208,58 @@ def test_acoes_drive_exigem_proposta_e_ticket_de_confirmacao_de_uso_unico(tmp_pa
     assert len(chamadas) == 1
 
 
+def test_copia_entre_contas_exige_acesso_destino_e_confirmacao_e_mantem_origem(tmp_path: Path, monkeypatch):
+    app, client = make_client(tmp_path, monkeypatch)
+    origem_id = "11111111-1111-4111-8111-111111111111"
+    destino_id = "22222222-2222-4222-8222-222222222222"
+
+    class OAuth:
+        def trocar_token(self, conta_id: str) -> str:
+            return f"token-{conta_id}"
+
+    app.state.google_drive_oauth = OAuth()
+    metadata_calls = []
+
+    def metadata(token: str, file_id: str):
+        metadata_calls.append((token, file_id))
+        if file_id == "dest-folder":
+            return {"id": file_id, "name": "Arquivos", "mimeType": drive_organizer.GOOGLE_FOLDER, "trashed": False}
+        return {
+            "id": file_id, "name": "relatorio.pdf", "mimeType": "application/pdf",
+            "size": "12", "md5Checksum": "a" * 32, "trashed": False,
+        }
+
+    monkeypatch.setattr(google_drive_accounts, "obter_metadados_arquivo", metadata)
+    copias = []
+    monkeypatch.setattr(google_drive_accounts, "copiar_arquivo_entre_contas_drive", lambda token, file_id, folder_id: copias.append((token, file_id, folder_id)) or {"id": "copy-1", "nome": "relatorio.pdf", "verificacao": "md5_tamanho_mime"})
+    lixeiras = []
+    monkeypatch.setattr(google_drive_accounts, "enviar_para_lixeira_drive", lambda *args: lixeiras.append(args))
+
+    preparada = client.post(f"/api/drive/accounts/{origem_id}/copy/prepare", json={
+        "conta_destino_id": destino_id,
+        "arquivo_id": "source-file",
+        "pasta_destino_id": "dest-folder",
+    })
+    assert preparada.status_code == 200
+    proposta = preparada.json()["proposta"]
+    assert preparada.json()["server_side_copy"] is True
+    assert preparada.json()["executado"] is False
+    assert len(metadata_calls) == 3
+    assert copias == []
+
+    confirmada = client.post("/api/drive/accounts/actions/confirm", json={
+        "ticket": proposta["ticket"], "confirmacao": "COPIAR_PARA_OUTRA_CONTA",
+    })
+    assert confirmada.status_code == 200
+    assert copias == [(f"token-{destino_id}", "source-file", "dest-folder")]
+    assert confirmada.json()["resultado"]["id"] == "copy-1"
+    assert lixeiras == []
+    repetida = client.post("/api/drive/accounts/actions/confirm", json={
+        "ticket": proposta["ticket"], "confirmacao": "COPIAR_PARA_OUTRA_CONTA",
+    })
+    assert repetida.status_code == 400
+
+
 def test_lote_lixeira_exige_preparacao_e_confirmacao_unica_e_limita_ate_mil(tmp_path: Path, monkeypatch):
     app, client = make_client(tmp_path, monkeypatch)
     conta_id = "11111111-1111-4111-8111-111111111111"

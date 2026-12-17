@@ -292,6 +292,37 @@ def test_mover_arquivo_revalida_destino_e_enviar_a_lixeira_so_marca_trashed():
     assert chamadas_patch[1]["json"] == {"trashed": True}
 
 
+def test_copia_entre_contas_usa_google_server_side_sem_baixar_conteudo():
+    chamadas_post: list[dict] = []
+
+    def get(url: str, **kwargs):
+        if url.endswith("/files/source1"):
+            return FakeDriveResponse({
+                "id": "source1", "name": "foto.jpg", "mimeType": "image/jpeg",
+                "size": "12", "md5Checksum": "a" * 32, "parents": ["source-folder"],
+            })
+        if url.endswith("/files/destination-folder"):
+            return FakeDriveResponse({"id": "destination-folder", "name": "Imagens", "mimeType": drive.GOOGLE_FOLDER_MIME, "parents": []})
+        raise AssertionError("A cópia não deve baixar o conteúdo do arquivo.")
+
+    def post(url: str, **kwargs):
+        chamadas_post.append({"url": url, **kwargs})
+        return FakeDriveResponse({
+            "id": "copy1", "name": "foto.jpg", "mimeType": "image/jpeg", "size": "12",
+            "md5Checksum": "a" * 32, "parents": ["destination-folder"],
+        })
+
+    resultado = drive.copiar_arquivo_entre_contas_drive(
+        "destination-access-token", "source1", "destination-folder", get=get, post=post,
+    )
+
+    assert resultado["id"] == "copy1"
+    assert resultado["verificacao"] == "md5_tamanho_mime"
+    assert chamadas_post[0]["url"].endswith("/files/source1/copy")
+    assert chamadas_post[0]["json"] == {"name": "foto.jpg", "parents": ["destination-folder"]}
+    assert "alt" not in chamadas_post[0]["params"]
+
+
 def test_propostas_drive_exigem_confirmacao_correta_sao_de_uso_unico_e_expiram():
     agora = [0.0]
     propostas = drive.GoogleDriveActionProposals(clock=lambda: agora[0], ttl=10)
