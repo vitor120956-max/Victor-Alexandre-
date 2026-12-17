@@ -5,6 +5,7 @@ import asyncio
 import ipaddress
 import json
 import mimetypes
+import re
 import secrets
 import os
 import threading
@@ -23,7 +24,7 @@ from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, 
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from . import atualizacao as atualizacao_local
 from . import interface_web
@@ -277,6 +278,21 @@ class GoogleDriveAccountRemoveRequest(BaseModel):
 
     conta_id: str = Field(min_length=36, max_length=36, pattern=r"^[a-f0-9-]{36}$")
     confirmacao: Literal["REMOVER"]
+
+
+class GoogleDriveGlobalInventoryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    conta_ids: list[str] = Field(min_length=2, max_length=3)
+
+    @field_validator("conta_ids")
+    @classmethod
+    def contas_unicas(cls, valores: list[str]) -> list[str]:
+        if len(set(valores)) != len(valores):
+            raise ValueError("Selecione cada conta Google uma vez.")
+        if any(not re.fullmatch(r"[a-f0-9-]{36}", valor) for valor in valores):
+            raise ValueError("Uma conta selecionada não tem identificador válido.")
+        return valores
 
 
 class GoogleDriveActionPrepareRequest(BaseModel):
@@ -2280,6 +2296,78 @@ def create_app(
                 "ignorados": duplicados["ignorados"],
             },
             "executado": False,
+        }
+
+    @application.post("/api/drive/accounts/inventory-all")
+    def google_drive_global_inventory(request: Request, payload: GoogleDriveGlobalInventoryRequest) -> Any:
+        """Prévia somente leitura em até três contas: classifica e acha duplicados exatos."""
+        _drive_guard(request)
+        if not application.state.rate_limiter.allow(
+            f"{request.client.host if request.client else 'unknown'}:drive-global-inventory", 2, 300
+        ):
+            return _drive_erro(google_drive_accounts_mod.DriveOAuthError("Muitas análises. Aguarde alguns minutos antes de repetir."), status=429, code="DRIVE_GLOBAL_INVENTORY_RATE_LIMIT")
+
+        contas_estado = application.state.google_drive_vault.estado().get("contas") or []
+        contas = {str(conta.get("id") or ""): conta for conta in contas_estado if isinstance(conta, dict)}
+        ausentes = [conta_id for conta_id in payload.conta_ids if conta_id not in contas]
+        if ausentes:
+            return _drive_erro(google_drive_accounts_mod.DriveOAuthError("Uma conta selecionada não está conectada neste cofre."), status=400, code="DRIVE_GLOBAL_INVENTORY_ACCOUNT_UNKNOWN")
+
+        arquivos_todos: list[dict[str, Any]] = []
+        resumos: list[dict[str, Any]] = []
+        try:
+            for conta_id in payload.conta_ids:
+                conta = contas[conta_id]
+                token = application.state.google_drive_oauth.trocar_token(conta_id)
+                inventario = google_drive_accounts_mod.inventariar_metadados(token, max_arquivos=20_000)
+                arquivos = inventario["arquivos"]
+                rotulo = str(conta.get("rotulo") or "Conta Google")
+                email = str(conta.get("email_mascarado") or "")
+                for arquivo in arquivos:
+                    item = dict(arquivo)
+                    item["_conta_id"] = conta_id
+                    item["_conta_rotulo"] = rotulo
+                    item["_email_mascarado"] = email
+                    arquivos_todos.append(item)
+                resumos.append({
+                    "conta_id": conta_id,
+                    "rotulo": rotulo,
+                    "email_mascarado": email,
+                    "quantidade": inventario["quantidade"],
+                    "truncado": inventario["truncado"],
+                    "busca_incompleta": inventario["busca_incompleta"],
+                })
+        except google_drive_accounts_mod.DriveOAuthError as exc:
+            return _drive_erro(exc, status=423 if "Desbloqueie" in str(exc) else 502, code="DRIVE_GLOBAL_INVENTORY_FAILED")
+
+        plano = drive_organizer_mod.plano_organizacao(arquivos_todos, por_data="createdTime")
+        duplicados = drive_organizer_mod.duplicados_exatos(arquivos_todos)
+        return {
+            "ok": True,
+            "somente_metadados": True,
+            "executado": False,
+            "contas": resumos,
+            "inventario": {
+                "quantidade": len(arquivos_todos),
+                "truncado": any(item["truncado"] for item in resumos),
+                "busca_incompleta": any(item["busca_incompleta"] for item in resumos),
+            },
+            "organizacao": {
+                "por_data": "createdTime",
+                "destinos": plano["destinos"],
+                "quantidade": plano["quantidade"],
+                "ignorados": plano["ignorados"],
+            },
+            "duplicados": {
+                "criterio": duplicados["criterio"],
+                "quantidade_grupos": duplicados["quantidade_grupos"],
+                "quantidade_itens": duplicados["quantidade_itens_duplicados"],
+                "grupos": duplicados["grupos"][:100],
+                "grupos_truncados": len(duplicados["grupos"]) > 100,
+                "ignorados": duplicados["ignorados"],
+                "aviso": duplicados["aviso"],
+            },
+            "aviso": "Prévia somente leitura: nenhum arquivo foi copiado, movido, renomeado ou apagado. Google Docs nativos sem MD5 não entram na detecção exata.",
         }
 
     @application.get("/api/drive/accounts/{conta_id}/sync/{artefato}")

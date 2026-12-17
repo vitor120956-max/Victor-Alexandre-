@@ -654,6 +654,32 @@ export async function inventariarGoogleDrive(contaId: string, maxArquivos = 20_0
   return apiFetch(`/api/drive/accounts/${encodeURIComponent(contaId)}/inventory?${query}`);
 }
 
+export interface GoogleDriveGlobalInventory {
+  ok: boolean;
+  somente_metadados: true;
+  executado: false;
+  contas: Array<{ conta_id: string; rotulo: string; email_mascarado: string; quantidade: number; truncado: boolean; busca_incompleta: boolean }>;
+  inventario: { quantidade: number; truncado: boolean; busca_incompleta: boolean };
+  organizacao: { por_data: 'createdTime'; destinos: Record<string, number>; quantidade: number; ignorados: Record<string, number> };
+  duplicados: {
+    criterio: string;
+    quantidade_grupos: number;
+    quantidade_itens: number;
+    grupos: Array<{ checksum_md5: string; tamanho: number; mime_type: string; quantidade: number; arquivos: Array<{ id: string; nome: string; tamanho: number; conta_id?: string; conta_rotulo?: string; email_mascarado?: string }> }>;
+    grupos_truncados: boolean;
+    ignorados: Record<string, number>;
+    aviso: string;
+  };
+  aviso: string;
+}
+
+export async function inventariarContasGoogleDrive(contaIds: string[]): Promise<GoogleDriveGlobalInventory> {
+  return apiFetch('/api/drive/accounts/inventory-all', {
+    method: 'POST',
+    body: JSON.stringify({ conta_ids: contaIds }),
+  });
+}
+
 export async function criarPastaSincronizacaoGoogleDrive(contaId: string): Promise<{ ok: boolean; pasta: { id: string; nome: string; criada: boolean }; aviso: string }> {
   return apiFetch(`/api/drive/accounts/${encodeURIComponent(contaId)}/sync-folder`, { method: 'POST' });
 }

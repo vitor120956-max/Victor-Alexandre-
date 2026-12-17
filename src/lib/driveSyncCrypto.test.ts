@@ -26,6 +26,8 @@ describe('cópia cifrada do Drive', () => {
     const adulterado = new Uint8Array(cifrado);
     adulterado[adulterado.length - 1] ^= 1;
     await expect(descriptografarSyncDrive(adulterado, SENHA)).rejects.toThrow();
-    await expect(criptografarSyncDrive({}, 'curta')).rejects.toThrow('pelo menos 12 caracteres');
+    await expect(criptografarSyncDrive({}, 'abcde')).rejects.toThrow('pelo menos 6 caracteres');
+    const senhaMinima = await criptografarSyncDrive({ ok: true }, 'abc123');
+    expect(await descriptografarSyncDrive(senhaMinima, 'abc123')).toEqual({ ok: true });
   });
 });

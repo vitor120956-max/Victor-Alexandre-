@@ -49,8 +49,8 @@ export function AndroidDriveSyncPanel() {
   };
 
   const enviar = async () => {
-    if (senha.length < 12 || senha !== senhaConfirmacao) {
-      setErro(senha.length < 12 ? 'Use uma frase-senha com pelo menos 12 caracteres.' : 'As duas frases-senha não coincidem.');
+    if (senha.length < 6 || senha !== senhaConfirmacao) {
+      setErro(senha.length < 6 ? 'Use uma frase-senha com pelo menos 6 caracteres.' : 'As duas frases-senha não coincidem.');
       return;
     }
     if (!window.confirm('Enviar uma cópia cifrada das tarefas, notas, conversas, automações, preferências, atividades e foco para a pasta Drive selecionada? Se já houver uma cópia, ela será substituída e herdará as permissões dessa pasta. Confirme que a pasta não está compartilhada com outras pessoas.')) return;
@@ -69,8 +69,8 @@ export function AndroidDriveSyncPanel() {
   };
 
   const restaurar = async () => {
-    if (senha.length < 12) {
-      setErro('Informe a frase-senha usada para criar a cópia.');
+    if (senha.length < 6) {
+      setErro('Informe a frase-senha usada para criar a cópia (mínimo de 6 caracteres).');
       return;
     }
     setOcupado(true);
@@ -99,11 +99,11 @@ export function AndroidDriveSyncPanel() {
         <button className="button button-secondary" onClick={escolherPasta} disabled={ocupado}><FolderOpen size={14} /> {pastaConectada ? 'Usar pasta existente / trocar' : 'Usar pasta existente'}</button>
         <button className="button button-ghost" onClick={criarPasta} disabled={ocupado}><FolderOpen size={14} /> Criar JARVIS-SYNC-TEST</button>
       </div>
-      <label className="field"><span>Frase-senha de sincronização (12+ caracteres)</span><input type="password" value={senha} onChange={(event) => setSenha(event.target.value)} autoComplete="new-password" maxLength={1024} /></label>
+      <label className="field"><span>Frase-senha de sincronização (mínimo 6 caracteres)</span><input type="password" value={senha} onChange={(event) => setSenha(event.target.value)} autoComplete="new-password" maxLength={1024} /></label>
       <label className="field"><span>Repita a frase-senha para enviar</span><input type="password" value={senhaConfirmacao} onChange={(event) => setSenhaConfirmacao(event.target.value)} autoComplete="new-password" maxLength={1024} /></label>
       <div className="modelos-acoes">
-        <button className="button button-secondary" onClick={() => void enviar()} disabled={ocupado || !pastaConectada || senha.length < 12 || senha !== senhaConfirmacao}><Upload size={14} /> {ocupado ? 'Cifrando…' : 'Enviar cópia cifrada'}</button>
-        <button className="button button-ghost" onClick={() => void restaurar()} disabled={ocupado || !pastaConectada || senha.length < 12}><RefreshCw size={14} /> {ocupado ? 'Lendo…' : 'Restaurar do Drive'}</button>
+        <button className="button button-secondary" onClick={() => void enviar()} disabled={ocupado || !pastaConectada || senha.length < 6 || senha !== senhaConfirmacao}><Upload size={14} /> {ocupado ? 'Cifrando…' : 'Enviar cópia cifrada'}</button>
+        <button className="button button-ghost" onClick={() => void restaurar()} disabled={ocupado || !pastaConectada || senha.length < 6}><RefreshCw size={14} /> {ocupado ? 'Lendo…' : 'Restaurar do Drive'}</button>
       </div>
       {erro && <div className="github-inline-error" role="alert">{erro}</div>}
       {aviso && <div className="github-inline-note" role="status"><Database size={14} /> {aviso}</div>}

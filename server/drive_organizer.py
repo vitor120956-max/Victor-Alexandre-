@@ -146,7 +146,7 @@ def duplicados_exatos(arquivos: Iterable[dict[str, Any]]) -> dict[str, Any]:
             ignorados["metadado_invalido"] += 1
             continue
         chave = (checksum, tamanho, mime)
-        grupos.setdefault(chave, []).append({
+        membro = {
             "id": str(arquivo.get("id") or ""),
             "nome": str(arquivo.get("name") or "Sem nome"),
             "mime_type": mime,
@@ -154,7 +154,14 @@ def duplicados_exatos(arquivos: Iterable[dict[str, Any]]) -> dict[str, Any]:
             "created_time": str(arquivo.get("createdTime") or ""),
             "modified_time": str(arquivo.get("modifiedTime") or ""),
             "pais_atuais": list(arquivo.get("parents") or []),
-        })
+        }
+        # A análise entre contas usa esses campos para que o dono saiba em qual
+        # origem cada cópia existe; inventários de conta única não os fornecem.
+        if arquivo.get("_conta_id"):
+            membro["conta_id"] = str(arquivo["_conta_id"])
+            membro["conta_rotulo"] = str(arquivo.get("_conta_rotulo") or "Conta Google")
+            membro["email_mascarado"] = str(arquivo.get("_email_mascarado") or "")
+        grupos.setdefault(chave, []).append(membro)
 
     resultado = []
     for (checksum, tamanho, mime), membros in sorted(grupos.items()):

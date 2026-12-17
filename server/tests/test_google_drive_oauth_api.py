@@ -229,6 +229,68 @@ def test_inventario_api_e_somente_leitura_e_nao_devolve_token(tmp_path: Path, mo
     assert "nenhum arquivo" not in resposta.text.lower()
 
 
+def test_inventario_global_compara_contas_sem_escrever_no_drive(tmp_path: Path, monkeypatch):
+    app, client = make_client(tmp_path, monkeypatch)
+    cofre = app.state.google_drive_vault
+    cofre.criar("senha local de teste forte")
+    conta_ids = [
+        "11111111-1111-4111-8111-111111111111",
+        "22222222-2222-4222-8222-222222222222",
+    ]
+    for conta_id, rotulo, email in zip(conta_ids, ("pessoal", "jarvis_memoria"), ("pessoal@example.com", "memoria@example.com")):
+        cofre.adicionar({
+            "id": conta_id,
+            "rotulo": rotulo,
+            "email": email,
+            "refresh_token": f"refresh-{rotulo}",
+            "escopos": list(google_drive_accounts.ESCOPO),
+            "conectada_em": "2026-01-01T00:00:00Z",
+        })
+    app.state.google_drive_oauth.trocar_token = lambda conta_id: f"token-{conta_id}"
+    chamadas = []
+
+    def inventario(token, **_):
+        chamadas.append(token)
+        seq = "a" if token.endswith(conta_ids[0]) else "b"
+        return {
+            "arquivos": [{
+                "id": f"file-{seq}", "name": f"arquivo-{seq}.pdf", "mimeType": "application/pdf",
+                "createdTime": "2026-02-03T00:00:00Z", "size": "25", "md5Checksum": "a" * 32,
+            }],
+            "quantidade": 1, "truncado": False, "busca_incompleta": False, "somente_metadados": True,
+        }
+
+    monkeypatch.setattr(google_drive_accounts, "inventariar_metadados", inventario)
+    resposta = client.post("/api/drive/accounts/inventory-all", json={"conta_ids": conta_ids})
+
+    assert resposta.status_code == 200
+    resultado = resposta.json()
+    assert resultado["inventario"]["quantidade"] == 2
+    assert resultado["organizacao"]["destinos"] == {"Documentos/2026/02": 2}
+    assert resultado["duplicados"]["quantidade_grupos"] == 1
+    membros = resultado["duplicados"]["grupos"][0]["arquivos"]
+    assert {item["conta_rotulo"] for item in membros} == {"pessoal", "jarvis_memoria"}
+    assert {item["email_mascarado"] for item in membros} == {"p…@example.com", "m…@example.com"}
+    assert len(chamadas) == 2
+    assert resultado["executado"] is False
+    assert "nenhum arquivo foi copiado" in resultado["aviso"]
+    assert "refresh-" not in resposta.text and "token-" not in resposta.text
+
+
+def test_inventario_global_recusa_conta_nao_conectada_e_ids_repetidos(tmp_path: Path, monkeypatch):
+    app, client = make_client(tmp_path, monkeypatch)
+    app.state.google_drive_vault.criar("senha local de teste forte")
+    ids = ["11111111-1111-4111-8111-111111111111"] * 2
+    repetida = client.post("/api/drive/accounts/inventory-all", json={"conta_ids": ids})
+    assert repetida.status_code == 422
+
+    desconhecida = client.post("/api/drive/accounts/inventory-all", json={
+        "conta_ids": ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"],
+    })
+    assert desconhecida.status_code == 400
+    assert "não está conectada" in desconhecida.json()["error"]["message"]
+
+
 def test_drive_inventory_recusa_origem_remota(tmp_path: Path, monkeypatch):
     app, _ = make_client(tmp_path, monkeypatch)
     app.state.google_drive_oauth = FakeOAuth()

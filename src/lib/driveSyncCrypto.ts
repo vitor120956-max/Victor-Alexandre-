@@ -32,8 +32,8 @@ function fromBase64(value: string): Uint8Array {
 }
 
 async function deriveKey(passphrase: string, salt: Uint8Array): Promise<CryptoKey> {
-  if (passphrase.length < 12 || passphrase.length > 1024) {
-    throw new Error('Use a frase-senha de sincronização com pelo menos 12 caracteres.');
+  if (passphrase.length < 6 || passphrase.length > 1024) {
+    throw new Error('Use a frase-senha de sincronização com pelo menos 6 caracteres.');
   }
   if (!globalThis.crypto?.subtle) {
     throw new Error('A criptografia segura do navegador não está disponível nesta origem.');

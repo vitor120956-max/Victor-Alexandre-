@@ -6,12 +6,13 @@ import { androidDriveDisponivel } from '../lib/androidDriveStorage';
 import { GitHubRepoPanel } from '../components/GitHubRepoPanel';
 import { RelatorioDeVoz } from '../components/RelatorioDeVoz';
 import { useApp } from '../context/AppContext';
-import { apagarChavesIA, bloquearGoogleDriveVault, bloquearGitHubVault, baixarBackupGitHub, cancelarGitHubSecret, confirmarGitHubSecret, criarGoogleDriveVault, criarGitHubVault, desbloquearGoogleDriveVault, desbloquearGitHubVault, esquecerConectorToken, esquecerEmailConector, getChavesIA, getConectores, getConectoresToken, getGoogleDriveState, getGitHubState, getModelosIA, iniciarGoogleDriveOAuth, importarClienteOAuthGoogleDrive, inventariarGoogleDrive, criarPastaSincronizacaoGoogleDrive, prepararAcaoGoogleDrive, confirmarAcaoGoogleDrive, baixarBackupGoogleDriveVault, baixarSincronizacaoGoogleDrive, enviarSincronizacaoGoogleDrive, restaurarBackupGoogleDriveVault, listarGitHubRepositories, listarGitHubSecrets, listarModelosDisponiveis, prepararApagarGitHubSecret, prepararGitHubSecret, removerGoogleDriveAccount, restaurarBackupGitHub, salvarChavesIA, salvarConectorToken, salvarEmailConector, salvarModeloIA, testarChavesIA, testarConectorToken, testarEmailConector, testarGitHubApp, trocarProvedorIA } from '../lib/api';
-import type { ChaveTesteResultado, ChavesIA, ConectoresIA, ConectoresToken, GoogleDriveAccount, GoogleDriveInventory, GoogleDriveState, GitHubInstallation, GitHubRepository, GitHubSecretEntry, GitHubState, ModelosDescobertos, ModelosIA } from '../lib/api';
+import { apagarChavesIA, bloquearGoogleDriveVault, bloquearGitHubVault, baixarBackupGitHub, cancelarGitHubSecret, confirmarGitHubSecret, criarGoogleDriveVault, criarGitHubVault, desbloquearGoogleDriveVault, desbloquearGitHubVault, esquecerConectorToken, esquecerEmailConector, getChavesIA, getConectores, getConectoresToken, getGoogleDriveState, getGitHubState, getModelosIA, iniciarGoogleDriveOAuth, importarClienteOAuthGoogleDrive, inventariarGoogleDrive, inventariarContasGoogleDrive, criarPastaSincronizacaoGoogleDrive, prepararAcaoGoogleDrive, confirmarAcaoGoogleDrive, baixarBackupGoogleDriveVault, baixarSincronizacaoGoogleDrive, enviarSincronizacaoGoogleDrive, restaurarBackupGoogleDriveVault, listarGitHubRepositories, listarGitHubSecrets, listarModelosDisponiveis, prepararApagarGitHubSecret, prepararGitHubSecret, removerGoogleDriveAccount, restaurarBackupGitHub, salvarChavesIA, salvarConectorToken, salvarEmailConector, salvarModeloIA, testarChavesIA, testarConectorToken, testarEmailConector, testarGitHubApp, trocarProvedorIA } from '../lib/api';
+import type { ChaveTesteResultado, ChavesIA, ConectoresIA, ConectoresToken, GoogleDriveAccount, GoogleDriveGlobalInventory, GoogleDriveInventory, GoogleDriveState, GitHubInstallation, GitHubRepository, GitHubSecretEntry, GitHubState, ModelosDescobertos, ModelosIA } from '../lib/api';
 import type { Preferences, WorkspaceBackup } from '../types';
 import { criptografarSyncDrive, descriptografarSyncDrive } from '../lib/driveSyncCrypto';
 
 const MIN_SENHA_COFRE = 6;
+const MAX_DUPLICADOS_POR_LOTE = 10;
 
 const DRIVE_SLOTS_PRINCIPAIS = [
   { rotulo: 'pessoal', nome: 'Conta pessoal', objetivo: 'Inventário e futura organização por tipo e período.' },
@@ -43,6 +44,35 @@ function slotsGoogleDrive(cofre: GoogleDriveState['cofre']) {
       objetivo: 'Autorize outra conta Google. Os arquivos não serão alterados.',
     }]),
   ];
+}
+
+function removerArquivoDoInventario(inventario: GoogleDriveInventory, arquivoId: string): GoogleDriveInventory {
+  const itemOrganizado = inventario.organizacao.itens.find((item) => item.id === arquivoId);
+  const destinos = { ...inventario.organizacao.destinos };
+  if (itemOrganizado) {
+    const totalDestino = destinos[itemOrganizado.destino_sugerido] || 0;
+    if (totalDestino <= 1) delete destinos[itemOrganizado.destino_sugerido];
+    else destinos[itemOrganizado.destino_sugerido] = totalDestino - 1;
+  }
+  const grupos = inventario.duplicados.grupos.flatMap((grupo) => {
+    const arquivos = grupo.arquivos.filter((arquivo) => arquivo.id !== arquivoId);
+    return arquivos.length >= 2 ? [{ ...grupo, arquivos, quantidade: arquivos.length }] : [];
+  });
+  return {
+    ...inventario,
+    inventario: { ...inventario.inventario, quantidade: Math.max(0, inventario.inventario.quantidade - 1) },
+    organizacao: {
+      ...inventario.organizacao,
+      destinos,
+      itens: inventario.organizacao.itens.filter((item) => item.id !== arquivoId),
+    },
+    duplicados: {
+      ...inventario.duplicados,
+      grupos,
+      quantidade_grupos: grupos.length,
+      quantidade_itens: grupos.reduce((total, grupo) => total + grupo.quantidade, 0),
+    },
+  };
 }
 
 export function SettingsPage() {
@@ -96,6 +126,8 @@ export function SettingsPage() {
   const [driveErro, setDriveErro] = useState('');
   const [driveAviso, setDriveAviso] = useState('');
   const [driveInventarios, setDriveInventarios] = useState<Record<string, GoogleDriveInventory>>({});
+  const [driveDuplicadosSelecionados, setDriveDuplicadosSelecionados] = useState<Record<string, string[]>>({});
+  const [driveInventarioGlobal, setDriveInventarioGlobal] = useState<GoogleDriveGlobalInventory | null>(null);
   const [drivePastaDestino, setDrivePastaDestino] = useState<Record<string, string>>({});
   const [driveSyncContaId, setDriveSyncContaId] = useState('');
   const [driveSyncPastaId, setDriveSyncPastaId] = useState('');
@@ -279,9 +311,30 @@ export function SettingsPage() {
     try {
       const resultado = await inventariarGoogleDrive(conta.id);
       setDriveInventarios((atuais) => ({ ...atuais, [conta.id]: resultado }));
+      setDriveDuplicadosSelecionados((atuais) => ({ ...atuais, [conta.id]: [] }));
       setDriveAviso(`Inventário somente leitura concluído para ${conta.email_mascarado}. Nenhum conteúdo foi baixado ou alterado.`);
     } catch (erro) {
       setDriveErro(erro instanceof Error ? erro.message : 'Não consegui inventariar essa conta do Drive.');
+    } finally {
+      setDriveOcupado(false);
+    }
+  };
+
+  const analisarContasDrive = async () => {
+    const contaIds = driveState?.cofre.contas.map((conta) => conta.id) || [];
+    if (contaIds.length < 2) {
+      setDriveErro('Conecte pelo menos duas contas Google antes da análise conjunta.');
+      return;
+    }
+    setDriveOcupado(true);
+    setDriveErro('');
+    setDriveAviso('');
+    try {
+      const resultado = await inventariarContasGoogleDrive(contaIds);
+      setDriveInventarioGlobal(resultado);
+      setDriveAviso(`Análise somente leitura concluída: ${resultado.inventario.quantidade.toLocaleString('pt-BR')} itens em ${resultado.contas.length} contas. Nada foi alterado.`);
+    } catch (erro) {
+      setDriveErro(erro instanceof Error ? erro.message : 'Não consegui analisar as contas conectadas.');
     } finally {
       setDriveOcupado(false);
     }
@@ -310,8 +363,8 @@ export function SettingsPage() {
   };
 
   const sincronizarDadosJarvisDrive = async () => {
-    if (!driveSyncContaId || !driveSyncPastaId || driveSyncSenha.length < 12) {
-      setDriveErro('Selecione uma conta e uma pasta do Drive e use uma frase-senha de sincronização com 12 ou mais caracteres.');
+    if (!driveSyncContaId || !driveSyncPastaId || driveSyncSenha.length < 6) {
+      setDriveErro('Selecione uma conta e uma pasta do Drive e use uma frase-senha de sincronização com pelo menos 6 caracteres.');
       return;
     }
     if (driveSyncSenha !== driveSyncSenhaConfirmacao) {
@@ -333,8 +386,8 @@ export function SettingsPage() {
   };
 
   const restaurarDadosJarvisDrive = async () => {
-    if (!driveSyncContaId || !driveSyncPastaId || driveSyncSenha.length < 12) {
-      setDriveErro('Selecione a mesma conta e pasta do Drive e informe a frase-senha usada na sincronização.');
+    if (!driveSyncContaId || !driveSyncPastaId || driveSyncSenha.length < 6) {
+      setDriveErro('Selecione a mesma conta e pasta do Drive e informe a frase-senha usada na sincronização (mínimo de 6 caracteres).');
       return;
     }
     setDriveOcupado(true);
@@ -411,9 +464,106 @@ export function SettingsPage() {
       }
       const resultado = await confirmarAcaoGoogleDrive(proposta.ticket, acao);
       setDriveAviso(resultado.aviso);
-      setDriveInventarios((atuais) => { const proximo = { ...atuais }; delete proximo[conta.id]; return proximo; });
+      if (acao === 'lixeira') {
+        setDriveInventarios((atuais) => {
+          const inventarioAtual = atuais[conta.id];
+          return inventarioAtual ? { ...atuais, [conta.id]: removerArquivoDoInventario(inventarioAtual, arquivo.id) } : atuais;
+        });
+        setDriveDuplicadosSelecionados((atuais) => ({
+          ...atuais,
+          [conta.id]: (atuais[conta.id] || []).filter((id) => id !== arquivo.id),
+        }));
+      } else {
+        setDriveInventarios((atuais) => { const proximo = { ...atuais }; delete proximo[conta.id]; return proximo; });
+      }
     } catch (erro) {
       setDriveErro(erro instanceof Error ? erro.message : 'Não consegui concluir a ação confirmada.');
+    } finally {
+      setDriveOcupado(false);
+    }
+  };
+
+  const alterarSelecaoDuplicadoDrive = (
+    contaId: string,
+    grupo: GoogleDriveInventory['duplicados']['grupos'][number],
+    arquivoId: string,
+    selecionado: boolean,
+  ) => {
+    const atuais = driveDuplicadosSelecionados[contaId] || [];
+    if (selecionado && !atuais.includes(arquivoId)) {
+      if (atuais.length >= MAX_DUPLICADOS_POR_LOTE) {
+        setDriveErro(`Selecione no máximo ${MAX_DUPLICADOS_POR_LOTE} cópias por lote.`);
+        return;
+      }
+      const todasAsOutrasEstaoMarcadas = grupo.arquivos
+        .filter((arquivo) => arquivo.id !== arquivoId)
+        .every((arquivo) => atuais.includes(arquivo.id));
+      if (todasAsOutrasEstaoMarcadas) {
+        setDriveErro('Mantenha ao menos uma cópia em cada grupo de duplicados.');
+        return;
+      }
+    }
+    setDriveErro('');
+    setDriveDuplicadosSelecionados((estado) => ({
+      ...estado,
+      [contaId]: selecionado
+        ? [...new Set([...(estado[contaId] || []), arquivoId])]
+        : (estado[contaId] || []).filter((id) => id !== arquivoId),
+    }));
+  };
+
+  const enviarDuplicadosSelecionadosParaLixeira = async (conta: GoogleDriveAccount) => {
+    const inventario = driveInventarios[conta.id];
+    const idsSelecionados = new Set(driveDuplicadosSelecionados[conta.id] || []);
+    if (!inventario || idsSelecionados.size === 0) {
+      setDriveErro('Marque primeiro as cópias duplicadas que deseja enviar à lixeira.');
+      return;
+    }
+    const selecionados = inventario.duplicados.grupos.flatMap((grupo) =>
+      grupo.arquivos.filter((arquivo) => idsSelecionados.has(arquivo.id)).map((arquivo) => ({ arquivo, grupo })),
+    );
+    if (selecionados.length > MAX_DUPLICADOS_POR_LOTE) {
+      setDriveErro(`O limite é ${MAX_DUPLICADOS_POR_LOTE} cópias por lote.`);
+      return;
+    }
+    if (inventario.duplicados.grupos.some((grupo) => grupo.arquivos.every((arquivo) => idsSelecionados.has(arquivo.id)))) {
+      setDriveErro('Mantenha ao menos uma cópia em cada grupo de duplicados.');
+      return;
+    }
+    const lista = selecionados.map(({ arquivo }) => `• ${arquivo.nome}`).join('\n');
+    if (!window.confirm(
+      `Enviar ${selecionados.length} cópia(s) à lixeira da conta ${conta.email_mascarado}?\n\n${lista}\n\nUma cópia de cada grupo será mantida. A lixeira do Google é reversível; nada será apagado permanentemente. Confirmar o lote?`,
+    )) return;
+
+    setDriveOcupado(true);
+    setDriveErro('');
+    setDriveAviso('');
+    let concluidos = 0;
+    let falha = '';
+    try {
+      for (const { arquivo } of selecionados) {
+        try {
+          const { proposta } = await prepararAcaoGoogleDrive(conta.id, 'lixeira', arquivo.id);
+          await confirmarAcaoGoogleDrive(proposta.ticket, 'lixeira');
+          concluidos += 1;
+          setDriveInventarios((atuais) => {
+            const inventarioAtual = atuais[conta.id];
+            return inventarioAtual ? { ...atuais, [conta.id]: removerArquivoDoInventario(inventarioAtual, arquivo.id) } : atuais;
+          });
+          setDriveDuplicadosSelecionados((atuais) => ({
+            ...atuais,
+            [conta.id]: (atuais[conta.id] || []).filter((id) => id !== arquivo.id),
+          }));
+        } catch (erro) {
+          falha = erro instanceof Error ? erro.message : `Falha ao enviar “${arquivo.nome}” à lixeira.`;
+          break;
+        }
+      }
+      if (falha) {
+        setDriveErro(`Lote parcial: ${concluidos} de ${selecionados.length} cópia(s) tiveram confirmação recebida; o restante pode não ter sido processado ou pode estar com resultado incerto. Atualize o inventário antes de repetir. ${falha}`);
+      } else {
+        setDriveAviso(`${concluidos} cópia(s) enviada(s) à lixeira. O inventário foi atualizado sem reiniciar a seleção da conta; uma cópia de cada grupo foi mantida.`);
+      }
     } finally {
       setDriveOcupado(false);
     }
@@ -1339,6 +1489,19 @@ export function SettingsPage() {
                 ) : (
                   <div className="conectores-card">
                     <div className="settings-section-heading"><div><strong>Cofre local desbloqueado</strong><p>{driveState.cofre.contas.length} de {driveState.cofre.limite} contas conectadas.</p></div><button className="button button-ghost" onClick={() => void bloquearDriveVault()} disabled={driveOcupado}>Bloquear</button></div>
+                    {driveState.cofre.contas.length >= 2 && <div className="github-setup-note drive-sync-panel">
+                      <strong>Inventariar contas antes de consolidar</strong>
+                      <p>Compara metadados das contas conectadas, agrupa documentos, imagens e arquivos por tipo/data de envio (createdTime) e encontra duplicados binários exatos (MD5 + tamanho + tipo). Google Docs/Sheets/Slides sem hash ficam sinalizados como não verificados. Esta etapa é só leitura: não copia, move nem apaga nada.</p>
+                      <button className="button button-secondary" onClick={() => void analisarContasDrive()} disabled={driveOcupado}>{driveOcupado ? 'Analisando…' : 'Analisar todas as contas conectadas'}</button>
+                      {driveInventarioGlobal && <div className="drive-inventory-result">
+                        <strong>{driveInventarioGlobal.inventario.quantidade.toLocaleString('pt-BR')} itens · {driveInventarioGlobal.contas.length} contas · {driveInventarioGlobal.duplicados.quantidade_grupos} grupo(s) de duplicados exatos</strong>
+                        <p>{driveInventarioGlobal.aviso} {driveInventarioGlobal.inventario.truncado || driveInventarioGlobal.inventario.busca_incompleta ? 'A listagem pode estar incompleta; não use como base de migração até resolver isso.' : ''}</p>
+                        <ul>{Object.entries(driveInventarioGlobal.organizacao.destinos).map(([destino, quantidade]) => <li key={destino}>{destino}: {quantidade.toLocaleString('pt-BR')}</li>)}</ul>
+                        {driveInventarioGlobal.duplicados.grupos.slice(0, 10).map((grupo) => <p key={`${grupo.checksum_md5}-${grupo.mime_type}`}><strong>Duplicado exato ({grupo.quantidade}):</strong> {grupo.arquivos.map((arquivo) => `${arquivo.nome} — ${arquivo.conta_rotulo || 'conta'} ${arquivo.email_mascarado || ''}`).join(' · ')}</p>)}
+                        {driveInventarioGlobal.duplicados.grupos_truncados && <p>Há mais grupos de duplicados; a prévia mostra os primeiros 100, com 10 nesta tela.</p>}
+                        <p>Não movi nada. A migração só poderá ser preparada depois de conferir esta análise; arquivos sem hash não são declarados únicos.</p>
+                      </div>}
+                    </div>}
                     <div className="github-setup-note drive-sync-panel">
                       <strong>Cópia cifrada manual entre dispositivos</strong>
                       <p>O JARVIS guarda apenas dois arquivos cifrados na pasta que você escolher. A cópia do workspace é cifrada neste navegador; o arquivo do cofre OAuth já chega cifrado. É cópia manual, não sincronização contínua nem mesclagem automática. Cada envio pede confirmação; restaurar dados substitui o estado local. Mantenha as frases-senha fora do Drive.</p>
@@ -1347,9 +1510,9 @@ export function SettingsPage() {
                       <div className="modelos-acoes"><button className="button button-secondary" onClick={() => void criarPastaSincronizacaoDrive()} disabled={driveOcupado || !driveSyncContaId}><FolderOpen size={14} /> Criar/reutilizar JARVIS-SYNC-TEST</button></div>
                       {driveSyncContaId && !driveInventarios[driveSyncContaId] && <p className="modelos-nota">Use “Criar/reutilizar” para criar a pasta na raiz do Meu Drive ou rode o inventário para selecionar uma existente. No Android, escolha exatamente essa pasta pelo seletor Google Drive.</p>}
                       {driveState.cofre.contas.length > 0 && !driveState.cofre.contas.some((conta) => conta.escopos.includes('https://www.googleapis.com/auth/drive')) && <p className="modelos-nota">Nenhuma conta tem o escopo amplo necessário. Desconecte uma conta antiga e autorize-a novamente.</p>}
-                      <label className="field"><span>Frase-senha de sincronização (12+ caracteres)</span><input type="password" value={driveSyncSenha} onChange={(event) => setDriveSyncSenha(event.target.value)} autoComplete="new-password" maxLength={1024} /></label>
+                      <label className="field"><span>Frase-senha de sincronização (mínimo 6 caracteres)</span><input type="password" value={driveSyncSenha} onChange={(event) => setDriveSyncSenha(event.target.value)} autoComplete="new-password" maxLength={1024} /></label>
                       <label className="field"><span>Repita a frase-senha para conferir</span><input type="password" value={driveSyncSenhaConfirmacao} onChange={(event) => setDriveSyncSenhaConfirmacao(event.target.value)} autoComplete="new-password" maxLength={1024} /></label>
-                      <div className="modelos-acoes"><button className="button button-secondary" onClick={() => void sincronizarDadosJarvisDrive()} disabled={driveOcupado || !driveSyncContaId || !driveSyncPastaId || driveSyncSenha.length < 12 || driveSyncSenha !== driveSyncSenhaConfirmacao}>Enviar dados JARVIS cifrados</button><button className="button button-secondary" onClick={() => void restaurarDadosJarvisDrive()} disabled={driveOcupado || !driveSyncContaId || !driveSyncPastaId || driveSyncSenha.length < 12}>Restaurar dados do Drive</button></div>
+                      <div className="modelos-acoes"><button className="button button-secondary" onClick={() => void sincronizarDadosJarvisDrive()} disabled={driveOcupado || !driveSyncContaId || !driveSyncPastaId || driveSyncSenha.length < 6 || driveSyncSenha !== driveSyncSenhaConfirmacao}>Enviar dados JARVIS cifrados</button><button className="button button-secondary" onClick={() => void restaurarDadosJarvisDrive()} disabled={driveOcupado || !driveSyncContaId || !driveSyncPastaId || driveSyncSenha.length < 6}>Restaurar dados do Drive</button></div>
                       <div className="modelos-acoes"><button className="button button-ghost" onClick={() => void sincronizarCofreDrive()} disabled={driveOcupado || !driveSyncContaId || !driveSyncPastaId}>Enviar cofre OAuth cifrado</button><button className="button button-ghost" onClick={() => void restaurarCofreDrive()} disabled={driveOcupado || !driveSyncContaId || !driveSyncPastaId || driveSenha.length < MIN_SENHA_COFRE}>Restaurar cofre OAuth</button></div>
                       <p className="modelos-nota">O cofre usa sua própria senha, nunca enviada junto ao arquivo. O JARVIS Android autônomo acessa apenas a pasta que você selecionar no seletor seguro do Android; no PC, selecione aqui exatamente a mesma pasta. O consentimento Android não entrega tokens Google ao JARVIS.</p>
                     </div>
@@ -1376,7 +1539,29 @@ export function SettingsPage() {
                             <ul>{inventario.organizacao.itens.slice(0, 20).map((arquivo) => <li key={arquivo.id}><strong>{arquivo.nome}</strong> · {arquivo.destino_sugerido}<div className="modelos-acoes"><button className="button button-ghost" onClick={() => window.open(`/api/drive/accounts/${encodeURIComponent(conta.id)}/files/${encodeURIComponent(arquivo.id)}/content`, '_blank', 'noopener,noreferrer')} disabled={driveOcupado}>Ler/baixar conteúdo</button><button className="button button-secondary" onClick={() => void prepararAcaoArquivoDrive(conta, arquivo, 'mover', drivePastaDestino[conta.id] || '')} disabled={driveOcupado || !drivePastaDestino[conta.id]}>Preparar movimentação</button></div></li>)}</ul>
                             {inventario.organizacao.itens.length > 20 && <p>A lista mostra os primeiros 20 itens de até 200 resultados. Revise e rode outro inventário antes de continuar.</p>}
                             <p>Duplicados exatos: {inventario.duplicados.quantidade_grupos} grupo(s), {inventario.duplicados.quantidade_itens} arquivo(s) candidato(s). Só hash MD5, tamanho e MIME idênticos entram na lista; documentos nativos sem hash são ignorados ({inventario.duplicados.ignorados.sem_hash}).</p>
-                            {inventario.duplicados.grupos.length > 0 && <ul>{inventario.duplicados.grupos.slice(0, 10).map((grupo) => <li key={`${grupo.checksum_md5}-${grupo.mime_type}`}><strong>{grupo.arquivos.map((arquivo) => arquivo.nome).join(' · ')} ({grupo.quantidade} cópias)</strong><div className="modelos-acoes">{grupo.arquivos.map((arquivo) => <button key={arquivo.id} className="button button-ghost" onClick={() => void prepararAcaoArquivoDrive(conta, arquivo, 'lixeira')} disabled={driveOcupado}>Propor lixeira: {arquivo.nome}</button>)}</div></li>)}</ul>}
+                            {inventario.duplicados.grupos.length > 0 && <>
+                              <ul>{inventario.duplicados.grupos.slice(0, 10).map((grupo) => <li key={`${grupo.checksum_md5}-${grupo.mime_type}`}>
+                                <strong>{grupo.arquivos.map((arquivo) => arquivo.nome).join(' · ')} ({grupo.quantidade} cópias)</strong>
+                                <ul>{grupo.arquivos.map((arquivo) => {
+                                  const idsSelecionados = driveDuplicadosSelecionados[conta.id] || [];
+                                  const marcado = idsSelecionados.includes(arquivo.id);
+                                  return <li key={arquivo.id}>
+                                    <label className="field"><input
+                                      type="checkbox"
+                                      checked={marcado}
+                                      disabled={driveOcupado || (!marcado && idsSelecionados.length >= MAX_DUPLICADOS_POR_LOTE)}
+                                      onChange={(event) => alterarSelecaoDuplicadoDrive(conta.id, grupo, arquivo.id, event.target.checked)}
+                                    /> Enviar à lixeira no lote: {arquivo.nome}</label>
+                                    <button className="button button-ghost" onClick={() => void prepararAcaoArquivoDrive(conta, arquivo, 'lixeira')} disabled={driveOcupado}>Enviar esta cópia à lixeira…</button>
+                                  </li>;
+                                })}</ul>
+                              </li>)}</ul>
+                              <div className="modelos-acoes">
+                                <span>{(driveDuplicadosSelecionados[conta.id] || []).length}/{MAX_DUPLICADOS_POR_LOTE} cópias selecionadas</span>
+                                <button className="button button-secondary" onClick={() => void enviarDuplicadosSelecionadosParaLixeira(conta)} disabled={driveOcupado || !(driveDuplicadosSelecionados[conta.id] || []).length}>Enviar selecionados à lixeira</button>
+                              </div>
+                              <p>O lote exige confirmação única, mantém ao menos uma cópia por grupo e limita-se a {MAX_DUPLICADOS_POR_LOTE} itens. A seleção da conta e o inventário permanecem na tela após a ação.</p>
+                            </>}
                             {inventario.duplicados.grupos_truncados && <p>Há mais grupos; esta prévia mostra só os primeiros 100.</p>}
                           </div>}
                         </li>;
