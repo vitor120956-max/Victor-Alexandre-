@@ -95,6 +95,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private long sessaoAte;
     private String pacoteAlvo;
     private String nomeAppAlvo;
+    private boolean youtubeReVancedConfirmado;
     private String cabecalhoHistorico;
     private boolean lendoHistorico;
     private int paginasLidas;
@@ -256,6 +257,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         sessaoAte = SystemClock.elapsedRealtime() + DURACAO_SESSAO_MS;
         pacoteAlvo = null;
         nomeAppAlvo = null;
+        youtubeReVancedConfirmado = false;
         cabecalhoHistorico = null;
         envioPendente = null;
         rascunhoPendente = null;
@@ -263,7 +265,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         principal.removeCallbacks(encerrarPorTempo);
         principal.postDelayed(encerrarPorTempo, DURACAO_SESSAO_MS);
         criarPainel();
-        definirEstado("Sessão manual ativa por até cinco minutos. Abra o app desejado e use os controles do JARVIS.");
+        definirEstado("Sessão manual ativa por até cinco minutos. Para música: ‘abrir ReVanced’, confira e diga ‘confirmar ReVanced’; depois ‘abrir Música’, ‘tocar sertanejo’, ‘selecionar resultado [título]’, ‘próxima música’ ou ‘música anterior’.");
     }
 
     private void encerrarSessaoNaUi(String motivo) {
@@ -280,6 +282,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         rascunhoPendente = null;
         pacoteAlvo = null;
         nomeAppAlvo = null;
+        youtubeReVancedConfirmado = false;
         removerPainel();
         if (haviaSessao && motivo != null && !motivo.isEmpty()) {
             Toast.makeText(this, motivo, Toast.LENGTH_SHORT).show();
@@ -653,6 +656,36 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             }
             return;
         }
+        if (contemAlgum(comando, "abrir revanced", "abrir youtube revanced", "abrir youtube music revanced")) {
+            abrirYouTubeReVanced();
+            return;
+        }
+        if (contemAlgum(comando, "confirmar que e revanced", "confirmar revanced", "este e o revanced", "essa e a versao revanced")) {
+            confirmarYouTubeReVanced();
+            return;
+        }
+        if (contemAlgum(comando, "abrir musica", "ir para musica", "mostrar musica", "categoria musica")) {
+            abrirCategoriaMusica();
+            return;
+        }
+        String selecao = extrairArgumento(comando, frase, "selecionar resultado ", "selecionar musica ", "tocar resultado ");
+        if (!selecao.isEmpty()) {
+            selecionarResultadoMusical(selecao);
+            return;
+        }
+        String genero = extrairGeneroMusical(comando, frase);
+        if (!genero.isEmpty()) {
+            pesquisarMusica(genero);
+            return;
+        }
+        if (contemAlgum(comando, "musica anterior", "faixa anterior", "voltar musica", "voltar faixa", "faixa passada")) {
+            voltarFaixaMusical();
+            return;
+        }
+        if (contemAlgum(comando, "proxima musica", "proxima faixa", "pular musica", "pular faixa", "faixa seguinte")) {
+            avancarFaixaMusical();
+            return;
+        }
         if (comando.startsWith("clicar ") || comando.startsWith("toque em ")) {
             int separador = frase.indexOf(' ');
             String rotulo = separador < 0 ? "" : frase.substring(separador + 1).trim();
@@ -676,7 +709,261 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             cancelarAcaoPendente();
             return;
         }
-        definirEstado("Não reconheci essa ordem. Tente: ler tela, ler histórico, pausar, próximo, clicar [rótulo] ou escrever mensagem [texto].");
+        definirEstado("Não reconheci essa ordem. Para música, tente ‘abrir ReVanced’, ‘abrir Música’, ‘tocar sertanejo’, ‘selecionar resultado [título]’, ‘próxima música’ ou ‘música anterior’. Também aceito ler tela, pausar e clicar [rótulo].");
+    }
+
+    private String extrairArgumento(String comando, String fraseOriginal, String... prefixos) {
+        for (String prefixo : prefixos) {
+            if (comando.startsWith(prefixo)) {
+                int posicao = normalizar(fraseOriginal).indexOf(prefixo);
+                if (posicao >= 0) return fraseOriginal.substring(Math.min(posicao + prefixo.length(), fraseOriginal.length())).trim();
+            }
+        }
+        return "";
+    }
+
+    private String extrairGeneroMusical(String comando, String fraseOriginal) {
+        String[] prefixos = {"tocar musica ", "tocar ", "buscar musica ", "buscar ",
+                "pesquisar musica ", "pesquisar ", "procurar musica ", "procurar "};
+        for (String prefixo : prefixos) {
+            if (comando.startsWith(prefixo)) {
+                int posicao = normalizar(fraseOriginal).indexOf(prefixo);
+                if (posicao >= 0) return fraseOriginal.substring(Math.min(posicao + prefixo.length(), fraseOriginal.length())).trim();
+            }
+        }
+        return "";
+    }
+
+    private void abrirYouTubeReVanced() {
+        final String pacote = "com.google.android.youtube";
+        if (!estaAtiva()) return;
+        Intent intent = getPackageManager().getLaunchIntentForPackage(pacote);
+        if (intent == null) {
+            definirEstado("Não encontrei um app instalado no pacote padrão do YouTube. Nada foi aberto; inicie o ReVanced manualmente e tente de novo.");
+            return;
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        pacoteAlvo = pacote;
+        nomeAppAlvo = "YouTube (confirme que é o ReVanced instalado)";
+        youtubeReVancedConfirmado = false;
+        cabecalhoHistorico = null;
+        try {
+            startActivity(intent);
+            definirEstado("Abri o app instalado no pacote padrão do YouTube. Confira se é o ReVanced e diga ‘confirmar ReVanced’; não consigo distinguir instalações oficiais e modificadas apenas pelo pacote.");
+        } catch (RuntimeException erro) {
+            pacoteAlvo = null;
+            nomeAppAlvo = null;
+            youtubeReVancedConfirmado = false;
+            definirEstado("O Android não permitiu abrir o app do YouTube; abra o ReVanced manualmente. Nenhuma ação de música foi executada.");
+        }
+    }
+
+    private void confirmarYouTubeReVanced() {
+        if (!estaAtiva() || !"com.google.android.youtube".equals(pacoteAlvo)
+                || !"com.google.android.youtube".equals(pacoteEmPrimeiroPlano())) {
+            definirEstado("O app padrão do YouTube não está em foco. Abra-o e confira visualmente se é o ReVanced antes de confirmar.");
+            return;
+        }
+        youtubeReVancedConfirmado = true;
+        definirEstado("Confirmação registrada somente para esta sessão. Agora posso procurar os controles acessíveis de Música, gênero e próxima faixa; ainda verificarei o que a tela realmente expõe.");
+    }
+
+    private boolean exigirReVancedConfirmado() {
+        if (!"com.google.android.youtube".equals(pacoteAlvo) || !youtubeReVancedConfirmado) {
+            definirEstado("Antes, abra o app com ‘abrir ReVanced’, confira visualmente que é mesmo o ReVanced e diga ‘confirmar ReVanced’. Nenhuma ação de música foi feita.");
+            return false;
+        }
+        return true;
+    }
+
+    private void abrirCategoriaMusica() {
+        if (!exigirReVancedConfirmado()) return;
+        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz == null) return;
+        try {
+            String[] rotulos = {"Música", "Music"};
+            List<AccessibilityNodeInfo> encontrados = new ArrayList<>();
+            for (String rotulo : rotulos) {
+                encontrados = encontrarBotoesPorRotulo(raiz, rotulo);
+                if (!encontrados.isEmpty()) break;
+            }
+            if (encontrados.size() != 1) {
+                reciclar(encontrados);
+                definirEstado(encontrados.isEmpty()
+                        ? "Não encontrei um botão acessível e identificável da categoria Música nesta tela; nada foi clicado."
+                        : "Há mais de um controle chamado Música; nada foi clicado para evitar abrir a opção errada.");
+                return;
+            }
+            AccessibilityNodeInfo alvo = encontrados.get(0);
+            boolean clicado = alvo.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            alvo.recycle();
+            definirEstado(clicado
+                    ? "Toquei no controle acessível Música. Confira se a categoria abriu; ainda não selecionei nem iniciei uma faixa."
+                    : "O app recusou o toque em Música; nada mais foi tentado.");
+        } finally {
+            raiz.recycle();
+        }
+    }
+
+    private void selecionarResultadoMusical(String titulo) {
+        if (!exigirReVancedConfirmado()) return;
+        String alvoSolicitado = titulo == null ? "" : titulo.trim();
+        if (alvoSolicitado.isEmpty() || alvoSolicitado.length() > 100) {
+            definirEstado("Diga ‘selecionar resultado’ seguido do título exato visível. Nada foi clicado.");
+            return;
+        }
+        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz == null) return;
+        try {
+            List<AccessibilityNodeInfo> alvos = encontrarBotoesPorRotulo(raiz, alvoSolicitado);
+            if (alvos.size() != 1) {
+                reciclar(alvos);
+                definirEstado(alvos.isEmpty()
+                        ? "Não encontrei um resultado acessível com esse título exato; nada foi selecionado."
+                        : "O título corresponde a mais de um controle; nada foi selecionado.");
+                return;
+            }
+            AccessibilityNodeInfo alvo = alvos.get(0);
+            boolean clicado = alvo.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            alvo.recycle();
+            definirEstado(clicado
+                    ? "Toquei no resultado acessível ‘" + limitar(alvoSolicitado, 60) + "’. O clique não confirma que a faixa começou; confira o player."
+                    : "O app recusou o toque no resultado; nada mais foi tentado.");
+        } finally {
+            raiz.recycle();
+        }
+    }
+
+    private void pesquisarMusica(String consulta) {
+        pesquisarMusica(consulta, true);
+    }
+
+    private void pesquisarMusica(String consulta, boolean podeAbrirBusca) {
+        if (!exigirReVancedConfirmado()) return;
+        String termo = consulta == null ? "" : consulta.trim();
+        if (termo.isEmpty() || termo.length() > 100) {
+            definirEstado("Diga um gênero ou termo curto, por exemplo: ‘tocar sertanejo’. Nada foi pesquisado.");
+            return;
+        }
+        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz == null) return;
+        try {
+            List<AccessibilityNodeInfo> campos = new ArrayList<>();
+            coletarCamposDeBusca(raiz, campos, new int[]{0}, 0);
+            if (campos.size() != 1) {
+                boolean nenhumCampo = campos.isEmpty();
+                reciclar(campos);
+                if (nenhumCampo && podeAbrirBusca) {
+                    List<AccessibilityNodeInfo> botoesBusca = new ArrayList<>();
+                    for (String rotulo : new String[]{"Buscar", "Pesquisar", "Search"}) {
+                        botoesBusca = encontrarBotoesPorRotulo(raiz, rotulo);
+                        if (!botoesBusca.isEmpty()) break;
+                    }
+                    if (botoesBusca.size() == 1) {
+                        AccessibilityNodeInfo botao = botoesBusca.get(0);
+                        boolean abriu = botao.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                        botao.recycle();
+                        if (abriu) {
+                            definirEstado("Abri a busca. Vou procurar o campo de texto; ainda não enviei nem iniciei música.");
+                            principal.postDelayed(() -> pesquisarMusica(termo, false), 650L);
+                            return;
+                        }
+                    } else {
+                        reciclar(botoesBusca);
+                    }
+                }
+                definirEstado(nenhumCampo
+                        ? "Não encontrei um campo de busca acessível. Abra a busca do YouTube e repita o pedido; nada foi digitado."
+                        : "Encontrei mais de um campo de busca possível; nada foi digitado.");
+                return;
+            }
+            AccessibilityNodeInfo campo = campos.get(0);
+            boolean submetido = false;
+            try {
+                campo.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+                Bundle argumentos = new Bundle();
+                argumentos.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, termo);
+                if (!campo.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, argumentos)) {
+                    definirEstado("O campo de busca não aceitou o termo; nada foi enviado.");
+                    return;
+                }
+                submetido = campo.performAction(AccessibilityNodeInfo.ACTION_IME_ENTER);
+            } finally {
+                campo.recycle();
+            }
+            definirEstado(submetido
+                    ? "Enviei a busca por ‘" + limitar(termo, 60) + "’. Isso não confirma que um resultado foi escolhido ou que a música começou."
+                    : "Preenchi a busca com ‘" + limitar(termo, 60) + "’, mas não consegui acionar Buscar. Confira a tela e toque no botão de pesquisa; nenhuma faixa foi confirmada.");
+        } finally {
+            raiz.recycle();
+        }
+    }
+
+    private void coletarCamposDeBusca(AccessibilityNodeInfo no, List<AccessibilityNodeInfo> campos,
+                                      int[] contagem, int profundidade) {
+        if (no == null || contagem[0]++ >= MAX_NOS || profundidade > 40 || campos.size() > 4) return;
+        if (no.isVisibleToUser() && no.isEnabled() && no.isEditable() && !no.isPassword()) {
+            StringBuilder identificacao = new StringBuilder();
+            CharSequence dica = no.getHintText();
+            CharSequence descricao = no.getContentDescription();
+            String id = no.getViewIdResourceName();
+            if (dica != null) identificacao.append(dica).append(' ');
+            if (descricao != null) identificacao.append(descricao).append(' ');
+            if (id != null) identificacao.append(id).append(' ');
+            String chave = normalizar(identificacao.toString());
+            if (contemAlgum(chave, "buscar", "pesquisar", "search", "query")) {
+                campos.add(AccessibilityNodeInfo.obtain(no));
+            }
+        }
+        for (int i = 0; i < no.getChildCount() && campos.size() <= 4; i++) {
+            AccessibilityNodeInfo filho = no.getChild(i);
+            if (filho == null) continue;
+            try {
+                coletarCamposDeBusca(filho, campos, contagem, profundidade + 1);
+            } finally {
+                filho.recycle();
+            }
+        }
+    }
+
+    private void voltarFaixaMusical() {
+        controlarFaixaMusical(false);
+    }
+
+    private void avancarFaixaMusical() {
+        controlarFaixaMusical(true);
+    }
+
+    private void controlarFaixaMusical(boolean proxima) {
+        if (!exigirReVancedConfirmado()) return;
+        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz == null) return;
+        try {
+            String[] rotulos = proxima
+                    ? new String[]{"Próxima música", "Próxima faixa", "Avançar faixa", "Next track", "Next song", "Next"}
+                    : new String[]{"Música anterior", "Faixa anterior", "Previous track", "Previous song", "Previous"};
+            String acao = proxima ? "próxima faixa" : "faixa anterior";
+            for (String rotulo : rotulos) {
+                List<AccessibilityNodeInfo> alvos = encontrarBotoesPorRotulo(raiz, rotulo);
+                if (alvos.size() == 1) {
+                    AccessibilityNodeInfo alvo = alvos.get(0);
+                    boolean clicado = alvo.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                    alvo.recycle();
+                    definirEstado(clicado
+                            ? "Acionei o controle acessível ‘" + rotulo + "’. O JARVIS não consegue confirmar só pelo clique se a " + acao + " começou."
+                            : "O app recusou o controle de " + acao + "; nada mais foi tentado.");
+                    return;
+                }
+                if (alvos.size() > 1) {
+                    reciclar(alvos);
+                    definirEstado("O controle ‘" + rotulo + "’ não é único; não acionei " + acao + " para evitar a ação errada.");
+                    return;
+                }
+            }
+            definirEstado("Não encontrei um controle acessível específico de " + acao + ". Não fiz gesto de deslizar, pois ele poderia trocar de vídeo em vez de música.");
+        } finally {
+            raiz.recycle();
+        }
     }
 
     private String removerPrefixoMensagem(String texto) {
