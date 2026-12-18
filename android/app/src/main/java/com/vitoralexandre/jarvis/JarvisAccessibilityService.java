@@ -4,9 +4,11 @@ import android.Manifest;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.GestureDescription;
+import android.app.ActivityManager;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -15,15 +17,20 @@ import android.content.SharedPreferences;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.os.BatteryManager;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.os.StatFs;
 import android.os.SystemClock;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.Voice;
+import android.view.Display;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
@@ -667,7 +674,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             }
             return;
         }
-        if (contemAlgum(comando, "verificar celular", "varrer celular", "verificar aplicativos", "diagnosticar seguranca", "antivirus celular", "analisar apps")) {
+        if (contemAlgum(comando, "verificar celular", "varrer celular", "analisar celular", "celular travando", "diagnosticar dispositivo", "verificar desempenho", "verificar aplicativos", "diagnosticar seguranca", "antivirus celular", "analisar apps")) {
             verificarAplicativosInstalados();
             return;
         }
@@ -759,6 +766,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private void verificarAplicativosInstalados() {
         if (!estaAtiva()) return;
         limparDesinstalacaoPendente();
+        String resumoDispositivo = resumirEstadoDoDispositivo();
         definirEstado("Verificação local em andamento. Não leio dados privados dos apps nem envio inventário pela rede.");
         new Thread(() -> {
             List<AppEmRevisao> revisao = new ArrayList<>();
@@ -821,7 +829,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 }
                 Collections.sort(revisao, (a, b) -> Integer.compare(b.sinais.size(), a.sinais.size()));
                 final int totalApps = quantidadeAplicativosUsuario;
-                principal.post(() -> mostrarResultadoVerificacao(revisao, totalApps));
+                principal.post(() -> mostrarResultadoVerificacao(revisao, totalApps, resumoDispositivo));
             } catch (RuntimeException erro) {
                 principal.post(() -> definirEstado("O Android recusou a leitura do inventário de apps. Nenhum app foi alterado; confira as permissões e tente novamente."));
             }
@@ -847,9 +855,99 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         }
     }
 
-    private void mostrarResultadoVerificacao(List<AppEmRevisao> revisao, int totalApps) {
+    private String resumirEstadoDoDispositivo() {
+        StringBuilder resumo = new StringBuilder("Estado do aparelho (instantâneo):\n");
+        try {
+            ActivityManager gerenciador = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            ActivityManager.MemoryInfo memoria = new ActivityManager.MemoryInfo();
+            if (gerenciador != null) {
+                gerenciador.getMemoryInfo(memoria);
+                resumo.append("RAM disponível: ").append(formatarBytes(memoria.availMem))
+                        .append(" de ").append(formatarBytes(memoria.totalMem))
+                        .append(memoria.lowMemory ? " — Android sinaliza pouca memória.\n" : ".\n");
+            } else {
+                resumo.append("RAM: leitura indisponível.\n");
+            }
+        } catch (RuntimeException erro) {
+            resumo.append("RAM: leitura indisponível.\n");
+        }
+        try {
+            StatFs armazenamento = new StatFs(Environment.getDataDirectory().getAbsolutePath());
+            long total = armazenamento.getTotalBytes();
+            long livre = armazenamento.getAvailableBytes();
+            resumo.append("Armazenamento livre: ").append(formatarBytes(livre))
+                    .append(" de ").append(formatarBytes(total)).append(".\n");
+            if (total > 0 && livre * 10L < total) resumo.append("Sinal: menos de 10% livre; isso pode contribuir para lentidão.\n");
+        } catch (RuntimeException erro) {
+            resumo.append("Armazenamento: leitura indisponível.\n");
+        }
+        try {
+            PowerManager energia = (PowerManager) getSystemService(POWER_SERVICE);
+            if (energia != null) {
+                resumo.append("Economia de energia: ").append(energia.isPowerSaveMode() ? "ativada" : "desativada").append(".\n");
+                int estadoTermico = energia.getCurrentThermalStatus();
+                resumo.append("Estado térmico do Android: ").append(nomeEstadoTermico(estadoTermico)).append(".\n");
+                if (estadoTermico >= PowerManager.THERMAL_STATUS_SEVERE) {
+                    resumo.append("Sinal: o Android reporta calor severo, que pode reduzir o desempenho.\n");
+                }
+            }
+        } catch (RuntimeException erro) {
+            resumo.append("Energia/temperatura: leitura indisponível.\n");
+        }
+        try {
+            Intent bateria = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (bateria != null) {
+                int nivel = bateria.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                int escala = bateria.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+                if (nivel >= 0 && escala > 0) resumo.append("Bateria: ").append(Math.round(nivel * 100f / escala)).append("%. ");
+                int temperaturaDecimos = bateria.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1);
+                if (temperaturaDecimos > 0) {
+                    float celsius = temperaturaDecimos / 10f;
+                    resumo.append("Temperatura informada pela bateria: ").append(String.format(Locale.ROOT, "%.1f °C", celsius)).append(".\n");
+                    if (celsius >= 45f) resumo.append("Sinal: bateria quente; deixe o aparelho esfriar e evite jogos/carga intensa.\n");
+                } else if (nivel >= 0 && escala > 0) {
+                    resumo.append("Temperatura da bateria: leitura indisponível.\n");
+                }
+            } else {
+                resumo.append("Bateria: leitura indisponível.\n");
+            }
+        } catch (RuntimeException erro) {
+            resumo.append("Bateria: leitura indisponível.\n");
+        }
+        try {
+            WindowManager janelas = (WindowManager) getSystemService(WINDOW_SERVICE);
+            Display tela = janelas == null ? null : janelas.getDefaultDisplay();
+            if (tela != null) resumo.append("Taxa de atualização reportada: ")
+                    .append(String.format(Locale.ROOT, "%.0f Hz", tela.getRefreshRate())).append(".\n");
+        } catch (RuntimeException erro) {
+            resumo.append("Taxa de atualização: leitura indisponível.\n");
+        }
+        resumo.append("Este instantâneo não mede uso de CPU/GPU por app nem identifica sozinho a causa do lag.");
+        return resumo.toString();
+    }
+
+    private String formatarBytes(long bytes) {
+        if (bytes < 0) return "desconhecido";
+        return String.format(Locale.ROOT, "%.1f GB", bytes / (1024d * 1024d * 1024d));
+    }
+
+    private String nomeEstadoTermico(int estadoTermico) {
+        switch (estadoTermico) {
+            case PowerManager.THERMAL_STATUS_NONE: return "normal";
+            case PowerManager.THERMAL_STATUS_LIGHT: return "leve";
+            case PowerManager.THERMAL_STATUS_MODERATE: return "moderado";
+            case PowerManager.THERMAL_STATUS_SEVERE: return "severo";
+            case PowerManager.THERMAL_STATUS_CRITICAL: return "crítico";
+            case PowerManager.THERMAL_STATUS_EMERGENCY: return "emergência";
+            case PowerManager.THERMAL_STATUS_SHUTDOWN: return "desligamento térmico iminente";
+            default: return "indisponível";
+        }
+    }
+
+    private void mostrarResultadoVerificacao(List<AppEmRevisao> revisao, int totalApps, String resumoDispositivo) {
         if (!estaAtiva()) return;
         StringBuilder relatorio = new StringBuilder();
+        relatorio.append(resumoDispositivo).append("\n\n");
         relatorio.append("Apps de usuário examinados: ").append(totalApps).append(".\n");
         relatorio.append("Sinais para revisar: ").append(revisao.size()).append(".\n\n");
         if (revisao.isEmpty()) {
