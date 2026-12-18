@@ -4,6 +4,15 @@
 
 Este projeto é o próprio JARVIS dentro de uma WebView — **não é um app auxiliar**. A partir da versão em desenvolvimento 0.105.22, o APK também empacota o runtime Python, a API e a interface, podendo iniciar o servidor local no próprio processo/dispositivo, sem instalar Termux nem clonar o repositório. Também pode continuar conectando a um servidor externo escolhido pelo dono e acrescenta uma ponte nativa de voz.
 
+### Duas edições para compatibilidade (0.105.23, experimentais)
+
+A próxima release deve conter duas APKs assinadas, com o mesmo `applicationId` e chave:
+
+- **Completa (`jarvis-android.apk`):** serviço de Acessibilidade opcional, backend Python local e ferramentas de diagnóstico. Um banco pode bloquear apps que tenham um serviço de Acessibilidade habilitado ou pode manter sua própria lista de bloqueio.
+- **Compatível (`jarvis-android-banksafe.apk`):** remove do manifesto o serviço de Acessibilidade, leitura ampla de apps/uso, instalação/remoção de apps e servidor local em segundo plano. Ela conecta apenas a um backend externo; perde as automações de tela e modo local. O atualizador automático fica desligado nesta edição para não substituir a edição compatível pela completa.
+
+São **duas variantes do mesmo pacote, não dois apps instaláveis lado a lado**: instalar uma sobre a outra substitui a variante e mantém os dados do app quando o Android aceita a atualização assinada. Na edição completa, **Seg. → Preparar para abrir um app bancário** encerra a sessão e o servidor local e abre as Configurações de Acessibilidade; você ainda precisa desligar manualmente o Serviço do JARVIS. Isso não oculta o JARVIS: bancos ainda podem bloquear o nome/pacote por política própria, e nenhuma APK consegue forçá-los a aceitar. Se o banco continuar bloqueando mesmo com a edição compatível, não tente contornar o controle; use o canal oficial do banco e desinstale o JARVIS se o banco exigir.
+
 ### Servidor integrado no APK (0.105.22, ainda experimental)
 
 Ao escolher **Servidor → Iniciar neste app**, o JARVIS inicia o backend embutido no Android, limitado a `127.0.0.1:8000`, e abre a interface depois que a porta local responde. Uma notificação persistente informa que o serviço está ativo; tocar nela retorna ao app e a ação **Parar servidor** encerra o processo local. O servidor não fica exposto à rede Wi-Fi. Parar o app pelo sistema ou usar **Forçar parada** encerra o backend. A primeira inicialização pode levar alguns segundos.

@@ -120,6 +120,7 @@ public final class MainActivity extends Activity {
         botaoAcessibilidade.setTextSize(11);
         botaoAcessibilidade.setContentDescription("Iniciar ou parar sessão manual de leitura e interação com outro app");
         botaoAcessibilidade.setOnClickListener(view -> alternarSessaoAcessibilidade());
+        if (BuildConfig.BANK_SAFE_EDITION) botaoAcessibilidade.setVisibility(View.GONE);
         barra.addView(botaoAcessibilidade, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
 
         Button botaoSeguranca = new Button(this);
@@ -127,6 +128,7 @@ public final class MainActivity extends Activity {
         botaoSeguranca.setTextSize(11);
         botaoSeguranca.setContentDescription("Abrir ferramentas locais de segurança e diagnóstico");
         botaoSeguranca.setOnClickListener(view -> mostrarCentroSeguranca());
+        if (BuildConfig.BANK_SAFE_EDITION) botaoSeguranca.setVisibility(View.GONE);
         barra.addView(botaoSeguranca, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
 
         raiz.addView(barra, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -283,17 +285,41 @@ public final class MainActivity extends Activity {
                 .setTitle("Diagnóstico local do JARVIS")
                 .setMessage("As consultas ficam no aparelho. O acesso de uso é opcional e mostra tempo em primeiro plano, não consumo de CPU/GPU. APKs/arquivos escolhidos (até 100 MB) são lidos localmente, sem instalar nem enviar.")
                 .setItems(new String[]{
+                        "Preparar para abrir um app bancário",
                         "Apps usados nas últimas 24 horas",
                         "Escolher APK/arquivo para analisar",
                         "Abrir uso da bateria do Android",
                         "Abrir Samsung Members"
                 }, (dialog, item) -> {
-                    if (item == 0) abrirOuMostrarAppsUsados();
-                    else if (item == 1) escolherArquivoParaAnalise();
-                    else if (item == 2) abrirResumoBateria();
+                    if (item == 0) prepararAppBancario();
+                    else if (item == 1) abrirOuMostrarAppsUsados();
+                    else if (item == 2) escolherArquivoParaAnalise();
+                    else if (item == 3) abrirResumoBateria();
                     else abrirSamsungMembers();
                 })
                 .setNegativeButton("Fechar", null)
+                .show();
+    }
+
+    private void prepararAppBancario() {
+        new AlertDialog.Builder(this)
+                .setTitle("Compatibilidade com apps bancários")
+                .setMessage("O JARVIS não consegue esconder o pacote nem desligar sozinho um Serviço de Acessibilidade autorizado pelo Android. Alguns bancos bloqueiam qualquer serviço desse tipo, mesmo sem uma sessão ativa. Posso parar a sessão e o servidor local e abrir a configuração do Android; desligue manualmente o Serviço do JARVIS antes de abrir o banco. O banco ainda pode aplicar uma lista de bloqueio própria.")
+                .setPositiveButton("Parar e abrir Acessibilidade", (dialog, which) -> {
+                    JarvisAccessibilityService.pararSessao();
+                    JarvisBackendService.parar(this);
+                    try {
+                        startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                    } catch (RuntimeException erro) {
+                        Toast.makeText(this, "Abra Configurações → Acessibilidade e desligue JARVIS manualmente.", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNeutralButton("Só parar servidor", (dialog, which) -> {
+                    JarvisAccessibilityService.pararSessao();
+                    JarvisBackendService.parar(this);
+                    Toast.makeText(this, "Sessão e servidor local encerrados. Para bancos que bloqueiam acessibilidade, desligue o serviço nas Configurações.", Toast.LENGTH_LONG).show();
+                })
+                .setNegativeButton("Cancelar", null)
                 .show();
     }
 
@@ -511,7 +537,7 @@ public final class MainActivity extends Activity {
     }
 
     private void verificarAtualizacaoUmaVez() {
-        if (verificacaoAtualizacaoIniciada || isFinishing() || dialogoServidorAberto || dialogoMemoriaAberto) return;
+        if (BuildConfig.BANK_SAFE_EDITION || verificacaoAtualizacaoIniciada || isFinishing() || dialogoServidorAberto || dialogoMemoriaAberto) return;
         verificacaoAtualizacaoIniciada = true;
         AppUpdater.verificarAoAbrir(this);
     }
@@ -520,23 +546,35 @@ public final class MainActivity extends Activity {
         EditText campo = new EditText(this);
         campo.setSingleLine(true);
         campo.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        campo.setHint("http://127.0.0.1:8000 (servidor integrado)");
+        campo.setHint(BuildConfig.BANK_SAFE_EDITION
+                ? "https://servidor-do-jarvis ou endereço do PC"
+                : "http://127.0.0.1:8000 (servidor integrado)");
         String enderecoSalvo = getSharedPreferences(PREFS, MODE_PRIVATE).getString(CHAVE_SERVIDOR, "");
-        campo.setText(enderecoSalvo.isEmpty() ? SERVIDOR_LOCAL_EMBUTIDO : enderecoSalvo);
+        campo.setText(enderecoSalvo.isEmpty()
+                ? (BuildConfig.BANK_SAFE_EDITION ? "" : SERVIDOR_LOCAL_EMBUTIDO)
+                : enderecoSalvo);
         campo.setSelectAllOnFocus(true);
 
-        AlertDialog dialogo = new AlertDialog.Builder(this)
-                .setTitle("Servidor do JARVIS")
-                .setMessage("O JARVIS pode iniciar o servidor Python embutido neste APK — não precisa instalar Termux nem clonar o repositório. O serviço roda neste aparelho e aparece na notificação enquanto ativo. Para usar um PC ou servidor na nuvem, informe o endereço dele.")
+        AlertDialog.Builder construtor = new AlertDialog.Builder(this)
+                .setTitle(BuildConfig.BANK_SAFE_EDITION ? "JARVIS — edição compatível" : "Servidor do JARVIS")
+                .setMessage(BuildConfig.BANK_SAFE_EDITION
+                        ? "Esta edição não declara o Serviço de Acessibilidade, não inicia o servidor local e não lê a lista/uso de outros apps. Informe um backend HTTPS ou um PC na sua rede. Isso reduz permissões, mas não pode obrigar um banco a aceitar o pacote JARVIS se ele usar uma lista de bloqueio própria."
+                        : "O JARVIS pode iniciar o servidor Python embutido neste APK — não precisa instalar Termux nem clonar o repositório. O serviço roda neste aparelho e aparece na notificação enquanto ativo. Para usar um PC ou servidor na nuvem, informe o endereço dele.")
                 .setView(campo)
                 .setPositiveButton("Conectar", null)
                 .setNegativeButton("Agora não", (dialog, which) -> {
                     if (origemConfiavel == null) servidorLabel.setText("Servidor não definido");
-                })
-                .setNeutralButton("Iniciar neste app", (dialog, which) -> conectar(SERVIDOR_LOCAL_EMBUTIDO))
-                .create();
+                });
+        if (!BuildConfig.BANK_SAFE_EDITION) {
+            construtor.setNeutralButton("Iniciar neste app", (dialog, which) -> conectar(SERVIDOR_LOCAL_EMBUTIDO));
+        }
+        AlertDialog dialogo = construtor.create();
         dialogo.setOnShowListener(ignored -> dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String informado = campo.getText().toString().trim();
+            if (BuildConfig.BANK_SAFE_EDITION && servidorIntegrado(informado)) {
+                campo.setError("Esta edição não inclui servidor local. Informe o endereço HTTPS/PC do backend.");
+                return;
+            }
             if (!urlDeServidorPermitida(informado)) {
                 campo.setError("Use HTTPS, localhost/127.0.0.1 ou um IP privado da rede local.");
                 return;
@@ -585,6 +623,14 @@ public final class MainActivity extends Activity {
     }
 
     private void conectar(String valor) {
+        if (BuildConfig.BANK_SAFE_EDITION && servidorIntegrado(valor)) {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(CHAVE_SERVIDOR).apply();
+            origemConfiavel = null;
+            servidorLabel.setText("Servidor externo necessário");
+            mostrarDialogoDoServidor();
+            Toast.makeText(this, "A edição compatível não embute nem inicia o servidor local.", Toast.LENGTH_LONG).show();
+            return;
+        }
         if (!urlDeServidorPermitida(valor)) {
             Toast.makeText(this, "Endereço do servidor inválido.", Toast.LENGTH_LONG).show();
             mostrarDialogoDoServidor();

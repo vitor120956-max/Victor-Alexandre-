@@ -37,10 +37,22 @@ android {
         applicationId 'com.vitoralexandre.jarvis'
         minSdk 33
         targetSdk 35
-        versionCode 18
-        versionName '0.105.22-auto-update'
+        versionCode 19
+        versionName '0.105.23-auto-update'
         ndk {
             abiFilters 'arm64-v8a'
+        }
+    }
+
+    flavorDimensions 'edition'
+    productFlavors {
+        full {
+            dimension 'edition'
+            buildConfigField 'boolean', 'BANK_SAFE_EDITION', 'false'
+        }
+        bankSafe {
+            dimension 'edition'
+            buildConfigField 'boolean', 'BANK_SAFE_EDITION', 'true'
         }
     }
 
@@ -49,7 +61,6 @@ android {
             assets.srcDir(layout.buildDirectory.dir('generated/jarvisAssets'))
         }
     }
-
 
     signingConfigs {
         if (stableSigningAvailable) {
