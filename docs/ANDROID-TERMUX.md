@@ -29,21 +29,26 @@ O método recomendado para este backend é Debian em `proot-distro`, em vez de t
    proot-distro login debian
    ```
 
-3. Já dentro do Debian, instale os requisitos de compilação e clone este repositório:
+3. Já dentro do Debian, instale o Git e clone o servidor do GitHub:
 
    ```sh
    apt update
-   apt install -y git python3 python3-venv python3-pip build-essential pkg-config libssl-dev libffi-dev libsodium-dev
+   apt install -y git
    git clone --depth 1 --branch arena/2d0bf311-victor-alexandre https://github.com/vitor120956-max/Victor-Alexandre-.git ~/JARVIS
    cd ~/JARVIS
-   python3 -m venv .venv
-   .venv/bin/python -m pip install --upgrade pip
-   .venv/bin/python -m pip install -r requirements.txt
+   bash scripts/termux-install.sh
    ```
 
-   A instalação de dependências pode falhar ou consumir bastante armazenamento/rede; não ignore erros nem instale binários aleatórios. O suporte completo ainda precisa ser ensaiado no dispositivo. O branch acima é o branch de trabalho atual; depois que estas alterações forem incorporadas a `main`, use `--branch main`.
+   O instalador mostra uma confirmação antes de instalar as dependências e verifica se o backend importa. A instalação pode falhar ou consumir bastante armazenamento/rede; não ignore erros nem instale binários aleatórios. O suporte completo ainda precisa ser ensaiado no dispositivo. O branch acima é o branch de trabalho atual; depois que estas alterações forem incorporadas a `main`, use `--branch main`.
 
-4. Inicie o backend dentro do Debian:
+4. Para puxar alterações publicadas no mesmo branch, pare primeiro o servidor e rode:
+
+   ```sh
+   cd ~/JARVIS
+   bash scripts/termux-update.sh
+   ```
+
+   O atualizador só aceita `git pull --ff-only` e para se houver alterações locais, para não descartá-las. Depois inicie o backend novamente:
 
    ```sh
    bash scripts/termux-start.sh
