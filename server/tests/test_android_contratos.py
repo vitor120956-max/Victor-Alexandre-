@@ -1,0 +1,85 @@
+"""Contratos estáticos de segurança das edições Android.
+
+Estes testes protegem decisões verificáveis no manifesto/código-fonte. Não
+substituem build Android nem validação em aparelho físico.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[2]
+ANDROID = ROOT / "android" / "app"
+ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
+TOOLS_NS = "{http://schemas.android.com/tools}"
+
+
+def _manifesto(caminho: Path):
+    return ET.parse(caminho).getroot()
+
+
+def test_edicao_banksafe_remove_capacidades_sensiveis_do_manifesto():
+    """A edição compatível remove permissões e serviços; não é só um rótulo/UI."""
+    raiz = _manifesto(ANDROID / "src/bankSafe/AndroidManifest.xml")
+    removidas = {
+        elemento.get(ANDROID_NS + "name")
+        for elemento in raiz.findall("uses-permission")
+        if elemento.get(TOOLS_NS + "node") == "remove"
+    }
+    assert {
+        "android.permission.QUERY_ALL_PACKAGES",
+        "android.permission.PACKAGE_USAGE_STATS",
+        "android.permission.REQUEST_DELETE_PACKAGES",
+        "android.permission.REQUEST_INSTALL_PACKAGES",
+        "android.permission.FOREGROUND_SERVICE",
+    } <= removidas
+    application = raiz.find("application")
+    assert application is not None
+    servicos_removidos = {
+        elemento.get(ANDROID_NS + "name")
+        for elemento in application.findall("service")
+        if elemento.get(TOOLS_NS + "node") == "remove"
+    }
+    assert {".JarvisAccessibilityService", ".JarvisBackendService"} <= servicos_removidos
+
+
+def test_edicao_completa_mantem_acessibilidade_com_finalidade_declarada():
+    raiz = _manifesto(ANDROID / "src/main/AndroidManifest.xml")
+    servico = next(
+        e for e in raiz.findall("./application/service")
+        if e.get(ANDROID_NS + "name") == ".JarvisAccessibilityService"
+    )
+    assert servico.get(ANDROID_NS + "permission") == "android.permission.BIND_ACCESSIBILITY_SERVICE"
+    assert servico.find("./intent-filter/action").get(ANDROID_NS + "name") == "android.accessibilityservice.AccessibilityService"
+
+
+def test_servidor_embutido_e_loopback_e_opt_in():
+    fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
+    assert '"http://127.0.0.1:8000"' in fonte
+    assert 'construtor.setNeutralButton("Iniciar neste app"' in fonte
+    assert "BuildConfig.BANK_SAFE_EDITION" in fonte
+
+
+def test_musica_anterior_usa_acoes_de_interface_sem_forcar_coordenadas():
+    fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    assert '"musica anterior"' in fonte
+    assert '"Previous track"' in fonte
+    assert "Não fiz gesto de deslizar" in fonte
+    # A resolução da ação usa nós de acessibilidade/título em vez de toques cegos.
+    trecho = fonte[fonte.index('"Previous track"') - 700: fonte.index('"Previous track"') + 1200]
+    assert "AccessibilityNodeInfo" in trecho
+
+
+def test_central_de_seguranca_nao_promete_analise_antivirus_ou_metricas_de_cpu():
+    fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
+    assert "não revela CPU/GPU nem prova mineração" in fonte
+    assert "não mede gasto de bateria, processamento ou mineração" in fonte
+    assert "não comparada com base de malware" in fonte
+    assert "Nada foi instalado nem enviado." in fonte
+
+
+def test_remocao_de_app_exige_revisao_e_confirmacao_separada():
+    fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    assert "confirmar desinstalação de [app]" in fonte
+    assert "Não há confirmação válida para esse app" in fonte
+    assert "Nada foi removido." in fonte
