@@ -171,8 +171,10 @@ def test_a_interface_embutida_nao_e_mais_velha_que_o_codigo():
     preserva o conteúdo das strings, então elas sobrevivem ao build.
     """
     raiz = Path(__file__).resolve().parents[2]
-    bundles = sorted((raiz / "web-dist" / "assets").glob("index-*.js"))
-    assert bundles, "web-dist sem bundle JavaScript: rode `npm run build:embutido`"
+    # As rotas usam import dinâmico: as strings da interface podem estar em
+    # chunks de página, não apenas no entrypoint index-*.js.
+    bundles = sorted((raiz / "web-dist" / "assets").glob("*.js"))
+    assert bundles, "web-dist sem chunks JavaScript: rode `npm run build:embutido`"
     codigo = "\n".join(bundle.read_text(encoding="utf-8", errors="replace") for bundle in bundles)
 
     marcas = {

@@ -88,9 +88,11 @@ def test_repositorio_tem_interface_embutida():
 
 
 def test_interface_embutida_e_pequena():
+    # Com as rotas em chunks sob demanda, muitos arquivos pequenos são
+    # intencionais. O limite relevante para download/cópia do pendrive é o
+    # tamanho agregado, além do limite individual do build (verificar-chunks).
     arquivos = [item for item in EMBUTIDA.rglob("*") if item.is_file()]
     total = sum(item.stat().st_size for item in arquivos)
-    assert len(arquivos) <= 40, f"{len(arquivos)} arquivos é demais para versionar"
     assert total < 5 * 1024 * 1024, f"{total} bytes é demais para versionar"
 
 
