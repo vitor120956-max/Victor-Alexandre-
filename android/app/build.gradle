@@ -76,25 +76,26 @@ android {
     }
 }
 
-python {
-    version '3.11'
-    buildPython '3.11'
-    pip {
-        install 'fastapi==0.115.12'
-        install 'uvicorn==0.34.2'
-        install 'httpx==0.28.1'
-        install 'cryptography==45.0.3'
-        install 'PyNaCl==1.5.0'
-        install 'pydantic==2.11.5'
-        install 'python-dotenv==1.1.0'
-        install 'python-docx==1.1.2'
-        install 'openpyxl==3.1.5'
-        install 'python-pptx==1.0.2'
-        install 'pypdf==5.6.0'
-        install 'reportlab==4.4.1'
-        install 'python-multipart==0.0.20'
-        install 'Pillow==11.2.1'
-        install 'pytesseract==0.3.13'
+chaquopy {
+    defaultConfig {
+        version = '3.11'
+        pip {
+            install 'fastapi==0.115.12'
+            install 'uvicorn==0.34.2'
+            install 'httpx==0.28.1'
+            install 'cryptography==45.0.3'
+            install 'PyNaCl==1.5.0'
+            install 'pydantic==2.11.5'
+            install 'python-dotenv==1.1.0'
+            install 'python-docx==1.1.2'
+            install 'openpyxl==3.1.5'
+            install 'python-pptx==1.0.2'
+            install 'pypdf==5.6.0'
+            install 'reportlab==4.4.1'
+            install 'python-multipart==0.0.20'
+            install 'Pillow==11.2.1'
+            install 'pytesseract==0.3.13'
+        }
     }
 }
 
