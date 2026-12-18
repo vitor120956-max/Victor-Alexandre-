@@ -2,7 +2,13 @@
 
 > Estado, decisões de atualização e histórico de testes/falhas: [docs/CONTINUIDADE-JARVIS-ANDROID.md](../docs/CONTINUIDADE-JARVIS-ANDROID.md).
 
-Este projeto é o próprio JARVIS dentro de uma WebView — **não é um app auxiliar**. Ele abre a interface/API do servidor JARVIS indicado pelo dono e acrescenta uma ponte nativa de voz para o botão de microfone.
+Este projeto é o próprio JARVIS dentro de uma WebView — **não é um app auxiliar**. A partir da versão em desenvolvimento 0.105.22, o APK também empacota o runtime Python, a API e a interface, podendo iniciar o servidor local no próprio processo/dispositivo, sem instalar Termux nem clonar o repositório. Também pode continuar conectando a um servidor externo escolhido pelo dono e acrescenta uma ponte nativa de voz.
+
+### Servidor integrado no APK (0.105.22, ainda experimental)
+
+Ao escolher **Servidor → Iniciar neste app**, o JARVIS inicia o backend embutido no Android, limitado a `127.0.0.1:8000`, e abre a interface depois que a porta local responde. Uma notificação persistente informa que o serviço está ativo; tocar nela retorna ao app e a ação **Parar servidor** encerra o processo local. O servidor não fica exposto à rede Wi-Fi. Parar o app pelo sistema ou usar **Forçar parada** encerra o backend. A primeira inicialização pode levar alguns segundos.
+
+O backend e a interface web são empacotados no APK; o diretório gravável de dados fica dentro do armazenamento privado do JARVIS e persiste entre atualizações normais. O APK ficará maior e a extração inicial usará armazenamento adicional. A execução contínua consome bateria, principalmente ao usar IA/rede; integrar o servidor remove o app Termux, mas não elimina o custo de executar o backend. Dependências Python nativas, permissões e funções que dependem de Windows/PC podem não funcionar no Android. Esta compilação é experimental até o build e o teste real no Galaxy A34 confirmarem importações, inicialização, parada e atualização.
 
 ## O que a prévia faz
 
@@ -78,7 +84,7 @@ Uma compilação local geraria o APK em `android/app/build/outputs/apk/debug/app
 
 Escolha onde o backend está realmente em execução; o APK é cliente e não inicia o servidor sozinho:
 
-- **No próprio celular:** instale/configure o backend no Termux conforme [`docs/ANDROID-TERMUX.md`](../docs/ANDROID-TERMUX.md), mantenha o servidor rodando e toque **SERVIDOR → Neste celular**. O endereço é `http://127.0.0.1:8000`; ele permanece o padrão mesmo após reinstalar o APK.
+- **No próprio celular (recomendado na versão integrada):** toque **SERVIDOR → Iniciar neste app**. O APK extrai e executa o servidor embutido, sem Termux/Git. O endereço local é `http://127.0.0.1:8000`. Para a alternativa Termux ainda experimental, veja [`docs/ANDROID-TERMUX.md`](../docs/ANDROID-TERMUX.md).
 - **No PC:** inicie o servidor no PC, deixe-o na mesma rede e permita a porta no firewall. Informe `http://<IPv4-do-PC>:8000`; o servidor deve escutar na rede, não apenas em `127.0.0.1`.
 - **Na nuvem:** informe o domínio HTTPS real do backend. O endereço do GitHub ou uma pasta do Drive não substitui um servidor em execução.
 

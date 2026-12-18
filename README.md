@@ -108,7 +108,7 @@ O chat tem um interpretador local: se a frase casar com um comando conhecido, el
 
 ## Executar
 
-**Celular sem PC (experimental).** O APK continua sendo cliente; para rodar o backend no próprio Android, use Termux + Debian `proot-distro` e `scripts/termux-start.sh`. O app oferece **SERVIDOR → Neste celular**, que conecta em `http://127.0.0.1:8000`. O servidor precisa ser iniciado no Termux e mantido ativo. Isso ainda não foi testado no Galaxy A34 e não sincroniza automaticamente o `storage/` com o Google Drive. Guia: [`docs/ANDROID-TERMUX.md`](docs/ANDROID-TERMUX.md).
+**Celular sem PC (Android, experimental).** O trabalho atual integra o runtime Python, o backend e a interface web ao APK Android 0.105.22: **SERVIDOR → Iniciar neste app** inicia o servidor neste aparelho, sem Termux e sem clonar do GitHub. O código-fonte é obtido do repositório durante o build do APK; em tempo de uso o backend fica limitado a `127.0.0.1:8000`. Isso aumenta o tamanho do APK e o espaço usado após a extração; manter o servidor/IA ativo também consome bateria. A versão integrada ainda precisa passar pelo build Android e teste real no Galaxy A34; até lá, use a opção Termux documentada em [`docs/ANDROID-TERMUX.md`](docs/ANDROID-TERMUX.md) como alternativa experimental já disponível no branch.
 
 **Para usar no PC, sem Node.** Duplo clique em **`iniciar-jarvis.bat`** (no Explorador, não digitando o nome): ele cria o
 `.venv` se faltar, instala o que faltar e sobe API + interface em

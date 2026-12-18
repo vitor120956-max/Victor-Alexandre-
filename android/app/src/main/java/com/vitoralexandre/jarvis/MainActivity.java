@@ -14,6 +14,8 @@ import android.app.usage.UsageStatsManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
@@ -36,6 +38,8 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.security.MessageDigest;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -53,7 +57,9 @@ public final class MainActivity extends Activity {
     private static final int PEDIR_MICROFONE_ACESSIBILIDADE = 7315;
     private static final int PEDIR_ARQUIVO_PARA_ANALISE = 7316;
     private static final long LIMITE_ARQUIVO_ANALISE_BYTES = 100L * 1024L * 1024L;
-    private static final String SERVIDOR_LOCAL_TERMUX = "http://127.0.0.1:8000";
+    private static final String SERVIDOR_LOCAL_EMBUTIDO = "http://127.0.0.1:8000";
+    private static final long PRAZO_SERVIDOR_EMBUTIDO_MS = 45_000L;
+    private final Handler handlerPrincipal = new Handler(Looper.getMainLooper());
     static final String PREFS = "jarvis-android";
     static final String CHAVE_SERVIDOR = "servidor";
     static final String CHAVE_REVISAO_MEMORIAS = "revisao-memorias-drive-em";
@@ -70,6 +76,7 @@ public final class MainActivity extends Activity {
     private boolean dialogoServidorAberto;
     private boolean verificacaoAtualizacaoIniciada;
     private boolean aguardandoRetornoAcessoUso;
+    private int geracaoConexao;
     private NativeVoiceBridge ponteDeVoz;
 
     @Override
@@ -513,20 +520,20 @@ public final class MainActivity extends Activity {
         EditText campo = new EditText(this);
         campo.setSingleLine(true);
         campo.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        campo.setHint("http://127.0.0.1:8000 (Termux neste celular)");
+        campo.setHint("http://127.0.0.1:8000 (servidor integrado)");
         String enderecoSalvo = getSharedPreferences(PREFS, MODE_PRIVATE).getString(CHAVE_SERVIDOR, "");
-        campo.setText(enderecoSalvo.isEmpty() ? SERVIDOR_LOCAL_TERMUX : enderecoSalvo);
+        campo.setText(enderecoSalvo.isEmpty() ? SERVIDOR_LOCAL_EMBUTIDO : enderecoSalvo);
         campo.setSelectAllOnFocus(true);
 
         AlertDialog dialogo = new AlertDialog.Builder(this)
                 .setTitle("Servidor do JARVIS")
-                .setMessage("O APK é o cliente; o servidor precisa estar rodando. Para usar o Termux neste celular, toque em “Neste celular” (127.0.0.1:8000) e inicie o servidor no Termux. Para usar um PC na mesma rede, informe o IP privado dele; para nuvem, use o endereço HTTPS. GitHub e Drive guardam código/arquivos, mas não iniciam o servidor.")
+                .setMessage("O JARVIS pode iniciar o servidor Python embutido neste APK — não precisa instalar Termux nem clonar o repositório. O serviço roda neste aparelho e aparece na notificação enquanto ativo. Para usar um PC ou servidor na nuvem, informe o endereço dele.")
                 .setView(campo)
                 .setPositiveButton("Conectar", null)
                 .setNegativeButton("Agora não", (dialog, which) -> {
                     if (origemConfiavel == null) servidorLabel.setText("Servidor não definido");
                 })
-                .setNeutralButton("Neste celular", (dialog, which) -> conectar(SERVIDOR_LOCAL_TERMUX))
+                .setNeutralButton("Iniciar neste app", (dialog, which) -> conectar(SERVIDOR_LOCAL_EMBUTIDO))
                 .create();
         dialogo.setOnShowListener(ignored -> dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String informado = campo.getText().toString().trim();
@@ -587,7 +594,54 @@ public final class MainActivity extends Activity {
         origemConfiavel = uri;
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(CHAVE_SERVIDOR, valor).apply();
         servidorLabel.setText(uri.getHost() + (uri.getPort() > 0 ? ":" + uri.getPort() : ""));
-        webView.loadUrl(valor);
+        int conexaoAtual = ++geracaoConexao;
+        if (servidorIntegrado(valor)) {
+            servidorLabel.setText("Servidor iniciando…");
+            JarvisBackendService.iniciar(this);
+            aguardarServidorIntegrado(valor, System.currentTimeMillis(), conexaoAtual);
+        } else {
+            JarvisBackendService.parar(this);
+            webView.loadUrl(valor);
+        }
+    }
+
+    private boolean servidorIntegrado(String valor) {
+        Uri uri = Uri.parse(valor);
+        String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+        int porta = uri.getPort() == -1 ? 80 : uri.getPort();
+        return "http".equalsIgnoreCase(uri.getScheme()) && porta == 8000
+                && ("127.0.0.1".equals(host) || "localhost".equals(host) || "::1".equals(host));
+    }
+
+    private void aguardarServidorIntegrado(String url, long inicio, int conexaoAtual) {
+        new Thread(() -> {
+            boolean pronto = false;
+            while (!isFinishing() && System.currentTimeMillis() - inicio < PRAZO_SERVIDOR_EMBUTIDO_MS) {
+                try (Socket socket = new Socket()) {
+                    socket.connect(new InetSocketAddress("127.0.0.1", 8000), 350);
+                    pronto = true;
+                    break;
+                } catch (Exception ignorado) {
+                    try { Thread.sleep(300); } catch (InterruptedException interrompido) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            }
+            boolean servidorPronto = pronto;
+            handlerPrincipal.post(() -> {
+                if (isFinishing() || webView == null || conexaoAtual != geracaoConexao) return;
+                if (servidorPronto) {
+                    servidorLabel.setText("Servidor neste app");
+                    webView.loadUrl(url);
+                } else {
+                    servidorLabel.setText("Servidor não iniciou");
+                    Toast.makeText(this,
+                            "O servidor integrado não abriu a porta local. Confira espaço livre e abra as Configurações do JARVIS para o diagnóstico.",
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+        }, "jarvis-backend-ready").start();
     }
 
     private boolean mesmaOrigem(Uri a, Uri b) {

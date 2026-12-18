@@ -1,15 +1,17 @@
-# JARVIS no celular com Termux
+# Alternativa Termux para o JARVIS Android
+
+> A partir da versão integrada 0.105.22, o caminho recomendado é **Servidor → Iniciar neste app**, que embute Python/backend no APK e usa `127.0.0.1:8000`. Este documento agora cobre apenas a alternativa Termux para diagnóstico ou quando a compilação integrada não funcionar.
 
 ## O que esta configuração faz
 
-O APK Android do JARVIS é um **cliente**: ele mostra a interface servida pelo backend Python do repositório (`server/`, iniciado por `iniciar.py`). O APK não contém uma cópia desse backend. Termux também não está embutido no APK; é um ambiente separado que pode executar o backend no mesmo telefone.
+O Termux é um app separado que executa o backend Python do repositório (`server/`, iniciado por `iniciar.py`) no mesmo aparelho. O APK integrado não exige Termux; esta alternativa usa uma porta própria para não conflitar com o servidor embutido.
 
-Com o backend rodando no próprio aparelho, o JARVIS Android conecta em `http://127.0.0.1:8000`. Esse endereço é o loopback do telefone — não é o endereço do PC. A tela **Servidor → Neste celular** configura essa URL. Em uma instalação nova, ela também é o padrão, para não depender de um endereço de PC perdido ao desinstalar o app.
+Com o backend rodando no Termux, conecte manualmente em `http://127.0.0.1:8001` pela tela **Servidor → Conectar**. O endereço de loopback aponta para o telefone — não para o PC. Para voltar ao servidor integrado, escolha **Servidor → Iniciar neste app**.
 
 ## Estado e limites
 
 - **Experimental e ainda não validado no Galaxy A34.** O backend tem código e dependências com pressupostos de PC/Linux. Algumas skills de Windows, ADB, captura de tela e integrações do host não funcionarão no Android.
-- O Termux é iniciado separadamente pelo usuário. O JARVIS não inicia processos ocultos, não instala Termux e não inicia o servidor automaticamente no boot.
+- Nesta alternativa, o Termux é iniciado separadamente pelo usuário e escuta em `127.0.0.1:8001`. O JARVIS não inicia o Termux nem inicia o backend Termux no boot; a integração do APK é um serviço separado.
 - O servidor escuta somente `127.0.0.1`, portanto esta configuração não o expõe ao Wi-Fi. Não mude para `0.0.0.0` neste uso local.
 - O estado criado pelo backend fica na pasta `storage/` do clone no Termux, salvo configuração diferente. **Isso não sincroniza automaticamente com o Google Drive.** O uso de Drive para computador descrito em `docs/GOOGLE-DRIVE.md` é uma integração do PC; montar uma pasta do Drive ou autenticar a API do Drive no Android é outro trabalho.
 - As consultas que dependem de provedores externos ainda precisam de internet. Não coloque tokens de API dentro da URL do servidor.
@@ -54,17 +56,18 @@ O método recomendado para este backend é Debian em `proot-distro`, em vez de t
    bash scripts/termux-start.sh
    ```
 
-   Deixe essa sessão aberta. A mensagem do Uvicorn deve mostrar `127.0.0.1:8000`. Para encerrar, use `Ctrl+C`.
+   Deixe essa sessão aberta. A mensagem do Uvicorn deve mostrar `127.0.0.1:8001`. Para encerrar, use `Ctrl+C`.
 
-5. Abra o JARVIS Android, toque em **SERVIDOR → Neste celular**. Se a tela já mostrar `192.168...`, substitua pelo modo **Neste celular**; esse IP é do PC e não serve quando o PC está desligado.
+5. No APK integrado, escolha **SERVIDOR → Conectar**, informe `http://127.0.0.1:8001` para usar o backend Termux; **Iniciar neste app** volta ao backend embutido em `8000`. Se a tela mostrar `192.168...`, esse é um IP de outro aparelho e não serve como loopback deste telefone.
 
 ## Recuperação depois de desinstalar
 
-A desinstalação apaga preferências privadas do Android, inclusive qualquer URL personalizada. O APK agora volta a sugerir `http://127.0.0.1:8000` e oferece o botão **Neste celular**, mas o processo Termux precisa ser iniciado à parte. Para um backend em outro host, anote o domínio HTTPS num lugar seguro antes de desinstalar; não use um IP privado do PC para acesso fora de casa.
+A desinstalação apaga preferências privadas do Android, inclusive qualquer URL personalizada. O servidor integrado está no APK; após reinstalar, inicie-o em **Iniciar neste app**. O Termux e o clone Git são dados separados e não são apagados por remover o JARVIS. Para usar Termux novamente, inicie o script e conecte em `http://127.0.0.1:8001`.
 
 ## Diagnóstico
 
-- `ERR_CONNECTION_ABORTED` ou página indisponível em `127.0.0.1:8000`: confira se o comando de início está rodando no Termux/Debian e se o Uvicorn não encerrou com erro.
-- `127.0.0.1` funciona no navegador Android, mas não no app: confirme que escolheu **Neste celular** no app e que não há caminho/porta diferente.
+- `ERR_CONNECTION_ABORTED` ou página indisponível em `127.0.0.1:8001`: confira se o comando de início está rodando no Termux/Debian e se o Uvicorn não encerrou com erro.
+- A porta integrada `8000` não abre: confira o aviso permanente do servidor JARVIS no Android; feche e abra o app e tente **Iniciar neste app** novamente. O log de inicialização ainda precisa ser validado no aparelho.
+- Para o Termux, conecte manualmente ao endereço `http://127.0.0.1:8001`; **Iniciar neste app** sempre seleciona o backend embutido.
 - Falha em `pip install`: guarde o texto do erro; não é possível concluir compatibilidade Termux apenas porque o APK compilou.
 - Não aparecem memórias/arquivos que estavam no PC/Drive: são dados distintos. O backend do telefone tem seu próprio `storage/`; a sincronização/migração precisa ser configurada e testada separadamente.

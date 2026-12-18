@@ -19,4 +19,4 @@ if [[ ! -x "$ROOT/.venv/bin/python" ]]; then
   exit 1
 fi
 
-exec "$ROOT/.venv/bin/python" "$ROOT/iniciar.py" --host 127.0.0.1 --porta 8000
+exec "$ROOT/.venv/bin/python" "$ROOT/iniciar.py" --host 127.0.0.1 --porta 8001

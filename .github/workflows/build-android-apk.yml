@@ -6,6 +6,12 @@ on:
       - arena/2d0bf311-victor-alexandre
     paths:
       - 'android/**'
+      - 'server/**'
+      - 'web-dist/**'
+      - 'skills/**'
+      - 'docs/**'
+      - 'package.json'
+      - 'requirements.txt'
       - '.github/workflows/build-android-apk.yml'
   workflow_dispatch:
 

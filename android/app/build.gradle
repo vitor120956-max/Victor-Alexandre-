@@ -1,5 +1,6 @@
 plugins {
     id 'com.android.application'
+    id 'com.chaquo.python'
 }
 
 def signingStorePath = System.getenv('ANDROID_KEYSTORE_PATH')
@@ -36,9 +37,19 @@ android {
         applicationId 'com.vitoralexandre.jarvis'
         minSdk 33
         targetSdk 35
-        versionCode 17
-        versionName '0.105.21-auto-update'
+        versionCode 18
+        versionName '0.105.22-auto-update'
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
     }
+
+    sourceSets {
+        main {
+            assets.srcDir(layout.buildDirectory.dir('generated/jarvisAssets'))
+        }
+    }
+
 
     signingConfigs {
         if (stableSigningAvailable) {
@@ -63,6 +74,68 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+python {
+    version '3.11'
+    buildPython '3.11'
+    pip {
+        install 'fastapi==0.115.12'
+        install 'uvicorn==0.34.2'
+        install 'httpx==0.28.1'
+        install 'cryptography==45.0.3'
+        install 'PyNaCl==1.5.0'
+        install 'pydantic==2.11.5'
+        install 'python-dotenv==1.1.0'
+        install 'python-docx==1.1.2'
+        install 'openpyxl==3.1.5'
+        install 'python-pptx==1.0.2'
+        install 'pypdf==5.6.0'
+        install 'reportlab==4.4.1'
+        install 'python-multipart==0.0.20'
+        install 'Pillow==11.2.1'
+        install 'pytesseract==0.3.13'
+    }
+}
+
+def jarvisRepositoryRoot = rootProject.projectDir.parentFile
+def embeddedBackendDirectory = layout.buildDirectory.dir('generated/jarvisBackend')
+def embeddedAssetsDirectory = layout.buildDirectory.dir('generated/jarvisAssets')
+
+tasks.register('prepareEmbeddedBackend', Sync) {
+    from(new File(jarvisRepositoryRoot, 'server')) {
+        into 'server'
+        include '**/*.py'
+        exclude 'tests/**'
+    }
+    from(new File(jarvisRepositoryRoot, 'server/legal_data')) {
+        into 'server/legal_data'
+    }
+    from(new File(jarvisRepositoryRoot, 'web-dist')) {
+        into 'web-dist'
+    }
+    from(new File(jarvisRepositoryRoot, 'docs')) {
+        into 'docs'
+        include '**/*.md'
+    }
+    from(new File(jarvisRepositoryRoot, 'package.json')) {
+        into '.'
+    }
+    from(new File(jarvisRepositoryRoot, 'requirements.txt')) {
+        into '.'
+    }
+    into embeddedBackendDirectory
+}
+
+tasks.register('packageEmbeddedBackend', Zip) {
+    dependsOn 'prepareEmbeddedBackend'
+    from embeddedBackendDirectory
+    archiveFileName = 'jarvis-backend.zip'
+    destinationDirectory = embeddedAssetsDirectory
+}
+
+tasks.named('preBuild').configure {
+    dependsOn 'packageEmbeddedBackend'
 }
 
 dependencies {
