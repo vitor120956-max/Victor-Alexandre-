@@ -7,5 +7,5 @@
 requirements.txt    -text
 requirements-dev.txt -text
 requirements-rapido.txt -text
-*.bat               -text
+*.bat               -text whitespace=cr-at-eol
 *.ps1               -text
