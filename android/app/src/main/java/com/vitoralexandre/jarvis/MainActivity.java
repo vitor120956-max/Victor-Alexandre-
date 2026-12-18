@@ -383,7 +383,9 @@ public final class MainActivity extends Activity {
 
     private void abrirResumoBateria() {
         try {
-            startActivity(new Intent(Settings.ACTION_POWER_USAGE_SUMMARY));
+            // A ação existe no Android, mas não é exposta como constante pública
+            // pelo SDK compileSdk 35; use o nome oficial da ação diretamente.
+            startActivity(new Intent("android.intent.action.POWER_USAGE_SUMMARY"));
         } catch (RuntimeException erro) {
             try {
                 startActivity(new Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS));
