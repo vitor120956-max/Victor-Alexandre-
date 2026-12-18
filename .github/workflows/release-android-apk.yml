@@ -40,6 +40,11 @@ jobs:
           cache: gradle
           cache-dependency-path: android/gradle/wrapper/gradle-wrapper.properties
 
+      - name: Set up Python 3.11 for Chaquopy package builds
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
@@ -129,7 +134,7 @@ jobs:
               "$RUNNER_TEMP/jarvis-android.apk#jarvis-android.apk" \
               "$RUNNER_TEMP/android-update.json#android-update.json" \
               --title "JARVIS Android $GITHUB_REF_NAME" \
-              --notes "APK assinada para atualização in-place. O Android ainda solicita confirmação de instalação. A primeira migração de uma APK de depuração pode exigir desinstalação única; versões posteriores devem usar a mesma chave estável."
+              --notes "Servidor Python integrado ao APK (Chaquopy), iniciado pelo usuário e limitado ao loopback local. Esta versão é experimental e ainda precisa de validação no Galaxy A34: confira inicialização, API e serviço em primeiro plano antes de depender dela. O APK/armazenamento privado ficam maiores que a versão cliente; o servidor ativo ainda consome bateria. Recursos de GitHub Actions criptografados e análise visual de layout/PPTX/PDF gerado não estão disponíveis no Android. APK assinada para atualização in-place; o Android ainda pede confirmação."
           fi
 
       - name: Update the stable channel manifest

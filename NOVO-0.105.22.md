@@ -6,6 +6,8 @@
 - Shows a persistent notification while the local server runs. It can be stopped by Android Force stop; the Android System UI owns foreground-service controls.
 - Keeps external HTTPS/private-network backend connection support and documents Termux as an optional fallback.
 - Restricts embedded host network/install operations by setting `JARVIS_HOST_REDE=0` and `JARVIS_HOST_INSTALAR=0`.
-- Leaves GitHub App vault/secrets encryption unavailable on Android because Chaquopy cannot build the current Rust/libsodium native crypto dependencies; the backend now imports without them and returns an explicit feature error. Desktop dependencies and behavior remain unchanged.
+- Adds `server.pydantic_compat`, a tested Pydantic 1 API adapter for the small v2 surface this backend uses; desktop continues to use declared Pydantic 2.
+- Leaves GitHub App vault/secrets encryption unavailable on Android because Chaquopy cannot build the current Rust/libsodium native crypto dependencies; the backend imports without them and returns an explicit feature error. Desktop dependencies and behavior remain unchanged.
+- Omits Pillow, pytesseract, python-pptx and ReportLab because the Android wheels/runtime components are not available in this build. Therefore visual game-layout analysis, OCR, PPTX read/write and PDF generation are unavailable in the Android backend. Text PDF reading via pypdf is included.
 - Bumps Android `versionCode` to 18 and `versionName` to `0.105.22-auto-update`.
 - Expected trade-off: larger APK and app-private extraction storage; running backend/AI consumes battery. Python wheels, app startup, API feature compatibility and foreground-service lifecycle still require CI and physical Galaxy A34 testing. Do not treat this as tested or stable until both pass.
