@@ -4,6 +4,8 @@ Central local-first com interface React, skills Python reais, consulta a legisla
 
 **Versão atual: 0.105.4.**
 
+**Maker Lab (`/maker`, protótipo):** gera rascunhos de páginas HTML e firmware ESP32 com o provedor de IA configurado, mostra HTML numa prévia isolada e oferece uma simulação de olhos/luzes/servo. Não controla uma placa real, não compila nem envia firmware e não publica páginas. Consulte [`docs/MAKER-LAB-JARVIS.md`](docs/MAKER-LAB-JARVIS.md).
+
 ## O que ele faz sem chave de IA
 
 O chat tem um interpretador local: se a frase casar com um comando conhecido, ele executa em Python ou no próprio navegador, sem chamar modelo nenhum e sem internet. Digite **`ajuda`** na conversa para ver a lista viva.

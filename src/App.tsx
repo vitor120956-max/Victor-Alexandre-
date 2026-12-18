@@ -43,6 +43,7 @@ import { SkillsPage } from './pages/SkillsPage';
 import { AgentePage } from './pages/AgentePage';
 import { GuiaPage } from './pages/GuiaPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { MakerPage } from './pages/MakerPage';
 
 export default function App() {
   return (
@@ -60,6 +61,7 @@ export default function App() {
         <Route path="reversa" element={<ReversePage />} />
         <Route path="anatomia" element={<AnatomiaPage />} />
         <Route path="jogo" element={<JogoPage />} />
+        <Route path="maker" element={<MakerPage />} />
         <Route path="lean" element={<LeanPage />} />
         <Route path="agencia" element={<AgencyPage />} />
         <Route path="estudio" element={<EstudioPage />} />

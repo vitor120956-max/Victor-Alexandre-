@@ -226,6 +226,39 @@ def test_ai_route_uses_provider_without_exposing_secrets(client: TestClient):
     assert "api_key" not in response.text.lower()
 
 
+def test_maker_gera_rascunho_de_pagina_sem_executa_lo(client: TestClient):
+    response = client.post("/api/maker/gerar", json={"modo": "pagina", "pedido": "Página de robô com olhos azuis"})
+    assert response.status_code == 200
+    body = response.json()["result"]
+    assert body["modo"] == "pagina"
+    assert body["codigo"] == "Resposta externa de teste."
+    assert "nada foi executado" in body["nota"]
+    assert "não inclua rastreamento" in client.provider.last_request.message  # type: ignore[attr-defined]
+    assert "Página de robô com olhos azuis" in client.provider.last_request.message  # type: ignore[attr-defined]
+
+
+def test_maker_gera_rascunho_de_firmware_com_limites(client: TestClient):
+    response = client.post("/api/maker/gerar", json={"modo": "firmware", "pedido": "Piscar olhos no OLED"})
+    assert response.status_code == 200
+    pedido = client.provider.last_request.message  # type: ignore[attr-defined]
+    assert "ESP32 DevKit V1" in pedido
+    assert "não será compilado nem enviado" in pedido
+    assert response.json()["result"]["modo"] == "firmware"
+
+
+def test_maker_recusa_modo_invalido(client: TestClient):
+    response = client.post("/api/maker/gerar", json={"modo": "shell", "pedido": "execute comandos"})
+    assert response.status_code == 422
+
+
+def test_maker_sem_ia_configurada_e_explicito(tmp_path: Path):
+    app = create_app(ai_provider=FakeProvider(False), registry=build_registry(tmp_path / "files"))
+    with TestClient(app) as client:
+        response = client.post("/api/maker/gerar", json={"modo": "pagina", "pedido": "Página simples"})
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "AI_NOT_CONFIGURED"
+
+
 def test_unconfigured_ai_is_explicit(tmp_path: Path):
     app = create_app(ai_provider=FakeProvider(False), registry=build_registry(tmp_path / "files"))
     with TestClient(app) as client:
