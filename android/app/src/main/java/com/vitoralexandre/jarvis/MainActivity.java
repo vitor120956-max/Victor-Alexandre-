@@ -3,9 +3,14 @@ package com.vitoralexandre.jarvis;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.AppOpsManager;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.app.usage.UsageStats;
+import android.app.usage.UsageStatsManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
@@ -27,8 +32,17 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * O próprio JARVIS em uma WebView controlada. A interface e a API continuam
@@ -37,6 +51,8 @@ import java.util.Locale;
 public final class MainActivity extends Activity {
     static final int PEDIR_MICROFONE = 7314;
     private static final int PEDIR_MICROFONE_ACESSIBILIDADE = 7315;
+    private static final int PEDIR_ARQUIVO_PARA_ANALISE = 7316;
+    private static final long LIMITE_ARQUIVO_ANALISE_BYTES = 100L * 1024L * 1024L;
     static final String PREFS = "jarvis-android";
     static final String CHAVE_SERVIDOR = "servidor";
     static final String CHAVE_REVISAO_MEMORIAS = "revisao-memorias-drive-em";
@@ -52,6 +68,7 @@ public final class MainActivity extends Activity {
     private boolean dialogoMemoriaAberto;
     private boolean dialogoServidorAberto;
     private boolean verificacaoAtualizacaoIniciada;
+    private boolean aguardandoRetornoAcessoUso;
     private NativeVoiceBridge ponteDeVoz;
 
     @Override
@@ -96,6 +113,14 @@ public final class MainActivity extends Activity {
         botaoAcessibilidade.setContentDescription("Iniciar ou parar sessão manual de leitura e interação com outro app");
         botaoAcessibilidade.setOnClickListener(view -> alternarSessaoAcessibilidade());
         barra.addView(botaoAcessibilidade, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+
+        Button botaoSeguranca = new Button(this);
+        botaoSeguranca.setText("Seg.");
+        botaoSeguranca.setTextSize(11);
+        botaoSeguranca.setContentDescription("Abrir ferramentas locais de segurança e diagnóstico");
+        botaoSeguranca.setOnClickListener(view -> mostrarCentroSeguranca());
+        barra.addView(botaoSeguranca, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+
         raiz.addView(barra, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         webView = new WebView(this);
@@ -245,6 +270,236 @@ public final class MainActivity extends Activity {
                 : "Iniciar sessão manual de leitura e interação com outro app");
     }
 
+    private void mostrarCentroSeguranca() {
+        new AlertDialog.Builder(this)
+                .setTitle("Diagnóstico local do JARVIS")
+                .setMessage("As consultas ficam no aparelho. O acesso de uso é opcional e mostra tempo em primeiro plano, não consumo de CPU/GPU. APKs/arquivos escolhidos (até 100 MB) são lidos localmente, sem instalar nem enviar.")
+                .setItems(new String[]{
+                        "Apps usados nas últimas 24 horas",
+                        "Escolher APK/arquivo para analisar",
+                        "Abrir uso da bateria do Android",
+                        "Abrir Samsung Members"
+                }, (dialog, item) -> {
+                    if (item == 0) abrirOuMostrarAppsUsados();
+                    else if (item == 1) escolherArquivoParaAnalise();
+                    else if (item == 2) abrirResumoBateria();
+                    else abrirSamsungMembers();
+                })
+                .setNegativeButton("Fechar", null)
+                .show();
+    }
+
+    private void abrirOuMostrarAppsUsados() {
+        if (temAcessoUso()) {
+            mostrarAppsUsados();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Acesso de uso opcional")
+                .setMessage("O Android precisa que você habilite manualmente o acesso de uso para o JARVIS. Isso informa quais apps foram usados e por quanto tempo; não revela CPU/GPU nem prova mineração. O relatório fica local.")
+                .setPositiveButton("Abrir Configurações", (dialog, which) -> {
+                    try {
+                        aguardandoRetornoAcessoUso = true;
+                        startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+                    } catch (RuntimeException erro) {
+                        aguardandoRetornoAcessoUso = false;
+                        Toast.makeText(this, "Não foi possível abrir o acesso de uso do Android.", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private boolean temAcessoUso() {
+        try {
+            AppOpsManager appOps = (AppOpsManager) getSystemService(APP_OPS_SERVICE);
+            return appOps != null && appOps.checkOpNoThrow(
+                    AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), getPackageName()) == AppOpsManager.MODE_ALLOWED;
+        } catch (RuntimeException erro) {
+            return false;
+        }
+    }
+
+    private void mostrarAppsUsados() {
+        try {
+            UsageStatsManager usageManager = (UsageStatsManager) getSystemService(USAGE_STATS_SERVICE);
+            if (usageManager == null) {
+                Toast.makeText(this, "O Android não disponibilizou estatísticas de uso.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            long agora = System.currentTimeMillis();
+            List<UsageStats> itens = usageManager.queryUsageStats(
+                    UsageStatsManager.INTERVAL_DAILY, agora - 24L * 60L * 60L * 1000L, agora);
+            Map<String, Long> tempos = new HashMap<>();
+            if (itens != null) {
+                for (UsageStats item : itens) {
+                    if (item == null || item.getPackageName() == null) continue;
+                    long tempo = Math.max(0L, item.getTotalTimeInForeground());
+                    if (tempo > 0) tempos.put(item.getPackageName(), tempos.getOrDefault(item.getPackageName(), 0L) + tempo);
+                }
+            }
+            List<Map.Entry<String, Long>> ordenados = new ArrayList<>(tempos.entrySet());
+            Collections.sort(ordenados, (a, b) -> Long.compare(b.getValue(), a.getValue()));
+            StringBuilder texto = new StringBuilder("Tempo em primeiro plano nas últimas 24 horas (aproximado):\n\n");
+            int exibidos = 0;
+            PackageManager pm = getPackageManager();
+            for (Map.Entry<String, Long> item : ordenados) {
+                if (exibidos >= 12) break;
+                String nome;
+                try {
+                    nome = String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(item.getKey(), 0)));
+                } catch (PackageManager.NameNotFoundException erro) {
+                    nome = item.getKey();
+                }
+                texto.append("• ").append(nome).append(" — ").append(formatarDuracao(item.getValue())).append("\n");
+                exibidos++;
+            }
+            if (exibidos == 0) texto.append("O Android não retornou uso para esse intervalo.\n");
+            texto.append("\nIsto não mede gasto de bateria, processamento ou mineração; confira a tela de bateria do sistema para consumo por app.");
+            new AlertDialog.Builder(this).setTitle("Uso de apps · local")
+                    .setMessage(texto.toString()).setPositiveButton("OK", null).show();
+        } catch (RuntimeException erro) {
+            Toast.makeText(this, "Não consegui ler as estatísticas de uso; nenhuma informação foi enviada.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private String formatarDuracao(long millis) {
+        long minutos = millis / 60000L;
+        long horas = minutos / 60L;
+        minutos %= 60L;
+        return horas > 0 ? horas + " h " + minutos + " min" : minutos + " min";
+    }
+
+    private void escolherArquivoParaAnalise() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        try {
+            startActivityForResult(intent, PEDIR_ARQUIVO_PARA_ANALISE);
+        } catch (RuntimeException erro) {
+            Toast.makeText(this, "O seletor de arquivos do Android não abriu.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void abrirResumoBateria() {
+        try {
+            startActivity(new Intent(Settings.ACTION_POWER_USAGE_SUMMARY));
+        } catch (RuntimeException erro) {
+            try {
+                startActivity(new Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS));
+            } catch (RuntimeException erroSecundario) {
+                Toast.makeText(this, "Abra Configurações → Bateria para conferir o consumo por app.", Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    private void abrirSamsungMembers() {
+        Intent intent = getPackageManager().getLaunchIntentForPackage("com.samsung.android.voc");
+        if (intent == null) {
+            Toast.makeText(this, "Samsung Members não foi encontrado. Abra-o pela lista de apps ou use Configurações → Assistência do aparelho → Diagnóstico.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            startActivity(intent);
+        } catch (RuntimeException erro) {
+            Toast.makeText(this, "Não consegui abrir o Samsung Members.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void analisarArquivoLocal(Uri uri) {
+        new Thread(() -> {
+            File arquivoTemporario = null;
+            String resultado;
+            try {
+                String nome = nomeArquivo(uri);
+                String tipo = getContentResolver().getType(uri);
+                boolean apk = (tipo != null && "application/vnd.android.package-archive".equalsIgnoreCase(tipo))
+                        || (nome != null && nome.toLowerCase(Locale.ROOT).endsWith(".apk"));
+                MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                InputStream entrada = getContentResolver().openInputStream(uri);
+                if (entrada == null) throw new java.io.IOException("Não consegui abrir o arquivo selecionado.");
+                FileOutputStream copiaApk = null;
+                long bytes = 0L;
+                try (InputStream input = entrada) {
+                    if (apk) {
+                        arquivoTemporario = File.createTempFile("jarvis-analysis-", ".apk", getCacheDir());
+                        copiaApk = new FileOutputStream(arquivoTemporario);
+                    }
+                    byte[] buffer = new byte[32768];
+                    int lidos;
+                    while ((lidos = input.read(buffer)) != -1) {
+                        bytes += lidos;
+                        if (bytes > LIMITE_ARQUIVO_ANALISE_BYTES) {
+                            throw new java.io.IOException("O limite local de análise é 100 MB.");
+                        }
+                        digest.update(buffer, 0, lidos);
+                        if (copiaApk != null) copiaApk.write(buffer, 0, lidos);
+                    }
+                    if (copiaApk != null) copiaApk.flush();
+                } finally {
+                    if (copiaApk != null) copiaApk.close();
+                }
+                StringBuilder relatorio = new StringBuilder();
+                relatorio.append("Arquivo: ").append(nome == null ? "nome indisponível" : nome)
+                        .append("\nTipo: ").append(tipo == null ? "desconhecido" : tipo)
+                        .append("\nTamanho: ").append(formatarBytesLocal(bytes))
+                        .append("\nSHA-256: ").append(hexadecimal(digest.digest()));
+                if (apk && arquivoTemporario != null) acrescentarDadosDoApk(relatorio, arquivoTemporario);
+                relatorio.append("\n\nAnálise local de metadados/hash; não comparada com base de malware. Um hash ou assinatura válido não prova que o arquivo é seguro. Nada foi instalado nem enviado.");
+                resultado = relatorio.toString();
+            } catch (Exception erro) {
+                resultado = "Não consegui analisar o arquivo selecionado: " + (erro.getMessage() == null ? "erro de leitura" : erro.getMessage())
+                        + "\nNenhum arquivo foi instalado ou enviado.";
+            } finally {
+                if (arquivoTemporario != null && arquivoTemporario.exists()) arquivoTemporario.delete();
+            }
+            String finalResultado = resultado;
+            runOnUiThread(() -> new AlertDialog.Builder(this).setTitle("Resultado local · sem veredito antivírus")
+                    .setMessage(finalResultado).setPositiveButton("Fechar", null).show());
+        }, "jarvis-file-analysis").start();
+    }
+
+    private String nomeArquivo(Uri uri) {
+        try (android.database.Cursor cursor = getContentResolver().query(uri,
+                new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) return cursor.getString(0);
+        } catch (RuntimeException ignorado) { }
+        return uri.getLastPathSegment();
+    }
+
+    private void acrescentarDadosDoApk(StringBuilder relatorio, File apk) {
+        PackageInfo info = getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(),
+                PackageManager.GET_PERMISSIONS | PackageManager.GET_SIGNING_CERTIFICATES);
+        if (info == null) {
+            relatorio.append("\nO Android não conseguiu ler o manifesto do APK.");
+            return;
+        }
+        relatorio.append("\nPacote no manifesto: ").append(info.packageName)
+                .append("\nVersão: ").append(info.versionName == null ? "desconhecida" : info.versionName);
+        if (info.requestedPermissions != null && info.requestedPermissions.length > 0) {
+            relatorio.append("\nPermissões declaradas: ").append(info.requestedPermissions.length);
+        }
+        if (info.signingInfo != null) {
+            Signature[] assinantes = info.signingInfo.getApkContentsSigners();
+            for (int i = 0; assinantes != null && i < assinantes.length && i < 2; i++) {
+                try {
+                    byte[] fingerprint = MessageDigest.getInstance("SHA-256").digest(assinantes[i].toByteArray());
+                    relatorio.append("\nCertificado do assinante (SHA-256): ").append(hexadecimal(fingerprint));
+                } catch (java.security.NoSuchAlgorithmException ignorado) { }
+            }
+        }
+    }
+
+    private String formatarBytesLocal(long bytes) {
+        return String.format(Locale.ROOT, "%.1f MB", bytes / (1024d * 1024d));
+    }
+
+    private String hexadecimal(byte[] bytes) {
+        StringBuilder saida = new StringBuilder(bytes.length * 2);
+        for (byte valor : bytes) saida.append(String.format(Locale.ROOT, "%02x", valor & 0xff));
+        return saida.toString();
+    }
+
     private void verificarAtualizacaoUmaVez() {
         if (verificacaoAtualizacaoIniciada || isFinishing() || dialogoServidorAberto || dialogoMemoriaAberto) return;
         verificacaoAtualizacaoIniciada = true;
@@ -360,10 +615,24 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PEDIR_ARQUIVO_PARA_ANALISE && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            analisarArquivoLocal(data.getData());
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         atualizarBotaoAcessibilidade();
         if (AppUpdater.retomarInstalacaoSeAutorizada(this)) return;
+        if (aguardandoRetornoAcessoUso) {
+            aguardandoRetornoAcessoUso = false;
+            if (temAcessoUso()) mostrarAppsUsados();
+            else Toast.makeText(this, "Acesso de uso não foi habilitado; nenhuma estatística foi lida.", Toast.LENGTH_LONG).show();
+            return;
+        }
         if (!aguardandoConfiguracoesAcessibilidade) {
             mostrarLembreteDeRevisaoDasMemorias();
             verificarAtualizacaoUmaVez();

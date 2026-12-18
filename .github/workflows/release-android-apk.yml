@@ -61,7 +61,21 @@ jobs:
             exit 1
           fi
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace assembleRelease
+          set +e
+          ./gradlew --no-daemon --stacktrace --console=plain assembleRelease 2>&1 | tee "$RUNNER_TEMP/jarvis-release-gradle.log"
+          gradle_status=${PIPESTATUS[0]}
+          set -e
+          if (( gradle_status != 0 )); then
+            {
+              echo '### Signed Android release build failure (last 60 lines)'
+              echo '```text'
+              tail -n 60 "$RUNNER_TEMP/jarvis-release-gradle.log"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            diagnostic=$(tail -n 14 "$RUNNER_TEMP/jarvis-release-gradle.log" | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=Signed Android release build failed::$diagnostic"
+            exit "$gradle_status"
+          fi
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/jarvis-android.apk"
           sha256sum "$RUNNER_TEMP/jarvis-android.apk"
 

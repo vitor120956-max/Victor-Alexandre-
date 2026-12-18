@@ -4,20 +4,33 @@ import android.Manifest;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.GestureDescription;
+import android.app.ActivityManager;
+import android.app.admin.DevicePolicyManager;
+import android.content.ComponentName;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.content.SharedPreferences;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.os.BatteryManager;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.os.StatFs;
 import android.os.SystemClock;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.Voice;
+import android.view.Display;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
@@ -95,6 +108,10 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private long sessaoAte;
     private String pacoteAlvo;
     private String nomeAppAlvo;
+    private boolean youtubeReVancedConfirmado;
+    private String pacoteDesinstalacaoPendente;
+    private String nomeDesinstalacaoPendente;
+    private long desinstalacaoPendenteAte;
     private String cabecalhoHistorico;
     private boolean lendoHistorico;
     private int paginasLidas;
@@ -256,6 +273,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         sessaoAte = SystemClock.elapsedRealtime() + DURACAO_SESSAO_MS;
         pacoteAlvo = null;
         nomeAppAlvo = null;
+        youtubeReVancedConfirmado = false;
+        limparDesinstalacaoPendente();
         cabecalhoHistorico = null;
         envioPendente = null;
         rascunhoPendente = null;
@@ -263,7 +282,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         principal.removeCallbacks(encerrarPorTempo);
         principal.postDelayed(encerrarPorTempo, DURACAO_SESSAO_MS);
         criarPainel();
-        definirEstado("Sessão manual ativa por até cinco minutos. Abra o app desejado e use os controles do JARVIS.");
+        definirEstado("Sessão manual ativa por até cinco minutos. Segurança local: ‘verificar celular’; para revisar remoção: ‘desinstalar [app]’ e depois ‘confirmar desinstalação de [app]’. Música: ‘abrir ReVanced’, ‘tocar sertanejo’, ‘próxima música’ ou ‘música anterior’.");
     }
 
     private void encerrarSessaoNaUi(String motivo) {
@@ -280,6 +299,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         rascunhoPendente = null;
         pacoteAlvo = null;
         nomeAppAlvo = null;
+        youtubeReVancedConfirmado = false;
+        limparDesinstalacaoPendente();
         removerPainel();
         if (haviaSessao && motivo != null && !motivo.isEmpty()) {
             Toast.makeText(this, motivo, Toast.LENGTH_SHORT).show();
@@ -653,6 +674,52 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             }
             return;
         }
+        if (contemAlgum(comando, "verificar celular", "varrer celular", "analisar celular", "celular travando", "diagnosticar dispositivo", "verificar desempenho", "verificar aplicativos", "diagnosticar seguranca", "antivirus celular", "analisar apps")) {
+            verificarAplicativosInstalados();
+            return;
+        }
+        String confirmacaoDesinstalacao = extrairArgumento(comando, frase,
+                "confirmar desinstalacao de ", "confirmar desinstalacao ");
+        if (!confirmacaoDesinstalacao.isEmpty()) {
+            confirmarDesinstalacao(confirmacaoDesinstalacao);
+            return;
+        }
+        String appParaDesinstalar = extrairArgumento(comando, frase,
+                "desinstalar aplicativo ", "desinstalar app ", "desinstalar ");
+        if (!appParaDesinstalar.isEmpty()) {
+            prepararDesinstalacao(appParaDesinstalar);
+            return;
+        }
+        if (contemAlgum(comando, "abrir revanced", "abrir youtube revanced", "abrir youtube music revanced")) {
+            abrirYouTubeReVanced();
+            return;
+        }
+        if (contemAlgum(comando, "confirmar que e revanced", "confirmar revanced", "este e o revanced", "essa e a versao revanced")) {
+            confirmarYouTubeReVanced();
+            return;
+        }
+        if (contemAlgum(comando, "abrir musica", "ir para musica", "mostrar musica", "categoria musica")) {
+            abrirCategoriaMusica();
+            return;
+        }
+        String selecao = extrairArgumento(comando, frase, "selecionar resultado ", "selecionar musica ", "tocar resultado ");
+        if (!selecao.isEmpty()) {
+            selecionarResultadoMusical(selecao);
+            return;
+        }
+        String genero = extrairGeneroMusical(comando, frase);
+        if (!genero.isEmpty()) {
+            pesquisarMusica(genero);
+            return;
+        }
+        if (contemAlgum(comando, "musica anterior", "faixa anterior", "voltar musica", "voltar faixa", "faixa passada")) {
+            voltarFaixaMusical();
+            return;
+        }
+        if (contemAlgum(comando, "proxima musica", "proxima faixa", "pular musica", "pular faixa", "faixa seguinte")) {
+            avancarFaixaMusical();
+            return;
+        }
         if (comando.startsWith("clicar ") || comando.startsWith("toque em ")) {
             int separador = frase.indexOf(' ');
             String rotulo = separador < 0 ? "" : frase.substring(separador + 1).trim();
@@ -676,7 +743,593 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             cancelarAcaoPendente();
             return;
         }
-        definirEstado("Não reconheci essa ordem. Tente: ler tela, ler histórico, pausar, próximo, clicar [rótulo] ou escrever mensagem [texto].");
+        definirEstado("Não reconheci. Segurança: ‘verificar celular’, ‘desinstalar [app]’ e depois ‘confirmar desinstalação de [app]’. Música: ‘abrir ReVanced’, ‘tocar sertanejo’, ‘próxima música’ ou ‘música anterior’.");
+    }
+
+    private static final class AppEmRevisao {
+        final String nome;
+        final String pacote;
+        final String instalador;
+        final List<String> sinais;
+        final List<String> permissoesSensiveis;
+
+        AppEmRevisao(String nome, String pacote, String instalador, List<String> sinais,
+                     List<String> permissoesSensiveis) {
+            this.nome = nome;
+            this.pacote = pacote;
+            this.instalador = instalador;
+            this.sinais = sinais;
+            this.permissoesSensiveis = permissoesSensiveis;
+        }
+    }
+
+    private void verificarAplicativosInstalados() {
+        if (!estaAtiva()) return;
+        limparDesinstalacaoPendente();
+        String resumoDispositivo = resumirEstadoDoDispositivo();
+        definirEstado("Verificação local em andamento. Não leio dados privados dos apps nem envio inventário pela rede.");
+        new Thread(() -> {
+            List<AppEmRevisao> revisao = new ArrayList<>();
+            int quantidadeAplicativosUsuario = 0;
+            try {
+                PackageManager gerenciador = getPackageManager();
+                List<PackageInfo> pacotes = gerenciador.getInstalledPackages(PackageManager.GET_PERMISSIONS);
+                Set<String> acessibilidadeAtiva = new LinkedHashSet<>();
+                Object servicoAcessibilidade = getSystemService(ACCESSIBILITY_SERVICE);
+                if (servicoAcessibilidade instanceof android.view.accessibility.AccessibilityManager) {
+                    android.view.accessibility.AccessibilityManager manager =
+                            (android.view.accessibility.AccessibilityManager) servicoAcessibilidade;
+                    List<AccessibilityServiceInfo> servicos = manager.getEnabledAccessibilityServiceList(
+                            AccessibilityServiceInfo.FEEDBACK_ALL_MASK);
+                    for (AccessibilityServiceInfo servico : servicos) {
+                        if (servico.getResolveInfo() != null && servico.getResolveInfo().serviceInfo != null) {
+                            acessibilidadeAtiva.add(servico.getResolveInfo().serviceInfo.packageName);
+                        }
+                    }
+                }
+                Set<String> administradores = new LinkedHashSet<>();
+                Object politica = getSystemService(DEVICE_POLICY_SERVICE);
+                if (politica instanceof DevicePolicyManager) {
+                    List<ComponentName> ativos = ((DevicePolicyManager) politica).getActiveAdmins();
+                    if (ativos != null) for (ComponentName componente : ativos) administradores.add(componente.getPackageName());
+                }
+                for (PackageInfo pacote : pacotes) {
+                    if (pacote.applicationInfo == null || getPackageName().equals(pacote.packageName)) continue;
+                    boolean aplicativoSistema = (pacote.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
+                    if (aplicativoSistema) continue;
+                    quantidadeAplicativosUsuario++;
+                    List<String> sinais = new ArrayList<>();
+                    List<String> permissoes = new ArrayList<>();
+                    String instalador = "não identificado";
+                    try {
+                        String origem = gerenciador.getInstallSourceInfo(pacote.packageName).getInstallingPackageName();
+                        if (origem != null && !origem.trim().isEmpty()) instalador = origem;
+                    } catch (PackageManager.NameNotFoundException | RuntimeException ignorado) { }
+
+                    boolean pediuPermissaoSensivel = false;
+                    if (pacote.requestedPermissions != null) {
+                        for (String permissao : pacote.requestedPermissions) {
+                            String descricao = descricaoPermissaoSensivel(permissao);
+                            if (descricao != null) {
+                                pediuPermissaoSensivel = true;
+                                if (permissoes.size() < 8) permissoes.add(descricao);
+                            }
+                        }
+                    }
+                    boolean fonteNaoIdentificada = "não identificado".equals(instalador);
+                    if (acessibilidadeAtiva.contains(pacote.packageName)) sinais.add("serviço de acessibilidade ativado");
+                    if (administradores.contains(pacote.packageName)) sinais.add("administrador do dispositivo ativo");
+                    if (fonteNaoIdentificada && pediuPermissaoSensivel) {
+                        sinais.add("origem da instalação não identificada e permissões sensíveis solicitadas");
+                    }
+                    if (!sinais.isEmpty()) {
+                        String nome = String.valueOf(gerenciador.getApplicationLabel(pacote.applicationInfo));
+                        revisao.add(new AppEmRevisao(nome, pacote.packageName, instalador, sinais, permissoes));
+                    }
+                }
+                Collections.sort(revisao, (a, b) -> Integer.compare(b.sinais.size(), a.sinais.size()));
+                final int totalApps = quantidadeAplicativosUsuario;
+                principal.post(() -> mostrarResultadoVerificacao(revisao, totalApps, resumoDispositivo));
+            } catch (RuntimeException erro) {
+                principal.post(() -> definirEstado("O Android recusou a leitura do inventário de apps. Nenhum app foi alterado; confira as permissões e tente novamente."));
+            }
+        }, "jarvis-local-app-audit").start();
+    }
+
+    private String descricaoPermissaoSensivel(String permissao) {
+        if (permissao == null) return null;
+        switch (permissao) {
+            case Manifest.permission.READ_SMS: return "ler SMS";
+            case Manifest.permission.RECEIVE_SMS: return "receber SMS";
+            case Manifest.permission.SEND_SMS: return "enviar SMS";
+            case Manifest.permission.READ_CALL_LOG: return "ler histórico de chamadas";
+            case Manifest.permission.RECORD_AUDIO: return "usar microfone";
+            case Manifest.permission.CAMERA: return "usar câmera";
+            case Manifest.permission.READ_CONTACTS: return "ler contatos";
+            case Manifest.permission.ACCESS_FINE_LOCATION: return "localização precisa";
+            case Manifest.permission.SYSTEM_ALERT_WINDOW: return "sobrepor outras janelas";
+            case Manifest.permission.REQUEST_INSTALL_PACKAGES: return "solicitar instalação de apps";
+            case Manifest.permission.RECEIVE_BOOT_COMPLETED: return "iniciar após reinicialização";
+            case Manifest.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS: return "pedir exceção de otimização de bateria";
+            default: return null;
+        }
+    }
+
+    private String resumirEstadoDoDispositivo() {
+        StringBuilder resumo = new StringBuilder("Estado do aparelho (instantâneo):\n");
+        try {
+            ActivityManager gerenciador = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            ActivityManager.MemoryInfo memoria = new ActivityManager.MemoryInfo();
+            if (gerenciador != null) {
+                gerenciador.getMemoryInfo(memoria);
+                resumo.append("RAM disponível: ").append(formatarBytes(memoria.availMem))
+                        .append(" de ").append(formatarBytes(memoria.totalMem))
+                        .append(memoria.lowMemory ? " — Android sinaliza pouca memória.\n" : ".\n");
+            } else {
+                resumo.append("RAM: leitura indisponível.\n");
+            }
+        } catch (RuntimeException erro) {
+            resumo.append("RAM: leitura indisponível.\n");
+        }
+        try {
+            StatFs armazenamento = new StatFs(Environment.getDataDirectory().getAbsolutePath());
+            long total = armazenamento.getTotalBytes();
+            long livre = armazenamento.getAvailableBytes();
+            resumo.append("Armazenamento livre: ").append(formatarBytes(livre))
+                    .append(" de ").append(formatarBytes(total)).append(".\n");
+            if (total > 0 && livre * 10L < total) resumo.append("Sinal: menos de 10% livre; isso pode contribuir para lentidão.\n");
+        } catch (RuntimeException erro) {
+            resumo.append("Armazenamento: leitura indisponível.\n");
+        }
+        try {
+            PowerManager energia = (PowerManager) getSystemService(POWER_SERVICE);
+            if (energia != null) {
+                resumo.append("Economia de energia: ").append(energia.isPowerSaveMode() ? "ativada" : "desativada").append(".\n");
+                int estadoTermico = energia.getCurrentThermalStatus();
+                resumo.append("Estado térmico do Android: ").append(nomeEstadoTermico(estadoTermico)).append(".\n");
+                if (estadoTermico >= PowerManager.THERMAL_STATUS_SEVERE) {
+                    resumo.append("Sinal: o Android reporta calor severo, que pode reduzir o desempenho.\n");
+                }
+            }
+        } catch (RuntimeException erro) {
+            resumo.append("Energia/temperatura: leitura indisponível.\n");
+        }
+        try {
+            Intent bateria = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (bateria != null) {
+                int nivel = bateria.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                int escala = bateria.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+                if (nivel >= 0 && escala > 0) resumo.append("Bateria: ").append(Math.round(nivel * 100f / escala)).append("%. ");
+                int temperaturaDecimos = bateria.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1);
+                if (temperaturaDecimos > 0) {
+                    float celsius = temperaturaDecimos / 10f;
+                    resumo.append("Temperatura informada pela bateria: ").append(String.format(Locale.ROOT, "%.1f °C", celsius)).append(".\n");
+                    if (celsius >= 45f) resumo.append("Sinal: bateria quente; deixe o aparelho esfriar e evite jogos/carga intensa.\n");
+                } else if (nivel >= 0 && escala > 0) {
+                    resumo.append("Temperatura da bateria: leitura indisponível.\n");
+                }
+            } else {
+                resumo.append("Bateria: leitura indisponível.\n");
+            }
+        } catch (RuntimeException erro) {
+            resumo.append("Bateria: leitura indisponível.\n");
+        }
+        try {
+            WindowManager janelas = (WindowManager) getSystemService(WINDOW_SERVICE);
+            Display tela = janelas == null ? null : janelas.getDefaultDisplay();
+            if (tela != null) resumo.append("Taxa de atualização reportada: ")
+                    .append(String.format(Locale.ROOT, "%.0f Hz", tela.getRefreshRate())).append(".\n");
+        } catch (RuntimeException erro) {
+            resumo.append("Taxa de atualização: leitura indisponível.\n");
+        }
+        resumo.append("Este instantâneo não mede uso de CPU/GPU por app nem identifica sozinho a causa do lag.");
+        return resumo.toString();
+    }
+
+    private String formatarBytes(long bytes) {
+        if (bytes < 0) return "desconhecido";
+        return String.format(Locale.ROOT, "%.1f GB", bytes / (1024d * 1024d * 1024d));
+    }
+
+    private String nomeEstadoTermico(int estadoTermico) {
+        switch (estadoTermico) {
+            case PowerManager.THERMAL_STATUS_NONE: return "normal";
+            case PowerManager.THERMAL_STATUS_LIGHT: return "leve";
+            case PowerManager.THERMAL_STATUS_MODERATE: return "moderado";
+            case PowerManager.THERMAL_STATUS_SEVERE: return "severo";
+            case PowerManager.THERMAL_STATUS_CRITICAL: return "crítico";
+            case PowerManager.THERMAL_STATUS_EMERGENCY: return "emergência";
+            case PowerManager.THERMAL_STATUS_SHUTDOWN: return "desligamento térmico iminente";
+            default: return "indisponível";
+        }
+    }
+
+    private void mostrarResultadoVerificacao(List<AppEmRevisao> revisao, int totalApps, String resumoDispositivo) {
+        if (!estaAtiva()) return;
+        StringBuilder relatorio = new StringBuilder();
+        relatorio.append(resumoDispositivo).append("\n\n");
+        relatorio.append("Apps de usuário examinados: ").append(totalApps).append(".\n");
+        relatorio.append("Sinais para revisar: ").append(revisao.size()).append(".\n\n");
+        if (revisao.isEmpty()) {
+            relatorio.append("Não encontrei as combinações heurísticas configuradas. Isso não prova que o aparelho esteja livre de malware.\n\n");
+        } else {
+            int limite = Math.min(12, revisao.size());
+            for (int i = 0; i < limite; i++) {
+                AppEmRevisao app = revisao.get(i);
+                relatorio.append("• ").append(app.nome).append("\n")
+                        .append("  Pacote: ").append(app.pacote).append("\n")
+                        .append("  Sinais: ").append(String.join(", ", app.sinais)).append("\n")
+                        .append("  Instalador: ").append(app.instalador).append("\n");
+                if (!app.permissoesSensiveis.isEmpty()) {
+                    relatorio.append("  Permissões declaradas: ").append(String.join(", ", app.permissoesSensiveis)).append("\n");
+                }
+                relatorio.append("  Para ver mais: diga ‘desinstalar ").append(app.nome)
+                        .append("’ para ler os detalhes antes de qualquer confirmação.\n\n");
+            }
+            if (revisao.size() > limite) relatorio.append("E mais ").append(revisao.size() - limite).append(" app(s) com sinais para revisar.\n\n");
+        }
+        relatorio.append("Aviso: permissões e origem não provam que um app seja malicioso. Esta versão não inspeciona processos, comportamento em execução ou dados privados de outros apps, e não consulta uma base de assinaturas de vírus.");
+        mostrarPainel("Verificação local · não é diagnóstico definitivo", relatorio.toString());
+        definirEstado("Verificação local concluída. Nada foi enviado, bloqueado ou desinstalado.");
+        if (leitorPronto) falarEmPartes("Verificação local concluída. Foram examinados " + totalApps
+                + " aplicativos de usuário e encontrados " + revisao.size()
+                + " com sinais que merecem revisão. Isso não confirma vírus nem mineração.");
+    }
+
+    private void prepararDesinstalacao(String nomeOuPacote) {
+        if (nomeOuPacote == null || nomeOuPacote.trim().isEmpty()) {
+            definirEstado("Diga ‘desinstalar’ seguido do nome exato do app para mostrar as informações primeiro. Nada foi removido.");
+            return;
+        }
+        String consulta = normalizar(nomeOuPacote);
+        List<PackageInfo> correspondencias = new ArrayList<>();
+        PackageManager gerenciador = getPackageManager();
+        try {
+            for (PackageInfo pacote : gerenciador.getInstalledPackages(PackageManager.GET_PERMISSIONS)) {
+                if (pacote.applicationInfo == null || (pacote.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0) continue;
+                String nome = String.valueOf(gerenciador.getApplicationLabel(pacote.applicationInfo));
+                if (normalizar(nome).equals(consulta) || pacote.packageName.equalsIgnoreCase(nomeOuPacote.trim())) {
+                    correspondencias.add(pacote);
+                }
+            }
+        } catch (RuntimeException erro) {
+            definirEstado("Não consegui verificar esse app no inventário local; nada foi removido.");
+            return;
+        }
+        if (correspondencias.isEmpty()) {
+            definirEstado("Não encontrei um app de usuário com esse nome exato. Nada foi removido.");
+            return;
+        }
+        if (correspondencias.size() != 1) {
+            StringBuilder nomes = new StringBuilder("Encontrei mais de um app com esse nome. Diga o nome exato ou pacote:\n");
+            for (PackageInfo pacote : correspondencias) nomes.append("• ").append(pacote.packageName).append("\n");
+            mostrarPainel("Escolha não ambígua · nada removido", nomes.toString());
+            definirEstado("Nome ambíguo; nada foi removido.");
+            return;
+        }
+        PackageInfo pacote = correspondencias.get(0);
+        String nome = String.valueOf(gerenciador.getApplicationLabel(pacote.applicationInfo));
+        String instalador = "não identificado";
+        try {
+            String origem = gerenciador.getInstallSourceInfo(pacote.packageName).getInstallingPackageName();
+            if (origem != null && !origem.trim().isEmpty()) instalador = origem;
+        } catch (PackageManager.NameNotFoundException | RuntimeException ignorado) { }
+        List<String> permissoes = new ArrayList<>();
+        if (pacote.requestedPermissions != null) {
+            for (String permissao : pacote.requestedPermissions) {
+                String descricao = descricaoPermissaoSensivel(permissao);
+                if (descricao != null && permissoes.size() < 12) permissoes.add(descricao);
+            }
+        }
+        pacoteDesinstalacaoPendente = pacote.packageName;
+        nomeDesinstalacaoPendente = nome;
+        desinstalacaoPendenteAte = SystemClock.elapsedRealtime() + VALIDADE_CONFIRMACAO_MS;
+        String detalhes = "App: " + nome + "\nPacote: " + pacote.packageName + "\nInstalador: " + instalador
+                + "\nPermissões sensíveis declaradas: " + (permissoes.isEmpty() ? "nenhuma da lista local" : String.join(", ", permissoes))
+                + "\n\nEsses dados não provam que o app seja vírus. Nada foi removido."
+                + "\nSe quiser continuar, diga ‘confirmar desinstalação de " + nome + "’ dentro de 90 segundos."
+                + " O Android ainda mostrará a confirmação final e você precisará tocar em Desinstalar.";
+        mostrarPainel("Revise antes de desinstalar", detalhes);
+        definirEstado("Informações exibidas. Ainda não solicitei a desinstalação.");
+        if (leitorPronto) falarEmPartes("Encontrei " + nome + ". Revise as informações no painel. Para continuar, diga confirmar desinstalação de " + nome + ".");
+    }
+
+    private void confirmarDesinstalacao(String nomeDitado) {
+        if (pacoteDesinstalacaoPendente == null || nomeDesinstalacaoPendente == null
+                || SystemClock.elapsedRealtime() >= desinstalacaoPendenteAte
+                || !normalizar(nomeDitado).equals(normalizar(nomeDesinstalacaoPendente))) {
+            limparDesinstalacaoPendente();
+            definirEstado("Não há confirmação válida para esse app. Diga ‘desinstalar [nome exato]’ para revisar os detalhes primeiro. Nada foi removido.");
+            return;
+        }
+        String pacote = pacoteDesinstalacaoPendente;
+        String nome = nomeDesinstalacaoPendente;
+        limparDesinstalacaoPendente();
+        try {
+            Intent intent = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pacote));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+            definirEstado("Abri a confirmação oficial do Android para " + nome + ". O JARVIS não desinstala em silêncio; confirme ou cancele no diálogo do sistema.");
+        } catch (RuntimeException erro) {
+            definirEstado("O Android não abriu a confirmação de desinstalação. Nada foi removido.");
+        }
+    }
+
+    private void limparDesinstalacaoPendente() {
+        pacoteDesinstalacaoPendente = null;
+        nomeDesinstalacaoPendente = null;
+        desinstalacaoPendenteAte = 0L;
+    }
+
+    private String extrairArgumento(String comando, String fraseOriginal, String... prefixos) {
+        for (String prefixo : prefixos) {
+            if (comando.startsWith(prefixo)) {
+                int posicao = normalizar(fraseOriginal).indexOf(prefixo);
+                if (posicao >= 0) return fraseOriginal.substring(Math.min(posicao + prefixo.length(), fraseOriginal.length())).trim();
+            }
+        }
+        return "";
+    }
+
+    private String extrairGeneroMusical(String comando, String fraseOriginal) {
+        String[] prefixos = {"tocar musica ", "tocar ", "buscar musica ", "buscar ",
+                "pesquisar musica ", "pesquisar ", "procurar musica ", "procurar "};
+        for (String prefixo : prefixos) {
+            if (comando.startsWith(prefixo)) {
+                int posicao = normalizar(fraseOriginal).indexOf(prefixo);
+                if (posicao >= 0) return fraseOriginal.substring(Math.min(posicao + prefixo.length(), fraseOriginal.length())).trim();
+            }
+        }
+        return "";
+    }
+
+    private void abrirYouTubeReVanced() {
+        final String pacote = "com.google.android.youtube";
+        if (!estaAtiva()) return;
+        Intent intent = getPackageManager().getLaunchIntentForPackage(pacote);
+        if (intent == null) {
+            definirEstado("Não encontrei um app instalado no pacote padrão do YouTube. Nada foi aberto; inicie o ReVanced manualmente e tente de novo.");
+            return;
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        pacoteAlvo = pacote;
+        nomeAppAlvo = "YouTube (confirme que é o ReVanced instalado)";
+        youtubeReVancedConfirmado = false;
+        cabecalhoHistorico = null;
+        try {
+            startActivity(intent);
+            definirEstado("Abri o app instalado no pacote padrão do YouTube. Confira se é o ReVanced e diga ‘confirmar ReVanced’; não consigo distinguir instalações oficiais e modificadas apenas pelo pacote.");
+        } catch (RuntimeException erro) {
+            pacoteAlvo = null;
+            nomeAppAlvo = null;
+            youtubeReVancedConfirmado = false;
+            definirEstado("O Android não permitiu abrir o app do YouTube; abra o ReVanced manualmente. Nenhuma ação de música foi executada.");
+        }
+    }
+
+    private void confirmarYouTubeReVanced() {
+        if (!estaAtiva() || !"com.google.android.youtube".equals(pacoteAlvo)
+                || !"com.google.android.youtube".equals(pacoteEmPrimeiroPlano())) {
+            definirEstado("O app padrão do YouTube não está em foco. Abra-o e confira visualmente se é o ReVanced antes de confirmar.");
+            return;
+        }
+        youtubeReVancedConfirmado = true;
+        definirEstado("Confirmação registrada somente para esta sessão. Agora posso procurar os controles acessíveis de Música, gênero e próxima faixa; ainda verificarei o que a tela realmente expõe.");
+    }
+
+    private boolean exigirReVancedConfirmado() {
+        if (!"com.google.android.youtube".equals(pacoteAlvo) || !youtubeReVancedConfirmado) {
+            definirEstado("Antes, abra o app com ‘abrir ReVanced’, confira visualmente que é mesmo o ReVanced e diga ‘confirmar ReVanced’. Nenhuma ação de música foi feita.");
+            return false;
+        }
+        return true;
+    }
+
+    private void abrirCategoriaMusica() {
+        if (!exigirReVancedConfirmado()) return;
+        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz == null) return;
+        try {
+            String[] rotulos = {"Música", "Music"};
+            List<AccessibilityNodeInfo> encontrados = new ArrayList<>();
+            for (String rotulo : rotulos) {
+                encontrados = encontrarBotoesPorRotulo(raiz, rotulo);
+                if (!encontrados.isEmpty()) break;
+            }
+            if (encontrados.size() != 1) {
+                reciclar(encontrados);
+                definirEstado(encontrados.isEmpty()
+                        ? "Não encontrei um botão acessível e identificável da categoria Música nesta tela; nada foi clicado."
+                        : "Há mais de um controle chamado Música; nada foi clicado para evitar abrir a opção errada.");
+                return;
+            }
+            AccessibilityNodeInfo alvo = encontrados.get(0);
+            boolean clicado = alvo.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            alvo.recycle();
+            definirEstado(clicado
+                    ? "Toquei no controle acessível Música. Confira se a categoria abriu; ainda não selecionei nem iniciei uma faixa."
+                    : "O app recusou o toque em Música; nada mais foi tentado.");
+        } finally {
+            raiz.recycle();
+        }
+    }
+
+    private void selecionarResultadoMusical(String titulo) {
+        if (!exigirReVancedConfirmado()) return;
+        String alvoSolicitado = titulo == null ? "" : titulo.trim();
+        if (alvoSolicitado.isEmpty() || alvoSolicitado.length() > 100) {
+            definirEstado("Diga ‘selecionar resultado’ seguido do título exato visível. Nada foi clicado.");
+            return;
+        }
+        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz == null) return;
+        try {
+            List<AccessibilityNodeInfo> alvos = encontrarBotoesPorRotulo(raiz, alvoSolicitado);
+            if (alvos.size() != 1) {
+                reciclar(alvos);
+                definirEstado(alvos.isEmpty()
+                        ? "Não encontrei um resultado acessível com esse título exato; nada foi selecionado."
+                        : "O título corresponde a mais de um controle; nada foi selecionado.");
+                return;
+            }
+            AccessibilityNodeInfo alvo = alvos.get(0);
+            boolean clicado = alvo.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            alvo.recycle();
+            definirEstado(clicado
+                    ? "Toquei no resultado acessível ‘" + limitar(alvoSolicitado, 60) + "’. O clique não confirma que a faixa começou; confira o player."
+                    : "O app recusou o toque no resultado; nada mais foi tentado.");
+        } finally {
+            raiz.recycle();
+        }
+    }
+
+    private void pesquisarMusica(String consulta) {
+        pesquisarMusica(consulta, true);
+    }
+
+    private void pesquisarMusica(String consulta, boolean podeAbrirBusca) {
+        if (!exigirReVancedConfirmado()) return;
+        String termo = consulta == null ? "" : consulta.trim();
+        if (termo.isEmpty() || termo.length() > 100) {
+            definirEstado("Diga um gênero ou termo curto, por exemplo: ‘tocar sertanejo’. Nada foi pesquisado.");
+            return;
+        }
+        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz == null) return;
+        try {
+            List<AccessibilityNodeInfo> campos = new ArrayList<>();
+            coletarCamposDeBusca(raiz, campos, new int[]{0}, 0);
+            if (campos.size() != 1) {
+                boolean nenhumCampo = campos.isEmpty();
+                reciclar(campos);
+                if (nenhumCampo && podeAbrirBusca) {
+                    List<AccessibilityNodeInfo> botoesBusca = new ArrayList<>();
+                    for (String rotulo : new String[]{"Buscar", "Pesquisar", "Search"}) {
+                        botoesBusca = encontrarBotoesPorRotulo(raiz, rotulo);
+                        if (!botoesBusca.isEmpty()) break;
+                    }
+                    if (botoesBusca.size() == 1) {
+                        AccessibilityNodeInfo botao = botoesBusca.get(0);
+                        boolean abriu = botao.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                        botao.recycle();
+                        if (abriu) {
+                            definirEstado("Abri a busca. Vou procurar o campo de texto; ainda não enviei nem iniciei música.");
+                            principal.postDelayed(() -> pesquisarMusica(termo, false), 650L);
+                            return;
+                        }
+                    } else {
+                        reciclar(botoesBusca);
+                    }
+                }
+                definirEstado(nenhumCampo
+                        ? "Não encontrei um campo de busca acessível. Abra a busca do YouTube e repita o pedido; nada foi digitado."
+                        : "Encontrei mais de um campo de busca possível; nada foi digitado.");
+                return;
+            }
+            AccessibilityNodeInfo campo = campos.get(0);
+            boolean submetido = false;
+            try {
+                campo.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+                Bundle argumentos = new Bundle();
+                argumentos.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, termo);
+                if (!campo.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, argumentos)) {
+                    definirEstado("O campo de busca não aceitou o termo; nada foi enviado.");
+                    return;
+                }
+                submetido = acionarBotaoDeBusca(raiz);
+            } finally {
+                campo.recycle();
+            }
+            definirEstado(submetido
+                    ? "Enviei a busca por ‘" + limitar(termo, 60) + "’. Isso não confirma que um resultado foi escolhido ou que a música começou."
+                    : "Preenchi a busca com ‘" + limitar(termo, 60) + "’, mas não consegui acionar Buscar. Confira a tela e toque no botão de pesquisa; nenhuma faixa foi confirmada.");
+        } finally {
+            raiz.recycle();
+        }
+    }
+
+    private boolean acionarBotaoDeBusca(AccessibilityNodeInfo raiz) {
+        for (String rotulo : new String[]{"Buscar", "Pesquisar", "Search"}) {
+            List<AccessibilityNodeInfo> botoes = encontrarBotoesPorRotulo(raiz, rotulo);
+            if (botoes.size() == 1) {
+                AccessibilityNodeInfo botao = botoes.get(0);
+                boolean acionado = botao.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                botao.recycle();
+                return acionado;
+            }
+            if (botoes.size() > 1) {
+                reciclar(botoes);
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private void coletarCamposDeBusca(AccessibilityNodeInfo no, List<AccessibilityNodeInfo> campos,
+                                      int[] contagem, int profundidade) {
+        if (no == null || contagem[0]++ >= MAX_NOS || profundidade > 40 || campos.size() > 4) return;
+        if (no.isVisibleToUser() && no.isEnabled() && no.isEditable() && !no.isPassword()) {
+            StringBuilder identificacao = new StringBuilder();
+            CharSequence dica = no.getHintText();
+            CharSequence descricao = no.getContentDescription();
+            String id = no.getViewIdResourceName();
+            if (dica != null) identificacao.append(dica).append(' ');
+            if (descricao != null) identificacao.append(descricao).append(' ');
+            if (id != null) identificacao.append(id).append(' ');
+            String chave = normalizar(identificacao.toString());
+            if (contemAlgum(chave, "buscar", "pesquisar", "search", "query")) {
+                campos.add(AccessibilityNodeInfo.obtain(no));
+            }
+        }
+        for (int i = 0; i < no.getChildCount() && campos.size() <= 4; i++) {
+            AccessibilityNodeInfo filho = no.getChild(i);
+            if (filho == null) continue;
+            try {
+                coletarCamposDeBusca(filho, campos, contagem, profundidade + 1);
+            } finally {
+                filho.recycle();
+            }
+        }
+    }
+
+    private void voltarFaixaMusical() {
+        controlarFaixaMusical(false);
+    }
+
+    private void avancarFaixaMusical() {
+        controlarFaixaMusical(true);
+    }
+
+    private void controlarFaixaMusical(boolean proxima) {
+        if (!exigirReVancedConfirmado()) return;
+        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz == null) return;
+        try {
+            String[] rotulos = proxima
+                    ? new String[]{"Próxima música", "Próxima faixa", "Avançar faixa", "Next track", "Next song", "Next"}
+                    : new String[]{"Música anterior", "Faixa anterior", "Previous track", "Previous song", "Previous"};
+            String acao = proxima ? "próxima faixa" : "faixa anterior";
+            for (String rotulo : rotulos) {
+                List<AccessibilityNodeInfo> alvos = encontrarBotoesPorRotulo(raiz, rotulo);
+                if (alvos.size() == 1) {
+                    AccessibilityNodeInfo alvo = alvos.get(0);
+                    boolean clicado = alvo.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                    alvo.recycle();
+                    definirEstado(clicado
+                            ? "Acionei o controle acessível ‘" + rotulo + "’. O JARVIS não consegue confirmar só pelo clique se a " + acao + " começou."
+                            : "O app recusou o controle de " + acao + "; nada mais foi tentado.");
+                    return;
+                }
+                if (alvos.size() > 1) {
+                    reciclar(alvos);
+                    definirEstado("O controle ‘" + rotulo + "’ não é único; não acionei " + acao + " para evitar a ação errada.");
+                    return;
+                }
+            }
+            definirEstado("Não encontrei um controle acessível específico de " + acao + ". Não fiz gesto de deslizar, pois ele poderia trocar de vídeo em vez de música.");
+        } finally {
+            raiz.recycle();
+        }
     }
 
     private String removerPrefixoMensagem(String texto) {
@@ -1465,7 +2118,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private void cancelarAcaoPendente() {
         envioPendente = null;
         rascunhoPendente = null;
-        definirEstado("Ação cancelada; nada foi enviado.");
+        limparDesinstalacaoPendente();
+        definirEstado("Ação pendente cancelada; nada foi enviado nem desinstalado.");
     }
 
     private boolean acaoDeEnvioOuPublicacao(String rotulo) {
