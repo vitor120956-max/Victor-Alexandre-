@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from typing import Any, Iterable, Protocol
 
 import httpx
-from pydantic import BaseModel, Field
+from .pydantic_compat import BaseModel, Field
 
 
 # ----------------------------------------------------------------- cota/chaves

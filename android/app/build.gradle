@@ -84,7 +84,7 @@ chaquopy {
             install 'fastapi==0.115.12'
             install 'uvicorn==0.34.2'
             install 'httpx==0.28.1'
-            install 'pydantic==2.11.5'
+            install 'pydantic==1.10.22'
             install 'python-dotenv==1.1.0'
             install 'python-docx==1.1.2'
             install 'openpyxl==3.1.5'

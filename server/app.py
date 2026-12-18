@@ -23,7 +23,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFi
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
-from pydantic import BaseModel, ConfigDict, Field
+from .pydantic_compat import BaseModel, ConfigDict, Field
 
 from . import atualizacao as atualizacao_local
 from . import interface_web
