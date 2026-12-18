@@ -89,6 +89,9 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private static final int MAX_RESPOSTA_REDE_BYTES = 16 * 1024;
     private static final long DIAS_PARA_REVISAO = 30L;
     private static final String EXTRA_PREFERIR_OFFLINE = "android.speech.extra.PREFER_OFFLINE";
+    private static final String PREFS = "jarvis-android";
+    private static final String CHAVE_DESATIVADO_POR_FINANCEIRO = "accessibility_auto_disabled_finance";
+    private static final String CHAVE_NOME_APP_FINANCEIRO = "accessibility_auto_disabled_finance_name";
 
     private static volatile JarvisAccessibilityService instancia;
 
@@ -96,6 +99,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private boolean reconhecendo;
     private final Runnable encerrarPorTempo = () -> encerrarSessaoNaUi("Sessão encerrada após cinco minutos.");
     private final Runnable conferirAppEmFoco = this::conferirAppAlvo;
+    private final Runnable detectarAppFinanceiro = this::desativarSeAppFinanceiroEmFoco;
     private final Runnable lerProximaPagina = this::lerProximaPaginaDoHistorico;
     private final Runnable limiteComandoVoz = () -> {
         if (reconhecendo) {
@@ -108,6 +112,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private long sessaoAte;
     private String pacoteAlvo;
     private String nomeAppAlvo;
+    private String ultimoPacoteDeJanela;
     private boolean youtubeReVancedConfirmado;
     private String pacoteDesinstalacaoPendente;
     private String nomeDesinstalacaoPendente;
@@ -205,8 +210,15 @@ public final class JarvisAccessibilityService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent evento) {
-        if (!estaAtiva() || evento == null) return;
+        if (evento == null) return;
         int tipo = evento.getEventType();
+        if (tipo == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || tipo == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            CharSequence pacoteEvento = evento.getPackageName();
+            ultimoPacoteDeJanela = pacoteEvento == null ? null : pacoteEvento.toString();
+            principal.removeCallbacks(detectarAppFinanceiro);
+            principal.postDelayed(detectarAppFinanceiro, 300L);
+        }
+        if (!estaAtiva()) return;
         if (tipo == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 || tipo == AccessibilityEvent.TYPE_WINDOWS_CHANGED
                 || (tipo == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED && cabecalhoHistorico != null)) {
@@ -215,6 +227,48 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         }
         // Mudanças de conteúdo não são copiadas nem guardadas em segundo plano.
         // O texto só é lido em resposta a um toque ou comando do usuário.
+    }
+
+    private void desativarSeAppFinanceiroEmFoco() {
+        String pacote = pacoteEmPrimeiroPlano();
+        if (pacote == null || pacote.isEmpty()) pacote = ultimoPacoteDeJanela;
+        if (pacote == null || pacote.isEmpty() || getPackageName().equals(pacote)) return;
+        String nome = appFinanceiroDetectado(pacote);
+        if (nome == null) return;
+
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putBoolean(CHAVE_DESATIVADO_POR_FINANCEIRO, true)
+                .putString(CHAVE_NOME_APP_FINANCEIRO, nome)
+                .apply();
+        // Android permite ao próprio serviço pedir para ser desligado, mas não
+        // permite reativá-lo depois sem uma ação explícita do usuário.
+        encerrarSessaoNaUi(null);
+        JarvisBackendService.parar(this);
+        disableSelf();
+    }
+
+    private String appFinanceiroDetectado(String pacote) {
+        try {
+            ApplicationInfo info = getPackageManager().getApplicationInfo(pacote, 0);
+            CharSequence rotulo = getPackageManager().getApplicationLabel(info);
+            String nome = rotulo == null ? pacote : rotulo.toString();
+            String identificacao = normalizar(nome) + " " + normalizar(pacote);
+            String[] termosFinanceiros = {
+                    "banco", "bank", "banking", "finance", "financial", "financeiro", "financas",
+                    "carteira", "wallet", "pix", "nubank", "itau", "bradesco", "santander",
+                    "sicoob", "sicredi", "pagbank", "picpay", "mercado pago", "mercadopago",
+                    "caixa", "banco do brasil", "c6 bank", "neon", "paypal", "google pay",
+                    "google wallet", "samsung pay", "samsung wallet", "revolut", "wise"
+            };
+            for (String termo : termosFinanceiros) {
+                if ((" " + identificacao + " ").contains(" " + termo + " ")) return nome;
+            }
+        } catch (PackageManager.NameNotFoundException ignorado) {
+            // Se o app não puder ser identificado, não desligamos o serviço.
+        } catch (RuntimeException ignorado) {
+            // Falha na classificação nunca deve interromper uma sessão por engano.
+        }
+        return null;
     }
 
     @Override

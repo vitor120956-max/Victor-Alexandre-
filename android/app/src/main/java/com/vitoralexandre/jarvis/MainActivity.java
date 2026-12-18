@@ -62,6 +62,8 @@ public final class MainActivity extends Activity {
     private static final long PRAZO_SERVIDOR_EMBUTIDO_MS = 45_000L;
     private final Handler handlerPrincipal = new Handler(Looper.getMainLooper());
     static final String PREFS = "jarvis-android";
+    private static final String CHAVE_DESATIVADO_POR_FINANCEIRO = "accessibility_auto_disabled_finance";
+    private static final String CHAVE_NOME_APP_FINANCEIRO = "accessibility_auto_disabled_finance_name";
     static final String CHAVE_SERVIDOR = "servidor";
     static final String CHAVE_REVISAO_MEMORIAS = "revisao-memorias-drive-em";
     private static final int COR_FUNDO = Color.rgb(10, 13, 12);
@@ -734,6 +736,10 @@ public final class MainActivity extends Activity {
         super.onResume();
         atualizarBotaoAcessibilidade();
         if (AppUpdater.retomarInstalacaoSeAutorizada(this)) return;
+        if (mostrarAvisoDesativacaoFinanceira()) {
+            verificarAtualizacaoUmaVez();
+            return;
+        }
         if (aguardandoRetornoAcessoUso) {
             aguardandoRetornoAcessoUso = false;
             if (temAcessoUso()) mostrarAppsUsados();
@@ -751,6 +757,30 @@ public final class MainActivity extends Activity {
         } else {
             Toast.makeText(this, "A permissão não foi habilitada; nenhuma sessão foi iniciada.", Toast.LENGTH_LONG).show();
         }
+    }
+
+    private boolean mostrarAvisoDesativacaoFinanceira() {
+        android.content.SharedPreferences preferencias = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (!preferencias.getBoolean(CHAVE_DESATIVADO_POR_FINANCEIRO, false) || isFinishing()) return false;
+        String nomeApp = preferencias.getString(CHAVE_NOME_APP_FINANCEIRO, "app financeiro detectado");
+        preferencias.edit()
+                .remove(CHAVE_DESATIVADO_POR_FINANCEIRO)
+                .remove(CHAVE_NOME_APP_FINANCEIRO)
+                .apply();
+
+        new AlertDialog.Builder(this)
+                .setTitle("Acessibilidade desligada ao abrir " + nomeApp)
+                .setMessage("O JARVIS detectou um app financeiro e pediu ao Android para desligar o Serviço de Acessibilidade. O Android não permite que o JARVIS o reative sozinho ao sair do banco. Para recuperar as funções de leitura e interação, reative JARVIS manualmente em Configurações → Acessibilidade. A detecção usa o nome/pacote do app e pode não reconhecer todos os bancos ou pode classificar um app incorretamente; o banco ainda pode bloquear o pacote JARVIS.")
+                .setPositiveButton("Abrir Acessibilidade", (dialog, which) -> {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                    } catch (RuntimeException erro) {
+                        Toast.makeText(this, "Abra Configurações → Acessibilidade e reative JARVIS manualmente.", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton("Depois", null)
+                .show();
+        return true;
     }
 
     private void mostrarLembreteDeRevisaoDasMemorias() {
