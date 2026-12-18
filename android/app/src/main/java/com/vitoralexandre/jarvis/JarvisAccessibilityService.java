@@ -887,7 +887,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     definirEstado("O campo de busca não aceitou o termo; nada foi enviado.");
                     return;
                 }
-                submetido = campo.performAction(AccessibilityNodeInfo.ACTION_IME_ENTER);
+                submetido = acionarBotaoDeBusca(raiz);
             } finally {
                 campo.recycle();
             }
@@ -897,6 +897,23 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         } finally {
             raiz.recycle();
         }
+    }
+
+    private boolean acionarBotaoDeBusca(AccessibilityNodeInfo raiz) {
+        for (String rotulo : new String[]{"Buscar", "Pesquisar", "Search"}) {
+            List<AccessibilityNodeInfo> botoes = encontrarBotoesPorRotulo(raiz, rotulo);
+            if (botoes.size() == 1) {
+                AccessibilityNodeInfo botao = botoes.get(0);
+                boolean acionado = botao.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                botao.recycle();
+                return acionado;
+            }
+            if (botoes.size() > 1) {
+                reciclar(botoes);
+                return false;
+            }
+        }
+        return false;
     }
 
     private void coletarCamposDeBusca(AccessibilityNodeInfo no, List<AccessibilityNodeInfo> campos,
