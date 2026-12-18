@@ -22,6 +22,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityManager;
+import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
 import android.webkit.SslErrorHandler;
 import android.webkit.WebChromeClient;
@@ -682,7 +683,7 @@ public final class MainActivity extends Activity {
                 if (isFinishing() || webView == null || conexaoAtual != geracaoConexao) return;
                 if (servidorPronto) {
                     servidorLabel.setText("Servidor neste app");
-                    webView.loadUrl(url);
+                    carregarServidorIntegradoAutenticado(url);
                 } else {
                     servidorLabel.setText("Servidor não iniciou");
                     Toast.makeText(this,
@@ -691,6 +692,40 @@ public final class MainActivity extends Activity {
                 }
             });
         }, "jarvis-backend-ready").start();
+    }
+
+    private void carregarServidorIntegradoAutenticado(String url) {
+        File arquivo = new File(getFilesDir(), "JARVIS/storage/installation-token.txt");
+        String segredo;
+        try (java.io.FileInputStream input = new java.io.FileInputStream(arquivo);
+             java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
+            byte[] buffer = new byte[256];
+            int lidos;
+            while ((lidos = input.read(buffer)) != -1) output.write(buffer, 0, lidos);
+            segredo = new String(output.toByteArray(), java.nio.charset.StandardCharsets.US_ASCII).trim();
+        } catch (Exception erro) {
+            Toast.makeText(this, "Não consegui ler o segredo privado do backend Android.", Toast.LENGTH_LONG).show();
+            android.util.Log.e("JarvisBackend", "Segredo de instalação não encontrado no armazenamento privado", erro);
+            webView.loadUrl(url);
+            return;
+        }
+        if (segredo.length() < 40) {
+            Toast.makeText(this, "O segredo privado do backend Android está inválido.", Toast.LENGTH_LONG).show();
+            webView.loadUrl(url);
+            return;
+        }
+        CookieManager cookies = CookieManager.getInstance();
+        cookies.setAcceptCookie(true);
+        String valor = "jarvis_install=" + segredo + "; Path=/; HttpOnly; SameSite=Strict"
+                + (url.startsWith("https://") ? "; Secure" : "");
+        cookies.setCookie(url, valor, sucesso -> handlerPrincipal.post(() -> {
+            if (webView == null || isFinishing()) return;
+            if (!Boolean.TRUE.equals(sucesso)) {
+                Toast.makeText(this, "Não consegui instalar a sessão segura do backend.", Toast.LENGTH_LONG).show();
+            }
+            cookies.flush();
+            webView.loadUrl(url);
+        }));
     }
 
     private boolean mesmaOrigem(Uri a, Uri b) {

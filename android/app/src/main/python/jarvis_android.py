@@ -48,6 +48,8 @@ def run_server(files_dir: str, archive_path: str) -> None:
     os.environ["JARVIS_HOST_REDE"] = "0"
     os.environ["JARVIS_HOST_INSTALAR"] = "0"
     os.environ["JARVIS_HOST_TOKEN_SILENCIOSO"] = "1"
+    os.environ["JARVIS_REQUIRE_INSTALL_TOKEN"] = "1"
+    os.environ["JARVIS_HOST_EXIGIR_TOKEN_LOCAL"] = "1"
     os.environ["JARVIS_FILES_ROOT"] = str(root / "storage" / "user-files")
     os.chdir(root)
     if str(root) not in sys.path:

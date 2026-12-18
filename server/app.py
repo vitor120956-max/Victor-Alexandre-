@@ -26,6 +26,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from .pydantic_compat import BaseModel, ConfigDict, Field
 
 from . import atualizacao as atualizacao_local
+from . import autenticacao_instalacao as autenticacao_instalacao_mod
 from . import interface_web
 from . import gestos as gestos_mod
 from . import modelos as modelos_mod
@@ -338,6 +339,14 @@ class PesquisarRequest(BaseModel):
     autorizacao: str = Field(default="")
 
 
+class InstallLoginRequest(BaseModel):
+    """Segredo da instalação enviado somente à rota de login."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    token: str
+
+
 class ExecuteRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
@@ -633,6 +642,16 @@ def create_app(
     skill_registry = registry or build_registry(files_root, ai_provider=provider)
     estacao_runtime = estacao or EstacaoRuntime(root=skill_registry.files_root)
     pasta_agente = Path(agente_root) if agente_root else PROJECT_ROOT / "storage"
+    # Os launchers móveis habilitam o segredo por instalação antes de importar
+    # este módulo. Prepará-lo aqui garante que o Android nativo possa instalar o
+    # cookie HttpOnly antes de abrir a WebView.
+    if autenticacao_instalacao_mod.exigido():
+        segredo_instalacao = autenticacao_instalacao_mod.token_instalacao()
+        # Termux é terminal interativo: apresenta o segredo ao dono, sem expô-lo
+        # em API/log HTTP. No APK ele permanece no diretório privado do app e o
+        # nativo instala cookie HttpOnly na WebView.
+        if os.getenv("JARVIS_ANDROID_APP", "0") != "1":
+            print("JARVIS segredo desta instalação (guarde; senha de acesso à API): " + segredo_instalacao)
     # A camada de host exige prova de acesso: o token aparece aqui, no terminal de
     # quem subiu a API, e nunca numa resposta HTTP.
     if os.getenv("JARVIS_HOST_TOKEN_SILENCIOSO", "0") != "1":
@@ -657,6 +676,7 @@ def create_app(
     )
     application.state.estacao = estacao_runtime
     application.state.rate_limiter = RateLimiter()
+    application.state.auth_attempts = defaultdict(deque)
     # O arquivo é ciphertext local; a senha não é persistida. Desbloqueio e
     # operações pendentes existem só na memória deste processo.
     application.state.github_vault = github_vault_mod.GitHubVault(
@@ -670,6 +690,27 @@ def create_app(
 
     @application.middleware("http")
     async def protect_api(request: Request, call_next):  # type: ignore[no-untyped-def]
+        # UI estática e as duas rotas mínimas de autenticação ficam acessíveis;
+        # todo endpoint de dados/ação, inclusive health e OpenAPI, exige o
+        # segredo quando o backend é iniciado pelo launcher Android/Termux.
+        protegido = request.url.path.startswith("/api/") or request.url.path in {
+            "/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"
+        }
+        excecao_auth = request.url.path in {"/api/auth/status", "/api/auth/login"}
+        if autenticacao_instalacao_mod.exigido() and protegido and not excecao_auth:
+            try:
+                autenticado = autenticacao_instalacao_mod.autenticado(request)
+            except RuntimeError:
+                autenticado = False
+            if not autenticado:
+                return JSONResponse(
+                    status_code=401,
+                    content={"ok": False, "error": {
+                        "code": "INSTALL_AUTH_REQUIRED",
+                        "message": "Autentique esta instalação para acessar o backend.",
+                    }},
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
         if request.url.path.startswith("/api/") and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
             if not _mesma_origem(request):
                 return JSONResponse(
@@ -752,6 +793,59 @@ def create_app(
                 content={"ok": False, "error": {"code": "GITHUB_INVALID_REQUEST", "message": "Pedido inválido. Verifique os campos e tente novamente."}},
             )
         return await request_validation_exception_handler(request, erro)
+
+    @application.get("/api/auth/status")
+    def estado_autenticacao(request: Request) -> dict[str, Any]:
+        required = autenticacao_instalacao_mod.exigido()
+        try:
+            authenticated = (not required) or autenticacao_instalacao_mod.autenticado(request)
+        except RuntimeError:
+            authenticated = False
+        return {"ok": True, "required": required, "authenticated": authenticated}
+
+    @application.post("/api/auth/login")
+    def autenticar_instalacao(payload: InstallLoginRequest, request: Request) -> Response:
+        if not autenticacao_instalacao_mod.exigido():
+            return JSONResponse({"ok": True, "required": False, "authenticated": True})
+        client_ip = request.client.host if request.client else "unknown"
+        agora = time.monotonic()
+        tentativas = application.state.auth_attempts[client_ip]
+        while tentativas and agora - tentativas[0] > 300:
+            tentativas.popleft()
+        if len(tentativas) >= 5:
+            return JSONResponse(
+                status_code=429,
+                content={"ok": False, "error": {"code": "AUTH_RATE_LIMIT", "message": "Muitas tentativas. Aguarde alguns minutos."}},
+            )
+        try:
+            esperado = autenticacao_instalacao_mod.token_instalacao()
+        except RuntimeError:
+            return JSONResponse(
+                status_code=503,
+                content={"ok": False, "error": {"code": "INSTALL_AUTH_UNAVAILABLE", "message": "O segredo local não está disponível."}},
+            )
+        try:
+            valido = secrets.compare_digest(payload.token.encode("utf-8"), esperado.encode("utf-8"))
+        except UnicodeError:
+            valido = False
+        if not valido:
+            tentativas.append(agora)
+            return JSONResponse(
+                status_code=401,
+                content={"ok": False, "error": {"code": "INSTALL_AUTH_INVALID", "message": "Segredo de instalação incorreto."}},
+            )
+        tentativas.clear()
+        resposta = JSONResponse({"ok": True, "required": True, "authenticated": True})
+        resposta.set_cookie(
+            key=autenticacao_instalacao_mod.COOKIE,
+            value=esperado,
+            httponly=True,
+            secure=request.url.scheme == "https",
+            samesite="strict",
+            max_age=12 * 60 * 60,
+            path="/",
+        )
+        return resposta
 
     @application.get("/api/celular/conexao")
     def celular_conexao_estado() -> dict[str, Any]:

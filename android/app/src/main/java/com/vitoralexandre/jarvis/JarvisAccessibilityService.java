@@ -37,6 +37,7 @@ import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
+import android.webkit.CookieManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -1890,6 +1891,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             conexao.setDoOutput(true);
             conexao.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             conexao.setRequestProperty("Accept", "application/json");
+            String cookie = CookieManager.getInstance().getCookie(endpoint.toString());
+            if (cookie != null && !cookie.isEmpty()) conexao.setRequestProperty("Cookie", cookie);
             byte[] bytes = corpo.getBytes(StandardCharsets.UTF_8);
             conexao.setFixedLengthStreamingMode(bytes.length);
             try (OutputStream saida = conexao.getOutputStream()) {
