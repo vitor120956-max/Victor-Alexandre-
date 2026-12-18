@@ -88,11 +88,8 @@ chaquopy {
             install 'python-dotenv==1.1.0'
             install 'python-docx==1.1.2'
             install 'openpyxl==3.1.5'
-            install 'python-pptx==1.0.2'
             install 'pypdf==5.6.0'
-            install 'reportlab==4.4.1'
             install 'python-multipart==0.0.20'
-            install 'Pillow==11.2.1'
             install 'pytesseract==0.3.13'
         }
     }
