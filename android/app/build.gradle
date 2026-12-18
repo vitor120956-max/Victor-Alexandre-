@@ -79,12 +79,11 @@ android {
 chaquopy {
     defaultConfig {
         version = '3.11'
+        buildPython 'python3.11'
         pip {
             install 'fastapi==0.115.12'
             install 'uvicorn==0.34.2'
             install 'httpx==0.28.1'
-            install 'cryptography==45.0.3'
-            install 'PyNaCl==1.5.0'
             install 'pydantic==2.11.5'
             install 'python-dotenv==1.1.0'
             install 'python-docx==1.1.2'

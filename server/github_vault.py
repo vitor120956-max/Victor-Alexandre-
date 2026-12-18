@@ -19,9 +19,15 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+try:
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+except ImportError:  # O backend pode rodar sem o cofre opcional em runtimes Android reduzidos.
+    class InvalidTag(Exception):
+        pass
+
+    AESGCM = Scrypt = None  # type: ignore[assignment]
 
 from .github_actions import GitHubActionsError, GitHubAppClient
 
@@ -50,6 +56,8 @@ def caminho_padrao(raiz_dados: Path) -> Path:
 
 
 def _derive(password: str, salt: bytes) -> bytes:
+    if Scrypt is None or AESGCM is None:
+        raise GitHubVaultError("O cofre GitHub exige cryptography, indisponível neste runtime Android.")
     return Scrypt(salt=salt, length=KEY_BYTES, n=KDF_N, r=KDF_R, p=KDF_P).derive(password.encode("utf-8"))
 
 

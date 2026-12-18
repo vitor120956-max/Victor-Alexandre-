@@ -6,5 +6,6 @@
 - Shows a persistent notification while the local server runs. It can be stopped by Android Force stop; the Android System UI owns foreground-service controls.
 - Keeps external HTTPS/private-network backend connection support and documents Termux as an optional fallback.
 - Restricts embedded host network/install operations by setting `JARVIS_HOST_REDE=0` and `JARVIS_HOST_INSTALAR=0`.
+- Leaves GitHub App vault/secrets encryption unavailable on Android because Chaquopy cannot build the current Rust/libsodium native crypto dependencies; the backend now imports without them and returns an explicit feature error. Desktop dependencies and behavior remain unchanged.
 - Bumps Android `versionCode` to 18 and `versionName` to `0.105.22-auto-update`.
 - Expected trade-off: larger APK and app-private extraction storage; running backend/AI consumes battery. Python wheels, app startup, API feature compatibility and foreground-service lifecycle still require CI and physical Galaxy A34 testing. Do not treat this as tested or stable until both pass.
