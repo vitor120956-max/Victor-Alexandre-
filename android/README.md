@@ -76,10 +76,15 @@ Uma compilação local geraria o APK em `android/app/build/outputs/apk/debug/app
 
 ## Primeiro uso
 
-1. Inicie o servidor JARVIS no PC e deixe o celular na mesma rede local. O servidor precisa escutar na interface da rede (não só em `127.0.0.1`), e o firewall do PC deve permitir a porta usada.
-2. Abra o app e informe o endereço do PC, por exemplo `http://192.168.1.20:8000` — não use `localhost`, que no celular aponta para o próprio aparelho. Para HTTP, o app aceita somente endereços de rede local; HTTPS também é aceito.
-3. Toque no microfone e conceda a permissão de áudio do Android.
-4. Fale uma frase curta em português e confira a transcrição e o estado `CAMCORDER` na tela.
+Escolha onde o backend está realmente em execução; o APK é cliente e não inicia o servidor sozinho:
+
+- **No próprio celular:** instale/configure o backend no Termux conforme [`docs/ANDROID-TERMUX.md`](../docs/ANDROID-TERMUX.md), mantenha o servidor rodando e toque **SERVIDOR → Neste celular**. O endereço é `http://127.0.0.1:8000`; ele permanece o padrão mesmo após reinstalar o APK.
+- **No PC:** inicie o servidor no PC, deixe-o na mesma rede e permita a porta no firewall. Informe `http://<IPv4-do-PC>:8000`; o servidor deve escutar na rede, não apenas em `127.0.0.1`.
+- **Na nuvem:** informe o domínio HTTPS real do backend. O endereço do GitHub ou uma pasta do Drive não substitui um servidor em execução.
+
+Para HTTP, o app aceita somente loopback ou endereços locais privados; HTTPS também é aceito. A URL personalizada fica nas preferências privadas do app e é apagada ao desinstalar. Se usar um endpoint diferente do Termux, anote-o num lugar seguro antes de remover o app; nunca ponha tokens/senhas na URL.
+
+Depois de conectar, toque no microfone e conceda a permissão de áudio do Android. Fale uma frase curta em português e confira a transcrição e o estado `CAMCORDER` na tela.
 
 A permissão `CAMERA` não está declarada. `RECORD_AUDIO` é solicitada quando você usa o microfone da interface ou escolhe habilitar comandos de voz na sessão de Acessibilidade. Se não quiser conceder, a sessão continua com os botões de toque; não é preciso microfone para ler a tela, avançar, pausar ou encerrar.
 

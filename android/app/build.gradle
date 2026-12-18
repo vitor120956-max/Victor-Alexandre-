@@ -36,8 +36,8 @@ android {
         applicationId 'com.vitoralexandre.jarvis'
         minSdk 33
         targetSdk 35
-        versionCode 16
-        versionName '0.105.20-auto-update'
+        versionCode 17
+        versionName '0.105.21-auto-update'
     }
 
     signingConfigs {

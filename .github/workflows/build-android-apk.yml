@@ -3,7 +3,7 @@ name: Build JARVIS Android APK
 on:
   push:
     branches:
-      - arena/cb946edc-victor-alexandre
+      - arena/2d0bf311-victor-alexandre
     paths:
       - 'android/**'
       - '.github/workflows/build-android-apk.yml'

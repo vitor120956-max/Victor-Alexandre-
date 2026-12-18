@@ -53,6 +53,7 @@ public final class MainActivity extends Activity {
     private static final int PEDIR_MICROFONE_ACESSIBILIDADE = 7315;
     private static final int PEDIR_ARQUIVO_PARA_ANALISE = 7316;
     private static final long LIMITE_ARQUIVO_ANALISE_BYTES = 100L * 1024L * 1024L;
+    private static final String SERVIDOR_LOCAL_TERMUX = "http://127.0.0.1:8000";
     static final String PREFS = "jarvis-android";
     static final String CHAVE_SERVIDOR = "servidor";
     static final String CHAVE_REVISAO_MEMORIAS = "revisao-memorias-drive-em";
@@ -512,25 +513,25 @@ public final class MainActivity extends Activity {
         EditText campo = new EditText(this);
         campo.setSingleLine(true);
         campo.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        campo.setHint("http://IP-DO-PC:8000");
-        campo.setText(getSharedPreferences(PREFS, MODE_PRIVATE).getString(CHAVE_SERVIDOR, ""));
+        campo.setHint("http://127.0.0.1:8000 (Termux neste celular)");
+        String enderecoSalvo = getSharedPreferences(PREFS, MODE_PRIVATE).getString(CHAVE_SERVIDOR, "");
+        campo.setText(enderecoSalvo.isEmpty() ? SERVIDOR_LOCAL_TERMUX : enderecoSalvo);
         campo.setSelectAllOnFocus(true);
 
         AlertDialog dialogo = new AlertDialog.Builder(this)
-                .setTitle("Conectar ao JARVIS")
-                .setMessage("Digite o endereço do servidor JARVIS no PC. No celular, use o IP local do PC, não localhost (por exemplo, http://192.168.1.20:8000). A fala será reconhecida no aparelho; o texto transcrito segue para esse servidor.")
+                .setTitle("Servidor do JARVIS")
+                .setMessage("O APK é o cliente; o servidor precisa estar rodando. Para usar o Termux neste celular, toque em “Neste celular” (127.0.0.1:8000) e inicie o servidor no Termux. Para usar um PC na mesma rede, informe o IP privado dele; para nuvem, use o endereço HTTPS. GitHub e Drive guardam código/arquivos, mas não iniciam o servidor.")
                 .setView(campo)
                 .setPositiveButton("Conectar", null)
                 .setNegativeButton("Agora não", (dialog, which) -> {
-                    if (origemConfiavel == null) {
-                        servidorLabel.setText("Servidor não definido");
-                    }
+                    if (origemConfiavel == null) servidorLabel.setText("Servidor não definido");
                 })
+                .setNeutralButton("Neste celular", (dialog, which) -> conectar(SERVIDOR_LOCAL_TERMUX))
                 .create();
         dialogo.setOnShowListener(ignored -> dialogo.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String informado = campo.getText().toString().trim();
             if (!urlDeServidorPermitida(informado)) {
-                campo.setError("Use HTTPS ou um endereço HTTP da rede local do PC.");
+                campo.setError("Use HTTPS, localhost/127.0.0.1 ou um IP privado da rede local.");
                 return;
             }
             dialogo.dismiss();
@@ -558,6 +559,9 @@ public final class MainActivity extends Activity {
     }
 
     private boolean hostHttpLocalPermitido(String host) {
+        // Loopback aponta para o próprio Android: permite conectar ao backend
+        // iniciado pelo usuário no Termux, sem expor a porta à rede Wi-Fi.
+        if ("localhost".equals(host) || "127.0.0.1".equals(host) || "::1".equals(host)) return true;
         if (host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".home.arpa")) return true;
         String[] partes = host.split("\\.");
         if (partes.length != 4) return false;
