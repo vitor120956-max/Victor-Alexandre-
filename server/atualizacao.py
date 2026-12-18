@@ -61,7 +61,17 @@ from typing import Any, Callable
 
 from . import dados as dados_locais
 
-VERSAO = "0.105.4"
+
+def _versao_do_pacote(base: Path | None = None) -> str:
+    """A versão publicada vive em `package.json`; o backend não a duplica."""
+    raiz = Path(base) if base is not None else Path(__file__).resolve().parents[1]
+    try:
+        return str(json.loads((raiz / "package.json").read_text(encoding="utf-8")).get("version") or "")
+    except (OSError, json.JSONDecodeError):
+        return ""
+
+
+VERSAO = _versao_do_pacote()
 NOME_MANIFESTO = "manifest.json"
 
 # Onde o manifesto e os arquivos moram. Trocável por `JARVIS_ATUALIZACAO_URL`
@@ -243,13 +253,6 @@ def gerar_manifesto(*, raiz: Path | None = None, versao: str = "", agora: dateti
         "gerado": (agora or datetime.now(timezone.utc)).isoformat(timespec="seconds"),
         "arquivos": arquivos,
     }
-
-
-def _versao_do_pacote(base: Path) -> str:
-    try:
-        return str(json.loads((base / "package.json").read_text(encoding="utf-8")).get("version") or "")
-    except (OSError, json.JSONDecodeError):
-        return ""
 
 
 def hashes_locais(raiz: Path | None = None) -> dict[str, str]:

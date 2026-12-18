@@ -3,6 +3,15 @@ plugins {
     id 'com.chaquo.python'
 }
 
+def jarvisRepositoryRoot = rootProject.projectDir.parentFile
+def jarvisPackage = new groovy.json.JsonSlurper().parse(new File(jarvisRepositoryRoot, 'package.json'))
+def jarvisVersion = jarvisPackage.version?.toString()
+def jarvisVersionParts = jarvisVersion?.tokenize('.')?.collect { Integer.parseInt(it) }
+if (!jarvisVersionParts || jarvisVersionParts.size() != 3 || jarvisVersionParts.any { it < 0 || it >= 1000 }) {
+    throw new GradleException("package.json version must be numeric MAJOR.MINOR.PATCH to derive Android versionCode")
+}
+def jarvisVersionCode = jarvisVersionParts[0] * 1000000 + jarvisVersionParts[1] * 1000 + jarvisVersionParts[2]
+
 def signingStorePath = System.getenv('ANDROID_KEYSTORE_PATH')
 def signingStorePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
 def stableSigningAvailable = signingStorePath && signingStorePassword
@@ -37,8 +46,8 @@ android {
         applicationId 'com.vitoralexandre.jarvis'
         minSdk 33
         targetSdk 35
-        versionCode 19
-        versionName '0.105.23-auto-update'
+        versionCode jarvisVersionCode
+        versionName "${jarvisVersion}-auto-update"
         ndk {
             abiFilters 'arm64-v8a'
         }
@@ -105,7 +114,6 @@ chaquopy {
     }
 }
 
-def jarvisRepositoryRoot = rootProject.projectDir.parentFile
 def embeddedBackendDirectory = layout.buildDirectory.dir('generated/jarvisBackend')
 def embeddedAssetsDirectory = layout.buildDirectory.dir('generated/jarvisAssets')
 

@@ -1,6 +1,6 @@
 {
- "versao": "0.105.4",
- "gerado": "2026-12-18T22:42:33+00:00",
+ "versao": "0.105.24",
+ "gerado": "2026-12-18T23:05:18+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "b747f9fb4e35996078cc0420337afb7b36230eb498f4ee0effbbdf267bf8a723",
@@ -911,8 +911,8 @@
    "bytes": 3061
   },
   "README.md": {
-   "sha256": "4ee1197f06a65878c6779487d47b93d442d2a7a7aea889c18036e691840468ff",
-   "bytes": 139561
+   "sha256": "450d37d8bf49e8a1a64d7c8f6e5ea275a382bcb02bec00074faf81f6f0c5bc12",
+   "bytes": 139579
   },
   "acesso-celular.bat": {
    "sha256": "7f0d68d1f991def32a8b9e7fa5b96c114b0a1cfc27d65bcd7f2e209e0a5bb848",
@@ -931,12 +931,12 @@
    "bytes": 6858
   },
   "android/README.md": {
-   "sha256": "c998aa3d880f707a346bfc2ce3e815c94702b880c4c500249ff121ed5afe610c",
-   "bytes": 17411
+   "sha256": "2a121d2f0ef98f10c62a53646a891cfc92b665d7138acb2c2a1f07c681378cb0",
+   "bytes": 17905
   },
   "android/app/build.gradle": {
-   "sha256": "3fe777b78ad82ddd091e2a1b71f7ca5423212f5a875b621d64d03b84b7309522",
-   "bytes": 4230
+   "sha256": "b64d93770b7324cb5c6e300147e9a693fb9536648bfe49f3f3036d7c2d322607",
+   "bytes": 4843
   },
   "android/app/src/bankSafe/AndroidManifest.xml": {
    "sha256": "13a2d30980991d2dba29e8e01d506930fde56aa4f7f00cbb077f43e1bc1e4e1c",
@@ -1371,8 +1371,8 @@
    "bytes": 13847
   },
   "docs/TESTES.md": {
-   "sha256": "2828c32c82dbb14b9a1da133d69023baf41adcc97cad678038794c7a20575ac3",
-   "bytes": 130235
+   "sha256": "70064b6a9ebfc291e56e602dcfe9af7c31e4d31f3eb36fd7782831f862ce1ece",
+   "bytes": 130364
   },
   "docs/VOZ-ANDROID.md": {
    "sha256": "fbc766585f9cbb9bf9cd32bd206b13ca029b757e8cb769b6139184a1e87ab713",
@@ -1519,12 +1519,12 @@
    "bytes": 13450
   },
   "package-lock.json": {
-   "sha256": "bcffa55cfba7d4cde5d4ba57f1a51cf41f583f12d1d9fd15585387efafc3b452",
-   "bytes": 82282
+   "sha256": "b6a5512f05a3931fee1d4490d68cb1663c6635b8beb44cced6b73e9ca3367fe7",
+   "bytes": 82284
   },
   "package.json": {
-   "sha256": "fa0ca3233ef9ce73577d4222eb5f8b6b9ecfcecfe91bbf8b8b85d1753e6f1a56",
-   "bytes": 1430
+   "sha256": "2178c9fc769eb84fa9731b081d47c60b434a984686a89b03d9f7e78a3ea7de5a",
+   "bytes": 1431
   },
   "parar-jarvis.bat": {
    "sha256": "6e1be4796a6a1da0246953466d96d10c645d52533be4055a0ea623955c44ce5c",
@@ -1663,8 +1663,8 @@
    "bytes": 78891
   },
   "server/atualizacao.py": {
-   "sha256": "4fabc931c1869f9b334c92205302122ea22b8b1c7005819e7fe19d251a3b1d47",
-   "bytes": 55657
+   "sha256": "134cabf6245de72d44aa147409c08f20f2376cbd1adb9faf028432f130d94b49",
+   "bytes": 55845
   },
   "server/backup.py": {
    "sha256": "9c429a7a103a2f285596ae4986bf1323518f9826180847b857e85dbd336d8bc0",
@@ -2661,6 +2661,10 @@
   "server/tests/test_verificar_versao.py": {
    "sha256": "dce577a3132eb2dc2edd009e6277c81ac5397abe1ee70caff553a5e095c4bbe0",
    "bytes": 3895
+  },
+  "server/tests/test_versao_unica.py": {
+   "sha256": "d4f11471e4cee09675f180984f73658ea4656478a43278b973dec745ae119408",
+   "bytes": 1373
   },
   "server/tests/test_video.py": {
    "sha256": "d51bf876feea66f5335991c02a108b9ac5ff327ee82d0a36d92682b81843e191",
@@ -4111,8 +4115,8 @@
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "3c1bb015f97a479026645bd5e8bf6b72c9c03b3e5156ff10252905b25540d4f9",
-   "bytes": 68
+   "sha256": "c089ff8ba84b2f5fbf5c4f6a525515ca5ba2978f9259ebfe817c591096b52ae9",
+   "bytes": 69
   }
  }
 }

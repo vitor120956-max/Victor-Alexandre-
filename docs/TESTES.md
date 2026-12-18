@@ -48,7 +48,7 @@ Quatro regras, e nenhuma delas é sobre estilo:
 
 | versão | teste(s) |
 |---|---|
-| 0.105.24 | `src/pages/MakerPage.test.tsx` e `server/tests/test_api.py`: simulador local, limites dos rascunhos HTML/firmware, modo inválido e ausência explícita de IA; geração não compila, executa nem grava em hardware. |
+| 0.105.24 | `src/pages/MakerPage.test.tsx`, `server/tests/test_api.py` e `server/tests/test_versao_unica.py`: simulador local, limites dos rascunhos HTML/firmware, modo inválido, ausência explícita de IA e versão única em `package.json` refletida no backend, lockfile, build embutido e Gradle. A geração não compila, executa nem grava em hardware. |
 | 0.105.23 | `server/tests/test_android_contratos.py`: contrato estático da edição compatível remove serviço de Acessibilidade, servidor embutido e permissões sensíveis; não substitui instalação/teste em aparelho. |
 | 0.105.22 | `server/tests/test_android_contratos.py`: servidor nativo opt-in e loopback; valida também a remoção do serviço na edição compatível. Build/execução Android requer ambiente/aparelho próprio. |
 | 0.105.21 | `server/tests/test_acesso_celular.py` e `server/tests/test_android_contratos.py`: distinção entre loopback/celular e contrato do backend local Android. |

@@ -4,6 +4,10 @@
 
 Este projeto é o próprio JARVIS dentro de uma WebView — **não é um app auxiliar**. A partir da versão em desenvolvimento 0.105.22, o APK também empacota o runtime Python, a API e a interface, podendo iniciar o servidor local no próprio processo/dispositivo, sem instalar Termux nem clonar o repositório. Também pode continuar conectando a um servidor externo escolhido pelo dono e acrescenta uma ponte nativa de voz.
 
+### Fonte única da versão
+
+`package.json` é a fonte canônica. O backend lê essa versão; `npm run build:embutido` grava a mesma no `web-dist/versao.json`; o Gradle lê o `package.json` e deriva `versionName` (`<versão>-auto-update`) e `versionCode` (`major × 1.000.000 + minor × 1.000 + patch`). `package-lock.json` é o espelho gerado pelo npm. Ao lançar uma versão, atualize o campo `version` do `package.json`, sincronize o lockfile e regenere a interface embutida e o manifesto.
+
 ### Duas edições para compatibilidade (0.105.23, experimentais)
 
 A próxima release deve conter duas APKs assinadas, com o mesmo `applicationId` e chave:
