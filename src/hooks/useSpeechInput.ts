@@ -361,7 +361,9 @@ export function useSpeechInput() {
         concluir(evento.texto || '');
         return;
       }
-      concluir('', evento.mensagem || `Falha no reconhecimento local (${evento.codigo}).`);
+      if (evento.tipo === 'erro') {
+        concluir('', evento.mensagem || `Falha no reconhecimento local (${evento.codigo}).`);
+      }
     });
 
     marcarOuvindo(true);

@@ -30,6 +30,7 @@ import org.json.JSONObject;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -111,6 +112,65 @@ public final class NativeVoiceBridge {
             if (engine != null) engine.stop();
             emitTts("concluida", "", "");
         });
+    }
+
+    /** Opens only the two user-approved targets after chat confirmation. */
+    @JavascriptInterface
+    public void abrirAppAndroid(String app, String requestId) {
+        String appId = app == null ? "" : app.trim().toLowerCase(Locale.ROOT);
+        String id = requestId == null ? "" : requestId.trim();
+        if (id.isEmpty() || id.length() > 100) return;
+        main.post(() -> abrirAppAndroidNaUi(appId, id));
+    }
+
+    private void abrirAppAndroidNaUi(String app, String requestId) {
+        String nome;
+        String[] pacotes;
+        if ("youtube".equals(app)) {
+            nome = "YouTube";
+            pacotes = new String[] {"com.google.android.youtube"};
+        } else if ("whatsapp".equals(app)) {
+            nome = "WhatsApp";
+            pacotes = new String[] {"com.whatsapp", "com.whatsapp.w4b"};
+        } else {
+            emitResultadoApp(requestId, app, "erro", "Destino não permitido.");
+            return;
+        }
+
+        // Reconsulta o estado real do sistema para cada confirmação; não confia
+        // num valor armazenado quando o pedido foi feito.
+        if (!activity.acessibilidadeDoJarvisAtivaAgora()) {
+            emitResultadoApp(requestId, app, "acessibilidade-desligada", "A Acessibilidade do JARVIS está desligada ou ainda não conectou.");
+            activity.abrirConfiguracoesAcessibilidade();
+            return;
+        }
+
+        Intent launch = null;
+        for (String pacote : pacotes) {
+            launch = activity.getPackageManager().getLaunchIntentForPackage(pacote);
+            if (launch != null) break;
+        }
+        if (launch == null) {
+            emitResultadoApp(requestId, app, "nao-encontrado", nome + " não está instalado.");
+            return;
+        }
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            activity.startActivity(launch);
+            emitResultadoApp(requestId, app, "aberto", "Intent de abertura enviada ao Android.");
+        } catch (RuntimeException error) {
+            emitResultadoApp(requestId, app, "erro", "O Android recusou a intent de abertura.");
+        }
+    }
+
+    private void emitResultadoApp(String requestId, String app, String result, String message) {
+        JSONObject event = new JSONObject();
+        put(event, "tipo", "acao-app");
+        put(event, "requestId", requestId);
+        put(event, "app", app);
+        put(event, "resultado", result);
+        put(event, "mensagem", message);
+        emit(event);
     }
 
     private boolean configureOfflinePortugueseVoice(TextToSpeech engine) {

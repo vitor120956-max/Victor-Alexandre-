@@ -13,6 +13,7 @@ import { dividirParaFalar } from '../lib/fala';
 import { juntarPassos, limparMarcacao } from '../lib/vozDiagnostico';
 import { falarCom, mereceLeituraDoAparelho as mereceLeituraDaVoz, relatorioDaVoz, type RelatorioDaVoz } from '../lib/vozSaida';
 import { ponteDeVozAndroid, ouvirEventosDeVozAndroid } from '../lib/vozAndroid';
+import { detectarPedidoAbrirAppAndroid, nomeDoAppAndroid, type AppAndroidPermitido } from '../lib/comandoAndroid';
 import { rotuloDoPedido, type Etapa } from '../lib/progresso';
 import type { AIStatus, JogoLista, PythonSkill, SkillExecution } from '../lib/api';
 import { montarRespostaAgente, respostaVeioDeSkill } from '../lib/agenteResposta';
@@ -93,6 +94,10 @@ interface AppContextValue {
   deleteNote: (id: string) => void;
   hostToken: string;
   sendMessage: (text: string) => void;
+  pendingAndroidApp: AppAndroidPermitido | null;
+  androidActionBusy: boolean;
+  confirmarAppAndroid: () => void;
+  cancelarAppAndroid: () => void;
   /** Pedido que veio da voz (palavra de ativação): a resposta é falada em voz alta. */
   enviarPorVoz: (text: string) => void;
   /** O JARVIS está falando uma resposta agora. */
@@ -157,6 +162,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [pythonSkills, setPythonSkills] = useState<PythonSkill[]>([]);
   const [aiStatus, setAIStatus] = useState<AIStatus>(initialAIStatus);
   const [processing, setProcessing] = useState<'ai' | 'python' | null>(null);
+  const [pendingAndroidApp, setPendingAndroidApp] = useState<AppAndroidPermitido | null>(null);
+  const [androidActionBusy, setAndroidActionBusy] = useState(false);
+  const androidActionRequestRef = useRef<string | null>(null);
   // O que está rodando agora, desde quando e com que limite: é isso que a bolha
   // do chat mostra em vez de três pontinhos sem informação.
   const [etapa, setEtapa] = useState<Etapa | null>(null);
@@ -346,6 +354,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setMessages((current) => [...current, message].slice(-120));
     speak(content);
   }, [setMessages, speak]);
+
+  useEffect(() => ouvirEventosDeVozAndroid((evento) => {
+    if (evento.tipo !== 'acao-app' || evento.requestId !== androidActionRequestRef.current) return;
+    androidActionRequestRef.current = null;
+    setAndroidActionBusy(false);
+    const nome = nomeDoAppAndroid(evento.app);
+    if (evento.resultado === 'aberto') {
+      appendJarvisMessage(`Abri ${nome}.`);
+      return;
+    }
+    if (evento.resultado === 'nao-encontrado') {
+      appendJarvisMessage(`Não encontrei ${nome} instalado; nada foi aberto.`);
+      return;
+    }
+    if (evento.resultado === 'acessibilidade-desligada') {
+      appendJarvisMessage('A Acessibilidade do JARVIS está desligada. Toque para ativar nas Configurações; nada foi executado.');
+      return;
+    }
+    appendJarvisMessage(`Não consegui abrir ${nome}: ${evento.mensagem || 'falha no Android'}. Nada foi executado.`);
+  }), [appendJarvisMessage]);
 
   const refreshBackend = useCallback(async () => {
     // A saúde manda: se /api/health responde, a API está de pé. Antes, um erro
@@ -657,9 +685,63 @@ export function AppProvider({ children }: { children: ReactNode }) {
       .finally(() => setProcessing(null));
   }, [appendJarvisMessage, iniciarPedido, messages, notes, preferences.shareContextWithAI, refreshBackend, tasks]);
 
+  const cancelarAppAndroid = useCallback(() => {
+    if (!pendingAndroidApp) return;
+    const nome = nomeDoAppAndroid(pendingAndroidApp);
+    setPendingAndroidApp(null);
+    appendJarvisMessage(`Cancelado. Não abri ${nome}.`);
+  }, [appendJarvisMessage, pendingAndroidApp]);
+
+  const confirmarAppAndroid = useCallback(() => {
+    const app = pendingAndroidApp;
+    if (!app || androidActionBusy) return;
+    const ponte = ponteDeVozAndroid();
+    setPendingAndroidApp(null);
+    setMessages((current) => [...current, {
+      id: createId('message'), role: 'user' as const, content: 'Sim', timestamp: new Date().toISOString(),
+    }].slice(-120));
+    if (!ponte?.abrirAppAndroid) {
+      appendJarvisMessage('Não consigo abrir apps Android nesta interface. Nada foi executado.');
+      return;
+    }
+    const requestId = createId('android-action');
+    androidActionRequestRef.current = requestId;
+    setAndroidActionBusy(true);
+    appendJarvisMessage('Vou verificar a Acessibilidade antes de tentar abrir o app.');
+    try {
+      ponte.abrirAppAndroid(app, requestId);
+    } catch {
+      androidActionRequestRef.current = null;
+      setAndroidActionBusy(false);
+      appendJarvisMessage('Não consegui solicitar a abertura do app. Nada foi executado.');
+    }
+  }, [androidActionBusy, appendJarvisMessage, pendingAndroidApp, setMessages]);
+
+  const enviarRecusaDeAppAndroid = useCallback(() => {
+    if (!pendingAndroidApp) return;
+    const nome = nomeDoAppAndroid(pendingAndroidApp);
+    setMessages((current) => [...current, {
+      id: createId('message'), role: 'user' as const, content: 'Não', timestamp: new Date().toISOString(),
+    }].slice(-120));
+    setPendingAndroidApp(null);
+    appendJarvisMessage(`Entendido. Não abri ${nome}.`);
+  }, [appendJarvisMessage, pendingAndroidApp, setMessages]);
+
   const sendMessage = useCallback((rawText: string) => {
     const text = rawText.trim();
     if (!text) return;
+    if (pendingAndroidApp) {
+      if (respostaAfirmaConfirmacao(text)) {
+        confirmarAppAndroid();
+        return;
+      }
+      if (['nao', 'cancelar', 'cancela'].includes(normalizeText(text))) {
+        enviarRecusaDeAppAndroid();
+        return;
+      }
+      // Um novo pedido invalida a autorização anterior; ela nunca fica armada.
+      setPendingAndroidApp(null);
+    }
     // Entrada pelo microfone ou pela palavra de ativação responde em voz alta;
     // texto digitado continua seguindo a preferência "Responder por voz".
     pedidoPorVoz.current = vozDoProximo.current;
@@ -696,6 +778,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       pushToast('Aguarde a resposta atual', 'Uma skill ou a IA externa ainda está processando.', 'info');
       return;
     }
+    const abrirAppAndroid = detectarPedidoAbrirAppAndroid(text);
+    const ponteAndroid = abrirAppAndroid ? ponteDeVozAndroid() : null;
     const intent = parseCommand(text);
 
     if (intent.type === 'clear') {
@@ -710,6 +794,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
       timestamp: new Date().toISOString(),
     };
     setMessages((current) => [...current, userMessage].slice(-120));
+
+    if (abrirAppAndroid && ponteAndroid) {
+      confirmacaoPendente.current = null;
+      if (!ponteAndroid.abrirAppAndroid) {
+        appendJarvisMessage('Esta versão do JARVIS não tem a ação nativa de abrir apps. Nada foi executado.');
+        return;
+      }
+      setPendingAndroidApp(abrirAppAndroid);
+      appendJarvisMessage(`Posso abrir o ${nomeDoAppAndroid(abrirAppAndroid)}?`);
+      return;
+    }
 
     if (intent.type === 'unknown') {
       if (backendOnline && aiStatus.configured && preferences.aiEnabled) {
@@ -1407,7 +1502,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     appendJarvisMessage(reply);
-  }, [addNote, addTask, aiStatus.configured, aiStatus.provider, appendJarvisMessage, automations, backendOnline, buildSummary, clearMessages, executeSkill, exportBackup, focus, hostToken, modoDono, logActivity, messages, notes, pauseFocus, preferences.aiEnabled, preferences.name, preferences.shareContextWithAI, processing, pushToast, pythonSkills, iniciarPedido, refreshBackend, responderComIA, resumeFocus, setPreferences, setTasks, startFocus, stopFocus, tasks, toggleTask]);
+  }, [addNote, addTask, aiStatus.configured, aiStatus.provider, appendJarvisMessage, automations, backendOnline, buildSummary, cancelarAppAndroid, clearMessages, confirmarAppAndroid, detectarPedidoAbrirAppAndroid, enviarRecusaDeAppAndroid, executeSkill, exportBackup, focus, hostToken, modoDono, logActivity, messages, notes, pendingAndroidApp, pauseFocus, preferences.aiEnabled, preferences.name, preferences.shareContextWithAI, processing, pushToast, pythonSkills, iniciarPedido, refreshBackend, responderComIA, resumeFocus, setPreferences, setTasks, startFocus, stopFocus, tasks, toggleTask]);
 
   // O pedido veio de um fluxo de voz (microfone ou palavra de ativação): fale a resposta.
   const enviarPorVoz = useCallback((rawText: string) => {
@@ -1573,6 +1668,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     deleteNote,
     hostToken,
     sendMessage,
+    pendingAndroidApp,
+    androidActionBusy,
+    confirmarAppAndroid,
+    cancelarAppAndroid: enviarRecusaDeAppAndroid,
     enviarPorVoz,
     falando,
     relatorioDeVoz,

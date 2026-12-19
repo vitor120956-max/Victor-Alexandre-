@@ -272,6 +272,9 @@ kbd { display: inline-flex; align-items: center; gap: 2px; padding: 3px 5px; bor
 .voice-report-foot button { padding: 5px 10px; border: 1px solid rgba(230, 187, 112, .45); border-radius: 8px; background: rgba(230, 187, 112, .1); color: var(--warning); font-size: 11px; }
 .voice-report-foot button:hover { background: rgba(230, 187, 112, .18); }
 .chat-voice-test { margin: 0 0 8px; padding: 8px 12px; border: 1px solid rgba(var(--accent-rgb), .3); border-radius: 11px; background: rgba(var(--accent-rgb), .06); font-size: 11px; color: var(--accent-soft); }
+.chat-action-confirmation { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 10px 0 10px 34px; padding: 11px 12px; border: 1px solid rgba(var(--accent-rgb), .28); border-radius: 12px; background: rgba(var(--accent-rgb), .055); }
+.chat-action-confirmation > span { flex: 1 1 100%; color: var(--text-soft); font-size: 12px; }
+.chat-action-confirmation .button { min-height: 34px; padding: 0 14px; }
 .chat-voice-report { margin: 0 0 8px; padding: 10px 12px; border: 1px solid rgba(230, 187, 112, .35); border-radius: 11px; background: rgba(230, 187, 112, .07); font-size: 11px; line-height: 1.5; color: var(--text-soft); }
 .chat-voice-report strong { display: block; margin-bottom: 3px; color: var(--warning); }
 .chat-voice-report p { margin: 0 0 5px; }
