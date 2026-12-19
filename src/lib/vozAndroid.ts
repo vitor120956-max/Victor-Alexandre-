@@ -27,6 +27,7 @@ export interface PonteDeVozAndroid {
   falar?: (texto: string, taxa: number) => boolean;
   pararFala?: () => void;
   abrirAppAndroid?: (app: 'whatsapp' | 'youtube', requestId: string) => void;
+  abrirConfiguracoesAcessibilidade?: () => void;
 }
 
 declare global {

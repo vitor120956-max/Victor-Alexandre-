@@ -13,7 +13,7 @@ import { dividirParaFalar } from '../lib/fala';
 import { juntarPassos, limparMarcacao } from '../lib/vozDiagnostico';
 import { falarCom, mereceLeituraDoAparelho as mereceLeituraDaVoz, relatorioDaVoz, type RelatorioDaVoz } from '../lib/vozSaida';
 import { ponteDeVozAndroid, ouvirEventosDeVozAndroid } from '../lib/vozAndroid';
-import { detectarPedidoAbrirAppAndroid, nomeDoAppAndroid, type AppAndroidPermitido } from '../lib/comandoAndroid';
+import { detectarPedidoAbrirAppAndroid, ehPedidoDeAbrirAppAndroid, nomeDoAppAndroid, type AppAndroidPermitido } from '../lib/comandoAndroid';
 import { rotuloDoPedido, type Etapa } from '../lib/progresso';
 import type { AIStatus, JogoLista, PythonSkill, SkillExecution } from '../lib/api';
 import { montarRespostaAgente, respostaVeioDeSkill } from '../lib/agenteResposta';
@@ -96,8 +96,10 @@ interface AppContextValue {
   sendMessage: (text: string) => void;
   pendingAndroidApp: AppAndroidPermitido | null;
   androidActionBusy: boolean;
+  accessibilitySettingsVisible: boolean;
   confirmarAppAndroid: () => void;
   cancelarAppAndroid: () => void;
+  abrirConfiguracoesAcessibilidade: () => void;
   /** Pedido que veio da voz (palavra de ativação): a resposta é falada em voz alta. */
   enviarPorVoz: (text: string) => void;
   /** O JARVIS está falando uma resposta agora. */
@@ -164,6 +166,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [processing, setProcessing] = useState<'ai' | 'python' | null>(null);
   const [pendingAndroidApp, setPendingAndroidApp] = useState<AppAndroidPermitido | null>(null);
   const [androidActionBusy, setAndroidActionBusy] = useState(false);
+  const [accessibilitySettingsVisible, setAccessibilitySettingsVisible] = useState(false);
   const androidActionRequestRef = useRef<string | null>(null);
   // O que está rodando agora, desde quando e com que limite: é isso que a bolha
   // do chat mostra em vez de três pontinhos sem informação.
@@ -360,6 +363,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     androidActionRequestRef.current = null;
     setAndroidActionBusy(false);
     const nome = nomeDoAppAndroid(evento.app);
+    setAccessibilitySettingsVisible(evento.resultado === 'acessibilidade-desligada');
     if (evento.resultado === 'aberto') {
       appendJarvisMessage(`Abri ${nome}.`);
       return;
@@ -717,6 +721,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [androidActionBusy, appendJarvisMessage, pendingAndroidApp, setMessages]);
 
+  const abrirConfiguracoesAcessibilidade = useCallback(() => {
+    const ponte = ponteDeVozAndroid();
+    if (ponte?.abrirConfiguracoesAcessibilidade) {
+      ponte.abrirConfiguracoesAcessibilidade();
+      return;
+    }
+    appendJarvisMessage('Não consigo abrir as configurações do Android nesta interface. Nada foi executado.');
+  }, [appendJarvisMessage]);
+
   const enviarRecusaDeAppAndroid = useCallback(() => {
     if (!pendingAndroidApp) return;
     const nome = nomeDoAppAndroid(pendingAndroidApp);
@@ -730,6 +743,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const sendMessage = useCallback((rawText: string) => {
     const text = rawText.trim();
     if (!text) return;
+    setAccessibilitySettingsVisible(false);
     if (pendingAndroidApp) {
       if (respostaAfirmaConfirmacao(text)) {
         confirmarAppAndroid();
@@ -778,8 +792,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       pushToast('Aguarde a resposta atual', 'Uma skill ou a IA externa ainda está processando.', 'info');
       return;
     }
+    const pedidoAbrirAppAndroid = ehPedidoDeAbrirAppAndroid(text);
     const abrirAppAndroid = detectarPedidoAbrirAppAndroid(text);
-    const ponteAndroid = abrirAppAndroid ? ponteDeVozAndroid() : null;
+    const ponteAndroid = pedidoAbrirAppAndroid ? ponteDeVozAndroid() : null;
+    const ambienteAndroid = Boolean(ponteAndroid)
+      || (typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent));
     const intent = parseCommand(text);
 
     if (intent.type === 'clear') {
@@ -795,10 +812,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
     setMessages((current) => [...current, userMessage].slice(-120));
 
-    if (abrirAppAndroid && ponteAndroid) {
+    if (ambienteAndroid && pedidoAbrirAppAndroid) {
       confirmacaoPendente.current = null;
-      if (!ponteAndroid.abrirAppAndroid) {
-        appendJarvisMessage('Esta versão do JARVIS não tem a ação nativa de abrir apps. Nada foi executado.');
+      setAccessibilitySettingsVisible(false);
+      if (!abrirAppAndroid) {
+        appendJarvisMessage('Só posso abrir WhatsApp ou YouTube como aplicativos. Não tentei abrir uma página nem executar outra ação.');
+        return;
+      }
+      if (!ponteAndroid?.abrirAppAndroid) {
+        appendJarvisMessage('A abertura nativa de apps não está disponível nesta versão. Não tentei abrir uma página nem executar outra ação.');
         return;
       }
       setPendingAndroidApp(abrirAppAndroid);
@@ -1466,6 +1488,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         break;
       }
       case 'web:open': {
+        const destinoNormalizado = normalizeText(intent.destination);
+        const ehAppPermitido = destinoNormalizado === 'youtube' || destinoNormalizado === 'whatsapp';
+        const estaNoAndroid = Boolean(ponteDeVozAndroid())
+          || (typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent));
+        if (ehAppPermitido && estaNoAndroid) {
+          reply = `Não abri uma aba para ${intent.destination}. Peça “abrir ${intent.destination}” e confirme a ação do aplicativo.`;
+          break;
+        }
         const opened = window.open(intent.url, '_blank');
         if (opened) opened.opener = null;
         reply = opened
@@ -1502,7 +1532,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     appendJarvisMessage(reply);
-  }, [addNote, addTask, aiStatus.configured, aiStatus.provider, appendJarvisMessage, automations, backendOnline, buildSummary, cancelarAppAndroid, clearMessages, confirmarAppAndroid, detectarPedidoAbrirAppAndroid, enviarRecusaDeAppAndroid, executeSkill, exportBackup, focus, hostToken, modoDono, logActivity, messages, notes, pendingAndroidApp, pauseFocus, preferences.aiEnabled, preferences.name, preferences.shareContextWithAI, processing, pushToast, pythonSkills, iniciarPedido, refreshBackend, responderComIA, resumeFocus, setPreferences, setTasks, startFocus, stopFocus, tasks, toggleTask]);
+  }, [addNote, addTask, aiStatus.configured, aiStatus.provider, appendJarvisMessage, automations, backendOnline, buildSummary, cancelarAppAndroid, clearMessages, confirmarAppAndroid, detectarPedidoAbrirAppAndroid, ehPedidoDeAbrirAppAndroid, enviarRecusaDeAppAndroid, executeSkill, exportBackup, focus, hostToken, modoDono, logActivity, messages, notes, pendingAndroidApp, pauseFocus, preferences.aiEnabled, preferences.name, preferences.shareContextWithAI, processing, pushToast, pythonSkills, iniciarPedido, refreshBackend, responderComIA, resumeFocus, setPreferences, setTasks, startFocus, stopFocus, tasks, toggleTask]);
 
   // O pedido veio de um fluxo de voz (microfone ou palavra de ativação): fale a resposta.
   const enviarPorVoz = useCallback((rawText: string) => {
@@ -1670,8 +1700,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     sendMessage,
     pendingAndroidApp,
     androidActionBusy,
+    accessibilitySettingsVisible,
     confirmarAppAndroid,
     cancelarAppAndroid: enviarRecusaDeAppAndroid,
+    abrirConfiguracoesAcessibilidade,
     enviarPorVoz,
     falando,
     relatorioDeVoz,

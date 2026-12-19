@@ -12,7 +12,7 @@ import { classNames } from '../lib/utils';
 import { temAplicativoAndroidNativo } from '../lib/vozAndroid';
 
 export function ChatPanel({ full = false }: { full?: boolean }) {
-  const { messages, sendMessage, enviarPorVoz, falando, clearMessages, pushToast, processing, etapa, cancelarProcessamento, backendOnline, aiStatus, preferences, pendingAndroidApp, androidActionBusy, confirmarAppAndroid, cancelarAppAndroid } = useApp();
+  const { messages, sendMessage, enviarPorVoz, falando, clearMessages, pushToast, processing, etapa, cancelarProcessamento, backendOnline, aiStatus, preferences, pendingAndroidApp, androidActionBusy, accessibilitySettingsVisible, confirmarAppAndroid, cancelarAppAndroid, abrirConfiguracoesAcessibilidade } = useApp();
   // O relógio só corre enquanto há pedido: parado, não consome render.
   const agora = useNow(processing ? 1000 : 60_000);
   const [input, setInput] = useState('');
@@ -121,6 +121,12 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
             <span>Posso abrir o {pendingAndroidApp === 'youtube' ? 'YouTube' : 'WhatsApp'}?</span>
             <button type="button" className="button button-primary" onClick={confirmarAppAndroid} disabled={androidActionBusy}>Sim</button>
             <button type="button" className="button button-secondary" onClick={cancelarAppAndroid} disabled={androidActionBusy}>Não</button>
+          </div>
+        )}
+        {accessibilitySettingsVisible && (
+          <div className="chat-action-confirmation" role="group" aria-label="Acessibilidade desligada">
+            <span>Nada foi executado. Ative o serviço do JARVIS para permitir esta ação.</span>
+            <button type="button" className="button button-primary" onClick={abrirConfiguracoesAcessibilidade}>Abrir Configurações de Acessibilidade</button>
           </div>
         )}
         {androidActionBusy && <div className="chat-voice-test" role="status">Conferindo a Acessibilidade do Android antes de abrir o app…</div>}

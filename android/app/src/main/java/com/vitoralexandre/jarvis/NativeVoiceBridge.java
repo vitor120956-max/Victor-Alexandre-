@@ -114,6 +114,12 @@ public final class NativeVoiceBridge {
         });
     }
 
+    /** Opens Android accessibility settings only after an explicit tap in chat. */
+    @JavascriptInterface
+    public void abrirConfiguracoesAcessibilidade() {
+        main.post(activity::abrirConfiguracoesAcessibilidade);
+    }
+
     /** Opens only the two user-approved targets after chat confirmation. */
     @JavascriptInterface
     public void abrirAppAndroid(String app, String requestId) {
