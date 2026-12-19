@@ -358,6 +358,9 @@ public final class NativeVoiceBridge {
             emitError("offline-recognizer-unavailable", "O serviço de reconhecimento local deixou de estar disponível.");
             return;
         }
+        // startCapture só é chamado depois de RECORD_AUDIO estar concedida,
+        // seja antes ou depois do diálogo de permissão do Android.
+        emitStatus("Permissão de microfone concedida; inicializando CAMCORDER e reconhecimento local.");
 
         try {
             int minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_MASK, PCM_ENCODING);

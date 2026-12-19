@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { ReactNode } from 'react';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import { evaluateExpression, formatCalculation } from '../lib/calculator';
-import { autorizacaoParaConfirmar, pendenciaDeConfirmacao, respostaAfirmaConfirmacao } from '../lib/confirmacao';
+import { autorizacaoParaConfirmar, pendenciaDeConfirmacao, respostaAfirmaConfirmacao, respostaConfirmacaoAberturaApp } from '../lib/confirmacao';
 import { helpText, parseCommand } from '../lib/jarvisEngine';
 import { conferirDia, contagemPara, resumoDeAmanha, resumoDoDia } from '../lib/calendario';
 import { ApiError, ensinarAgente, esquecerAgente, executePythonSkill, getAIStatus, getBackendHealth, listPythonSkills, listarLembretes, listarSkillsLocais, pesquisarAgente, registrarFalhaDeVoz, requestCalendario,
@@ -99,6 +99,7 @@ interface AppContextValue {
   accessibilitySettingsVisible: boolean;
   confirmarAppAndroid: () => void;
   cancelarAppAndroid: () => void;
+  responderConfirmacaoAppPorVoz: (texto: string) => void;
   abrirConfiguracoesAcessibilidade: () => void;
   /** Pedido que veio da voz (palavra de ativação): a resposta é falada em voz alta. */
   enviarPorVoz: (text: string) => void;
@@ -395,13 +396,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }), [appendJarvisMessage]);
 
   useEffect(() => {
-    if (!pendingAndroidApp) return undefined;
+    if (!pendingAndroidApp || falando) return undefined;
     const expiracao = window.setTimeout(() => {
       setPendingAndroidApp(null);
       appendJarvisMessage(`A confirmação para abrir ${nomeDoAppAndroid(pendingAndroidApp)} expirou. Não abri nada.`);
     }, 10_000);
     return () => window.clearTimeout(expiracao);
-  }, [appendJarvisMessage, pendingAndroidApp]);
+  }, [appendJarvisMessage, falando, pendingAndroidApp]);
 
   const refreshBackend = useCallback(async () => {
     // A saúde manda: se /api/health responde, a API está de pé. Antes, um erro
@@ -763,6 +764,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setPendingAndroidApp(null);
     appendJarvisMessage(`Entendido. Não abri ${nome}.`);
   }, [appendJarvisMessage, pendingAndroidApp, setMessages]);
+
+  const responderConfirmacaoAppPorVoz = useCallback((texto: string) => {
+    if (!pendingAndroidApp) return;
+    const resposta = respostaConfirmacaoAberturaApp(texto);
+    if (resposta === 'confirmar') {
+      confirmarAppAndroid();
+      return;
+    }
+    if (resposta === 'cancelar') {
+      enviarRecusaDeAppAndroid();
+      return;
+    }
+    const nome = nomeDoAppAndroid(pendingAndroidApp);
+    setMessages((current) => [...current, {
+      id: createId('message'), role: 'user' as const, content: texto, timestamp: new Date().toISOString(),
+    }].slice(-120));
+    setPendingAndroidApp(null);
+    appendJarvisMessage(`Não reconheci uma confirmação válida para abrir ${nome}. Cancelei; nada foi aberto.`);
+  }, [appendJarvisMessage, confirmarAppAndroid, enviarRecusaDeAppAndroid, pendingAndroidApp, setMessages]);
 
   const sendMessage = useCallback((rawText: string) => {
     const text = rawText.trim();
@@ -1736,6 +1756,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     accessibilitySettingsVisible,
     confirmarAppAndroid,
     cancelarAppAndroid: enviarRecusaDeAppAndroid,
+    responderConfirmacaoAppPorVoz,
     abrirConfiguracoesAcessibilidade,
     enviarPorVoz,
     falando,

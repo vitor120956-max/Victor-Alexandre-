@@ -29,6 +29,21 @@ export function respostaAfirmaConfirmacao(texto: string): boolean {
   return /^(?:sim(?:,?\s+pode)?|pode|confirmo|autorizo|vai|manda|beleza|ok)$/.test(valor);
 }
 
+/** Respostas curtas aceitas apenas para a confirmação leve de abertura de app. */
+export function respostaConfirmacaoAberturaApp(texto: string): 'confirmar' | 'cancelar' | null {
+  const valor = (texto || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .replace(/[.!?,;:]+$/g, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLocaleLowerCase('pt-BR');
+  if (/^(?:sim|pode|isso|sim pode)$/.test(valor)) return 'confirmar';
+  if (/^(?:nao|cancelar|cancela)$/.test(valor)) return 'cancelar';
+  return null;
+}
+
 /** Registra o pedido original quando o agente devolve uma confirmação pendente. */
 export function pendenciaDeConfirmacao(acao: string, pedido: string): { pedido: string } | null {
   return acao === 'confirmar' ? { pedido } : null;

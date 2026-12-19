@@ -12,11 +12,14 @@ import { classNames } from '../lib/utils';
 import { temAplicativoAndroidNativo } from '../lib/vozAndroid';
 
 export function ChatPanel({ full = false }: { full?: boolean }) {
-  const { messages, sendMessage, enviarPorVoz, falando, clearMessages, pushToast, processing, etapa, cancelarProcessamento, backendOnline, aiStatus, preferences, pendingAndroidApp, androidActionBusy, accessibilitySettingsVisible, confirmarAppAndroid, cancelarAppAndroid, abrirConfiguracoesAcessibilidade } = useApp();
+  const { messages, sendMessage, enviarPorVoz, falando, clearMessages, pushToast, processing, etapa, cancelarProcessamento, backendOnline, aiStatus, preferences, pendingAndroidApp, androidActionBusy, accessibilitySettingsVisible, confirmarAppAndroid, cancelarAppAndroid, responderConfirmacaoAppPorVoz, abrirConfiguracoesAcessibilidade } = useApp();
   // O relógio só corre enquanto há pedido: parado, não consome render.
   const agora = useNow(processing ? 1000 : 60_000);
   const [input, setInput] = useState('');
   const messageEndRef = useRef<HTMLDivElement>(null);
+  const confirmationDeadlineRef = useRef(0);
+  const confirmationRetriesRef = useRef(0);
+  const [confirmationSeconds, setConfirmationSeconds] = useState(10);
   const voice = useSpeechInput();
   // 0.103.0 — chamar o JARVIS pelo nome, como um assistente: a escuta fica
   // ligada, o dono diz "Jarvis" e o pedido vai para a conversa.
@@ -42,6 +45,72 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
   useEffect(() => {
     if (escuta.erro) pushToast('Não foi possível ligar a escuta', escuta.erro, 'warning');
   }, [escuta.erro, pushToast]);
+
+  // A resposta da pergunta de abertura é uma captura nativa curta e local.
+  // A versão web mantém o botão de microfone como alternativa por exigir um
+  // gesto explícito do navegador para iniciar a permissão/captura.
+  useEffect(() => {
+    if (!pendingAndroidApp) {
+      confirmationDeadlineRef.current = 0;
+      setConfirmationSeconds(10);
+      return undefined;
+    }
+    if (falando) {
+      confirmationDeadlineRef.current = 0;
+      setConfirmationSeconds(10);
+      return undefined;
+    }
+    const expiresAt = Date.now() + 10_000;
+    confirmationRetriesRef.current = 0;
+    confirmationDeadlineRef.current = expiresAt;
+    setConfirmationSeconds(10);
+    let captureStarted = false;
+    let startTimer: number | undefined;
+    let expireTimer: number | undefined;
+    const countdown = window.setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+      setConfirmationSeconds(remaining);
+    }, 200);
+
+    if (temAplicativoAndroidNativo()) {
+      startTimer = window.setTimeout(() => {
+        if (Date.now() >= confirmationDeadlineRef.current) return;
+        captureStarted = voice.start((texto) => {
+          if (Date.now() > confirmationDeadlineRef.current) return;
+          responderConfirmacaoAppPorVoz(texto);
+        });
+      }, 0);
+      expireTimer = window.setTimeout(() => {
+        if (captureStarted) voice.stop();
+      }, 10_000);
+    }
+
+    return () => {
+      window.clearInterval(countdown);
+      window.clearTimeout(startTimer);
+      window.clearTimeout(expireTimer);
+      if (captureStarted) voice.stop();
+    };
+  }, [falando, pendingAndroidApp, responderConfirmacaoAppPorVoz, voice.start, voice.stop]);
+
+  // SpeechRecognizer pode encerrar uma tentativa após uma pausa/no-match. Só
+  // esses erros recuperáveis reabrem a sessão, sem repetir erros de permissão
+  // ou de inicialização, e sempre dentro do prazo da pergunta.
+  useEffect(() => {
+    if (!pendingAndroidApp || !temAplicativoAndroidNativo() || !voice.error) return undefined;
+    const codigo = voice.nativeStatus.match(/^Erro ([^:]+):/)?.[1] ?? '';
+    const recuperavel = codigo === 'no-match' || codigo === 'recognizer-6' || codigo === 'recognizer-7';
+    if (!recuperavel || confirmationRetriesRef.current >= 4 || Date.now() >= confirmationDeadlineRef.current) return undefined;
+
+    confirmationRetriesRef.current += 1;
+    const retry = window.setTimeout(() => {
+      if (Date.now() >= confirmationDeadlineRef.current) return;
+      voice.start((texto) => {
+        if (Date.now() <= confirmationDeadlineRef.current) responderConfirmacaoAppPorVoz(texto);
+      });
+    }, 350);
+    return () => window.clearTimeout(retry);
+  }, [pendingAndroidApp, responderConfirmacaoAppPorVoz, voice.error, voice.nativeStatus, voice.start]);
 
   const submit = () => {
     const value = input.trim();
@@ -119,6 +188,24 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
         {pendingAndroidApp && (
           <div className="chat-action-confirmation" role="group" aria-label="Confirmar abertura de aplicativo">
             <span>Posso abrir o {pendingAndroidApp === 'youtube-revanced' ? 'YouTube ReVanced' : pendingAndroidApp === 'youtube' ? 'YouTube' : 'WhatsApp'}? Responda “sim”, “pode” ou “isso” em até 10 segundos; “não” cancela.</span>
+            <div className="chat-voice-test" role="status" aria-live="polite">
+              <strong>{temAplicativoAndroidNativo()
+                ? voice.error
+                  ? 'Falha na captura'
+                  : voice.nativeStatus.includes('Aguardando a permissão')
+                    ? 'Aguardando permissão de microfone'
+                    : voice.nativeStatus.startsWith('Fonte ')
+                      ? 'Ouvindo pelo microfone do Android'
+                      : voice.listening
+                        ? 'Iniciando reconhecimento local'
+                        : 'Preparando microfone Android'
+                : 'Escuta automática indisponível nesta interface'}</strong>
+              {' · '}{confirmationSeconds}s
+              {voice.nativeStatus && <span> · {voice.nativeStatus}</span>}
+              {voice.error && <span> · {voice.error}</span>}
+              {temAplicativoAndroidNativo() && voice.listening && <span> · nível {Math.round(voice.nivelAoVivo * 100)}%</span>}
+              {!temAplicativoAndroidNativo() && <span> · toque no microfone para responder</span>}
+            </div>
             <button type="button" className="button button-primary" onClick={confirmarAppAndroid} disabled={androidActionBusy}>Sim</button>
             <button type="button" className="button button-secondary" onClick={cancelarAppAndroid} disabled={androidActionBusy}>Não</button>
           </div>

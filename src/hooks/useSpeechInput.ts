@@ -362,6 +362,7 @@ export function useSpeechInput() {
         return;
       }
       if (evento.tipo === 'erro') {
+        setNativeStatus(`Erro ${evento.codigo || 'captura'}: ${evento.mensagem || 'falha no reconhecimento local.'}`);
         concluir('', evento.mensagem || `Falha no reconhecimento local (${evento.codigo}).`);
       }
     });
@@ -516,22 +517,31 @@ export function useSpeechInput() {
     if (texto) onFinalRef.current?.(texto);
   }, [abortar, cancelarSessaoNativa, marcarOuvindo, soltar]);
 
+  const start = useCallback((onFinal?: (text: string) => void): boolean => {
+    // Durante o teste do microfone não dá para abrir o reconhecedor: no Android
+    // os dois disputam o mesmo microfone.
+    if (ouvindoRef.current || medindoRef.current) return false;
+    perdidoRef.current = false;
+    tentativasRef.current = 1;
+    if (modoNativo) {
+      iniciarVozNativa(onFinal);
+      return nativeReady;
+    }
+    if (!supported) {
+      iniciarTentativa(onFinal); // mantém a mensagem diagnóstica do botão manual
+      return false;
+    }
+    iniciarTentativa(onFinal);
+    return true;
+  }, [iniciarTentativa, iniciarVozNativa, modoNativo, nativeReady, supported]);
+
   const toggle = useCallback((onFinal?: (text: string) => void) => {
     if (ouvindoRef.current) {
       stop();
       return;
     }
-    // Durante o teste do microfone não dá para abrir o reconhecedor: no Android
-    // os dois disputam o mesmo microfone.
-    if (medindoRef.current) return;
-    perdidoRef.current = false;
-    tentativasRef.current = 1;
-    if (modoNativo) {
-      iniciarVozNativa(onFinal);
-      return;
-    }
-    iniciarTentativa(onFinal);
-  }, [iniciarTentativa, iniciarVozNativa, modoNativo, stop]);
+    start(onFinal);
+  }, [start, stop]);
 
   useEffect(() => {
     montadoRef.current = true;
@@ -551,5 +561,5 @@ export function useSpeechInput() {
     };
   }, [abortar, cancelarSessaoNativa, soltar]);
 
-  return { supported, listening, transcript, error, relatorio, medindo, nivelAoVivo, nativeStatus, toggle, stop, medirDeNovo };
+  return { supported, listening, transcript, error, relatorio, medindo, nivelAoVivo, nativeStatus, start, toggle, stop, medirDeNovo };
 }
