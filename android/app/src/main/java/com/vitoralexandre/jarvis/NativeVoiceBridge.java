@@ -17,6 +17,9 @@ import android.os.ParcelFileDescriptor;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 
@@ -27,13 +30,15 @@ import org.json.JSONObject;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.Set;
 
 /**
  * Native microphone bridge for the JARVIS web interface.
  *
  * AudioRecord requests the Android CAMCORDER source. PCM is streamed only through
  * an in-memory pipe to SpeechRecognizer.createOnDeviceSpeechRecognizer; no audio
- * file is created and this class never sends audio to a network endpoint.
+ * file is created and this class never sends audio to a network endpoint. Speech
+ * output uses Android TextToSpeech with an installed offline Portuguese voice.
  */
 public final class NativeVoiceBridge {
     private static final int SAMPLE_RATE = 16000;
@@ -61,6 +66,8 @@ public final class NativeVoiceBridge {
     private ParcelFileDescriptor outputPipe;
     private OutputStream pipeOutput;
     private Thread captureThread;
+    private volatile TextToSpeech textToSpeech;
+    private volatile boolean textToSpeechReady;
 
     private final Runnable captureTimeout = () -> {
         if (active) fail("capture-timeout", "A captura CAMCORDER passou de 30 segundos e foi encerrada.");
@@ -75,6 +82,105 @@ public final class NativeVoiceBridge {
     NativeVoiceBridge(MainActivity activity, WebView webView) {
         this.activity = activity;
         this.webView = webView;
+        textToSpeech = new TextToSpeech(activity, result -> {
+            TextToSpeech engine = textToSpeech;
+            textToSpeechReady = result == TextToSpeech.SUCCESS && configureOfflinePortugueseVoice(engine);
+            if (!textToSpeechReady) emitTts("erro", "native-tts-unavailable", "O Android não disponibilizou uma voz offline em português. Confira Texto para voz nas configurações de Acessibilidade.");
+        });
+    }
+
+    /** True only after Android TTS has selected an installed offline Portuguese voice. */
+    @JavascriptInterface
+    public boolean falaDisponivel() {
+        return textToSpeechReady;
+    }
+
+    @JavascriptInterface
+    public boolean falar(String texto, float taxa) {
+        if (!textToSpeechReady || texto == null || texto.trim().isEmpty()) return false;
+        String safeText = texto.trim();
+        float safeRate = Math.max(0.7f, Math.min(1.4f, taxa));
+        main.post(() -> speakOnMainThread(safeText, safeRate));
+        return true;
+    }
+
+    @JavascriptInterface
+    public void pararFala() {
+        main.post(() -> {
+            TextToSpeech engine = textToSpeech;
+            if (engine != null) engine.stop();
+            emitTts("concluida", "", "");
+        });
+    }
+
+    private boolean configureOfflinePortugueseVoice(TextToSpeech engine) {
+        if (engine == null) return false;
+        try {
+            Set<Voice> voices = engine.getVoices();
+            if (voices == null) return false;
+            Voice selected = null;
+            for (Voice voice : voices) {
+                if (voice == null || voice.isNetworkConnectionRequired() || voice.getLocale() == null
+                        || !"pt".equalsIgnoreCase(voice.getLocale().getLanguage())) continue;
+                if ("BR".equalsIgnoreCase(voice.getLocale().getCountry())) { selected = voice; break; }
+                if (selected == null) selected = voice;
+            }
+            return selected != null && engine.setVoice(selected) == TextToSpeech.SUCCESS;
+        } catch (RuntimeException error) {
+            return false;
+        }
+    }
+
+    private void speakOnMainThread(String text, float rate) {
+        TextToSpeech engine = textToSpeech;
+        if (engine == null || !textToSpeechReady) {
+            emitTts("erro", "native-tts-unavailable", "A voz nativa offline não está pronta; nenhuma fala foi enviada.");
+            return;
+        }
+        engine.stop();
+        engine.setSpeechRate(rate);
+        engine.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+            @Override public void onStart(String utteranceId) { emitTts("iniciada", "", ""); }
+            @Override public void onDone(String utteranceId) {
+                if (utteranceId.endsWith("-last")) emitTts("concluida", "", "");
+            }
+            @Override public void onError(String utteranceId) { emitTts("erro", "native-tts-failed", "O mecanismo de voz do Android encerrou a fala com erro."); }
+        });
+        ArrayList<String> chunks = splitForTts(text, 3000);
+        for (int i = 0; i < chunks.size(); i++) {
+            String suffix = i == chunks.size() - 1 ? "-last" : "-" + i;
+            int result = engine.speak(chunks.get(i), i == 0 ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD,
+                    null, "jarvis-native-tts" + suffix);
+            if (result != TextToSpeech.SUCCESS) {
+                emitTts("erro", "native-tts-failed", "O Android recusou a solicitação de fala.");
+                return;
+            }
+        }
+    }
+
+    private ArrayList<String> splitForTts(String text, int limit) {
+        ArrayList<String> chunks = new ArrayList<>();
+        String remaining = text == null ? "" : text.trim();
+        while (!remaining.isEmpty()) {
+            if (remaining.length() <= limit) {
+                chunks.add(remaining);
+                break;
+            }
+            int cut = remaining.lastIndexOf(' ', limit);
+            if (cut < limit / 2) cut = limit;
+            chunks.add(remaining.substring(0, cut).trim());
+            remaining = remaining.substring(cut).trim();
+        }
+        return chunks;
+    }
+
+    private void emitTts(String state, String code, String message) {
+        JSONObject event = new JSONObject();
+        put(event, "tipo", "fala");
+        put(event, "estado", state);
+        put(event, "codigo", code);
+        put(event, "mensagem", message);
+        emit(event);
     }
 
     /** Presence of an installed on-device recognizer; no cloud fallback is used. */
@@ -515,6 +621,13 @@ public final class NativeVoiceBridge {
         Runnable cleanup = () -> {
             pendingLanguage = null;
             if (active || recorder != null || recognizer != null || inputPipe != null || outputPipe != null) release(true);
+            TextToSpeech engine = textToSpeech;
+            textToSpeech = null;
+            textToSpeechReady = false;
+            if (engine != null) {
+                engine.stop();
+                engine.shutdown();
+            }
         };
         if (Looper.myLooper() == Looper.getMainLooper()) cleanup.run();
         else main.post(cleanup);

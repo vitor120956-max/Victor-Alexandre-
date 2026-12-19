@@ -12,6 +12,7 @@ import { ApiError, ensinarAgente, esquecerAgente, executePythonSkill, getAIStatu
 import { dividirParaFalar } from '../lib/fala';
 import { juntarPassos, limparMarcacao } from '../lib/vozDiagnostico';
 import { falarCom, mereceLeituraDoAparelho as mereceLeituraDaVoz, relatorioDaVoz, type RelatorioDaVoz } from '../lib/vozSaida';
+import { ponteDeVozAndroid, ouvirEventosDeVozAndroid } from '../lib/vozAndroid';
 import { rotuloDoPedido, type Etapa } from '../lib/progresso';
 import type { AIStatus, JogoLista, PythonSkill, SkillExecution } from '../lib/api';
 import { montarRespostaAgente, respostaVeioDeSkill } from '../lib/agenteResposta';
@@ -232,6 +233,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const pedidoPorVoz = useRef(false);
   const vozDoProximo = useRef(false);
   const [falando, setFalando] = useState(false);
+  const testeNativoPendenteRef = useRef(false);
 
   // 0.105.0 — a voz que não sai vira relatório. A 0.103.0 já quebrava a
   // resposta em pedaços; o que faltava era saber quando o navegador não
@@ -265,6 +267,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const falar = useCallback((text: string, teste = false) => {
     if (!teste && !(preferences.voiceResponse || pedidoPorVoz.current)) return;
+    const androidVoice = ponteDeVozAndroid();
+    if (androidVoice?.falar && androidVoice.falaDisponivel) {
+      let ready = false;
+      try { ready = androidVoice.falaDisponivel(); } catch { ready = false; }
+      if (!ready) {
+        relatarFalhaDeVoz('native-tts-unavailable', 0);
+        return;
+      }
+      try {
+        if (androidVoice.falar(text, preferences.voiceRate)) {
+          testeNativoPendenteRef.current = teste;
+          setFalando(true);
+          return;
+        }
+      } catch { /* reporte a falha nativa abaixo */ }
+      testeNativoPendenteRef.current = false;
+      setFalando(false);
+      relatarFalhaDeVoz('native-tts-failed', 0);
+      return;
+    }
     if (typeof speechSynthesis === 'undefined' || typeof SpeechSynthesisUtterance === 'undefined') {
       relatarFalhaDeVoz('sem-suporte', 0);
       return;
@@ -287,6 +309,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (teste) pushToast('A voz funcionou', 'O JARVIS falou no aparelho.', 'success');
     });
   }, [preferences.voiceRate, preferences.voiceResponse, pushToast, relatarFalhaDeVoz]);
+
+  useEffect(() => ouvirEventosDeVozAndroid((evento) => {
+    if (evento.tipo !== 'fala') return;
+    if (evento.estado === 'iniciada') {
+      setFalando(true);
+      return;
+    }
+    setFalando(false);
+    if (evento.estado === 'erro') {
+      testeNativoPendenteRef.current = false;
+      relatarFalhaDeVoz(evento.codigo || 'native-tts-failed', 0);
+      return;
+    }
+    setRelatorioDeVoz(null);
+    if (testeNativoPendenteRef.current) pushToast('A voz funcionou', 'O JARVIS falou no aparelho.', 'success');
+    testeNativoPendenteRef.current = false;
+  }), [pushToast, relatarFalhaDeVoz]);
 
   const speak = useCallback((text: string) => falar(text), [falar]);
 

@@ -304,6 +304,8 @@ describe('relatorioDaVoz', () => {
     ['voice-unavailable', 2, 'sem-motor'],
     ['synthesis-unavailable', 2, 'sem-motor'],
     ['synthesis-failed', 2, 'sem-motor'],
+    ['native-tts-unavailable', 0, 'sem-motor'],
+    ['native-tts-failed', 0, 'sem-motor'],
     ['not-allowed', 2, 'sem-permissao'],
     ['audio-busy', 2, 'ocupado'],
     ['audio-hardware', 2, 'ocupado'],
@@ -326,6 +328,14 @@ describe('relatorioDaVoz', () => {
     expect(relatorio.codigo).toBe(codigo);
     const tudo = [relatorio.titulo, relatorio.texto, ...relatorio.passos].join(' ');
     expect(tudo).not.toMatch(/\*\*|`/);
+  });
+
+  it('falha da ponte nativa é explicada como TTS do Android, não como falha do navegador', () => {
+    const relatorio = relatorioDaVoz({ codigo: 'native-tts-unavailable', vozes: 0 });
+
+    expect(relatorio.titulo).toContain('Android');
+    expect(relatorio.texto).toContain('mecanismo nativo');
+    expect(relatorio.texto).not.toContain('navegador');
   });
 
   it('sem voz nenhuma, o relatório diz que o aparelho não tem voz', () => {

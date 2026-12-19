@@ -337,7 +337,9 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         principal.removeCallbacks(encerrarPorTempo);
         principal.postDelayed(encerrarPorTempo, DURACAO_SESSAO_MS);
         criarPainel();
-        definirEstado("Sessão manual ativa por até cinco minutos. Segurança local: ‘verificar celular’; para revisar remoção: ‘desinstalar [app]’ e depois ‘confirmar desinstalação de [app]’. Música: ‘abrir ReVanced’, ‘tocar sertanejo’, ‘próxima música’ ou ‘música anterior’.");
+        definirEstado("Sessão manual ativa por até cinco minutos. "
+                + (leitorPronto ? "Voz offline pronta. " : "Voz offline em português indisponível; confira Texto para voz nas configurações de Acessibilidade. ")
+                + "Você também pode dizer ‘abrir WhatsApp’ ou ‘abrir YouTube’. Segurança local: ‘verificar celular’; para revisar remoção: ‘desinstalar [app]’ e depois ‘confirmar desinstalação de [app]’. Música: ‘abrir ReVanced’, ‘tocar sertanejo’, ‘próxima música’ ou ‘música anterior’.");
     }
 
     private void encerrarSessaoNaUi(String motivo) {
@@ -647,7 +649,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 @Override public void onEndOfSpeech() { definirEstado("Interpretando localmente…"); }
                 @Override public void onError(int error) {
                     reconhecendo = false;
-                    definirEstado("Não consegui reconhecer o comando offline; nada foi executado.");
+                    definirEstado(mensagemDoErroDeComando(error));
                     pararReconhecimento();
                 }
                 @Override public void onResults(Bundle resultados) {
@@ -696,6 +698,29 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         }
         reconhecedor = null;
         reconhecendo = false;
+    }
+
+    private String mensagemDoErroDeComando(int error) {
+        switch (error) {
+            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
+                return "O Android negou acesso ao microfone para o reconhecimento. Confira a permissão Microfone do JARVIS; nada foi executado.";
+            case SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED:
+            case SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE:
+                return "O reconhecimento offline não encontrou o modelo de português (Brasil). Instale-o no serviço de voz do aparelho; nada foi executado.";
+            case SpeechRecognizer.ERROR_NO_MATCH:
+                return "Não entendi uma frase. Fale perto do microfone e tente novamente; nada foi executado.";
+            case SpeechRecognizer.ERROR_SPEECH_TIMEOUT:
+                return "Não detectei fala antes do tempo limite. Toque em Falar e tente novamente; nada foi executado.";
+            case SpeechRecognizer.ERROR_RECOGNIZER_BUSY:
+                return "O serviço offline de reconhecimento já está ocupado. Aguarde e tente novamente; nada foi executado.";
+            case SpeechRecognizer.ERROR_AUDIO:
+                return "O Android não conseguiu capturar o áudio. Confira o microfone e feche outros apps que o estejam usando; nada foi executado.";
+            case SpeechRecognizer.ERROR_NETWORK:
+            case SpeechRecognizer.ERROR_SERVER:
+                return "O serviço de reconhecimento do aparelho falhou. O JARVIS não mudou para reconhecimento online; nada foi executado.";
+            default:
+                return "O reconhecimento offline falhou (código " + error + "). Nada foi executado.";
+        }
     }
 
     private void interpretarComando(String frase) {
@@ -747,6 +772,14 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         }
         if (contemAlgum(comando, "abrir revanced", "abrir youtube revanced", "abrir youtube music revanced")) {
             abrirYouTubeReVanced();
+            return;
+        }
+        if (contemAlgum(comando, "abrir whatsapp", "abra whatsapp", "abrir o whatsapp", "abra o whatsapp")) {
+            abrirAppFixo("WhatsApp", new String[] {"com.whatsapp", "com.whatsapp.w4b"});
+            return;
+        }
+        if (contemAlgum(comando, "abrir youtube", "abra youtube", "abrir o youtube", "abra o youtube")) {
+            abrirAppFixo("YouTube", new String[] {"com.google.android.youtube"});
             return;
         }
         if (contemAlgum(comando, "confirmar que e revanced", "confirmar revanced", "este e o revanced", "essa e a versao revanced")) {
@@ -1136,6 +1169,39 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             }
         }
         return "";
+    }
+
+    private void abrirAppFixo(String nome, String[] pacotes) {
+        if (!estaAtiva()) return;
+        pacoteAlvo = null;
+        nomeAppAlvo = null;
+        cabecalhoHistorico = null;
+        youtubeReVancedConfirmado = false;
+        String pacote = null;
+        Intent intent = null;
+        for (String candidato : pacotes) {
+            Intent disponivel = getPackageManager().getLaunchIntentForPackage(candidato);
+            if (disponivel != null) {
+                pacote = candidato;
+                intent = disponivel;
+                break;
+            }
+        }
+        if (intent == null || pacote == null) {
+            definirEstado("Não encontrei " + nome + " instalado. Nada foi aberto.");
+            return;
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(intent);
+            pacoteAlvo = pacote;
+            nomeAppAlvo = nome;
+            youtubeReVancedConfirmado = false;
+            cabecalhoHistorico = null;
+            definirEstado("Abri " + nome + ". Só iniciei o aplicativo; não li conversas, enviei mensagens nem alterei conteúdo.");
+        } catch (RuntimeException erro) {
+            definirEstado("O Android não permitiu abrir " + nome + ". Nada foi executado no aplicativo.");
+        }
     }
 
     private void abrirYouTubeReVanced() {

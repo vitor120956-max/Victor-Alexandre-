@@ -71,7 +71,7 @@ export function classificarVoz(entrada: EntradaDaVoz): CausaDaVoz {
   const codigo = (entrada.codigo || '').trim().toLowerCase();
   if (codigo === 'sem-suporte') return 'sem-suporte';
   if (codigo === 'nao-iniciou') return entrada.vozes > 0 ? 'nao-iniciou' : 'sem-vozes';
-  if (ERROS_SEM_MOTOR.has(codigo)) return 'sem-motor';
+  if (ERROS_SEM_MOTOR.has(codigo) || codigo.startsWith('native-tts-')) return 'sem-motor';
   if (codigo === 'not-allowed') return 'sem-permissao';
   if (ERROS_DE_AUDIO_OCUPADO.has(codigo)) return 'ocupado';
   if (codigo === 'network') return 'rede';
@@ -109,6 +109,13 @@ function textoDaCausa(causa: CausaDaVoz, entrada: EntradaDaVoz): { titulo: strin
         ],
       };
     case 'sem-motor':
+      if ((entrada.codigo || '').trim().toLowerCase().startsWith('native-tts-')) {
+        return {
+          titulo: 'A voz offline do Android não está pronta',
+          texto: 'O mecanismo nativo do aparelho não disponibilizou uma voz offline em português para o JARVIS.',
+          passos: PASSOS_DO_MOTOR,
+        };
+      }
       return {
         titulo: 'O aparelho não tem voz para este idioma',
         texto: 'O navegador recusou a fala: não há voz disponível para o português neste aparelho.',

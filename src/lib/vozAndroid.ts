@@ -14,6 +14,7 @@ export type EventoDeVozAndroid =
   | { tipo: 'parado'; texto?: string }
   | { tipo: 'estado'; mensagem: string }
   | { tipo: 'nivel'; pico: number }
+  | { tipo: 'fala'; estado: 'iniciada' | 'concluida' | 'erro'; codigo?: string; mensagem?: string }
   | { tipo: 'erro'; codigo: string; mensagem: string };
 
 export interface PonteDeVozAndroid {
@@ -21,6 +22,9 @@ export interface PonteDeVozAndroid {
   disponivel: () => boolean;
   iniciar: (idioma: string) => void;
   parar: () => void;
+  falaDisponivel?: () => boolean;
+  falar?: (texto: string, taxa: number) => boolean;
+  pararFala?: () => void;
 }
 
 declare global {
