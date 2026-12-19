@@ -84,6 +84,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Allow installing test builds alongside the owner's stable-signed app.
+            // This avoids signature-conflict uninstall prompts and preserves its data.
+            applicationIdSuffix '.test'
+            versionNameSuffix '-test'
+            resValue 'string', 'app_name', 'JARVIS (teste)'
+        }
         release {
             if (stableSigningAvailable) signingConfig signingConfigs.stableRelease
             minifyEnabled false
