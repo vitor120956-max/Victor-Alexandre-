@@ -120,6 +120,26 @@ public final class NativeVoiceBridge {
         main.post(activity::abrirConfiguracoesAcessibilidade);
     }
 
+    /** Checks live accessibility status before presenting the chat confirmation. */
+    @JavascriptInterface
+    public void verificarAcessibilidadeAndroid(String app, String requestId) {
+        String appId = app == null ? "" : app.trim().toLowerCase(Locale.ROOT);
+        String id = requestId == null ? "" : requestId.trim();
+        if (id.isEmpty() || id.length() > 100) return;
+        main.post(() -> {
+            boolean alvoPermitido = "youtube".equals(appId) || "whatsapp".equals(appId);
+            boolean ativo = alvoPermitido && activity.acessibilidadeDoJarvisAtivaAgora();
+            JSONObject event = new JSONObject();
+            put(event, "tipo", "verificacao-app");
+            put(event, "requestId", id);
+            put(event, "app", appId);
+            put(event, "permitido", ativo);
+            put(event, "mensagem", ativo ? "A Acessibilidade está conectada." : "A Acessibilidade do JARVIS está desligada ou ainda não conectou.");
+            emit(event);
+            if (!ativo) activity.abrirConfiguracoesAcessibilidade();
+        });
+    }
+
     /** Opens only the two user-approved targets after chat confirmation. */
     @JavascriptInterface
     public void abrirAppAndroid(String app, String requestId) {

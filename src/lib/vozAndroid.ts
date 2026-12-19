@@ -15,6 +15,7 @@ export type EventoDeVozAndroid =
   | { tipo: 'estado'; mensagem: string }
   | { tipo: 'nivel'; pico: number }
   | { tipo: 'fala'; estado: 'iniciada' | 'concluida' | 'erro'; codigo?: string; mensagem?: string }
+  | { tipo: 'verificacao-app'; requestId: string; app: 'whatsapp' | 'youtube'; permitido: boolean; mensagem?: string }
   | { tipo: 'acao-app'; requestId: string; app: 'whatsapp' | 'youtube'; resultado: 'aberto' | 'nao-encontrado' | 'acessibilidade-desligada' | 'erro'; mensagem?: string }
   | { tipo: 'erro'; codigo: string; mensagem: string };
 
@@ -26,6 +27,7 @@ export interface PonteDeVozAndroid {
   falaDisponivel?: () => boolean;
   falar?: (texto: string, taxa: number) => boolean;
   pararFala?: () => void;
+  verificarAcessibilidadeAndroid?: (app: 'whatsapp' | 'youtube', requestId: string) => void;
   abrirAppAndroid?: (app: 'whatsapp' | 'youtube', requestId: string) => void;
   abrirConfiguracoesAcessibilidade?: () => void;
 }

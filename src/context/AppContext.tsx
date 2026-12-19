@@ -359,6 +359,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [setMessages, speak]);
 
   useEffect(() => ouvirEventosDeVozAndroid((evento) => {
+    if (evento.tipo === 'verificacao-app') {
+      if (evento.requestId !== androidActionRequestRef.current) return;
+      androidActionRequestRef.current = null;
+      setAndroidActionBusy(false);
+      if (evento.permitido) {
+        setAccessibilitySettingsVisible(false);
+        setPendingAndroidApp(evento.app);
+        appendJarvisMessage(`Posso abrir o ${nomeDoAppAndroid(evento.app)}?`);
+      } else {
+        setPendingAndroidApp(null);
+        setAccessibilitySettingsVisible(true);
+        appendJarvisMessage('A Acessibilidade do JARVIS está desligada ou desconectada. Nada foi executado. Use o botão para abrir as Configurações.');
+      }
+      return;
+    }
     if (evento.tipo !== 'acao-app' || evento.requestId !== androidActionRequestRef.current) return;
     androidActionRequestRef.current = null;
     setAndroidActionBusy(false);
@@ -819,12 +834,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
         appendJarvisMessage('Só posso abrir WhatsApp ou YouTube como aplicativos. Não tentei abrir uma página nem executar outra ação.');
         return;
       }
-      if (!ponteAndroid?.abrirAppAndroid) {
+      if (!ponteAndroid?.verificarAcessibilidadeAndroid || !ponteAndroid.abrirAppAndroid) {
         appendJarvisMessage('A abertura nativa de apps não está disponível nesta versão. Não tentei abrir uma página nem executar outra ação.');
         return;
       }
-      setPendingAndroidApp(abrirAppAndroid);
-      appendJarvisMessage(`Posso abrir o ${nomeDoAppAndroid(abrirAppAndroid)}?`);
+      const requestId = createId('android-preflight');
+      androidActionRequestRef.current = requestId;
+      setAndroidActionBusy(true);
+      appendJarvisMessage('Conferindo agora se a Acessibilidade do JARVIS está ligada…');
+      try {
+        ponteAndroid.verificarAcessibilidadeAndroid(abrirAppAndroid, requestId);
+      } catch {
+        androidActionRequestRef.current = null;
+        setAndroidActionBusy(false);
+        appendJarvisMessage('Não consegui consultar a Acessibilidade. Não tentei abrir o app nem uma página.');
+      }
       return;
     }
 
