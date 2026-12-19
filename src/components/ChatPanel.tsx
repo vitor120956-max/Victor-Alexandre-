@@ -118,7 +118,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
         ))}
         {pendingAndroidApp && (
           <div className="chat-action-confirmation" role="group" aria-label="Confirmar abertura de aplicativo">
-            <span>Posso abrir o {pendingAndroidApp === 'youtube' ? 'YouTube' : 'WhatsApp'}?</span>
+            <span>Posso abrir o {pendingAndroidApp === 'youtube-revanced' ? 'YouTube ReVanced' : pendingAndroidApp === 'youtube' ? 'YouTube' : 'WhatsApp'}? Responda “sim”, “pode” ou “isso” em até 10 segundos; “não” cancela.</span>
             <button type="button" className="button button-primary" onClick={confirmarAppAndroid} disabled={androidActionBusy}>Sim</button>
             <button type="button" className="button button-secondary" onClick={cancelarAppAndroid} disabled={androidActionBusy}>Não</button>
           </div>

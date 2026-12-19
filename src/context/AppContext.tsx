@@ -394,6 +394,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     appendJarvisMessage(`Não consegui abrir ${nome}: ${evento.mensagem || 'falha no Android'}. Nada foi executado.`);
   }), [appendJarvisMessage]);
 
+  useEffect(() => {
+    if (!pendingAndroidApp) return undefined;
+    const expiracao = window.setTimeout(() => {
+      setPendingAndroidApp(null);
+      appendJarvisMessage(`A confirmação para abrir ${nomeDoAppAndroid(pendingAndroidApp)} expirou. Não abri nada.`);
+    }, 10_000);
+    return () => window.clearTimeout(expiracao);
+  }, [appendJarvisMessage, pendingAndroidApp]);
+
   const refreshBackend = useCallback(async () => {
     // A saúde manda: se /api/health responde, a API está de pé. Antes, um erro
     // só em /api/ai/status (ou no catálogo) marcava a API inteira como offline e
@@ -760,7 +769,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!text) return;
     setAccessibilitySettingsVisible(false);
     if (pendingAndroidApp) {
-      if (respostaAfirmaConfirmacao(text)) {
+      if (/^(?:sim|pode|isso|sim pode)$/.test(normalizeText(text))) {
         confirmarAppAndroid();
         return;
       }
