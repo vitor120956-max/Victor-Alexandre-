@@ -90,6 +90,7 @@ android {
             applicationIdSuffix '.test'
             versionNameSuffix '-test'
             resValue 'string', 'app_name', 'JARVIS (teste)'
+            resValue 'string', 'jarvis_voice_session_service', 'com.vitoralexandre.jarvis.test/com.vitoralexandre.jarvis.JarvisVoiceInteractionSessionService'
         }
         release {
             if (stableSigningAvailable) signingConfig signingConfigs.stableRelease

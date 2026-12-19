@@ -43,6 +43,23 @@
                 android:value="Servidor local Python do JARVIS, iniciado pelo usuário para uso da interface no próprio aparelho." />
         </service>
         <service
+            android:name=".JarvisVoiceInteractionService"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_VOICE_INTERACTION"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.voice_interaction_service"
+                android:resource="@xml/jarvis_voice_interaction_service" />
+        </service>
+        <service
+            android:name=".JarvisVoiceInteractionSessionService"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_VOICE_INTERACTION"
+            android:exported="true" />
+        <service
             android:name=".JarvisAccessibilityService"
             android:label="@string/jarvis_accessibility_service_name"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"

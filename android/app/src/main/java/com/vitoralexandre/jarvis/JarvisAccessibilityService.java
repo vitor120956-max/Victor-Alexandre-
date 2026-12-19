@@ -15,7 +15,6 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.content.SharedPreferences;
 import android.graphics.Path;
-import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.os.BatteryManager;
 import android.os.Bundle;
@@ -31,17 +30,11 @@ import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.Voice;
 import android.view.Display;
-import android.view.Gravity;
-import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import android.webkit.CookieManager;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONException;
@@ -133,15 +126,6 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private final List<List<String>> paginasHistorico = new ArrayList<>();
     private final ExecutorService executorMemoria = Executors.newSingleThreadExecutor();
 
-    private WindowManager gerenciadorDeJanelas;
-    private LinearLayout painel;
-    private LinearLayout linhaDeBotoesA;
-    private LinearLayout linhaDeBotoesB;
-    private LinearLayout conteudoPainel;
-    private ScrollView areaConteudo;
-    private TextView estado;
-    private boolean painelExpandido = true;
-
     private TextToSpeech leitor;
     private boolean leitorPronto;
     private SpeechRecognizer reconhecedor;
@@ -191,7 +175,6 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         instancia = this;
-        gerenciadorDeJanelas = (WindowManager) getSystemService(WINDOW_SERVICE);
 
         AccessibilityServiceInfo info = getServiceInfo();
         if (info != null) {
@@ -336,7 +319,6 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         limparHistorico();
         principal.removeCallbacks(encerrarPorTempo);
         principal.postDelayed(encerrarPorTempo, DURACAO_SESSAO_MS);
-        criarPainel();
         definirEstado("Sessão manual ativa por até cinco minutos. "
                 + (leitorPronto ? "Voz offline pronta. " : "Voz offline em português indisponível; confira Texto para voz nas configurações de Acessibilidade. ")
                 + "Você também pode dizer ‘abrir WhatsApp’ ou ‘abrir YouTube’. Segurança local: ‘verificar celular’; para revisar remoção: ‘desinstalar [app]’ e depois ‘confirmar desinstalação de [app]’. Música: ‘abrir ReVanced’, ‘tocar sertanejo’, ‘próxima música’ ou ‘música anterior’.");
@@ -358,7 +340,6 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         nomeAppAlvo = null;
         youtubeReVancedConfirmado = false;
         limparDesinstalacaoPendente();
-        removerPainel();
         if (haviaSessao && motivo != null && !motivo.isEmpty()) {
             Toast.makeText(this, motivo, Toast.LENGTH_SHORT).show();
         }
@@ -391,166 +372,17 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         }
     }
 
-    private void criarPainel() {
-        if (gerenciadorDeJanelas == null || painel != null) return;
-        painel = new LinearLayout(this);
-        painel.setOrientation(LinearLayout.VERTICAL);
-        painel.setPadding(dp(8), dp(6), dp(8), dp(8));
-        painel.setBackgroundColor(0xEE101512);
-        painel.setElevation(dp(10));
-
-        TextView titulo = new TextView(this);
-        titulo.setText("JARVIS · sessão temporária   ▾");
-        titulo.setTextColor(0xFFFFFFFF);
-        titulo.setTextSize(13);
-        titulo.setPadding(dp(8), dp(5), dp(8), dp(5));
-        titulo.setOnClickListener(view -> alternarPainel());
-        painel.addView(titulo, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        estado = new TextView(this);
-        estado.setTextColor(0xFFE0E8E2);
-        estado.setTextSize(11);
-        estado.setMaxLines(2);
-        estado.setPadding(dp(8), dp(2), dp(8), dp(5));
-        painel.addView(estado, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        linhaDeBotoesA = new LinearLayout(this);
-        linhaDeBotoesA.setOrientation(LinearLayout.HORIZONTAL);
-        linhaDeBotoesB = new LinearLayout(this);
-        linhaDeBotoesB.setOrientation(LinearLayout.HORIZONTAL);
-        painel.addView(linhaDeBotoesA, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        painel.addView(linhaDeBotoesB, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        adicionarBotao(linhaDeBotoesA, "Falar", this::iniciarComandoDeVoz);
-        adicionarBotao(linhaDeBotoesA, "Ler tela", this::lerTelaAtual);
-        adicionarBotao(linhaDeBotoesA, "Histórico", this::confirmarLeituraDoHistorico);
-        adicionarBotao(linhaDeBotoesB, "Pausar", () -> controlarReproducao(false));
-        adicionarBotao(linhaDeBotoesB, "Próximo", this::avancarConteudo);
-        adicionarBotao(linhaDeBotoesB, "Ações", this::mostrarAcoesAcessiveis);
-        adicionarBotao(linhaDeBotoesB, "Parar", () -> encerrarSessaoNaUi("Sessão parada a pedido do usuário."));
-
-        areaConteudo = new ScrollView(this);
-        areaConteudo.setFillViewport(true);
-        areaConteudo.setVisibility(View.GONE);
-        conteudoPainel = new LinearLayout(this);
-        conteudoPainel.setOrientation(LinearLayout.VERTICAL);
-        conteudoPainel.setPadding(dp(6), dp(5), dp(6), dp(5));
-        areaConteudo.addView(conteudoPainel, new ScrollView.LayoutParams(
-                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
-        painel.addView(areaConteudo, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(180)));
-
-        int largura = Math.min(getResources().getDisplayMetrics().widthPixels - dp(12), dp(440));
-        WindowManager.LayoutParams parametros = new WindowManager.LayoutParams(
-                Math.max(dp(280), largura),
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT);
-        parametros.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        parametros.y = dp(44);
-        try {
-            gerenciadorDeJanelas.addView(painel, parametros);
-            painelExpandido = true;
-        } catch (RuntimeException erro) {
-            painel = null;
-            linhaDeBotoesA = null;
-            linhaDeBotoesB = null;
-            estado = null;
-            areaConteudo = null;
-            conteudoPainel = null;
-            encerrarSessaoNaUi("O Android não permitiu abrir o painel de interação.");
-        }
-    }
-
-    private void adicionarBotao(LinearLayout linha, String rotulo, Runnable acao) {
-        Button botao = new Button(this);
-        botao.setText(rotulo);
-        botao.setAllCaps(false);
-        botao.setTextSize(10);
-        botao.setMinWidth(0);
-        botao.setMinimumWidth(0);
-        botao.setMinHeight(dp(36));
-        botao.setPadding(dp(2), 0, dp(2), 0);
-        botao.setOnClickListener(view -> {
-            if (estaAtiva()) acao.run();
-        });
-        linha.addView(botao, new LinearLayout.LayoutParams(0, dp(42), 1f));
-    }
-
-    private void alternarPainel() {
-        if (painel == null) return;
-        painelExpandido = !painelExpandido;
-        int visibilidade = painelExpandido ? View.VISIBLE : View.GONE;
-        if (estado != null) estado.setVisibility(visibilidade);
-        if (linhaDeBotoesA != null) linhaDeBotoesA.setVisibility(visibilidade);
-        if (linhaDeBotoesB != null) linhaDeBotoesB.setVisibility(visibilidade);
-        if (areaConteudo != null && !painelExpandido) areaConteudo.setVisibility(View.GONE);
-    }
-
-    private void removerPainel() {
-        if (painel != null && gerenciadorDeJanelas != null) {
-            try {
-                gerenciadorDeJanelas.removeViewImmediate(painel);
-            } catch (RuntimeException ignorado) {
-                // A janela pode já ter sido removida pelo sistema.
-            }
-        }
-        painel = null;
-        linhaDeBotoesA = null;
-        linhaDeBotoesB = null;
-        conteudoPainel = null;
-        areaConteudo = null;
-        estado = null;
-    }
-
+    /** The former accessibility panel has been removed from the interaction flow. */
     private void definirEstado(String mensagem) {
-        if (estado != null) estado.setText(mensagem);
+        // Chat-driven result delivery will be used instead of persistent overlay UI.
     }
 
     private void mostrarPainel(String titulo, String mensagem) {
-        if (painel == null || conteudoPainel == null || areaConteudo == null) return;
-        painelExpandido = true;
-        if (estado != null) estado.setVisibility(View.VISIBLE);
-        if (linhaDeBotoesA != null) linhaDeBotoesA.setVisibility(View.VISIBLE);
-        if (linhaDeBotoesB != null) linhaDeBotoesB.setVisibility(View.VISIBLE);
-        areaConteudo.setVisibility(View.VISIBLE);
-        conteudoPainel.removeAllViews();
-
-        TextView cabecalho = new TextView(this);
-        cabecalho.setText(titulo);
-        cabecalho.setTextColor(0xFFFFFFFF);
-        cabecalho.setTextSize(13);
-        cabecalho.setPadding(dp(5), dp(5), dp(5), dp(6));
-        conteudoPainel.addView(cabecalho);
-
-        TextView corpo = new TextView(this);
-        corpo.setText(mensagem);
-        corpo.setTextColor(0xFFE6EDE8);
-        corpo.setTextSize(12);
-        corpo.setTextIsSelectable(false);
-        corpo.setPadding(dp(5), dp(3), dp(5), dp(8));
-        conteudoPainel.addView(corpo);
+        // Intentionally no-op: never create or display an accessibility overlay.
     }
 
     private void adicionarBotaoAoPainel(String rotulo, Runnable acao) {
-        if (conteudoPainel == null) return;
-        Button botao = new Button(this);
-        botao.setText(rotulo);
-        botao.setAllCaps(false);
-        botao.setTextSize(12);
-        botao.setMinHeight(dp(42));
-        botao.setOnClickListener(view -> {
-            if (estaAtiva()) acao.run();
-        });
-        conteudoPainel.addView(botao, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        // Intentionally no-op: action confirmations must be presented in chat.
     }
 
     private void lerTelaAtual() {

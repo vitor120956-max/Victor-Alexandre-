@@ -1,5 +1,6 @@
 <resources>
     <string name="app_name">JARVIS</string>
+    <string name="jarvis_voice_session_service">com.vitoralexandre.jarvis/com.vitoralexandre.jarvis.JarvisVoiceInteractionSessionService</string>
     <string name="jarvis_accessibility_service_name">JARVIS · Leitura e ações temporárias</string>
     <string name="jarvis_accessibility_service_description">Lê texto e controles acessíveis somente durante uma sessão iniciada por você; pode clicar ou deslizar conforme seus comandos. A sessão dura até cinco minutos e fica vinculada a um app. Não captura tela ou vídeo. O histórico fica temporário, salvo se você confirmar o envio da transcrição ao servidor local e ao Drive sincronizado. Envio/publicação exige confirmação individual.</string>
 </resources>
