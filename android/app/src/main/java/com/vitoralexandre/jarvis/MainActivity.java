@@ -3,6 +3,7 @@ package com.vitoralexandre.jarvis;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.role.RoleManager;
 import android.app.AppOpsManager;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -56,6 +57,7 @@ import java.util.Map;
  */
 public final class MainActivity extends Activity {
     static final int PEDIR_MICROFONE = 7314;
+    private static final int PEDIR_ASSISTENTE_DIGITAL = 7317;
     private static final int PEDIR_ARQUIVO_PARA_ANALISE = 7316;
     private static final long LIMITE_ARQUIVO_ANALISE_BYTES = 100L * 1024L * 1024L;
     private static final String SERVIDOR_LOCAL_EMBUTIDO = "http://127.0.0.1:8000";
@@ -193,13 +195,27 @@ public final class MainActivity extends Activity {
     }
 
     private void abrirConfiguracoesAssistente() {
+        RoleManager roles = (RoleManager) getSystemService(ROLE_SERVICE);
+        if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_ASSISTANT)) {
+            if (roles.isRoleHeld(RoleManager.ROLE_ASSISTANT)) {
+                Toast.makeText(this, "O JARVIS já é o assistente digital padrão.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            try {
+                startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT), PEDIR_ASSISTENTE_DIGITAL);
+                return;
+            } catch (RuntimeException indisponivel) {
+                // Tenta a rota de Configurações abaixo em firmwares que não aceitam
+                // a solicitação direta do RoleManager.
+            }
+        }
         try {
             startActivity(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS));
         } catch (RuntimeException indisponivel) {
             try {
                 startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
             } catch (RuntimeException erro) {
-                Toast.makeText(this, "Abra Configurações do Android → Apps padrão → Assistente digital e selecione JARVIS.", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Abra Configurações do Android → Apps padrão → Assistente digital e selecione JARVIS, se estiver disponível.", Toast.LENGTH_LONG).show();
             }
         }
     }
@@ -705,6 +721,14 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PEDIR_ASSISTENTE_DIGITAL) {
+            RoleManager roles = (RoleManager) getSystemService(ROLE_SERVICE);
+            boolean selecionado = roles != null && roles.isRoleHeld(RoleManager.ROLE_ASSISTANT);
+            Toast.makeText(this, selecionado
+                    ? "JARVIS definido como assistente digital padrão."
+                    : "O Android não definiu o JARVIS como assistente digital.", Toast.LENGTH_LONG).show();
+            return;
+        }
         if (requestCode == PEDIR_ARQUIVO_PARA_ANALISE && resultCode == RESULT_OK && data != null && data.getData() != null) {
             analisarArquivoLocal(data.getData());
         }
