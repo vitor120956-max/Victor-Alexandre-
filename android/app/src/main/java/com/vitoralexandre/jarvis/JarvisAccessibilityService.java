@@ -1036,34 +1036,50 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         }
     }
 
+    private String localizarPacoteYouTubeReVanced() {
+        String encontrado = null;
+        for (ApplicationInfo info : getPackageManager().getInstalledApplications(0)) {
+            CharSequence rotulo = getPackageManager().getApplicationLabel(info);
+            String normalizado = rotulo == null ? "" : normalizar(rotulo.toString());
+            if (!normalizado.contains("youtube") || !normalizado.contains("revanced")) continue;
+            if (encontrado != null) return null; // não escolhe entre correspondências ambíguas
+            encontrado = info.packageName;
+        }
+        return encontrado;
+    }
+
+    private boolean pacoteYouTubeReVanced(String pacote) {
+        return pacote != null && pacote.equals(localizarPacoteYouTubeReVanced());
+    }
+
     private void abrirYouTubeReVanced() {
-        final String pacote = "com.google.android.youtube";
         if (!estaAtiva()) return;
-        Intent intent = getPackageManager().getLaunchIntentForPackage(pacote);
-        if (intent == null) {
-            definirEstado("Não encontrei um app instalado no pacote padrão do YouTube. Nada foi aberto; inicie o ReVanced manualmente e tente de novo.");
+        String pacote = localizarPacoteYouTubeReVanced();
+        Intent intent = pacote == null ? null : getPackageManager().getLaunchIntentForPackage(pacote);
+        if (intent == null || pacote == null) {
+            definirEstado("Não encontrei YouTube ReVanced instalado; nada foi aberto.");
             return;
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         pacoteAlvo = pacote;
-        nomeAppAlvo = "YouTube (confirme que é o ReVanced instalado)";
+        nomeAppAlvo = "YouTube ReVanced";
         youtubeReVancedConfirmado = false;
         cabecalhoHistorico = null;
         try {
             startActivity(intent);
-            definirEstado("Abri o app instalado no pacote padrão do YouTube. Confira se é o ReVanced e diga ‘confirmar ReVanced’; não consigo distinguir instalações oficiais e modificadas apenas pelo pacote.");
+            definirEstado("Abri YouTube ReVanced (" + pacote + "). Só iniciei esse pacote; não li nem alterei conteúdo.");
         } catch (RuntimeException erro) {
             pacoteAlvo = null;
             nomeAppAlvo = null;
             youtubeReVancedConfirmado = false;
-            definirEstado("O Android não permitiu abrir o app do YouTube; abra o ReVanced manualmente. Nenhuma ação de música foi executada.");
+            definirEstado("O Android não permitiu abrir YouTube ReVanced. Nada foi executado.");
         }
     }
 
     private void confirmarYouTubeReVanced() {
-        if (!estaAtiva() || !"com.google.android.youtube".equals(pacoteAlvo)
-                || !"com.google.android.youtube".equals(pacoteEmPrimeiroPlano())) {
-            definirEstado("O app padrão do YouTube não está em foco. Abra-o e confira visualmente se é o ReVanced antes de confirmar.");
+        if (!estaAtiva() || !pacoteYouTubeReVanced(pacoteAlvo)
+                || !pacoteAlvo.equals(pacoteEmPrimeiroPlano())) {
+            definirEstado("YouTube ReVanced não está em foco. Abra o app identificado e confirme visualmente antes de continuar.");
             return;
         }
         youtubeReVancedConfirmado = true;
@@ -1071,7 +1087,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     }
 
     private boolean exigirReVancedConfirmado() {
-        if (!"com.google.android.youtube".equals(pacoteAlvo) || !youtubeReVancedConfirmado) {
+        if (!pacoteYouTubeReVanced(pacoteAlvo) || !youtubeReVancedConfirmado) {
             definirEstado("Antes, abra o app com ‘abrir ReVanced’, confira visualmente que é mesmo o ReVanced e diga ‘confirmar ReVanced’. Nenhuma ação de música foi feita.");
             return false;
         }

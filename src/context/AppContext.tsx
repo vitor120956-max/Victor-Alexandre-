@@ -380,7 +380,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const nome = nomeDoAppAndroid(evento.app);
     setAccessibilitySettingsVisible(evento.resultado === 'acessibilidade-desligada');
     if (evento.resultado === 'aberto') {
-      appendJarvisMessage(`Abri ${nome}.`);
+      appendJarvisMessage(evento.packageId ? `Abri ${nome} (${evento.packageId}).` : `Abri ${nome}.`);
       return;
     }
     if (evento.resultado === 'nao-encontrado') {

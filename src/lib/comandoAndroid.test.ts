@@ -5,6 +5,9 @@ describe('detectarPedidoAbrirAppAndroid', () => {
   it.each([
     ['abrir WhatsApp', 'whatsapp'],
     ['Abre o WhatsApp.', 'whatsapp'],
+    ['Abrir YouTube ReVanced', 'youtube-revanced'],
+    ['Jarvis, abrir YouTube ReVanced', 'youtube-revanced'],
+    ['abrir ReVanced', 'youtube-revanced'],
     ['Jarvis, abrir YouTube', 'youtube'],
     ['quero que abra YouTube', 'youtube'],
     ['pode abrir o YouTube', 'youtube'],

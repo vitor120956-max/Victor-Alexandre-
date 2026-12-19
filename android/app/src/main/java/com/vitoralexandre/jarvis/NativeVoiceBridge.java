@@ -3,6 +3,7 @@ package com.vitoralexandre.jarvis;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
@@ -127,7 +128,7 @@ public final class NativeVoiceBridge {
         String id = requestId == null ? "" : requestId.trim();
         if (id.isEmpty() || id.length() > 100) return;
         main.post(() -> {
-            boolean alvoPermitido = "youtube".equals(appId) || "whatsapp".equals(appId);
+            boolean alvoPermitido = "youtube".equals(appId) || "youtube-revanced".equals(appId) || "whatsapp".equals(appId);
             boolean ativo = alvoPermitido && activity.acessibilidadeDoJarvisAtivaAgora();
             JSONObject event = new JSONObject();
             put(event, "tipo", "verificacao-app");
@@ -140,7 +141,7 @@ public final class NativeVoiceBridge {
         });
     }
 
-    /** Opens only the two user-approved targets after chat confirmation. */
+    /** Opens only an explicitly confirmed, allowlisted app target. */
     @JavascriptInterface
     public void abrirAppAndroid(String app, String requestId) {
         String appId = app == null ? "" : app.trim().toLowerCase(Locale.ROOT);
@@ -155,47 +156,71 @@ public final class NativeVoiceBridge {
         if ("youtube".equals(app)) {
             nome = "YouTube";
             pacotes = new String[] {"com.google.android.youtube"};
+        } else if ("youtube-revanced".equals(app)) {
+            nome = "YouTube ReVanced";
+            // Descobre o package ID instalado no próprio Package Manager; nunca
+            // usa o pacote do YouTube oficial como fallback.
+            String reVanced = localizarPacoteYouTubeReVanced();
+            pacotes = reVanced == null ? new String[0] : new String[] {reVanced};
         } else if ("whatsapp".equals(app)) {
             nome = "WhatsApp";
             pacotes = new String[] {"com.whatsapp", "com.whatsapp.w4b"};
         } else {
-            emitResultadoApp(requestId, app, "erro", "Destino não permitido.");
+            emitResultadoApp(requestId, app, "erro", "Destino não permitido.", "");
             return;
         }
 
         // Reconsulta o estado real do sistema para cada confirmação; não confia
         // num valor armazenado quando o pedido foi feito.
         if (!activity.acessibilidadeDoJarvisAtivaAgora()) {
-            emitResultadoApp(requestId, app, "acessibilidade-desligada", "A Acessibilidade do JARVIS está desligada ou ainda não conectou.");
+            emitResultadoApp(requestId, app, "acessibilidade-desligada", "A Acessibilidade do JARVIS está desligada ou ainda não conectou.", "");
             activity.abrirConfiguracoesAcessibilidade();
             return;
         }
 
         Intent launch = null;
+        String packageId = "";
         for (String pacote : pacotes) {
             launch = activity.getPackageManager().getLaunchIntentForPackage(pacote);
-            if (launch != null) break;
+            if (launch != null) {
+                packageId = pacote;
+                break;
+            }
         }
         if (launch == null) {
-            emitResultadoApp(requestId, app, "nao-encontrado", nome + " não está instalado.");
+            emitResultadoApp(requestId, app, "nao-encontrado", "Não encontrei " + nome + " instalado; nada foi aberto.", "");
             return;
         }
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             activity.startActivity(launch);
-            emitResultadoApp(requestId, app, "aberto", "Intent de abertura enviada ao Android.");
+            emitResultadoApp(requestId, app, "aberto", "Intent de abertura enviada ao Android.", packageId);
         } catch (RuntimeException error) {
-            emitResultadoApp(requestId, app, "erro", "O Android recusou a intent de abertura.");
+            emitResultadoApp(requestId, app, "erro", "O Android recusou a intent de abertura.", packageId);
         }
     }
 
-    private void emitResultadoApp(String requestId, String app, String result, String message) {
+    private String localizarPacoteYouTubeReVanced() {
+        PackageManager manager = activity.getPackageManager();
+        String encontrado = null;
+        for (ApplicationInfo info : manager.getInstalledApplications(0)) {
+            CharSequence label = manager.getApplicationLabel(info);
+            String normalized = label == null ? "" : label.toString().trim().toLowerCase(Locale.ROOT);
+            if (!normalized.contains("youtube") || !normalized.contains("revanced")) continue;
+            if (encontrado != null) return null; // ambíguo: não escolhe por tentativa
+            encontrado = info.packageName;
+        }
+        return encontrado;
+    }
+
+    private void emitResultadoApp(String requestId, String app, String result, String message, String packageId) {
         JSONObject event = new JSONObject();
         put(event, "tipo", "acao-app");
         put(event, "requestId", requestId);
         put(event, "app", app);
         put(event, "resultado", result);
         put(event, "mensagem", message);
+        put(event, "packageId", packageId);
         emit(event);
     }
 

@@ -1,6 +1,6 @@
 import { normalizeText } from './utils';
 
-export type AppAndroidPermitido = 'whatsapp' | 'youtube';
+export type AppAndroidPermitido = 'whatsapp' | 'youtube' | 'youtube-revanced';
 
 function normalizarPedidoDeAbrirAndroid(texto: string): string {
   let comando = normalizeText(texto).trim().replace(/[.!?]+$/g, '');
@@ -20,12 +20,15 @@ export function ehPedidoDeAbrirAppAndroid(texto: string): boolean {
 export function detectarPedidoAbrirAppAndroid(texto: string): AppAndroidPermitido | null {
   const comando = normalizarPedidoDeAbrirAndroid(texto);
   const correspondencia = comando.match(
-    /^(?:(?:pode|poderia)\s+)?(?:abrir|abre|abra)\s+(?:(?:o|a)\s+)?(whatsapp|youtube)(?:\s+(?:no app|no aplicativo|aplicativo))?$/,
+    /^(?:(?:pode|poderia)\s+)?(?:abrir|abre|abra)\s+(?:(?:o|a)\s+)?(whatsapp|youtube\s+revanced|revanced|youtube)(?:\s+(?:no app|no aplicativo|aplicativo))?$/,
   );
   if (!correspondencia) return null;
-  return correspondencia[1] as AppAndroidPermitido;
+  if (correspondencia[1] === 'whatsapp') return 'whatsapp';
+  if (correspondencia[1] === 'youtube') return 'youtube';
+  return 'youtube-revanced';
 }
 
 export function nomeDoAppAndroid(app: AppAndroidPermitido): string {
+  if (app === 'youtube-revanced') return 'YouTube ReVanced';
   return app === 'youtube' ? 'YouTube' : 'WhatsApp';
 }
