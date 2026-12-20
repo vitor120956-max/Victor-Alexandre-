@@ -19,6 +19,7 @@ import type { AIStatus, JogoLista, PythonSkill, SkillExecution } from '../lib/ap
 import { montarRespostaAgente, respostaVeioDeSkill } from '../lib/agenteResposta';
 import { formatPythonChatResult } from '../lib/skillResults';
 import { createId, downloadJSON, formatDuration, formatTime, normalizeText, todayISO } from '../lib/utils';
+import { incluirMemoriaProjeto } from '../data/memoriaProjeto';
 import {
   defaultPreferences,
   initialFocus,
@@ -152,6 +153,17 @@ const actionLabels: Record<AutomationAction, string> = {
 export function AppProvider({ children }: { children: ReactNode }) {
   const [tasks, setTasks] = useLocalStorage<Task[]>('jarvis:tasks:v1', seedTasks);
   const [notes, setNotes] = useLocalStorage<MemoryNote[]>('jarvis:notes:v1', seedNotes);
+  // Importa uma memória operacional uma única vez, preservando as notas já guardadas.
+  useEffect(() => {
+    const migrationKey = 'jarvis:migrations:project-memory-voice-v1';
+    try {
+      if (window.localStorage.getItem(migrationKey) === 'done') return;
+      setNotes((current) => incluirMemoriaProjeto(current));
+      window.localStorage.setItem(migrationKey, 'done');
+    } catch {
+      // Se o armazenamento estiver indisponível, o app continua sem bloquear.
+    }
+  }, [setNotes]);
   const [automations, setAutomations] = useLocalStorage<Automation[]>('jarvis:automations:v1', seedAutomations);
   const [messages, setMessages] = useLocalStorage<ChatMessage[]>('jarvis:messages:v1', () => seedMessages());
   const [activities, setActivities] = useLocalStorage<Activity[]>('jarvis:activities:v1', seedActivities);
