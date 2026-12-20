@@ -10,7 +10,10 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.content.pm.ServiceInfo;
 import android.content.pm.Signature;
+import android.content.res.XmlResourceParser;
 import android.app.usage.UsageStats;
 import android.app.usage.UsageStatsManager;
 import android.graphics.Color;
@@ -70,6 +73,8 @@ public final class MainActivity extends Activity {
     static final String PREFS = "jarvis-android";
     private static final String CHAVE_DESATIVADO_POR_FINANCEIRO = "accessibility_auto_disabled_finance";
     private static final String CHAVE_NOME_APP_FINANCEIRO = "accessibility_auto_disabled_finance_name";
+    private static final String ACTION_VOICE_INTERACTION = "android.service.voice.VoiceInteractionService";
+    private static final String META_VOICE_INTERACTION_SERVICE = "android.voice_interaction_service";
     static final String CHAVE_SERVIDOR = "servidor";
     static final String CHAVE_REVISAO_MEMORIAS = "revisao-memorias-drive-em";
     private static final int COR_FUNDO = Color.rgb(10, 13, 12);
@@ -262,6 +267,7 @@ public final class MainActivity extends Activity {
                 .setMessage("As consultas ficam no aparelho. O acesso de uso é opcional e mostra tempo em primeiro plano, não consumo de CPU/GPU. APKs/arquivos escolhidos (até 100 MB) são lidos localmente, sem instalar nem enviar.")
                 .setItems(new String[]{
                         "Escuta contínua (Etapa 1)",
+                        "Diagnóstico do assistente digital",
                         "Preparar para abrir um app bancário",
                         "Apps usados nas últimas 24 horas",
                         "Escolher APK/arquivo para analisar",
@@ -269,13 +275,71 @@ public final class MainActivity extends Activity {
                         "Abrir Samsung Members"
                 }, (dialog, item) -> {
                     if (item == 0) mostrarControlesEscutaContinua();
-                    else if (item == 1) prepararAppBancario();
-                    else if (item == 2) abrirOuMostrarAppsUsados();
-                    else if (item == 3) escolherArquivoParaAnalise();
-                    else if (item == 4) abrirResumoBateria();
+                    else if (item == 1) mostrarDiagnosticoAssistenteDigital();
+                    else if (item == 2) prepararAppBancario();
+                    else if (item == 3) abrirOuMostrarAppsUsados();
+                    else if (item == 4) escolherArquivoParaAnalise();
+                    else if (item == 5) abrirResumoBateria();
                     else abrirSamsungMembers();
                 })
                 .setNegativeButton("Fechar", null)
+                .show();
+    }
+
+    private void mostrarDiagnosticoAssistenteDigital() {
+        boolean jarvisEncontrado = false;
+        boolean metaDataLida = false;
+        boolean supportsAssist = false;
+        String nomeServicoEsperado = getPackageName() + ".JarvisVoiceInteractionService";
+        Intent intent = new Intent(ACTION_VOICE_INTERACTION);
+        List<ResolveInfo> servicos;
+        try {
+            servicos = getPackageManager().queryIntentServices(intent, PackageManager.GET_META_DATA);
+        } catch (RuntimeException erro) {
+            servicos = Collections.emptyList();
+        }
+
+        for (ResolveInfo resultado : servicos) {
+            ServiceInfo servico = resultado.serviceInfo;
+            if (servico == null || !getPackageName().equals(servico.packageName)
+                    || !(nomeServicoEsperado.equals(servico.name)
+                    || (".JarvisVoiceInteractionService".equals(servico.name)))) continue;
+            jarvisEncontrado = true;
+            if (servico.metaData == null || !servico.metaData.containsKey(META_VOICE_INTERACTION_SERVICE)) continue;
+            int recursoXml = servico.metaData.getInt(META_VOICE_INTERACTION_SERVICE, 0);
+            if (recursoXml == 0) continue;
+            XmlResourceParser parser = null;
+            try {
+                parser = servico.loadXmlMetaData(getPackageManager(), META_VOICE_INTERACTION_SERVICE);
+                if (parser == null) continue;
+                int evento;
+                do {
+                    evento = parser.next();
+                } while (evento != XmlResourceParser.START_TAG && evento != XmlResourceParser.END_DOCUMENT);
+                if (evento == XmlResourceParser.START_TAG
+                        && "voice-interaction-service".equals(parser.getName())) {
+                    metaDataLida = true;
+                    supportsAssist = "true".equalsIgnoreCase(parser.getAttributeValue(
+                            "http://schemas.android.com/apk/res/android", "supportsAssist"));
+                }
+            } catch (Exception ignorado) {
+                metaDataLida = false;
+                supportsAssist = false;
+            } finally {
+                if (parser != null) parser.close();
+            }
+            break;
+        }
+
+        String mensagem = "Consulta local a VoiceInteractionService\n"
+                + "JARVIS aparece na consulta: " + (jarvisEncontrado ? "Sim" : "Não") + "\n"
+                + "Meta-data android.voice_interaction_service lida: " + (metaDataLida ? "Sim" : "Não") + "\n"
+                + "XML declara supportsAssist=true: " + (metaDataLida && supportsAssist ? "Sim" : "Não")
+                + "\n\nEste diagnóstico apenas consulta o serviço declarado. A escolha do assistente continua sendo feita pelo Android.";
+        new AlertDialog.Builder(this)
+                .setTitle("Diagnóstico do assistente digital")
+                .setMessage(mensagem)
+                .setPositiveButton("OK", null)
                 .show();
     }
 
