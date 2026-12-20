@@ -544,6 +544,36 @@ export function useSpeechInput() {
     return true;
   }, [iniciarTentativa, iniciarVozNativa, modoNativo, nativeReady, supported]);
 
+  /** Cancels a session silently, discarding callbacks and any stale status. */
+  const cancel = useCallback(() => {
+    encerradoRef.current = true;
+    reagendarRef.current = false;
+    falhaRef.current = '';
+    finalTextRef.current = '';
+    interimRef.current = '';
+    onFinalRef.current = undefined;
+    perdidoRef.current = false;
+    cancelarSessaoNativa();
+    abortar();
+    limparTimers();
+    try {
+      analisadorRef.current?.parar();
+    } catch {
+      // Já solto.
+    }
+    analisadorRef.current = null;
+    medindoRef.current = false;
+    soltar();
+    marcarOuvindo(false);
+    setMedindo(false);
+    setNivelAoVivo(0);
+    setTranscript('');
+    setError('');
+    setRelatorio(null);
+    relatorioRef.current = null;
+    setNativeStatus('');
+  }, [abortar, cancelarSessaoNativa, limparTimers, marcarOuvindo, soltar]);
+
   const toggle = useCallback((onFinal?: (text: string) => void) => {
     if (ouvindoRef.current) {
       stop();
@@ -570,5 +600,5 @@ export function useSpeechInput() {
     };
   }, [abortar, cancelarSessaoNativa, soltar]);
 
-  return { supported, listening, transcript, error, relatorio, medindo, nivelAoVivo, nativeStatus, start, toggle, stop, medirDeNovo };
+  return { supported, listening, transcript, error, relatorio, medindo, nivelAoVivo, nativeStatus, start, toggle, stop, cancel, medirDeNovo };
 }

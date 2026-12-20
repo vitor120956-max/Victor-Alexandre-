@@ -96,6 +96,7 @@ interface AppContextValue {
   sendMessage: (text: string) => void;
   pendingAndroidApp: AppAndroidPermitido | null;
   pendingAndroidClarification: boolean;
+  pendingAndroidExpiresAt: number | null;
   androidActionBusy: boolean;
   accessibilitySettingsVisible: boolean;
   confirmarAppAndroid: () => void;
@@ -168,6 +169,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [processing, setProcessing] = useState<'ai' | 'python' | null>(null);
   const [pendingAndroidApp, setPendingAndroidApp] = useState<AppAndroidPermitido | null>(null);
   const [pendingAndroidClarification, setPendingAndroidClarification] = useState(false);
+  const [pendingAndroidExpiresAt, setPendingAndroidExpiresAt] = useState<number | null>(null);
   const [androidActionBusy, setAndroidActionBusy] = useState(false);
   const [accessibilitySettingsVisible, setAccessibilitySettingsVisible] = useState(false);
   const androidActionRequestRef = useRef<string | null>(null);
@@ -369,11 +371,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (evento.permitido) {
         setAccessibilitySettingsVisible(false);
         setPendingAndroidClarification(false);
+        setPendingAndroidExpiresAt(Date.now() + 10_000);
         setPendingAndroidApp(evento.app);
         appendJarvisMessage(`Posso abrir o ${nomeDoAppAndroid(evento.app)}?`);
       } else {
         setPendingAndroidApp(null);
         setPendingAndroidClarification(false);
+        setPendingAndroidExpiresAt(null);
         setAccessibilitySettingsVisible(true);
         appendJarvisMessage('A Acessibilidade do JARVIS está desligada ou desconectada. Nada foi executado. Use o botão para abrir as Configurações.');
       }
@@ -400,14 +404,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }), [appendJarvisMessage]);
 
   useEffect(() => {
-    if (!pendingAndroidApp || falando) return undefined;
-    const expiracao = window.setTimeout(() => {
+    if (!pendingAndroidApp || pendingAndroidExpiresAt === null) return undefined;
+    const expirar = () => {
       setPendingAndroidApp(null);
       setPendingAndroidClarification(false);
+      setPendingAndroidExpiresAt(null);
       appendJarvisMessage('A confirmação expirou. Não abri nada.');
-    }, 10_000);
+    };
+    const restante = pendingAndroidExpiresAt - Date.now();
+    if (restante <= 0) {
+      expirar();
+      return undefined;
+    }
+    const expiracao = window.setTimeout(expirar, restante);
     return () => window.clearTimeout(expiracao);
-  }, [appendJarvisMessage, falando, pendingAndroidApp]);
+  }, [appendJarvisMessage, pendingAndroidApp, pendingAndroidExpiresAt]);
 
   const refreshBackend = useCallback(async () => {
     // A saúde manda: se /api/health responde, a API está de pé. Antes, um erro
@@ -577,6 +588,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [pushToast, setNotes]);
 
   const clearMessages = useCallback(() => {
+    confirmacaoPendente.current = null;
+    setPendingAndroidApp(null);
+    setPendingAndroidClarification(false);
+    setPendingAndroidExpiresAt(null);
     setMessages([{
       id: createId('message'),
       role: 'jarvis',
@@ -724,6 +739,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const nome = nomeDoAppAndroid(pendingAndroidApp);
     setPendingAndroidApp(null);
     setPendingAndroidClarification(false);
+    setPendingAndroidExpiresAt(null);
     appendJarvisMessage(`Cancelado. Não abri ${nome}.`);
   }, [appendJarvisMessage, pendingAndroidApp]);
 
@@ -733,6 +749,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const ponte = ponteDeVozAndroid();
     setPendingAndroidApp(null);
     setPendingAndroidClarification(false);
+    setPendingAndroidExpiresAt(null);
     setMessages((current) => [...current, {
       id: createId('message'), role: 'user' as const, content: 'Sim', timestamp: new Date().toISOString(),
     }].slice(-120));
@@ -770,6 +787,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }].slice(-120));
     setPendingAndroidApp(null);
     setPendingAndroidClarification(false);
+    setPendingAndroidExpiresAt(null);
     appendJarvisMessage(`Entendido. Não abri ${nome}.`);
   }, [appendJarvisMessage, pendingAndroidApp, setMessages]);
 
@@ -882,6 +900,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setAccessibilitySettingsVisible(false);
       if (!abrirAppAndroid) {
         setPendingAndroidClarification(true);
+        setPendingAndroidExpiresAt(Date.now() + 10_000);
         setPendingAndroidApp('youtube-revanced');
         appendJarvisMessage('Você quis dizer YouTube ReVanced?');
         return;
@@ -1776,6 +1795,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     sendMessage,
     pendingAndroidApp,
     pendingAndroidClarification,
+    pendingAndroidExpiresAt,
     androidActionBusy,
     accessibilitySettingsVisible,
     confirmarAppAndroid,

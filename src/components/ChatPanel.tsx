@@ -11,14 +11,15 @@ import { avisoDaSituacao, formatarDecorrido, situacao } from '../lib/progresso';
 import { classNames } from '../lib/utils';
 import { erroReconhecedorEhSilencio, temAplicativoAndroidNativo } from '../lib/vozAndroid';
 
+let ultimoAvisoEtapaDoisMs = 0;
+
 export function ChatPanel({ full = false }: { full?: boolean }) {
-  const { messages, sendMessage, enviarPorVoz, falando, clearMessages, pushToast, processing, etapa, cancelarProcessamento, backendOnline, aiStatus, preferences, pendingAndroidApp, pendingAndroidClarification, androidActionBusy, accessibilitySettingsVisible, confirmarAppAndroid, cancelarAppAndroid, responderConfirmacaoAppPorVoz, abrirConfiguracoesAcessibilidade } = useApp();
+  const { messages, sendMessage, enviarPorVoz, falando, clearMessages, pushToast, processing, etapa, cancelarProcessamento, backendOnline, aiStatus, preferences, pendingAndroidApp, pendingAndroidClarification, pendingAndroidExpiresAt, androidActionBusy, accessibilitySettingsVisible, confirmarAppAndroid, cancelarAppAndroid, responderConfirmacaoAppPorVoz, abrirConfiguracoesAcessibilidade } = useApp();
   // O relógio só corre enquanto há pedido: parado, não consome render.
   const agora = useNow(processing ? 1000 : 60_000);
   const [input, setInput] = useState('');
   const messageEndRef = useRef<HTMLDivElement>(null);
   const confirmationDeadlineRef = useRef(0);
-  const confirmationRetriesRef = useRef(0);
   const [confirmationSeconds, setConfirmationSeconds] = useState(10);
   const voice = useSpeechInput();
   // 0.103.0 — chamar o JARVIS pelo nome, como um assistente: a escuta fica
@@ -48,65 +49,54 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
     if (escuta.erro) pushToast('Não foi possível ligar a escuta', escuta.erro, 'warning');
   }, [escuta.erro, pushToast]);
 
-  // A resposta da pergunta de abertura é uma captura nativa curta e local.
-  // A versão web mantém o botão de microfone como alternativa por exigir um
-  // gesto explícito do navegador para iniciar a permissão/captura.
+  // A janela começa junto da pergunta no chat e usa um único prazo absoluto.
+  // Falar o texto da pergunta ou reiniciar o reconhecedor nunca acrescenta tempo.
   useEffect(() => {
-    if (!pendingAndroidApp) {
+    if (!pendingAndroidApp || pendingAndroidExpiresAt === null) {
       confirmationDeadlineRef.current = 0;
       setConfirmationSeconds(10);
       return undefined;
     }
-    if (falando) {
-      confirmationDeadlineRef.current = 0;
-      setConfirmationSeconds(10);
-      return undefined;
-    }
-    const expiresAt = Date.now() + 10_000;
-    confirmationRetriesRef.current = 0;
+    const expiresAt = pendingAndroidExpiresAt;
     confirmationDeadlineRef.current = expiresAt;
-    setConfirmationSeconds(10);
-    let captureStarted = false;
-    let startTimer: number | undefined;
-    let expireTimer: number | undefined;
-    const countdown = window.setInterval(() => {
-      const remaining = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
-      setConfirmationSeconds(remaining);
-    }, 200);
+    const atualizar = () => setConfirmationSeconds(Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000)));
+    atualizar();
+    const countdown = window.setInterval(atualizar, 200);
+    return () => window.clearInterval(countdown);
+  }, [pendingAndroidApp, pendingAndroidExpiresAt]);
 
-    if (temAplicativoAndroidNativo()) {
-      startTimer = window.setTimeout(() => {
-        if (Date.now() >= confirmationDeadlineRef.current) return;
-        captureStarted = voice.start((texto) => {
-          if (Date.now() > confirmationDeadlineRef.current) return;
-          responderConfirmacaoAppPorVoz(texto);
-        });
-      }, 0);
-      expireTimer = window.setTimeout(() => {
-        if (captureStarted) voice.stop();
-      }, 10_000);
+  // A captura espera o TTS da pergunta, mas continua vinculada ao mesmo prazo.
+  // Ao confirmar, cancelar, expirar ou falar a resposta do JARVIS, cancela sem
+  // callback e limpa todos os estados de captação.
+  useEffect(() => {
+    if (!pendingAndroidApp || !temAplicativoAndroidNativo()) return undefined;
+    if (falando || pendingAndroidExpiresAt === null || Date.now() >= pendingAndroidExpiresAt) {
+      voice.cancel();
+      return undefined;
     }
-
+    const startTimer = window.setTimeout(() => {
+      if (Date.now() >= pendingAndroidExpiresAt) return;
+      voice.start((texto) => {
+        if (Date.now() <= pendingAndroidExpiresAt) responderConfirmacaoAppPorVoz(texto);
+      });
+    }, 0);
     return () => {
-      window.clearInterval(countdown);
       window.clearTimeout(startTimer);
-      window.clearTimeout(expireTimer);
-      if (captureStarted) voice.stop();
+      voice.cancel();
     };
-  }, [falando, pendingAndroidApp, responderConfirmacaoAppPorVoz, voice.start, voice.stop]);
+  }, [falando, pendingAndroidApp, pendingAndroidExpiresAt, responderConfirmacaoAppPorVoz, voice.cancel, voice.start]);
 
   // SpeechRecognizer pode encerrar uma tentativa após uma pausa/no-match.
   // Silêncio é estado recuperável (sem toast/código); erros reais só reiniciam
   // quando o código é explicitamente recuperável. Tudo respeita o prazo.
   useEffect(() => {
-    if (!pendingAndroidApp || !temAplicativoAndroidNativo()) return undefined;
+    if (!pendingAndroidApp || !temAplicativoAndroidNativo() || falando) return undefined;
     const silencio = voice.nativeStatus.startsWith('Nenhuma fala');
     const codigo = voice.nativeStatus.match(/^Erro ([^:]+):/)?.[1] ?? '';
     const codigoRelatorio = voice.relatorio?.codigo ?? '';
     const recuperavel = erroReconhecedorEhSilencio(codigo || codigoRelatorio);
-    if ((!silencio && (!voice.error || !recuperavel)) || confirmationRetriesRef.current >= 20 || Date.now() >= confirmationDeadlineRef.current) return undefined;
+    if ((!silencio && (!voice.error || !recuperavel)) || Date.now() >= confirmationDeadlineRef.current) return undefined;
 
-    confirmationRetriesRef.current += 1;
     const retry = window.setTimeout(() => {
       if (Date.now() >= confirmationDeadlineRef.current) return;
       voice.start((texto) => {
@@ -114,7 +104,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
       });
     }, 350);
     return () => window.clearTimeout(retry);
-  }, [pendingAndroidApp, responderConfirmacaoAppPorVoz, voice.error, voice.nativeStatus, voice.relatorio, voice.start]);
+  }, [falando, pendingAndroidApp, responderConfirmacaoAppPorVoz, voice.error, voice.nativeStatus, voice.relatorio, voice.start]);
 
   const submit = () => {
     const value = input.trim();
@@ -148,11 +138,15 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
 
   const alternarEscuta = () => {
     if (temAplicativoAndroidNativo()) {
-      pushToast(
-        'Palavra de ativação ainda indisponível (Etapa 2)',
-        'A Etapa 1 é separada: abra Seg. → Diagnóstico local → Escuta contínua para ligar/desligar o serviço e conferir a notificação “JARVIS — Ouvindo”.',
-        'info',
-      );
+      const agora = Date.now();
+      if (agora - ultimoAvisoEtapaDoisMs > 2000) {
+        ultimoAvisoEtapaDoisMs = agora;
+        pushToast(
+          'Palavra de ativação ainda indisponível (Etapa 2)',
+          'A Etapa 1 é separada: abra Seg. → Diagnóstico local → Escuta contínua para ligar/desligar o serviço e conferir a notificação “JARVIS — Ouvindo”.',
+          'info',
+        );
+      }
       return;
     }
     if (escuta.ativa) {
@@ -271,7 +265,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
             </span>
           </div>
         )}
-        {voice.nativeStatus && (
+        {voice.nativeStatus && (voice.listening || pendingAndroidApp) && (
           <div className="chat-voice-test" role="status"><strong>Captação nativa:</strong> {voice.nativeStatus}</div>
         )}
         {voice.medindo && (
