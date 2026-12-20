@@ -30,13 +30,20 @@ O workflow Android anexa `APK_CHANGELOG.md` **dentro de cada ZIP de artefatos**.
 - Dois runs anteriores (50654530870 e 50654838686) foram interrompidos antes de qualquer upload no gate de continuidade; nenhuma publicação parcial ocorreu nesses runs. A rota final passou após o workflow apontar explicitamente para `$ANDROID_HOME/build-tools/35.0.0/apksigner`.
 - Para o usuário com `JARVIS (teste)`: não desinstalar antes da instalação/verificação da estável. `.test` e estável são IDs diferentes e podem coexistir; dados privados do teste não migram automaticamente, e o backup exportado atualmente ainda não tem restauração na interface.
 
-## Correção em andamento — gate de autenticação do servidor integrado
+## Release Android 0.105.25 — correção integrada publicada
+
+- Publicada em 2026-12-20 a versão estável `android-v0.105.25-auto-update`, `versionCode=105025`, baseada no commit `f3a898e6c546639587bc7bc888f85b1e366d14bf` da branch da correção. Workflow assinado [50668507445](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50668507445) passou em todas as etapas: compilação, metadados, continuidade do certificado em relação à APK estável anterior, criação da release e atualização do canal `android-latest`.
+- Release pública: [JARVIS Android 0.105.25](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.25-auto-update). A edição completa `jarvis-android.apk` (34,725,635 bytes) e a variante BankSafe `jarvis-android-banksafe.apk` (34,724,447 bytes) foram publicadas com `android-update.json`; o canal estável aponta para esta versão.
+- A atualização no app consulta o canal ao abrir e pede confirmação para baixar; em seguida o instalador Android pede confirmação para atualizar. A assinatura foi validada como compatível com a versão anterior, então a atualização deve ocorrer sobre a instalação existente preservando os dados. Não desinstalar nem limpar armazenamento.
+- Ainda falta confirmação funcional no aparelho Galaxy A34. A publicação/build não substitui o teste físico; o dono deve testar **Servidor → Iniciar neste app** e confirmar que a tela de segredo Termux não aparece. Não informar segredo/token.
+
+## Correção do gate de autenticação do servidor integrado — publicada em 0.105.25
 
 - Relato confirmado pelo usuário: APK estável 0.105.24, selecionada a opção **Iniciar neste app**, mas a WebView continua pedindo segredo do Termux.
 - `MainActivity.java` anterior classificava `127.0.0.1:8000` como servidor integrado apenas por conexão TCP; isso não identifica qual app/processo respondeu. A lacuna é confirmada no código; se havia outro backend ocupando a porta no aparelho permanece hipótese.
 - Patch candidato preparado na branch em `android/app/src/main/java/com/vitoralexandre/jarvis/MainActivity.java`: validar `/api/auth/status` com header nativo `X-Jarvis-Installation-Token`, só então identificar/abrir o backend integrado; confirmar que o cookie HttpOnly apareceu no `CookieManager`; bloquear a WebView se a sessão segura não puder ser instalada, para não induzir o dono a digitar segredo Termux no contexto integrado. Secret/token não é exibido nem registrado.
 - Testes locais: a suíte completa `server/tests` passou após corrigir o selo do `.bat` e regenerar o manifesto; `npm run test:web` também passou com 618 testes. Persistem apenas avisos de depreciação de Starlette/Pillow.
-- `package.json`, `package-lock.json`, `web-dist/versao.json` e `teclado-pelo-pc.bat` foram preparados para candidata 0.105.25/code 105025. `manifest.json` foi regenerado após o build embutido e as alterações. A release estável 0.105.24 ainda é a pública. O build Android Debug/unsigned release passou no GitHub Actions run [50665636510](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50665636510); ainda falta teste real no aparelho. Nenhuma correção foi publicada nesta etapa.
+- `package.json`, `package-lock.json`, `web-dist/versao.json` e `teclado-pelo-pc.bat` foram atualizados para 0.105.25/code 105025. O build Android Debug passou em [50665636510](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50665636510); a release assinada estável foi publicada no run [50668507445](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50668507445). Ainda falta teste real no aparelho.
 
 ## Próximas builds
 
