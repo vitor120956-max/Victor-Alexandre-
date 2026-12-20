@@ -50,11 +50,12 @@ Registro operacional compartilhado: o agente que mantém este repositório lê e
 
 ### Transição segura
 
-1. **Não desinstalar ainda** se os dados locais do `JARVIS (teste)` forem importantes. Exportar primeiro o backup disponível no app e conferir onde salvá-lo; isso pode não incluir dados do backend Android ou preferências do sistema.
+1. **Não desinstalar ainda** se os dados locais do `JARVIS (teste)` forem importantes. O app oferece exportação de WorkspaceBackup (tarefas/notas/conversas/preferências), mas a interface atual não oferece importação/restauração desse backup; exportar guarda uma cópia, não garante que ela possa ser restaurada. Também pode não incluir dados do backend Android ou preferências do sistema.
 2. Para confirmar causa com ADB, executar `adb install -r app-full-debug.apk`; `INSTALL_FAILED_UPDATE_INCOMPATIBLE` aponta conflito de assinatura. Sem log detalhado, tratar a causa como provável, não como certa.
-3. Gerar uma chave **dedicada e estável para teste** fora do repositório e configurar seus valores apenas como GitHub Actions Secrets, por exemplo `ANDROID_TEST_KEYSTORE_BASE64` e `ANDROID_TEST_KEYSTORE_PASSWORD`. O workflow de Debug deve assinar sempre com essa mesma chave e falhar claramente se ela não estiver configurada, em vez de publicar um APK que não atualiza instalações anteriores.
-4. A chave nova não consegue atualizar uma instalação assinada pela chave efêmera antiga. Para uma migração única, é necessário recuperar exatamente a chave antiga (se existir) ou, após backup/aceite da perda de dados locais, desinstalar a variante de teste antiga e instalar a primeira APK assinada pela chave estável. Depois disso, builds com a chave estável podem atualizar por cima.
-5. Confirmar no aparelho uma atualização da versão assinada pela chave estável para a seguinte antes de registrar a falha como resolvida.
+3. Implementar e testar uma restauração segura do backup exportado **antes de recomendar desinstalação**, para não deixar o usuário sem caminho para recuperar os dados locais.
+4. Gerar uma chave **dedicada e estável para teste** fora do repositório e configurar seus valores apenas como GitHub Actions Secrets, por exemplo `ANDROID_TEST_KEYSTORE_BASE64` e `ANDROID_TEST_KEYSTORE_PASSWORD`. O workflow de Debug deve assinar sempre com essa mesma chave e falhar claramente se ela não estiver configurada, em vez de publicar um APK que não atualiza instalações anteriores.
+5. A chave nova não consegue atualizar uma instalação assinada pela chave efêmera antiga. Para uma migração única, é necessário recuperar exatamente a chave antiga (se existir) ou restaurar os dados exportados, desinstalar a variante de teste antiga e instalar a primeira APK assinada pela chave estável. Depois disso, builds com a chave estável podem atualizar por cima.
+6. Confirmar no aparelho uma atualização da versão assinada pela chave estável para a seguinte antes de registrar a falha como resolvida.
 
 ### Regra de registro contínuo
 
