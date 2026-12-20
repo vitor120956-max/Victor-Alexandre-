@@ -329,7 +329,7 @@ export function useSpeechInput() {
           setNativeStatus(ocupado
             ? 'Reconhecedor ocupado; aguardando para tentar novamente…'
             : recuperavel
-              ? 'Nenhuma fala finalizada; transcrição parcial preservada sem envio; mantendo a confirmação aberta e tentando novamente…'
+              ? 'Nenhuma fala finalizada; transcrição parcial preservada sem envio; preparando nova tentativa…'
               : `Transcrição parcial preservada; não enviada. ${mensagemDeErro}`);
           return;
         }

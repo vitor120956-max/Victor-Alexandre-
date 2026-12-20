@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, AudioLines, CheckSquare2, Clock3, Mic, Sparkles } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
@@ -7,22 +7,65 @@ import { BlocoDaChamadaDoMicrofone, RelatorioDeVoz } from './RelatorioDeVoz';
 import { motivoDoNavegador } from '../lib/vozDiagnostico';
 import { skills } from '../data/skills';
 import { classNames } from '../lib/utils';
+import { erroReconhecedorEhRecuperavel, temAplicativoAndroidNativo } from '../lib/vozAndroid';
 
 export function CommandCenter() {
   const { sendMessage, enviarPorVoz, openTaskModal, startFocus, automations, pushToast, pythonSkills, backendOnline } = useApp();
   const voice = useSpeechInput();
   const navigate = useNavigate();
+  const [orbCaptureAtiva, setOrbCaptureAtiva] = useState(false);
+  const retriesOcupadoRef = useRef(0);
+
+  const enviarComandoReconhecido = useCallback((texto: string) => {
+    setOrbCaptureAtiva(false);
+    retriesOcupadoRef.current = 0;
+    enviarPorVoz(texto);
+  }, [enviarPorVoz]);
 
   useEffect(() => {
-    if (voice.error) pushToast('Comando de voz indisponível', voice.error, 'warning');
+    if (!voice.error) return;
+    setOrbCaptureAtiva(false);
+    retriesOcupadoRef.current = 0;
+    pushToast('Comando de voz indisponível', voice.error, 'warning');
   }, [pushToast, voice.error]);
 
+  useEffect(() => {
+    if (!orbCaptureAtiva || !temAplicativoAndroidNativo() || voice.listening) return undefined;
+    const silencio = voice.nativeStatus.startsWith('Nenhuma fala');
+    const ocupado = voice.nativeStatus.startsWith('Reconhecedor ocupado');
+    const codigo = voice.nativeStatus.match(/^Erro ([^:]+):/)?.[1] ?? '';
+    const codigoRelatorio = voice.relatorio?.codigo ?? '';
+    const recuperavel = erroReconhecedorEhRecuperavel(codigo || codigoRelatorio);
+    if (!silencio && !ocupado && (!voice.error || !recuperavel)) return undefined;
+
+    const atrasoMs = ocupado ? Math.min(1600, 600 * (2 ** retriesOcupadoRef.current++)) : 350;
+    const retry = window.setTimeout(() => {
+      if (!orbCaptureAtiva) return;
+      if (!voice.start(enviarComandoReconhecido) && voice.error) setOrbCaptureAtiva(false);
+    }, atrasoMs);
+    return () => window.clearTimeout(retry);
+  }, [enviarComandoReconhecido, orbCaptureAtiva, voice.error, voice.listening, voice.nativeStatus, voice.relatorio, voice.start]);
+
+  const alternarOrb = () => {
+    if (orbCaptureAtiva) {
+      setOrbCaptureAtiva(false);
+      retriesOcupadoRef.current = 0;
+      if (voice.listening) voice.stop();
+      else voice.cancel();
+      return;
+    }
+    retriesOcupadoRef.current = 0;
+    setOrbCaptureAtiva(true);
+    if (!voice.start(enviarComandoReconhecido)) setOrbCaptureAtiva(false);
+  };
+
+  const orbOuvindo = orbCaptureAtiva || voice.listening;
   const listeningCopy = voice.transcript || 'Pode falar. Estou ouvindo...';
   const nivelAudio = Math.max(0, Math.min(1, voice.nivelAoVivo));
   const sinalAudioDetectado = nivelAudio >= 0.02;
 
   return (
-    <section className={classNames('command-center', voice.listening && 'is-listening')}>
+    <section className={classNames('command-center', orbOuvindo && 'is-listening')}>
       <div className="console-grid" aria-hidden="true" />
       <header className="console-header">
         <span><i /> JARVIS / NÚCLEO 01</span>
@@ -31,19 +74,19 @@ export function CommandCenter() {
       <div className="console-body">
         <div className="console-copy">
           <span className="eyebrow">ASSISTENTE PESSOAL</span>
-          <h2>{voice.listening ? 'Estou ouvindo.' : 'Como posso ajudar?'}</h2>
-          <p>{voice.listening ? listeningCopy : 'Fale ou escolha uma ação para começar.'}</p>
+          <h2>{orbOuvindo ? 'Estou ouvindo.' : 'Como posso ajudar?'}</h2>
+          <p>{orbOuvindo ? listeningCopy : 'Fale ou escolha uma ação para começar.'}</p>
         </div>
         <button
           className="orb-button"
-          onClick={() => voice.toggle((text) => enviarPorVoz(text))}
-          aria-label={voice.listening ? 'Parar reconhecimento de voz' : 'Ativar comando de voz'}
+          onClick={alternarOrb}
+          aria-label={orbOuvindo ? 'Parar reconhecimento de voz' : 'Ativar comando de voz'}
         >
           <span className="orb-halo" />
           <span className="orb-ring orb-ring-one"><i /></span>
           <span className="orb-ring orb-ring-two"><i /></span>
           <span className="orb-ring orb-ring-three" />
-          <span className="orb-core">{voice.listening ? <AudioLines size={31} /> : <Mic size={29} />}</span>
+          <span className="orb-core">{orbOuvindo ? <AudioLines size={31} /> : <Mic size={29} />}</span>
         </button>
         <div className="console-readout">
           <div><span>SKILLS LOCAIS</span><strong>{String(skills.filter((skill) => skill.active).length + pythonSkills.length).padStart(2, '0')}</strong></div>
