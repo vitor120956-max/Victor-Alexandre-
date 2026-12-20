@@ -24,7 +24,8 @@ def test_gradle_deriva_nome_e_codigo_android_do_package_json():
     gradle = (ROOT / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
     assert "new groovy.json.JsonSlurper().parse(new File(jarvisRepositoryRoot, 'package.json'))" in gradle
     assert "versionCode jarvisVersionCode" in gradle
-    assert 'versionName "${jarvisVersion}-auto-update"' in gradle
+    assert "versionName jarvisVersion" in gradle
+    assert "versionNameSuffix '-auto-update'" in gradle
     assert "def jarvisVersionCode = jarvisVersionParts[0] * 1000000 + jarvisVersionParts[1] * 1000 + jarvisVersionParts[2]" in gradle
     assert "versionCode 19" not in gradle
     assert "versionName '0.105.23-auto-update'" not in gradle

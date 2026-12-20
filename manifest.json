@@ -1,6 +1,6 @@
 {
- "versao": "0.105.24",
- "gerado": "2026-12-20T18:09:31+00:00",
+ "versao": "0.105.25",
+ "gerado": "2026-12-20T18:50:42+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "f550d9ad363723ec0420ba3c781ea5724ba02c6feb3f0bbaf0d65907facc8c01",
@@ -1351,8 +1351,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "be3fffaa278e7557ed0334161b3ff866e8722dce2605a5855d5cd62471fa5182",
-   "bytes": 15999
+   "sha256": "937aa4b35b6eecc6d4ebc16054bc826cde163084aadf8973752a1f735d30bc0b",
+   "bytes": 15876
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1379,8 +1379,8 @@
    "bytes": 7491
   },
   "docs/REGISTRO_APKS.md": {
-   "sha256": "0cb6e8fd19b0b00cecbb6d3a35962f67a39a51f9bd16c3f51feef7893b022a33",
-   "bytes": 10428
+   "sha256": "a524e59b130ed80252e4b635179838e2b35ed79c12fba924ad4bc550199da801",
+   "bytes": 10421
   },
   "docs/REPOSITORIOS.md": {
    "sha256": "60c34004e7e39e663a8dec168085082dae85848c883290553a4bcbccf3a46f1a",
@@ -1563,11 +1563,11 @@
    "bytes": 13450
   },
   "package-lock.json": {
-   "sha256": "b6a5512f05a3931fee1d4490d68cb1663c6635b8beb44cced6b73e9ca3367fe7",
+   "sha256": "c41c747f65f62fbeae5fb192a381d47c726edd9e433fdf60d9088332444b20f7",
    "bytes": 82284
   },
   "package.json": {
-   "sha256": "2178c9fc769eb84fa9731b081d47c60b434a984686a89b03d9f7e78a3ea7de5a",
+   "sha256": "a0b266c06c837748a149380ae760b79f86839d60485c683c3631c4af90b5d089",
    "bytes": 1431
   },
   "parar-jarvis.bat": {
@@ -2727,8 +2727,8 @@
    "bytes": 3895
   },
   "server/tests/test_versao_unica.py": {
-   "sha256": "d4f11471e4cee09675f180984f73658ea4656478a43278b973dec745ae119408",
-   "bytes": 1373
+   "sha256": "09f186dc4e9cfd102edb64a0a0dd023f488a0578df8f5d4a4845bec6eead009d",
+   "bytes": 1412
   },
   "server/tests/test_video.py": {
    "sha256": "d51bf876feea66f5335991c02a108b9ac5ff327ee82d0a36d92682b81843e191",
@@ -3443,7 +3443,7 @@
    "bytes": 38
   },
   "teclado-pelo-pc.bat": {
-   "sha256": "572280c126470e6ce44359ef5afe0d200b0fc22c15d5da1dd030617f96fcc5a1",
+   "sha256": "3ceddafe26a4652fe8c352fab6e645c67668d8503260844ba68e3cdddb29ce5b",
    "bytes": 5844
   },
   "testar-no-iphone.bat": {
@@ -4199,7 +4199,7 @@
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "44c12b18ba99acdead1939144b5fada2160c1a5fa23fe986e7f94a54dd88bcbf",
+   "sha256": "88ba013cd9f22132de4055601448d873957e078c7aa7b210610f3bd8b8f53652",
    "bytes": 69
   }
  }
