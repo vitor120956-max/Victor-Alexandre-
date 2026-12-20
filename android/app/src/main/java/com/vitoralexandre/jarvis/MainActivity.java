@@ -23,6 +23,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.service.voice.VoiceInteractionService;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -74,7 +75,6 @@ public final class MainActivity extends Activity {
     private static final String CHAVE_DESATIVADO_POR_FINANCEIRO = "accessibility_auto_disabled_finance";
     private static final String CHAVE_NOME_APP_FINANCEIRO = "accessibility_auto_disabled_finance_name";
     private static final String ACTION_VOICE_INTERACTION = "android.service.voice.VoiceInteractionService";
-    private static final String META_VOICE_INTERACTION_SERVICE = "android.voice_interaction_service";
     static final String CHAVE_SERVIDOR = "servidor";
     static final String CHAVE_REVISAO_MEMORIAS = "revisao-memorias-drive-em";
     private static final int COR_FUNDO = Color.rgb(10, 13, 12);
@@ -305,12 +305,12 @@ public final class MainActivity extends Activity {
                     || !(nomeServicoEsperado.equals(servico.name)
                     || (".JarvisVoiceInteractionService".equals(servico.name)))) continue;
             jarvisEncontrado = true;
-            if (servico.metaData == null || !servico.metaData.containsKey(META_VOICE_INTERACTION_SERVICE)) continue;
-            int recursoXml = servico.metaData.getInt(META_VOICE_INTERACTION_SERVICE, 0);
+            if (servico.metaData == null || !servico.metaData.containsKey(VoiceInteractionService.SERVICE_META_DATA)) continue;
+            int recursoXml = servico.metaData.getInt(VoiceInteractionService.SERVICE_META_DATA, 0);
             if (recursoXml == 0) continue;
             XmlResourceParser parser = null;
             try {
-                parser = servico.loadXmlMetaData(getPackageManager(), META_VOICE_INTERACTION_SERVICE);
+                parser = servico.loadXmlMetaData(getPackageManager(), VoiceInteractionService.SERVICE_META_DATA);
                 if (parser == null) continue;
                 int evento;
                 do {
@@ -333,7 +333,7 @@ public final class MainActivity extends Activity {
 
         String mensagem = "Consulta local a VoiceInteractionService\n"
                 + "JARVIS aparece na consulta: " + (jarvisEncontrado ? "Sim" : "Não") + "\n"
-                + "Meta-data android.voice_interaction_service lida: " + (metaDataLida ? "Sim" : "Não") + "\n"
+                + "Meta-data " + VoiceInteractionService.SERVICE_META_DATA + " lida: " + (metaDataLida ? "Sim" : "Não") + "\n"
                 + "XML declara supportsAssist=true: " + (metaDataLida && supportsAssist ? "Sim" : "Não")
                 + "\n\nEste diagnóstico apenas consulta o serviço declarado. A escolha do assistente continua sendo feita pelo Android.";
         new AlertDialog.Builder(this)

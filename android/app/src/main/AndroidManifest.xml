@@ -62,7 +62,7 @@
                 <action android:name="android.service.voice.VoiceInteractionService" />
             </intent-filter>
             <meta-data
-                android:name="android.voice_interaction_service"
+                android:name="android.voice_interaction"
                 android:resource="@xml/jarvis_voice_interaction_service" />
         </service>
         <service
