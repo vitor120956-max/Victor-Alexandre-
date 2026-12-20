@@ -6,8 +6,29 @@ describe('detectarPedidoAbrirAppAndroid', () => {
     ['abrir WhatsApp', 'whatsapp'],
     ['Abre o WhatsApp.', 'whatsapp'],
     ['Abrir YouTube ReVanced', 'youtube-revanced'],
-    ['Jarvis, abrir YouTube ReVanced', 'youtube-revanced'],
+    ['abrir YouTube revanced', 'youtube-revanced'],
+    ['abrir YouTube revanched', 'youtube-revanced'],
+    ['abrir YouTube revaced', 'youtube-revanced'],
+    ['abrir YouTube revancer', 'youtube-revanced'],
+    ['abrir YouTube relanced', 'youtube-revanced'],
+    ['abrir YouTube revanche', 'youtube-revanced'],
+    ['abrir revanced', 'youtube-revanced'],
+    ['abrir revanched', 'youtube-revanced'],
+    ['abrir revaced', 'youtube-revanced'],
+    ['abrir revancer', 'youtube-revanced'],
+    ['abrir relanced', 'youtube-revanced'],
+    ['abrir revanche', 'youtube-revanced'],
+    ['abrir o revanced', 'youtube-revanced'],
+    ['abrir eu o revanced', 'youtube-revanced'],
+    ['revanced', 'youtube-revanced'],
+    ['ReVanced', 'youtube-revanced'],
     ['abrir ReVanced', 'youtube-revanced'],
+    ['Jarvis, abrir YouTube ReVanced', 'youtube-revanced'],
+    ['abrir YouTube', 'youtube'],
+    ['abrir ReVanced', 'youtube-revanced'],
+    ['abrir riva', 'youtube-revanced'],
+    ['abrir reva', 'youtube-revanced'],
+    ['abrir YouTube relax', null],
     ['Jarvis, abrir YouTube', 'youtube'],
     ['quero que abra YouTube', 'youtube'],
     ['pode abrir o YouTube', 'youtube'],
@@ -24,6 +45,7 @@ describe('detectarPedidoAbrirAppAndroid', () => {
 
   it('identifica pedidos explícitos de abrir app sem confundir pesquisas ou navegação', () => {
     expect(ehPedidoDeAbrirAppAndroid('Jarvis, abrir Instagram')).toBe(true);
+    expect(ehPedidoDeAbrirAppAndroid('ReVanced')).toBe(true);
     expect(ehPedidoDeAbrirAppAndroid('abrir uma nova aba no YouTube')).toBe(true);
     expect(ehPedidoDeAbrirAppAndroid('procure no YouTube por receitas')).toBe(false);
   });

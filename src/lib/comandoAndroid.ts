@@ -3,29 +3,68 @@ import { normalizeText } from './utils';
 export type AppAndroidPermitido = 'whatsapp' | 'youtube' | 'youtube-revanced';
 
 function normalizarPedidoDeAbrirAndroid(texto: string): string {
-  let comando = normalizeText(texto).trim().replace(/[.!?]+$/g, '');
+  let comando = normalizeText(texto).replace(/[^a-z0-9\s_-]/g, ' ').trim().replace(/\s+/g, ' ');
   comando = comando.replace(/^(?:(?:ei|oi|jarvis|assistente|chat|por favor)[\s,:-]+)+/, '');
   comando = comando.replace(/^(?:eu\s+)?(?:quero|queria|gostaria)(?:\s+(?:que|q)(?:\s+(?:voce|vc))?)?\s+/, '');
   comando = comando.replace(/\s*,?\s*(?:por favor|pfv|pf)$/, '');
   return comando.trim();
 }
 
-/** Detecta pedido explícito de abrir um aplicativo, sem confundir navegação/pesquisa. */
-export function ehPedidoDeAbrirAppAndroid(texto: string): boolean {
-  const comando = normalizarPedidoDeAbrirAndroid(texto);
-  return /^(?:(?:pode|poderia)\s+)?(?:abrir|abre|abra)\s+(?:(?:o|a)\s+)?[a-z0-9][a-z0-9 ._-]*(?:\s+(?:no app|no aplicativo|aplicativo))?$/.test(comando);
+function alvoDoPedido(comando: string): string[] {
+  return comando
+    .replace(/^(?:(?:pode|poderia)\s+)?(?:abrir|abre|abra)\s+/, '')
+    .replace(/\s+(?:no app|no aplicativo|aplicativo)$/, '')
+    .split(/\s+/)
+    .filter((palavra) => palavra && !['eu', 'o', 'a', 'de', 'do', 'da'].includes(palavra));
 }
 
-/** Detecção de destino deliberadamente fechada: só WhatsApp e YouTube. */
+function distanciaDeEdicao(a: string, b: string): number {
+  const linha = Array.from({ length: b.length + 1 }, (_, indice) => indice);
+  for (let i = 1; i <= a.length; i += 1) {
+    let diagonal = linha[0];
+    linha[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const acima = linha[j];
+      linha[j] = Math.min(
+        linha[j] + 1,
+        linha[j - 1] + 1,
+        diagonal + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+      diagonal = acima;
+    }
+  }
+  return linha[b.length];
+}
+
+function ehReVanced(palavra: string): boolean {
+  return palavra.startsWith('reva')
+    || palavra.startsWith('riva')
+    || (palavra.length >= 6 && distanciaDeEdicao(palavra, 'revanced') <= 2);
+}
+
+function alvoYouTubeReVanced(comando: string): boolean {
+  const palavras = alvoDoPedido(comando);
+  const semYouTube = palavras.filter((palavra) => palavra !== 'youtube');
+  return semYouTube.length === 1 && ehReVanced(semYouTube[0]);
+}
+
+/** Detecta pedido explícito de abrir app; também aceita “ReVanced” sozinho como atalho. */
+export function ehPedidoDeAbrirAppAndroid(texto: string): boolean {
+  const comando = normalizarPedidoDeAbrirAndroid(texto);
+  const pedidoExplicito = /^(?:(?:pode|poderia)\s+)?(?:abrir|abre|abra)\s+(?:(?:o|a)\s+)?[a-z0-9][a-z0-9 ._-]*(?:\s+(?:no app|no aplicativo|aplicativo))?$/.test(comando);
+  const palavraDeAtivacao = alvoYouTubeReVanced(comando) && !/^(?:(?:pode|poderia)\s+)?(?:abrir|abre|abra)\s+/.test(comando);
+  return pedidoExplicito || palavraDeAtivacao;
+}
+
+/** Destinos nativos fechados: WhatsApp, YouTube comum e YouTube ReVanced reconhecido. */
 export function detectarPedidoAbrirAppAndroid(texto: string): AppAndroidPermitido | null {
   const comando = normalizarPedidoDeAbrirAndroid(texto);
-  const correspondencia = comando.match(
-    /^(?:(?:pode|poderia)\s+)?(?:abrir|abre|abra)\s+(?:(?:o|a)\s+)?(whatsapp|youtube\s+revanced|revanced|youtube)(?:\s+(?:no app|no aplicativo|aplicativo))?$/,
-  );
-  if (!correspondencia) return null;
-  if (correspondencia[1] === 'whatsapp') return 'whatsapp';
-  if (correspondencia[1] === 'youtube') return 'youtube';
-  return 'youtube-revanced';
+  const palavras = alvoDoPedido(comando);
+  const semYouTube = palavras.filter((palavra) => palavra !== 'youtube');
+  if (semYouTube.length === 1 && semYouTube[0] === 'whatsapp') return 'whatsapp';
+  if (palavras.length === 1 && palavras[0] === 'youtube') return 'youtube';
+  if (alvoYouTubeReVanced(comando)) return 'youtube-revanced';
+  return null;
 }
 
 export function nomeDoAppAndroid(app: AppAndroidPermitido): string {
