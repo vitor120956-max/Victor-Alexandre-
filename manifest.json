@@ -1,6 +1,6 @@
 {
  "versao": "0.105.26",
- "gerado": "2026-12-20T20:34:01+00:00",
+ "gerado": "2026-12-20T20:59:06+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "f550d9ad363723ec0420ba3c781ea5724ba02c6feb3f0bbaf0d65907facc8c01",
@@ -915,7 +915,7 @@
    "bytes": 3061
   },
   "README.md": {
-   "sha256": "c3836c352dd00a1b7a79ffd311978d215e2e723668b6397d391364feebb1d8c3",
+   "sha256": "fe957f8c8b4058e382d18836ee9cfd12edd2171707b50ceb5977f851475d4a63",
    "bytes": 139579
   },
   "acesso-celular.bat": {
@@ -935,8 +935,8 @@
    "bytes": 6858
   },
   "android/README.md": {
-   "sha256": "69a4720fd6b50345c27f9de10fe70a62b78f8aaf33a1de3be1b761454c2ffebd",
-   "bytes": 18622
+   "sha256": "88bf9d4bab691bbecfca38fea00b9e1bba319a83633dd319cd298a393d995940",
+   "bytes": 18587
   },
   "android/app/build.gradle": {
    "sha256": "c675c3b93cc7df8d8315ba1e59874c2dc5cc9c3ccfcf7a40c402e01f29d03b90",
@@ -1151,8 +1151,8 @@
    "bytes": 6239
   },
   "docs/ANDROID-TERMUX.md": {
-   "sha256": "34901b76a9c767d801f8483429681b11ccac96fe0c63f8884b9944f6b4807dfc",
-   "bytes": 7269
+   "sha256": "0a5c8bde93b02eeeb2efcd9272fd3c21b9001535be9c24e5ef25039234dc80e8",
+   "bytes": 7288
   },
   "docs/ARQUITETURA.md": {
    "sha256": "cd694f86bb6047068136813d88ac9377966ee57f3aa2313dad1aff7ac2b73286",
@@ -1351,8 +1351,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "f452a755e671f56400657c1c9e8001cbbadd672b417a4b0c28de3f3fe59f1bb4",
-   "bytes": 18640
+   "sha256": "1eb49aa68c5d5ec116c076914ebd79c4e8a00a6613cd723c1041374a0c96be42",
+   "bytes": 18745
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1379,8 +1379,8 @@
    "bytes": 7491
   },
   "docs/REGISTRO_APKS.md": {
-   "sha256": "d4a537374bdf0a50288ef27932f1385764c9a2555e146e82438b6e832398cdff",
-   "bytes": 13056
+   "sha256": "64990836e87d58ed042832b644b5056c96c2efe3a5cc413b505534e66d02d4f3",
+   "bytes": 13738
   },
   "docs/REPOSITORIOS.md": {
    "sha256": "60c34004e7e39e663a8dec168085082dae85848c883290553a4bcbccf3a46f1a",
