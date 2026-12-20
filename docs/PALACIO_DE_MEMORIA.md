@@ -57,6 +57,16 @@ Registro operacional compartilhado: o agente que mantém este repositório lê e
 5. A chave nova não consegue atualizar uma instalação assinada pela chave efêmera antiga. Para uma migração única, é necessário recuperar exatamente a chave antiga (se existir) ou restaurar os dados exportados, desinstalar a variante de teste antiga e instalar a primeira APK assinada pela chave estável. Depois disso, builds com a chave estável podem atualizar por cima.
 6. Confirmar no aparelho uma atualização da versão assinada pela chave estável para a seguinte antes de registrar a falha como resolvida.
 
+### Atualização automática segura que já existe
+
+- O pedido para não baixar APK manualmente e atualizar ao abrir já tem uma implementação: `MainActivity.java` linhas 640–644 e 887–901 chamam `AppUpdater.verificarAoAbrir()` no `onResume`.
+- `AppUpdater.java` linhas 45–110 consulta o manifesto HTTPS de `android-latest`, compara pacote e `versionCode` e valida a tag/versão/SHA-256. Linhas 142–156 perguntam se deve baixar; linhas 188–245 baixam, validam integridade, pacote, versão e assinatura; depois entregam a instalação ao instalador Android. O Android ainda exige confirmação de instalação.
+- No momento desta verificação há uma release pública com `jarvis-android.apk` (`android-v0.105.22-auto-update`) e o manifesto `android-update.json` no canal `android-latest`.
+- Isso mantém o app/dados ao atualizar **se** pacote e assinatura forem iguais. Não é auto-modificação silenciosa; a substituição do APK continua sob controle do Android.
+- O `app-full-debug.apk` mostrado no screenshot não é o canal de atualização: Gradle adiciona `.test` ao `applicationId` (build.gradle linha 90), enquanto a release estável usa `com.vitoralexandre.jarvis`. Portanto a instalação `JARVIS (teste)` não recebe esse manifesto/atualização e builds Debug de CI podem ter assinaturas diferentes.
+- Caminho recomendado para parar de baixar APK manualmente: usar a instalação estável assinada; depois disso o próprio app verifica ao abrir, pede autorização para baixar e abre o instalador do sistema. A transição de `JARVIS (teste)` para a versão estável troca a identidade do pacote; não preserva automaticamente os dados do teste. Se os dados forem importantes, implementar/testar restauração antes de desinstalar ou migrar.
+- Atualizar apenas HTML/JS pode ser feito separadamente, mas seria outro mecanismo de distribuição de código e não substitui a atualização do Android nativo. Não adicionar esse mecanismo agora: o APK updater já cobre o caso pedido com validação de pacote, assinatura e hash.
+
 ### Regra de registro contínuo
 
 Toda mudança, build, diagnóstico, hipótese não confirmada e resultado de teste que afete este projeto deve ser anotado neste Palácio ou em [`docs/REGISTRO_APKS.md`](REGISTRO_APKS.md), com commit/run, caminhos e linhas quando houver código. Nunca registrar valores de segredos.
