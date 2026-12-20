@@ -36,6 +36,12 @@ def test_backends_protegem_dados_acao_e_openapi_sem_confiar_no_loopback(tmp_path
         estado = client.get("/api/auth/status")
         assert estado.status_code == 200
         assert estado.json() == {"ok": True, "required": True, "authenticated": False}
+        autenticado_nativo = client.get(
+            "/api/auth/status",
+            headers={"X-Jarvis-Installation-Token": _segredo},
+        )
+        assert autenticado_nativo.status_code == 200
+        assert autenticado_nativo.json() == {"ok": True, "required": True, "authenticated": True}
 
 
 def test_segredo_valido_autentica_bearer_e_cookie_httponly(tmp_path, monkeypatch):

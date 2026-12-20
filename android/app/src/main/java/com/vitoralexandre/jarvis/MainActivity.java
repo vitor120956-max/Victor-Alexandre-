@@ -43,12 +43,14 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONObject;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.security.MessageDigest;
-import java.net.InetSocketAddress;
-import java.net.Socket;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -760,31 +762,78 @@ public final class MainActivity extends Activity {
                 && ("127.0.0.1".equals(host) || "localhost".equals(host) || "::1".equals(host));
     }
 
+    private String lerSegredoInstalacaoIntegrado() throws java.io.IOException {
+        File arquivo = new File(getFilesDir(), "JARVIS/storage/installation-token.txt");
+        try (java.io.FileInputStream input = new java.io.FileInputStream(arquivo);
+             java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
+            byte[] buffer = new byte[256];
+            int lidos;
+            while ((lidos = input.read(buffer)) != -1) output.write(buffer, 0, lidos);
+            String segredo = new String(output.toByteArray(), java.nio.charset.StandardCharsets.US_ASCII).trim();
+            if (segredo.length() < 40) throw new java.io.IOException("Segredo de instalação ausente ou inválido.");
+            return segredo;
+        }
+    }
+
+    private boolean backendIntegradoAutenticado(String url, String segredo) {
+        HttpURLConnection conexao = null;
+        try {
+            Uri status = Uri.parse(url).buildUpon().path("/api/auth/status").clearQuery().fragment(null).build();
+            conexao = (HttpURLConnection) new URL(status.toString()).openConnection(java.net.Proxy.NO_PROXY);
+            conexao.setInstanceFollowRedirects(false);
+            conexao.setRequestMethod("GET");
+            conexao.setConnectTimeout(700);
+            conexao.setReadTimeout(700);
+            conexao.setUseCaches(false);
+            conexao.setRequestProperty("Accept", "application/json");
+            // O segredo só segue do processo nativo ao backend do próprio loopback;
+            // nunca é colocado na URL, no HTML, no log ou em resposta da API.
+            conexao.setRequestProperty("X-Jarvis-Installation-Token", segredo);
+            if (conexao.getResponseCode() != HttpURLConnection.HTTP_OK) return false;
+            try (java.io.InputStream input = conexao.getInputStream();
+                 java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
+                byte[] buffer = new byte[512];
+                int lidos;
+                while ((lidos = input.read(buffer)) != -1 && output.size() < 8192) output.write(buffer, 0, lidos);
+                JSONObject resposta = new JSONObject(new String(output.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
+                return resposta.optBoolean("required", false) && resposta.optBoolean("authenticated", false);
+            }
+        } catch (Exception ignorado) {
+            return false;
+        } finally {
+            if (conexao != null) conexao.disconnect();
+        }
+    }
+
     private void aguardarServidorIntegrado(String url, long inicio, int conexaoAtual) {
         new Thread(() -> {
-            boolean pronto = false;
-            while (!isFinishing() && System.currentTimeMillis() - inicio < PRAZO_SERVIDOR_EMBUTIDO_MS) {
-                try (Socket socket = new Socket()) {
-                    socket.connect(new InetSocketAddress("127.0.0.1", 8000), 350);
-                    pronto = true;
-                    break;
-                } catch (Exception ignorado) {
+            boolean autenticado = false;
+            try {
+                String segredo = lerSegredoInstalacaoIntegrado();
+                while (!isFinishing() && System.currentTimeMillis() - inicio < PRAZO_SERVIDOR_EMBUTIDO_MS) {
+                    if (backendIntegradoAutenticado(url, segredo)) {
+                        autenticado = true;
+                        break;
+                    }
                     try { Thread.sleep(300); } catch (InterruptedException interrompido) {
                         Thread.currentThread().interrupt();
                         break;
                     }
                 }
+            } catch (Exception ignorado) {
+                // O rótulo de servidor pronto só será exibido se a instalação
+                // autenticar no backend; uma porta TCP aberta não basta.
             }
-            boolean servidorPronto = pronto;
+            boolean servidorAutenticado = autenticado;
             handlerPrincipal.post(() -> {
                 if (isFinishing() || webView == null || conexaoAtual != geracaoConexao) return;
-                if (servidorPronto) {
+                if (servidorAutenticado) {
                     servidorLabel.setText("Servidor neste app");
                     carregarServidorIntegradoAutenticado(url);
                 } else {
-                    servidorLabel.setText("Servidor não iniciou");
+                    servidorLabel.setText("Servidor local não validado");
                     Toast.makeText(this,
-                            "O servidor integrado não abriu a porta local. Confira espaço livre e abra as Configurações do JARVIS para o diagnóstico.",
+                            "A porta local não confirmou a sessão privada deste JARVIS. Não informe o segredo do Termux aqui; feche outro servidor local e tente novamente.",
                             Toast.LENGTH_LONG).show();
                 }
             });
@@ -792,23 +841,13 @@ public final class MainActivity extends Activity {
     }
 
     private void carregarServidorIntegradoAutenticado(String url) {
-        File arquivo = new File(getFilesDir(), "JARVIS/storage/installation-token.txt");
-        String segredo;
-        try (java.io.FileInputStream input = new java.io.FileInputStream(arquivo);
-             java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
-            byte[] buffer = new byte[256];
-            int lidos;
-            while ((lidos = input.read(buffer)) != -1) output.write(buffer, 0, lidos);
-            segredo = new String(output.toByteArray(), java.nio.charset.StandardCharsets.US_ASCII).trim();
+        final String segredo;
+        try {
+            segredo = lerSegredoInstalacaoIntegrado();
         } catch (Exception erro) {
-            Toast.makeText(this, "Não consegui ler o segredo privado do backend Android.", Toast.LENGTH_LONG).show();
-            android.util.Log.e("JarvisBackend", "Segredo de instalação não encontrado no armazenamento privado", erro);
-            webView.loadUrl(url);
-            return;
-        }
-        if (segredo.length() < 40) {
-            Toast.makeText(this, "O segredo privado do backend Android está inválido.", Toast.LENGTH_LONG).show();
-            webView.loadUrl(url);
+            servidorLabel.setText("Sessão local indisponível");
+            Toast.makeText(this, "O acesso privado do servidor integrado não está disponível. Não informe segredo do Termux.", Toast.LENGTH_LONG).show();
+            android.util.Log.e("JarvisBackend", "Segredo privado do servidor integrado indisponível", erro);
             return;
         }
         CookieManager cookies = CookieManager.getInstance();
@@ -817,8 +856,14 @@ public final class MainActivity extends Activity {
                 + (url.startsWith("https://") ? "; Secure" : "");
         cookies.setCookie(url, valor, sucesso -> handlerPrincipal.post(() -> {
             if (webView == null || isFinishing()) return;
-            if (!Boolean.TRUE.equals(sucesso)) {
-                Toast.makeText(this, "Não consegui instalar a sessão segura do backend.", Toast.LENGTH_LONG).show();
+            String armazenados = cookies.getCookie(url);
+            boolean cookiePrivadoPresente = armazenados != null && armazenados.contains("jarvis_install=" + segredo);
+            if (!Boolean.TRUE.equals(sucesso) || !cookiePrivadoPresente) {
+                servidorLabel.setText("Sessão local não configurada");
+                Toast.makeText(this,
+                        "O Android não conseguiu ativar a sessão privada. Não digite o segredo do Termux; tente reiniciar o JARVIS.",
+                        Toast.LENGTH_LONG).show();
+                return;
             }
             cookies.flush();
             webView.loadUrl(url);

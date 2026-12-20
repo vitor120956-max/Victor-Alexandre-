@@ -70,7 +70,8 @@ A desinstalação apaga preferências privadas do Android, inclusive qualquer UR
 ## Diagnóstico
 
 - `ERR_CONNECTION_ABORTED` ou página indisponível em `127.0.0.1:8001`: confira se o comando de início está rodando no Termux/Debian e se o Uvicorn não encerrou com erro.
-- A porta integrada `8000` não abre: confira o aviso permanente do servidor JARVIS no Android; feche e abra o app e tente **Iniciar neste app** novamente. O log de inicialização ainda precisa ser validado no aparelho.
+- Se o APK mostra **Servidor neste app** mas a WebView pede segredo do Termux, não digite o segredo: o APK integrado deve validar seu próprio token privado e criar a sessão automaticamente. A porta `8000` aberta, sozinha, não prova qual processo respondeu; o patch em preparação nesta branch valida `/api/auth/status` antes de carregar a WebView. Ele ainda não está na release estável 0.105.24.
+- A porta integrada `8000` não valida a instalação: confira a notificação do servidor e o aviso do app; feche outro backend que possa ocupar a porta e tente **Iniciar neste app**. O diagnóstico no aparelho continua necessário se persistir.
 - Para o Termux, conecte manualmente ao endereço `http://127.0.0.1:8001`; **Iniciar neste app** sempre seleciona o backend embutido.
 - Falha em `pip install`: guarde o texto do erro; não é possível concluir compatibilidade Termux apenas porque o APK compilou.
 - Não aparecem memórias/arquivos que estavam no PC/Drive: são dados distintos. O backend do telefone tem seu próprio `storage/`; a sincronização/migração precisa ser configurada e testada separadamente.

@@ -60,6 +60,24 @@ def test_servidor_embutido_e_loopback_e_opt_in():
     assert "BuildConfig.BANK_SAFE_EDITION" in fonte
 
 
+def test_prontidao_servidor_integrado_exige_identidade_e_sessao_da_instalacao():
+    fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
+    trecho = fonte[fonte.index("private boolean backendIntegradoAutenticado"):fonte.index("private void aguardarServidorIntegrado")]
+    assert '"/api/auth/status"' in trecho
+    assert '"X-Jarvis-Installation-Token"' in trecho
+    assert "Proxy.NO_PROXY" in trecho
+    assert "setInstanceFollowRedirects(false)" in trecho
+    assert 'optBoolean("required", false)' in trecho
+    assert 'optBoolean("authenticated", false)' in trecho
+    assert "new Socket()" not in fonte
+    # Sem token/cookie privado não deve carregar uma página que peça ao usuário
+    # o segredo Termux por engano.
+    carregar = fonte[fonte.index("private void carregarServidorIntegradoAutenticado"):fonte.index("private boolean mesmaOrigem")]
+    falha_cookie = carregar[carregar.index("if (!Boolean.TRUE.equals(sucesso) || !cookiePrivadoPresente)"):carregar.index("cookies.flush();")]
+    assert "return;" in falha_cookie
+    assert "webView.loadUrl(url);" in carregar
+
+
 def test_musica_anterior_usa_acoes_de_interface_sem_forcar_coordenadas():
     fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
     assert '"musica anterior"' in fonte

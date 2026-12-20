@@ -30,6 +30,14 @@ O workflow Android anexa `APK_CHANGELOG.md` **dentro de cada ZIP de artefatos**.
 - Dois runs anteriores (50654530870 e 50654838686) foram interrompidos antes de qualquer upload no gate de continuidade; nenhuma publicação parcial ocorreu nesses runs. A rota final passou após o workflow apontar explicitamente para `$ANDROID_HOME/build-tools/35.0.0/apksigner`.
 - Para o usuário com `JARVIS (teste)`: não desinstalar antes da instalação/verificação da estável. `.test` e estável são IDs diferentes e podem coexistir; dados privados do teste não migram automaticamente, e o backup exportado atualmente ainda não tem restauração na interface.
 
+## Correção em andamento — gate de autenticação do servidor integrado
+
+- Relato confirmado pelo usuário: APK estável 0.105.24, selecionada a opção **Iniciar neste app**, mas a WebView continua pedindo segredo do Termux.
+- `MainActivity.java` anterior classificava `127.0.0.1:8000` como servidor integrado apenas por conexão TCP; isso não identifica qual app/processo respondeu. A lacuna é confirmada no código; se havia outro backend ocupando a porta no aparelho permanece hipótese.
+- Patch candidato preparado na branch em `android/app/src/main/java/com/vitoralexandre/jarvis/MainActivity.java`: validar `/api/auth/status` com header nativo `X-Jarvis-Installation-Token`, só então identificar/abrir o backend integrado; confirmar que o cookie HttpOnly apareceu no `CookieManager`; bloquear a WebView se a sessão segura não puder ser instalada, para não induzir o dono a digitar segredo Termux no contexto integrado. Secret/token não é exibido nem registrado.
+- Testes direcionados locais: 14 passaram (`server/tests/test_android_contratos.py`, `server/tests/test_auth_instalacao.py` e dois testes de integridade do manifesto). `npm run test:web`: 618 passaram. No primeiro passe de toda API houve 4 falhas: após gerar `manifest.json`, as duas falhas de manifesto passaram; `test_sem_fio` e `test_versao_unica` continuam falhando e não envolvem arquivos alterados. `manifest.json` foi regenerado para a fonte atual.
+- Ainda falta Android Debug build do patch e teste real no aparelho. APK estável continua em 0.105.24; nenhuma correção foi publicada nesta etapa.
+
 ## Próximas builds
 
 O artefato contém `APK_CHANGELOG.md`, que registra SHA do APK, SHA base, commits, arquivos e faixas de linhas do código-alvo. Se a build apenas refizer o mesmo SHA, o relatório dirá isso. O mapa não inclui segredos e não faz commit de logs privados.
