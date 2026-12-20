@@ -18,6 +18,8 @@ export function CommandCenter() {
   }, [pushToast, voice.error]);
 
   const listeningCopy = voice.transcript || 'Pode falar. Estou ouvindo...';
+  const nivelAudio = Math.max(0, Math.min(1, voice.nivelAoVivo));
+  const sinalAudioDetectado = nivelAudio >= 0.02;
 
   return (
     <section className={classNames('command-center', voice.listening && 'is-listening')}>
@@ -53,6 +55,23 @@ export function CommandCenter() {
         <div className="voice-test" role="status">
           <strong>Captação nativa</strong>
           <span>{voice.nativeStatus}</span>
+          {voice.listening && (
+            <div className="native-live-meter">
+              <span>{sinalAudioDetectado ? 'Sinal de áudio chegando ao JARVIS.' : 'Sem sinal de áudio detectado ainda; fale perto do microfone.'}</span>
+              <div
+                className="voice-meter"
+                role="meter"
+                aria-label="Nível de áudio recebido pelo JARVIS"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(nivelAudio * 100)}
+              >
+                {Array.from({ length: 16 }, (_, index) => (
+                  <i key={index} className={index < Math.round(Math.sqrt(nivelAudio) * 16) ? 'on' : ''} />
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
       {voice.medindo && (
@@ -94,9 +113,14 @@ export function CommandCenter() {
         </div>
       )}
       <RelatorioDeVoz classe="voice-report" />
-      <div className="voice-wave" aria-hidden="true">
-        {Array.from({ length: 32 }, (_, index) => <i key={index} style={{ animationDelay: `${index * -0.07}s` }} />)}
-      </div>
+      {voice.listening && sinalAudioDetectado && (
+        <div className="voice-wave has-signal" aria-hidden="true">
+          {Array.from({ length: 32 }, (_, index) => {
+            const forma = 0.25 + Math.abs(Math.sin(index * 0.7)) * 0.75;
+            return <i key={index} style={{ height: `${Math.max(2, Math.round(nivelAudio * 42 * forma))}px` }} />;
+          })}
+        </div>
+      )}
       <footer className="console-actions">
         <button onClick={() => sendMessage('Resumo do dia')}><Sparkles size={15} /><span>Resumo do dia</span></button>
         <button onClick={openTaskModal}><CheckSquare2 size={15} /><span>Nova tarefa</span></button>
