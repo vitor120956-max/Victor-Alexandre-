@@ -2,6 +2,7 @@ package com.vitoralexandre.jarvis;
 
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.app.role.RoleManager;
 import android.app.AppOpsManager;
@@ -14,6 +15,7 @@ import android.app.usage.UsageStats;
 import android.app.usage.UsageStatsManager;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -59,6 +61,8 @@ public final class MainActivity extends Activity {
     static final int PEDIR_MICROFONE = 7314;
     private static final int PEDIR_ASSISTENTE_DIGITAL = 7317;
     private static final int PEDIR_ARQUIVO_PARA_ANALISE = 7316;
+    private static final int PEDIR_MICROFONE_ESCUTA_CONTINUA = 7318;
+    private static final int PEDIR_NOTIFICACOES_ESCUTA_CONTINUA = 7319;
     private static final long LIMITE_ARQUIVO_ANALISE_BYTES = 100L * 1024L * 1024L;
     private static final String SERVIDOR_LOCAL_EMBUTIDO = "http://127.0.0.1:8000";
     private static final long PRAZO_SERVIDOR_EMBUTIDO_MS = 45_000L;
@@ -257,19 +261,82 @@ public final class MainActivity extends Activity {
                 .setTitle("Diagnóstico local do JARVIS")
                 .setMessage("As consultas ficam no aparelho. O acesso de uso é opcional e mostra tempo em primeiro plano, não consumo de CPU/GPU. APKs/arquivos escolhidos (até 100 MB) são lidos localmente, sem instalar nem enviar.")
                 .setItems(new String[]{
+                        "Escuta contínua (Etapa 1)",
                         "Preparar para abrir um app bancário",
                         "Apps usados nas últimas 24 horas",
                         "Escolher APK/arquivo para analisar",
                         "Abrir uso da bateria do Android",
                         "Abrir Samsung Members"
                 }, (dialog, item) -> {
-                    if (item == 0) prepararAppBancario();
-                    else if (item == 1) abrirOuMostrarAppsUsados();
-                    else if (item == 2) escolherArquivoParaAnalise();
-                    else if (item == 3) abrirResumoBateria();
+                    if (item == 0) mostrarControlesEscutaContinua();
+                    else if (item == 1) prepararAppBancario();
+                    else if (item == 2) abrirOuMostrarAppsUsados();
+                    else if (item == 3) escolherArquivoParaAnalise();
+                    else if (item == 4) abrirResumoBateria();
                     else abrirSamsungMembers();
                 })
                 .setNegativeButton("Fechar", null)
+                .show();
+    }
+
+    private void mostrarControlesEscutaContinua() {
+        String status = JarvisListeningService.screenStatus(this);
+        if (JarvisListeningService.isMarkedActive(this) && !JarvisListeningService.isRunning(this)) {
+            String diagnostic = "O serviço estava marcado como ativo, mas não está em execução. O Android pode tê-lo encerrado; tente iniciar novamente manualmente.";
+            JarvisListeningService.recordScreenDiagnostic(this, "Interrompida", diagnostic);
+            status = "Interrompida";
+        }
+        final String statusAtual = status;
+        new AlertDialog.Builder(this)
+                .setTitle("Escuta contínua · " + statusAtual)
+                .setMessage("Etapa 1 apenas mantém o microfone ativo e descarta os buffers de áudio na memória. Não grava áudio, não transcreve e não envia áudio à nuvem. Para esta etapa, inicie somente por toque explícito; o serviço não reinicia após reboot.")
+                .setItems(new String[]{"Ligar escuta", "Desligar escuta", "Ver diagnóstico local"}, (dialog, item) -> {
+                    if (item == 0) solicitarPermissoesEIniciarEscuta();
+                    else if (item == 1) {
+                        JarvisListeningService.stopFromUser(this);
+                        Toast.makeText(this, "Solicitação para desligar a escuta enviada.", Toast.LENGTH_SHORT).show();
+                    } else mostrarDiagnosticoEscuta();
+                })
+                .setNegativeButton("Fechar", null)
+                .show();
+    }
+
+    private void solicitarPermissoesEIniciarEscuta() {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, PEDIR_MICROFONE_ESCUTA_CONTINUA);
+            return;
+        }
+        solicitarPermissaoNotificacaoEIniciarEscuta();
+    }
+
+    private void solicitarPermissaoNotificacaoEIniciarEscuta() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, PEDIR_NOTIFICACOES_ESCUTA_CONTINUA);
+            return;
+        }
+        iniciarEscutaContinua();
+    }
+
+    private void iniciarEscutaContinua() {
+        if (JarvisListeningService.startFromUser(this)) {
+            Toast.makeText(this, "Iniciando escuta local. Confira a notificação e o diagnóstico.", Toast.LENGTH_LONG).show();
+        } else {
+            Toast.makeText(this, "Não foi possível iniciar a escuta. Consulte o diagnóstico local.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void mostrarDiagnosticoEscuta() {
+        String status = JarvisListeningService.screenStatus(this);
+        if (JarvisListeningService.isMarkedActive(this) && !JarvisListeningService.isRunning(this)) {
+            String diagnostic = "O serviço estava marcado como ativo, mas não está em execução. O Android pode tê-lo encerrado; tente iniciar novamente manualmente.";
+            JarvisListeningService.recordScreenDiagnostic(this, "Interrompida", diagnostic);
+            status = "Interrompida";
+        }
+        String diagnostic = JarvisListeningService.diagnostics(this);
+        new AlertDialog.Builder(this)
+                .setTitle("Diagnóstico da escuta · " + status)
+                .setMessage(diagnostic + "\n\nO diagnóstico é local e não contém áudio.")
+                .setPositiveButton("OK", null)
                 .show();
     }
 
@@ -712,6 +779,24 @@ public final class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == PEDIR_MICROFONE_ESCUTA_CONTINUA) {
+            boolean permitido = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (permitido) solicitarPermissaoNotificacaoEIniciarEscuta();
+            else {
+                JarvisListeningService.recordScreenDiagnostic(this, "Bloqueada", "Permissão de microfone negada; a escuta contínua não foi iniciada.");
+                Toast.makeText(this, "Permissão de microfone necessária. A escuta não foi iniciada.", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        if (requestCode == PEDIR_NOTIFICACOES_ESCUTA_CONTINUA) {
+            boolean permitido = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (permitido) iniciarEscutaContinua();
+            else {
+                JarvisListeningService.recordScreenDiagnostic(this, "Bloqueada", "Permissão de notificações negada; a escuta não foi iniciada para preservar a notificação fixa de controle.");
+                Toast.makeText(this, "Permita notificações para iniciar a escuta com controle visível.", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         if (requestCode == PEDIR_MICROFONE && ponteDeVoz != null) {
             boolean permitido = grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
             ponteDeVoz.resultadoDaPermissaoDeAudio(permitido);
