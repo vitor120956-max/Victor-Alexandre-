@@ -315,6 +315,18 @@ public final class NativeVoiceBridge {
         main.post(this::pararNaUi);
     }
 
+    @JavascriptInterface
+    public void cancelar() {
+        main.post(this::cancelarNaUi);
+    }
+
+    private void cancelarNaUi() {
+        pendingLanguage = null;
+        if (active || recorder != null || recognizer != null || inputPipe != null || outputPipe != null || pipeOutput != null) {
+            release(true);
+        }
+    }
+
     private void iniciarNaUi(String idioma) {
         if (active) {
             emitError("busy", "O microfone nativo do JARVIS já está em uso.");
@@ -530,8 +542,8 @@ public final class NativeVoiceBridge {
         JSONObject evento = new JSONObject();
         put(evento, "tipo", "resultado");
         put(evento, "texto", texto);
-        emit(evento);
         release(false);
+        emit(evento);
     }
 
     private String primeiroResultado(Bundle bundle) {
@@ -584,9 +596,10 @@ public final class NativeVoiceBridge {
 
     private void fail(String code, String message) {
         if (!active && ("capture-timeout".equals(code) || "recognizer-timeout".equals(code))) return;
-        emitError(code, message);
         boolean hasResources = recorder != null || recognizer != null || inputPipe != null || outputPipe != null || pipeOutput != null;
         if (active || hasResources) release(true);
+        // Notify JavaScript only after this bridge has released the previous recognizer.
+        emitError(code, message);
     }
 
     private void release(boolean cancelRecognizer) {

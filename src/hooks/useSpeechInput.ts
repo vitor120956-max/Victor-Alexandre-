@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { registrarFalhaDeVoz } from '../lib/api';
 import {
-  erroReconhecedorEhSilencio,
+  erroReconhecedorEhOcupado,
+  erroReconhecedorEhRecuperavel,
   ouvirEventosDeVozAndroid,
   ponteDeVozAndroid,
   reconhecimentoAndroidDisponivel,
@@ -172,7 +173,8 @@ export function useSpeechInput() {
     limparSessaoNativa();
     if (!estavaAtiva) return;
     try {
-      ponte?.parar();
+      if (ponte?.cancelar) ponte.cancelar();
+      else ponte?.parar();
     } catch {
       // A Activity pode já ter sido encerrada.
     }
@@ -321,19 +323,24 @@ export function useSpeechInput() {
         setTranscript(texto);
         setError('');
         if (mensagemDeErro) {
-          const recuperavel = erroReconhecedorEhSilencio(codigoDeErro);
+          const recuperavel = erroReconhecedorEhRecuperavel(codigoDeErro);
+          const ocupado = erroReconhecedorEhOcupado(codigoDeErro);
           setError(recuperavel ? '' : mensagemDeErro);
-          setNativeStatus(recuperavel
-            ? 'Nenhuma fala finalizada; transcrição parcial preservada sem envio; mantendo a confirmação aberta e tentando novamente…'
-            : `Transcrição parcial preservada; não enviada. ${mensagemDeErro}`);
+          setNativeStatus(ocupado
+            ? 'Reconhecedor ocupado; aguardando para tentar novamente…'
+            : recuperavel
+              ? 'Nenhuma fala finalizada; transcrição parcial preservada sem envio; mantendo a confirmação aberta e tentando novamente…'
+              : `Transcrição parcial preservada; não enviada. ${mensagemDeErro}`);
           return;
         }
         onFinalRef.current?.(texto);
       } else {
-        const silencioso = !mensagemDeErro || erroReconhecedorEhSilencio(codigoDeErro);
-        if (silencioso) {
+        const recuperavel = !mensagemDeErro || erroReconhecedorEhRecuperavel(codigoDeErro);
+        if (recuperavel) {
           setError('');
-          setNativeStatus('Nenhuma fala reconhecida; aguardando nova tentativa.');
+          setNativeStatus(erroReconhecedorEhOcupado(codigoDeErro)
+            ? 'Reconhecedor ocupado; aguardando para tentar novamente…'
+            : 'Nenhuma fala reconhecida; aguardando nova tentativa.');
         } else {
           setError(mensagemDeErro);
         }
@@ -529,7 +536,7 @@ export function useSpeechInput() {
   const start = useCallback((onFinal?: (text: string) => void): boolean => {
     // Durante o teste do microfone não dá para abrir o reconhecedor: no Android
     // os dois disputam o mesmo microfone.
-    if (ouvindoRef.current || medindoRef.current) return false;
+    if (ouvindoRef.current || medindoRef.current || nativeActiveRef.current) return false;
     perdidoRef.current = false;
     tentativasRef.current = 1;
     if (modoNativo) {

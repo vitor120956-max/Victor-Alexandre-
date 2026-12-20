@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PonteDeVozAndroid } from './vozAndroid';
 import {
   EVENTO_DE_VOZ_ANDROID,
+  erroReconhecedorEhOcupado,
+  erroReconhecedorEhRecuperavel,
   erroReconhecedorEhSilencio,
   ouvirEventosDeVozAndroid,
   ponteDeVozAndroid,
@@ -82,8 +84,19 @@ describe('recuperação da fala parcial do reconhecedor Android', () => {
     expect(erroReconhecedorEhSilencio(codigo)).toBe(true);
   });
 
-  it.each(['audio-capture', 'not-allowed', 'service-unavailable', 'permission'])('mantém %s como erro real', (codigo) => {
+  it.each(['audio-capture', 'not-allowed', 'service-unavailable', 'permission', 'recognizer-8'])('não classifica %s como silêncio', (codigo) => {
     expect(erroReconhecedorEhSilencio(codigo)).toBe(false);
+  });
+
+  it('trata recognizer-8 como ocupado e recuperável, mas não como silêncio', () => {
+    expect(erroReconhecedorEhOcupado('recognizer-8')).toBe(true);
+    expect(erroReconhecedorEhRecuperavel('recognizer-8')).toBe(true);
+    expect(erroReconhecedorEhSilencio('recognizer-8')).toBe(false);
+  });
+
+  it('mantém erros de permissão e serviço como não recuperáveis', () => {
+    expect(erroReconhecedorEhRecuperavel('not-allowed')).toBe(false);
+    expect(erroReconhecedorEhRecuperavel('service-unavailable')).toBe(false);
   });
 
   it('usa a última transcrição parcial quando o serviço falha antes do resultado final', () => {

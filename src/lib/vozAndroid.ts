@@ -24,6 +24,8 @@ export interface PonteDeVozAndroid {
   disponivel: () => boolean;
   iniciar: (idioma: string) => void;
   parar: () => void;
+  /** Cancel immediately and discard any partial result, unlike parar(). */
+  cancelar?: () => void;
   falaDisponivel?: () => boolean;
   falar?: (texto: string, taxa: number) => boolean;
   pararFala?: () => void;
@@ -80,6 +82,15 @@ export function resolverTranscricaoNativa(
 /** No-match/timeout codes mean silence, not a broken microphone or service. */
 export function erroReconhecedorEhSilencio(codigo: string): boolean {
   return ['recognizer-6', 'recognizer-7', 'no-match', 'no-speech'].includes((codigo || '').trim().toLowerCase());
+}
+
+/** ERROR_RECOGNIZER_BUSY (8) can be retried after the previous session releases. */
+export function erroReconhecedorEhOcupado(codigo: string): boolean {
+  return (codigo || '').trim().toLowerCase() === 'recognizer-8';
+}
+
+export function erroReconhecedorEhRecuperavel(codigo: string): boolean {
+  return erroReconhecedorEhSilencio(codigo) || erroReconhecedorEhOcupado(codigo);
 }
 
 export function ouvirEventosDeVozAndroid(aoEvento: (evento: EventoDeVozAndroid) => void): () => void {

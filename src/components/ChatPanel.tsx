@@ -9,9 +9,12 @@ import { motivoDoNavegador } from '../lib/vozDiagnostico';
 import { useNow } from '../hooks/useNow';
 import { avisoDaSituacao, formatarDecorrido, situacao } from '../lib/progresso';
 import { classNames } from '../lib/utils';
-import { erroReconhecedorEhSilencio, temAplicativoAndroidNativo } from '../lib/vozAndroid';
+import { erroReconhecedorEhRecuperavel, temAplicativoAndroidNativo } from '../lib/vozAndroid';
 
 let ultimoAvisoEtapaDoisMs = 0;
+
+const prazoDeConfirmacaoAtivo = (prazo: number | null): boolean =>
+  prazo !== null && Date.now() < prazo;
 
 export function ChatPanel({ full = false }: { full?: boolean }) {
   const { messages, sendMessage, enviarPorVoz, falando, clearMessages, pushToast, processing, etapa, cancelarProcessamento, backendOnline, aiStatus, preferences, pendingAndroidApp, pendingAndroidClarification, pendingAndroidExpiresAt, androidActionBusy, accessibilitySettingsVisible, confirmarAppAndroid, cancelarAppAndroid, responderConfirmacaoAppPorVoz, abrirConfiguracoesAcessibilidade } = useApp();
@@ -19,7 +22,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
   const agora = useNow(processing ? 1000 : 60_000);
   const [input, setInput] = useState('');
   const messageEndRef = useRef<HTMLDivElement>(null);
-  const confirmationDeadlineRef = useRef(0);
+  const busyRetriesRef = useRef(0);
   const [confirmationSeconds, setConfirmationSeconds] = useState(10);
   const voice = useSpeechInput();
   // 0.103.0 — chamar o JARVIS pelo nome, como um assistente: a escuta fica
@@ -53,12 +56,12 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
   // Falar o texto da pergunta ou reiniciar o reconhecedor nunca acrescenta tempo.
   useEffect(() => {
     if (!pendingAndroidApp || pendingAndroidExpiresAt === null) {
-      confirmationDeadlineRef.current = 0;
+      busyRetriesRef.current = 0;
       setConfirmationSeconds(10);
       return undefined;
     }
     const expiresAt = pendingAndroidExpiresAt;
-    confirmationDeadlineRef.current = expiresAt;
+    busyRetriesRef.current = 0;
     const atualizar = () => setConfirmationSeconds(Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000)));
     atualizar();
     const countdown = window.setInterval(atualizar, 200);
@@ -70,14 +73,15 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
   // callback e limpa todos os estados de captação.
   useEffect(() => {
     if (!pendingAndroidApp || !temAplicativoAndroidNativo()) return undefined;
-    if (falando || pendingAndroidExpiresAt === null || Date.now() >= pendingAndroidExpiresAt) {
+    if (falando || !prazoDeConfirmacaoAtivo(pendingAndroidExpiresAt)) {
       voice.cancel();
       return undefined;
     }
+    const expiresAt = pendingAndroidExpiresAt;
     const startTimer = window.setTimeout(() => {
-      if (Date.now() >= pendingAndroidExpiresAt) return;
+      if (!prazoDeConfirmacaoAtivo(expiresAt)) return;
       voice.start((texto) => {
-        if (Date.now() <= pendingAndroidExpiresAt) responderConfirmacaoAppPorVoz(texto);
+        if (prazoDeConfirmacaoAtivo(expiresAt)) responderConfirmacaoAppPorVoz(texto);
       });
     }, 0);
     return () => {
@@ -86,25 +90,29 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
     };
   }, [falando, pendingAndroidApp, pendingAndroidExpiresAt, responderConfirmacaoAppPorVoz, voice.cancel, voice.start]);
 
-  // SpeechRecognizer pode encerrar uma tentativa após uma pausa/no-match.
-  // Silêncio é estado recuperável (sem toast/código); erros reais só reiniciam
-  // quando o código é explicitamente recuperável. Tudo respeita o prazo.
+  // Pausa/silêncio e ERROR_RECOGNIZER_BUSY são recuperáveis sem exibir erro.
+  // Busy usa backoff; todo início e callback usa a mesma borda exclusiva do prazo.
   useEffect(() => {
-    if (!pendingAndroidApp || !temAplicativoAndroidNativo() || falando) return undefined;
+    if (!pendingAndroidApp || !temAplicativoAndroidNativo() || falando
+        || pendingAndroidExpiresAt === null
+        || !prazoDeConfirmacaoAtivo(pendingAndroidExpiresAt)) return undefined;
+    const expiresAt = pendingAndroidExpiresAt;
     const silencio = voice.nativeStatus.startsWith('Nenhuma fala');
+    const ocupado = voice.nativeStatus.startsWith('Reconhecedor ocupado');
     const codigo = voice.nativeStatus.match(/^Erro ([^:]+):/)?.[1] ?? '';
     const codigoRelatorio = voice.relatorio?.codigo ?? '';
-    const recuperavel = erroReconhecedorEhSilencio(codigo || codigoRelatorio);
-    if ((!silencio && (!voice.error || !recuperavel)) || Date.now() >= confirmationDeadlineRef.current) return undefined;
+    const recuperavel = erroReconhecedorEhRecuperavel(codigo || codigoRelatorio);
+    if (!silencio && !ocupado && (!voice.error || !recuperavel)) return undefined;
 
+    const atrasoMs = ocupado ? Math.min(1600, 600 * (2 ** busyRetriesRef.current++)) : 350;
     const retry = window.setTimeout(() => {
-      if (Date.now() >= confirmationDeadlineRef.current) return;
+      if (!prazoDeConfirmacaoAtivo(expiresAt)) return;
       voice.start((texto) => {
-        if (Date.now() <= confirmationDeadlineRef.current) responderConfirmacaoAppPorVoz(texto);
+        if (prazoDeConfirmacaoAtivo(expiresAt)) responderConfirmacaoAppPorVoz(texto);
       });
-    }, 350);
+    }, atrasoMs);
     return () => window.clearTimeout(retry);
-  }, [falando, pendingAndroidApp, responderConfirmacaoAppPorVoz, voice.error, voice.nativeStatus, voice.relatorio, voice.start]);
+  }, [falando, pendingAndroidApp, pendingAndroidExpiresAt, responderConfirmacaoAppPorVoz, voice.error, voice.nativeStatus, voice.relatorio, voice.start]);
 
   const submit = () => {
     const value = input.trim();
