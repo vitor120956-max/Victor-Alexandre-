@@ -62,13 +62,17 @@ def test_servidor_embutido_e_loopback_e_opt_in():
 
 def test_prontidao_servidor_integrado_exige_identidade_e_sessao_da_instalacao():
     fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
-    trecho = fonte[fonte.index("private boolean backendIntegradoAutenticado"):fonte.index("private void aguardarServidorIntegrado")]
+    trecho = fonte[fonte.index("private String verificarBackendIntegrado"):fonte.index("private void aguardarServidorIntegrado")]
     assert '"/api/auth/status"' in trecho
     assert '"X-Jarvis-Installation-Token"' in trecho
     assert "Proxy.NO_PROXY" in trecho
     assert "setInstanceFollowRedirects(false)" in trecho
     assert 'optBoolean("required", false)' in trecho
     assert 'optBoolean("authenticated", false)' in trecho
+    assert 'return "sem_resposta"' in trecho
+    assert 'return "tempo_esgotado"' in trecho
+    assert 'return "token_recusado"' in trecho
+    assert "erro.getMessage()" not in trecho
     assert "new Socket()" not in fonte
     # Sem token/cookie privado não deve carregar uma página que peça ao usuário
     # o segredo Termux por engano.
@@ -76,6 +80,26 @@ def test_prontidao_servidor_integrado_exige_identidade_e_sessao_da_instalacao():
     falha_cookie = carregar[carregar.index("if (!Boolean.TRUE.equals(sucesso) || !cookiePrivadoPresente)"):carregar.index("cookies.flush();")]
     assert "return;" in falha_cookie
     assert "webView.loadUrl(url);" in carregar
+
+
+def test_gate_integrado_tenta_de_novo_enquanto_o_token_local_e_criado():
+    fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
+    trecho = fonte[fonte.index("private void aguardarServidorIntegrado"):fonte.index("private void mostrarFalhaServidorIntegrado")]
+    assert "while (!isFinishing() && System.currentTimeMillis() - inicio < PRAZO_SERVIDOR_EMBUTIDO_MS)" in trecho
+    assert "String segredo = lerSegredoInstalacaoIntegrado();" in trecho
+    assert 'ultimoEstado = "token_local_indisponivel"' in trecho
+    assert "Thread.sleep(300)" in trecho
+
+
+def test_falha_do_gate_integrado_exibe_diagnostico_sem_segredo_e_permite_retry():
+    fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
+    trecho = fonte[fonte.index("private void mostrarFalhaServidorIntegrado"):fonte.index("private void carregarServidorIntegradoAutenticado")]
+    assert 'Nenhum servidor respondeu em 127.0.0.1:8000.' in trecho
+    assert '"Um backend respondeu, mas não reconheceu a sessão privada desta instalação."' in trecho
+    assert 'setPositiveButton("Tentar novamente"' in trecho
+    assert 'setNegativeButton("Fechar"' in trecho
+    assert "+ segredo" not in trecho
+    assert "Log.w(\"JarvisBackend\", \"Gate integrado recusado; categoria=\" + estadoFinal)" in fonte
 
 
 def test_musica_anterior_usa_acoes_de_interface_sem_forcar_coordenadas():

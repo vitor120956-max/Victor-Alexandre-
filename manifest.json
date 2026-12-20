@@ -1,6 +1,6 @@
 {
- "versao": "0.105.25",
- "gerado": "2026-12-20T19:19:43+00:00",
+ "versao": "0.105.26",
+ "gerado": "2026-12-20T20:20:27+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "f550d9ad363723ec0420ba3c781ea5724ba02c6feb3f0bbaf0d65907facc8c01",
@@ -935,8 +935,8 @@
    "bytes": 6858
   },
   "android/README.md": {
-   "sha256": "9bc9b57957cc8bfa72a41b8e72c61eabc6fd1eec1b4abc83c6174f307ab8fad5",
-   "bytes": 18421
+   "sha256": "69a4720fd6b50345c27f9de10fe70a62b78f8aaf33a1de3be1b761454c2ffebd",
+   "bytes": 18622
   },
   "android/app/build.gradle": {
    "sha256": "c675c3b93cc7df8d8315ba1e59874c2dc5cc9c3ccfcf7a40c402e01f29d03b90",
@@ -979,8 +979,8 @@
    "bytes": 416
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/MainActivity.java": {
-   "sha256": "5c3899f730da6523bc62f5e1f6532d43d009b95eec1b7715107def5c1e2791df",
-   "bytes": 54203
+   "sha256": "1b27ef2d6eb9cca276a3d8b0dfa09d076983809a035a30e7ad57fd265ac00ceb",
+   "bytes": 56937
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java": {
    "sha256": "0bee9b525bc0ee31774d876dcdef77399e8ba593df690d3cf61239baf5f95205",
@@ -1151,8 +1151,8 @@
    "bytes": 6239
   },
   "docs/ANDROID-TERMUX.md": {
-   "sha256": "ab10e04fb6c3013348ac22def1f1628f856a5b3cace6f22d1f03c16420b59d11",
-   "bytes": 7108
+   "sha256": "34901b76a9c767d801f8483429681b11ccac96fe0c63f8884b9944f6b4807dfc",
+   "bytes": 7269
   },
   "docs/ARQUITETURA.md": {
    "sha256": "cd694f86bb6047068136813d88ac9377966ee57f3aa2313dad1aff7ac2b73286",
@@ -1351,8 +1351,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "9692c306c4cc1d75ee3c78704112745cdd7576604d4bc5fd149614cc1f8e61d9",
-   "bytes": 16168
+   "sha256": "d50f065397febc7050d73e664a8804bfbf3c399e19f752e55e00de2be3af5de7",
+   "bytes": 18149
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1379,8 +1379,8 @@
    "bytes": 7491
   },
   "docs/REGISTRO_APKS.md": {
-   "sha256": "dfbe46c00a334f746e6286f6b5ddbb6b38cb3bbdb47cd3190142130200ce4cbf",
-   "bytes": 12005
+   "sha256": "e999a8a887267f256f4ef1cd7898911d98a6e99b6b6a26197ab51eb7c0543f04",
+   "bytes": 12769
   },
   "docs/REPOSITORIOS.md": {
    "sha256": "60c34004e7e39e663a8dec168085082dae85848c883290553a4bcbccf3a46f1a",
@@ -1563,11 +1563,11 @@
    "bytes": 13450
   },
   "package-lock.json": {
-   "sha256": "c41c747f65f62fbeae5fb192a381d47c726edd9e433fdf60d9088332444b20f7",
+   "sha256": "0333ce1979ae57f7035139958c68d6068525c90a3691ea39534f00fa4fc26c56",
    "bytes": 82284
   },
   "package.json": {
-   "sha256": "a0b266c06c837748a149380ae760b79f86839d60485c683c3631c4af90b5d089",
+   "sha256": "ddca034d968b5c0131f90133b3f903db242455540d57b072edbd32800e88a3b1",
    "bytes": 1431
   },
   "parar-jarvis.bat": {
@@ -2211,8 +2211,8 @@
    "bytes": 21181
   },
   "server/tests/test_android_contratos.py": {
-   "sha256": "8726a922b6f5768541ae5d028442a2b28e41b987a78cd7e84d3d4e2550cf375b",
-   "bytes": 4984
+   "sha256": "ec1ae08c28824b09ffe08c0d9c6e65b495c402fe40e4453a932657aa2906cad0",
+   "bytes": 6538
   },
   "server/tests/test_api.py": {
    "sha256": "013f72a91d8b085119ad223f93e0e3a99e9eb9a97d9dbad3c2a2c94ec0899348",
@@ -3443,7 +3443,7 @@
    "bytes": 38
   },
   "teclado-pelo-pc.bat": {
-   "sha256": "3ceddafe26a4652fe8c352fab6e645c67668d8503260844ba68e3cdddb29ce5b",
+   "sha256": "dddfd024ff024300cf9a51c9d7c2e5c3abca57a0f9f525a60436dc2be86ff3bb",
    "bytes": 5844
   },
   "testar-no-iphone.bat": {
@@ -4199,7 +4199,7 @@
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "88ba013cd9f22132de4055601448d873957e078c7aa7b210610f3bd8b8f53652",
+   "sha256": "7141e2686aa07e3c08533eb8a9f9b14baccf8165c5528c3a8eecfde6abc7a319",
    "bytes": 69
   }
  }

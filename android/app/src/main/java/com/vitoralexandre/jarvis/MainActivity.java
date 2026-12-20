@@ -775,7 +775,11 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private boolean backendIntegradoAutenticado(String url, String segredo) {
+    /**
+     * Retorna null somente quando o servidor confirma a autenticação desta instalação.
+     * Os códigos de falha são categorias fixas; nunca incluem o token nem o corpo HTTP.
+     */
+    private String verificarBackendIntegrado(String url, String segredo) {
         HttpURLConnection conexao = null;
         try {
             Uri status = Uri.parse(url).buildUpon().path("/api/auth/status").clearQuery().fragment(null).build();
@@ -789,17 +793,26 @@ public final class MainActivity extends Activity {
             // O segredo só segue do processo nativo ao backend do próprio loopback;
             // nunca é colocado na URL, no HTML, no log ou em resposta da API.
             conexao.setRequestProperty("X-Jarvis-Installation-Token", segredo);
-            if (conexao.getResponseCode() != HttpURLConnection.HTTP_OK) return false;
+            int statusHttp = conexao.getResponseCode();
+            if (statusHttp != HttpURLConnection.HTTP_OK) return "http_" + statusHttp;
             try (java.io.InputStream input = conexao.getInputStream();
                  java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
                 byte[] buffer = new byte[512];
                 int lidos;
                 while ((lidos = input.read(buffer)) != -1 && output.size() < 8192) output.write(buffer, 0, lidos);
                 JSONObject resposta = new JSONObject(new String(output.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
-                return resposta.optBoolean("required", false) && resposta.optBoolean("authenticated", false);
+                if (!resposta.optBoolean("required", false)) return "auth_nao_exigida";
+                if (!resposta.optBoolean("authenticated", false)) return "token_recusado";
+                return null;
             }
-        } catch (Exception ignorado) {
-            return false;
+        } catch (java.net.ConnectException erro) {
+            return "sem_resposta";
+        } catch (java.net.SocketTimeoutException erro) {
+            return "tempo_esgotado";
+        } catch (org.json.JSONException erro) {
+            return "resposta_invalida";
+        } catch (Exception erro) {
+            return "erro_de_rede";
         } finally {
             if (conexao != null) conexao.disconnect();
         }
@@ -808,23 +821,28 @@ public final class MainActivity extends Activity {
     private void aguardarServidorIntegrado(String url, long inicio, int conexaoAtual) {
         new Thread(() -> {
             boolean autenticado = false;
-            try {
-                String segredo = lerSegredoInstalacaoIntegrado();
-                while (!isFinishing() && System.currentTimeMillis() - inicio < PRAZO_SERVIDOR_EMBUTIDO_MS) {
-                    if (backendIntegradoAutenticado(url, segredo)) {
+            String ultimoEstado = "iniciando";
+            while (!isFinishing() && System.currentTimeMillis() - inicio < PRAZO_SERVIDOR_EMBUTIDO_MS) {
+                try {
+                    // O backend cria esse arquivo durante o bootstrap Python. Não
+                    // encerrar a checagem se o primeiro poll vencer a criação.
+                    String segredo = lerSegredoInstalacaoIntegrado();
+                    String estado = verificarBackendIntegrado(url, segredo);
+                    if (estado == null) {
                         autenticado = true;
                         break;
                     }
-                    try { Thread.sleep(300); } catch (InterruptedException interrompido) {
-                        Thread.currentThread().interrupt();
-                        break;
-                    }
+                    ultimoEstado = estado;
+                } catch (java.io.IOException erro) {
+                    ultimoEstado = "token_local_indisponivel";
                 }
-            } catch (Exception ignorado) {
-                // O rótulo de servidor pronto só será exibido se a instalação
-                // autenticar no backend; uma porta TCP aberta não basta.
+                try { Thread.sleep(300); } catch (InterruptedException interrompido) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
             }
             boolean servidorAutenticado = autenticado;
+            String estadoFinal = ultimoEstado;
             handlerPrincipal.post(() -> {
                 if (isFinishing() || webView == null || conexaoAtual != geracaoConexao) return;
                 if (servidorAutenticado) {
@@ -832,12 +850,38 @@ public final class MainActivity extends Activity {
                     carregarServidorIntegradoAutenticado(url);
                 } else {
                     servidorLabel.setText("Servidor local não validado");
-                    Toast.makeText(this,
-                            "A porta local não confirmou a sessão privada deste JARVIS. Não informe o segredo do Termux aqui; feche outro servidor local e tente novamente.",
-                            Toast.LENGTH_LONG).show();
+                    android.util.Log.w("JarvisBackend", "Gate integrado recusado; categoria=" + estadoFinal);
+                    mostrarFalhaServidorIntegrado(url, estadoFinal);
                 }
             });
         }, "jarvis-backend-ready").start();
+    }
+
+    private void mostrarFalhaServidorIntegrado(String url, String categoria) {
+        String detalhe;
+        if ("sem_resposta".equals(categoria)) {
+            detalhe = "Nenhum servidor respondeu em 127.0.0.1:8000. O servidor integrado pode ter parado durante a inicialização.";
+        } else if ("tempo_esgotado".equals(categoria)) {
+            detalhe = "O servidor local não respondeu a tempo. A inicialização pode ter travado ou estar muito lenta.";
+        } else if ("token_recusado".equals(categoria)) {
+            detalhe = "Um backend respondeu, mas não reconheceu a sessão privada desta instalação.";
+        } else if ("auth_nao_exigida".equals(categoria)) {
+            detalhe = "A porta respondeu com um backend sem a autenticação obrigatória do JARVIS; pode ser outro servidor local.";
+        } else if (categoria != null && categoria.startsWith("http_")) {
+            detalhe = "O servidor respondeu com HTTP " + categoria.substring(5) + ", sem confirmar a sessão desta instalação.";
+        } else if ("token_local_indisponivel".equals(categoria)) {
+            detalhe = "O arquivo privado de autenticação ainda não foi criado pelo servidor integrado.";
+        } else if ("resposta_invalida".equals(categoria)) {
+            detalhe = "A resposta da porta local não tinha o formato esperado do JARVIS.";
+        } else {
+            detalhe = "O servidor integrado não confirmou a sessão privada desta instalação (" + categoria + ").";
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Servidor local não validado")
+                .setMessage(detalhe + "\n\nNão informe o segredo do Termux. Se o Termux não estiver rodando um servidor, toque em Tentar novamente; seus dados não serão apagados.")
+                .setPositiveButton("Tentar novamente", (dialog, which) -> conectar(url))
+                .setNegativeButton("Fechar", null)
+                .show();
     }
 
     private void carregarServidorIntegradoAutenticado(String url) {
