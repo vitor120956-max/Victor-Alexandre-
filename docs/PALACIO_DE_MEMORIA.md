@@ -57,6 +57,15 @@ Registro operacional compartilhado: o agente que mantém este repositório lê e
 5. A chave nova não consegue atualizar uma instalação assinada pela chave efêmera antiga. Para uma migração única, é necessário recuperar exatamente a chave antiga (se existir) ou restaurar os dados exportados, desinstalar a variante de teste antiga e instalar a primeira APK assinada pela chave estável. Depois disso, builds com a chave estável podem atualizar por cima.
 6. Confirmar no aparelho uma atualização da versão assinada pela chave estável para a seguinte antes de registrar a falha como resolvida.
 
+### Publicação da versão estável atual — estado e salvaguardas
+
+- O usuário autorizou explicitamente publicar a versão mais recente; autorização não está pendente.
+- A preparação local mira o `package.json` atual (`0.105.24`), com versão Android estável `0.105.24-auto-update`, `versionCode` calculado pelo mesmo esquema do Gradle e tag `android-v0.105.24-auto-update`. Preparação não significa release publicada.
+- `.github/workflows/release-android-apk.yml` recebeu uma rota manual com confirmação `PUBLICAR`, mantém a rota de tag existente e usa versão/identidade do Gradle derivadas de `package.json`. Antes de publicação deve validar package/version em ambas variantes e igualdade do certificado de assinatura com o APK completo da release indicada em `android-latest`; qualquer falha interrompe o fluxo antes do upload.
+- A execução requer os secrets de assinatura já configurados no GitHub Actions. `gh secret list` respondeu HTTP 403, sem revelar ou editar secrets. O run autorizado deve servir de verificação segura: falha na ausência dos secrets ou incompatibilidade do certificado não pode ser contornada com uma assinatura nova.
+- Estado atual desta preparação: sem validação integral do workflow, sem novo commit/push por causa dessa alteração, sem run de release e sem publicação. Atualizar este registro após validação e publicar apenas após build assinada e continuidade confirmada.
+- Decisão de instalação: `JARVIS (teste)` usa o sufixo `.test`, estável não o substitui nem importa seus dados. Orientar instalar a estável sem remover a de teste; só considerar remoção depois de verificar a estável e resolver dados. Exportação disponível atualmente não tem restauração pela interface.
+
 ### Atualização automática segura que já existe
 
 - O pedido para não baixar APK manualmente e atualizar ao abrir já tem uma implementação: `MainActivity.java` linhas 640–644 e 887–901 chamam `AppUpdater.verificarAoAbrir()` no `onResume`.

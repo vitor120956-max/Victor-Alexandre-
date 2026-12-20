@@ -19,6 +19,13 @@ O workflow Android anexa `APK_CHANGELOG.md` **dentro de cada ZIP de artefatos**.
 - Para perseguir o trajeto que já chegou a mostrar parcial, comparar primeiro as mudanças da tela inicial (`CommandCenter.tsx`) contra o caminho nativo (`useSpeechInput.ts` e `NativeVoiceBridge.java`). Não trocar para navegador/nuvem nem mudar a seleção de assistente sem decisão explícita.
 - Não chamar o problema de resolvido até o teste no aparelho confirmar nível de entrada, transcrição final e comportamento após parar/reiniciar. A descrição de “Estou ouvindo” não serve como teste funcional.
 
+## Publicação Android estável 0.105.24 — preparação
+
+- `package.json` registra `0.105.24`; `android/app/build.gradle` deriva o `versionCode` pelos componentes numéricos e acrescenta `-auto-update` ao `versionName` de Release. A tag esperada é `android-v0.105.24-auto-update`; esta anotação não afirma que a release já foi publicada.
+- `.github/workflows/release-android-apk.yml` foi preparado para publicação manual confirmada (`workflow_dispatch`, opção `PUBLICAR`), mantendo o caminho por tag. A rota manual lê `package.json`; antes de publicar verifica identidade/código/versão das duas APKs e compara a impressão SHA-256 do certificado de assinatura com a APK estável apontada pelo manifesto `android-latest`.
+- A publicação depende dos secrets existentes `ANDROID_KEYSTORE_BASE64` e `ANDROID_KEYSTORE_PASSWORD`; não foram revelados nem alterados. A checagem local anterior de secrets falhou com HTTP 403, portanto a disponibilidade da assinatura e a execução do workflow permanecem **não confirmadas** até o run.
+- Nenhuma nova APK, manifesto ou release foi gerada por esta preparação. Registrar abaixo o commit, run, URLs, hashes e validações apenas depois de concluir o workflow; se assinatura ou continuidade falhar, não orientar instalação.
+
 ## Próximas builds
 
 O artefato contém `APK_CHANGELOG.md`, que registra SHA do APK, SHA base, commits, arquivos e faixas de linhas do código-alvo. Se a build apenas refizer o mesmo SHA, o relatório dirá isso. O mapa não inclui segredos e não faz commit de logs privados.
