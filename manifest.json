@@ -1,6 +1,6 @@
 {
  "versao": "0.105.25",
- "gerado": "2026-12-20T18:50:42+00:00",
+ "gerado": "2026-12-20T18:53:20+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "f550d9ad363723ec0420ba3c781ea5724ba02c6feb3f0bbaf0d65907facc8c01",
@@ -1351,8 +1351,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "937aa4b35b6eecc6d4ebc16054bc826cde163084aadf8973752a1f735d30bc0b",
-   "bytes": 15876
+   "sha256": "c4dadbf12d2b281b8395bef637808cf9c307acfe2dbfe05e4c553a16e796f0cb",
+   "bytes": 16032
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1379,8 +1379,8 @@
    "bytes": 7491
   },
   "docs/REGISTRO_APKS.md": {
-   "sha256": "a524e59b130ed80252e4b635179838e2b35ed79c12fba924ad4bc550199da801",
-   "bytes": 10421
+   "sha256": "ebe2100a94e4bee3d47161053de1511bd40be66dfd50f4705b4aa3f4d33301b4",
+   "bytes": 10552
   },
   "docs/REPOSITORIOS.md": {
    "sha256": "60c34004e7e39e663a8dec168085082dae85848c883290553a4bcbccf3a46f1a",
