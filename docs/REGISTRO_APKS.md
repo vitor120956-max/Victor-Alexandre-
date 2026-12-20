@@ -23,8 +23,9 @@ O workflow Android anexa `APK_CHANGELOG.md` **dentro de cada ZIP de artefatos**.
 
 - `package.json` registra `0.105.24`; `android/app/build.gradle` deriva o `versionCode` pelos componentes numéricos e acrescenta `-auto-update` ao `versionName` de Release. A tag esperada é `android-v0.105.24-auto-update`; esta anotação não afirma que a release já foi publicada.
 - `.github/workflows/release-android-apk.yml` foi preparado para publicação manual confirmada (`workflow_dispatch`, opção `PUBLICAR`), mantendo o caminho por tag. A rota manual lê `package.json`; antes de publicar verifica identidade/código/versão das duas APKs e compara a impressão SHA-256 do certificado de assinatura com a APK estável apontada pelo manifesto `android-latest`.
-- A publicação depende dos secrets existentes `ANDROID_KEYSTORE_BASE64` e `ANDROID_KEYSTORE_PASSWORD`; não foram revelados nem alterados. A checagem local anterior de secrets falhou com HTTP 403, portanto a disponibilidade da assinatura e a execução do workflow permanecem **não confirmadas** até o run.
-- Nenhuma nova APK, manifesto ou release foi gerada por esta preparação. Registrar abaixo o commit, run, URLs, hashes e validações apenas depois de concluir o workflow; se assinatura ou continuidade falhar, não orientar instalação.
+- A publicação depende dos secrets existentes `ANDROID_KEYSTORE_BASE64` e `ANDROID_KEYSTORE_PASSWORD`; não foram revelados nem alterados. No run 50654530870 a checagem dos secrets e a compilação Release assinada passaram; a validação de pacote/versão também passou para as duas APKs.
+- O run 50654530870 falhou em `Verify signing continuity with the current stable APK`, antes de criar o manifesto ou fazer upload. A obtenção dos logs detalhados falhou com EOF no endpoint de logs; a causa exata (download/extração de assinatura/digest divergente) não está confirmada. Nenhuma APK, manifesto ou release nova foi publicada.
+- O workflow foi atualizado para emitir o tag e os digests públicos do certificado no resumo de execução e declarar explicitamente falha de download. Só prosseguir depois de identificar a causa; não contornar divergência de certificado com chave diferente.
 
 ## Próximas builds
 

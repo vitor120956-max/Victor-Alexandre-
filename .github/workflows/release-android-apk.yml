@@ -152,19 +152,36 @@ jobs:
           set -euo pipefail
           current="$RUNNER_TEMP/current-stable"
           mkdir -p "$current"
-          gh release download android-latest --pattern android-update.json --dir "$current"
+          echo "Downloading the current channel manifest for signing continuity validation."
+          gh release download android-latest --pattern android-update.json --dir "$current" || {
+            echo "Could not download the current channel manifest; refusing publication."
+            exit 1
+          }
           current_tag=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["releaseTag"])' "$current/android-update.json")
-          gh release download "$current_tag" --pattern jarvis-android.apk --dir "$current"
+          echo "Current stable release tag: $current_tag"
+          gh release download "$current_tag" --pattern jarvis-android.apk --dir "$current" || {
+            echo "Could not download the current stable APK; refusing publication."
+            exit 1
+          }
           apksigner verify --print-certs "$current/jarvis-android.apk" > "$RUNNER_TEMP/current-signer.txt"
           current_digest=$(sed -n 's/.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/current-signer.txt" | head -n 1)
           if [[ -z "$current_digest" ]]; then
             echo "Could not read the current stable APK signing certificate; refusing publication."
             exit 1
           fi
+          echo "Current stable signing certificate SHA-256: $current_digest"
           for apk in "$RUNNER_TEMP/jarvis-android.apk" "$RUNNER_TEMP/jarvis-android-banksafe.apk"; do
             apksigner verify --print-certs "$apk" > "$RUNNER_TEMP/new-signer.txt"
             new_digest=$(sed -n 's/.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/new-signer.txt" | head -n 1)
+            echo "Built APK $(basename "$apk") signing certificate SHA-256: ${new_digest:-unavailable}"
             if [[ -z "$new_digest" || "$current_digest" != "$new_digest" ]]; then
+              {
+                echo '### Android release stopped: signing certificate mismatch'
+                echo "Current release: $current_tag"
+                echo "Current certificate SHA-256: $current_digest"
+                echo "Built APK $(basename "$apk") certificate SHA-256: ${new_digest:-unavailable}"
+                echo 'No APK or update manifest was published.'
+              } >> "$GITHUB_STEP_SUMMARY"
               echo "Release signing certificate does not match the currently published stable APK; refusing publication."
               exit 1
             fi
