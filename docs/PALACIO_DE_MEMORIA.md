@@ -12,6 +12,15 @@ Registro operacional compartilhado: o agente que mantém este repositório lê e
 - Build e testes aprovados comprovam compilação e testes automatizados, **não** comprovam que o aparelho esteja captando ou transcrevendo fala.
 - No último relato conhecido, o usuário disse que o botão ainda não funcionava apesar de mostrar “Estou ouvindo”. Portanto, a falha funcional continua aberta até confirmação em aparelho real.
 
+### Trilha histórica — comparar antes de mexer
+
+- `NOVO-0.103.1.md` descreve a rota do reconhecimento do navegador e declara que ela não foi testada no Galaxy A34. Não é prova de que o microfone tenha funcionado ali.
+- `NOVO-0.105.1.md` documenta vídeos em que a transcrição parcial (“Boa noite, Jarvis”) apareceu antes do erro do reconhecedor. Esse é o último indício registrado de texto chegando à interface; não confirma resultado final ou envio.
+- `0.105.24` mantém a cadeia Android nativa CAMCORDER → PCM → reconhecedor offline, mas acrescenta estado e retry na tela inicial (`CommandCenter.tsx`, linhas 16–65 e 77–119 naquele commit). O retry não deve ser confundido com a captura em si.
+- Caminho que deve ser preservado enquanto se investiga: `CommandCenter` → `useSpeechInput` → `NativeVoiceBridge` → `AudioRecord`/pipe → `SpeechRecognizer` → parcial/final/erro → callback da interface. Compare esse caminho com as versões antigas antes de trocar de reconhecedor ou fonte de áudio.
+- O commit `3409a73` moveu a liberação local para antes da emissão do resultado/erro (`NativeVoiceBridge.java`, linhas 545–546 e 597–603 naquele commit). Isso evita iniciar o retry antes do cleanup local, mas não é um acknowledgement explícito do serviço Android de que terminou.
+- Histórico detalhado de APKs, runs, ZIPs e linhas de fonte: [`docs/REGISTRO_APKS.md`](REGISTRO_APKS.md). Cada build Android futura deve anexar um `APK_CHANGELOG.md` no ZIP com o intervalo desde o último APK aprovado.
+
 ### Invariantes — não quebrar ao tentar corrigir
 
 1. Não mostrar “Estou ouvindo” como prova de sinal do microfone ou de transcrição. Diferenciar estado da sessão, nível de áudio, texto parcial/final e espera de retry.
