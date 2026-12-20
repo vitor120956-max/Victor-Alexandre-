@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { registrarFalhaDeVoz } from '../lib/api';
 import {
+  erroReconhecedorEhSilencio,
   ouvirEventosDeVozAndroid,
   ponteDeVozAndroid,
   reconhecimentoAndroidDisponivel,
@@ -307,11 +308,8 @@ export function useSpeechInput() {
     nativeBridgeRef.current = nativeBridge;
     nativeActiveRef.current = true;
 
-    const concluir = (textoBruto: string, mensagemDeErro = '') => {
+    const concluir = (textoBruto: string, mensagemDeErro = '', codigoDeErro = '') => {
       if (!nativeActiveRef.current) return;
-      const parcialRecuperado = !textoBruto.trim()
-        && !finalTextRef.current.trim()
-        && Boolean(interimRef.current.trim());
       const texto = resolverTranscricaoNativa(textoBruto, finalTextRef.current, interimRef.current);
       limparSessaoNativa();
       marcarOuvindo(false);
@@ -322,12 +320,23 @@ export function useSpeechInput() {
         interimRef.current = texto;
         setTranscript(texto);
         setError('');
-        if (parcialRecuperado && mensagemDeErro) {
-          setNativeStatus('O reconhecedor encerrou antes de finalizar; aproveitei e enviei a transcrição parcial ao JARVIS.');
+        if (mensagemDeErro) {
+          const recuperavel = erroReconhecedorEhSilencio(codigoDeErro);
+          setError(recuperavel ? '' : mensagemDeErro);
+          setNativeStatus(recuperavel
+            ? 'Nenhuma fala finalizada; transcrição parcial preservada sem envio; mantendo a confirmação aberta e tentando novamente…'
+            : `Transcrição parcial preservada; não enviada. ${mensagemDeErro}`);
+          return;
         }
         onFinalRef.current?.(texto);
       } else {
-        setError(mensagemDeErro || 'O reconhecedor local não devolveu uma frase compreensível.');
+        const silencioso = !mensagemDeErro || erroReconhecedorEhSilencio(codigoDeErro);
+        if (silencioso) {
+          setError('');
+          setNativeStatus('Nenhuma fala reconhecida; aguardando nova tentativa.');
+        } else {
+          setError(mensagemDeErro);
+        }
       }
     };
 
@@ -363,7 +372,7 @@ export function useSpeechInput() {
       }
       if (evento.tipo === 'erro') {
         setNativeStatus(`Erro ${evento.codigo || 'captura'}: ${evento.mensagem || 'falha no reconhecimento local.'}`);
-        concluir('', evento.mensagem || `Falha no reconhecimento local (${evento.codigo}).`);
+        concluir('', evento.mensagem || `Falha no reconhecimento local (${evento.codigo}).`, evento.codigo || '');
       }
     });
 

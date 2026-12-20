@@ -95,6 +95,7 @@ interface AppContextValue {
   hostToken: string;
   sendMessage: (text: string) => void;
   pendingAndroidApp: AppAndroidPermitido | null;
+  pendingAndroidClarification: boolean;
   androidActionBusy: boolean;
   accessibilitySettingsVisible: boolean;
   confirmarAppAndroid: () => void;
@@ -166,6 +167,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [aiStatus, setAIStatus] = useState<AIStatus>(initialAIStatus);
   const [processing, setProcessing] = useState<'ai' | 'python' | null>(null);
   const [pendingAndroidApp, setPendingAndroidApp] = useState<AppAndroidPermitido | null>(null);
+  const [pendingAndroidClarification, setPendingAndroidClarification] = useState(false);
   const [androidActionBusy, setAndroidActionBusy] = useState(false);
   const [accessibilitySettingsVisible, setAccessibilitySettingsVisible] = useState(false);
   const androidActionRequestRef = useRef<string | null>(null);
@@ -366,10 +368,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setAndroidActionBusy(false);
       if (evento.permitido) {
         setAccessibilitySettingsVisible(false);
+        setPendingAndroidClarification(false);
         setPendingAndroidApp(evento.app);
         appendJarvisMessage(`Posso abrir o ${nomeDoAppAndroid(evento.app)}?`);
       } else {
         setPendingAndroidApp(null);
+        setPendingAndroidClarification(false);
         setAccessibilitySettingsVisible(true);
         appendJarvisMessage('A Acessibilidade do JARVIS está desligada ou desconectada. Nada foi executado. Use o botão para abrir as Configurações.');
       }
@@ -399,7 +403,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!pendingAndroidApp || falando) return undefined;
     const expiracao = window.setTimeout(() => {
       setPendingAndroidApp(null);
-      appendJarvisMessage(`A confirmação para abrir ${nomeDoAppAndroid(pendingAndroidApp)} expirou. Não abri nada.`);
+      setPendingAndroidClarification(false);
+      appendJarvisMessage('A confirmação expirou. Não abri nada.');
     }, 10_000);
     return () => window.clearTimeout(expiracao);
   }, [appendJarvisMessage, falando, pendingAndroidApp]);
@@ -718,6 +723,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!pendingAndroidApp) return;
     const nome = nomeDoAppAndroid(pendingAndroidApp);
     setPendingAndroidApp(null);
+    setPendingAndroidClarification(false);
     appendJarvisMessage(`Cancelado. Não abri ${nome}.`);
   }, [appendJarvisMessage, pendingAndroidApp]);
 
@@ -726,6 +732,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!app || androidActionBusy) return;
     const ponte = ponteDeVozAndroid();
     setPendingAndroidApp(null);
+    setPendingAndroidClarification(false);
     setMessages((current) => [...current, {
       id: createId('message'), role: 'user' as const, content: 'Sim', timestamp: new Date().toISOString(),
     }].slice(-120));
@@ -762,6 +769,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       id: createId('message'), role: 'user' as const, content: 'Não', timestamp: new Date().toISOString(),
     }].slice(-120));
     setPendingAndroidApp(null);
+    setPendingAndroidClarification(false);
     appendJarvisMessage(`Entendido. Não abri ${nome}.`);
   }, [appendJarvisMessage, pendingAndroidApp, setMessages]);
 
@@ -776,12 +784,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       enviarRecusaDeAppAndroid();
       return;
     }
-    const nome = nomeDoAppAndroid(pendingAndroidApp);
     setMessages((current) => [...current, {
       id: createId('message'), role: 'user' as const, content: texto, timestamp: new Date().toISOString(),
     }].slice(-120));
-    setPendingAndroidApp(null);
-    appendJarvisMessage(`Não reconheci uma confirmação válida para abrir ${nome}. Cancelei; nada foi aberto.`);
+    appendJarvisMessage('Não entendi a resposta. Diga “sim”, “pode”, “pd”, “pod”, “ok” ou “isso” para confirmar; diga “não” ou “cancelar” para recusar.');
   }, [appendJarvisMessage, confirmarAppAndroid, enviarRecusaDeAppAndroid, pendingAndroidApp, setMessages]);
 
   const sendMessage = useCallback((rawText: string) => {
@@ -789,16 +795,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!text) return;
     setAccessibilitySettingsVisible(false);
     if (pendingAndroidApp) {
-      if (/^(?:sim|pode|isso|sim pode)$/.test(normalizeText(text))) {
+      const resposta = respostaConfirmacaoAberturaApp(text);
+      if (resposta === 'confirmar') {
         confirmarAppAndroid();
         return;
       }
-      if (['nao', 'cancelar', 'cancela'].includes(normalizeText(text))) {
+      if (resposta === 'cancelar') {
         enviarRecusaDeAppAndroid();
         return;
       }
-      // Um novo pedido invalida a autorização anterior; ela nunca fica armada.
-      setPendingAndroidApp(null);
+      setMessages((current) => [...current, {
+        id: createId('message'), role: 'user' as const, content: text, timestamp: new Date().toISOString(),
+      }].slice(-120));
+      appendJarvisMessage('Há uma confirmação de abertura pendente. Responda “sim”, “pode”, “pd”, “pod”, “ok” ou “isso”; “não” ou “cancelar” recusa.');
+      return;
     }
     // Entrada pelo microfone ou pela palavra de ativação responde em voz alta;
     // texto digitado continua seguindo a preferência "Responder por voz".
@@ -829,9 +839,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
         });
       return;
     }
-    // Uma mensagem diferente de “sim” abandona a confirmação anterior. Sem
-    // isto, um “sim” enviado mais tarde poderia executar uma ordem antiga.
-    if (pendente) confirmacaoPendente.current = null;
+    if (!pendente && respostaConfirmacaoAberturaApp(text) === 'confirmar') {
+      appendJarvisMessage('Não há nada para confirmar.');
+      return;
+    }
+    if (pendente) {
+      confirmacaoPendente.current = null;
+      setMessages((current) => [...current, {
+        id: createId('message'), role: 'user' as const, content: text, timestamp: new Date().toISOString(),
+      }].slice(-120));
+      appendJarvisMessage(respostaConfirmacaoAberturaApp(text) === 'cancelar'
+        ? 'Cancelado. Nenhuma ação foi executada.'
+        : 'Não confirmei a ação pendente. Nada foi executado.');
+      return;
+    }
     if (processing) {
       pushToast('Aguarde a resposta atual', 'Uma skill ou a IA externa ainda está processando.', 'info');
       return;
@@ -860,7 +881,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       confirmacaoPendente.current = null;
       setAccessibilitySettingsVisible(false);
       if (!abrirAppAndroid) {
-        appendJarvisMessage('Só posso abrir WhatsApp ou YouTube como aplicativos. Não tentei abrir uma página nem executar outra ação.');
+        setPendingAndroidClarification(true);
+        setPendingAndroidApp('youtube-revanced');
+        appendJarvisMessage('Você quis dizer YouTube ReVanced?');
         return;
       }
       if (!ponteAndroid?.verificarAcessibilidadeAndroid || !ponteAndroid.abrirAppAndroid) {
@@ -1752,6 +1775,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     hostToken,
     sendMessage,
     pendingAndroidApp,
+    pendingAndroidClarification,
     androidActionBusy,
     accessibilitySettingsVisible,
     confirmarAppAndroid,

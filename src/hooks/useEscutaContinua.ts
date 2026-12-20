@@ -214,10 +214,7 @@ export function useEscutaContinua({ aoComando, falando, ocupado }: OpcoesDaEscut
 
   const ligar = useCallback(() => {
     if (modoNativo) {
-      setErro(
-        'A escuta contínua por palavra de ativação ainda não está ligada à captura CAMCORDER offline. ' +
-          'Use o botão de microfone para falar com o JARVIS; não vou abrir o reconhecedor online do navegador.',
-      );
+      setErro('');
       marcar('sem-suporte');
       return;
     }

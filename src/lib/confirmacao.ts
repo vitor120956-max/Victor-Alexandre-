@@ -26,7 +26,7 @@ export function respostaAfirmaConfirmacao(texto: string): boolean {
     .toLocaleLowerCase('pt-BR');
   // Resposta curta, sem verbo/objeto novo: “pode abrir o Gmail” não pode
   // confirmar por engano uma ordem pendente de desligamento.
-  return /^(?:sim(?:,?\s+pode)?|pode|confirmo|autorizo|vai|manda|beleza|ok)$/.test(valor);
+  return /^(?:sim(?:,?\s+pode)?|pode|pd|pod|pode sim|isso|confirmo|autorizo|vai|manda|beleza|ok)$/.test(valor);
 }
 
 /** Respostas curtas aceitas apenas para a confirmação leve de abertura de app. */
@@ -39,7 +39,7 @@ export function respostaConfirmacaoAberturaApp(texto: string): 'confirmar' | 'ca
     .trim()
     .replace(/\s+/g, ' ')
     .toLocaleLowerCase('pt-BR');
-  if (/^(?:sim|pode|isso|sim pode)$/.test(valor)) return 'confirmar';
+  if (/^(?:sim|pode|pd|pod|pode sim|sim pode|isso|ok)$/.test(valor)) return 'confirmar';
   if (/^(?:nao|cancelar|cancela)$/.test(valor)) return 'cancelar';
   return null;
 }

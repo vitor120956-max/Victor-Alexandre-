@@ -77,6 +77,11 @@ export function resolverTranscricaoNativa(
     .find(Boolean) ?? '';
 }
 
+/** No-match/timeout codes mean silence, not a broken microphone or service. */
+export function erroReconhecedorEhSilencio(codigo: string): boolean {
+  return ['recognizer-6', 'recognizer-7', 'no-match', 'no-speech'].includes((codigo || '').trim().toLowerCase());
+}
+
 export function ouvirEventosDeVozAndroid(aoEvento: (evento: EventoDeVozAndroid) => void): () => void {
   if (typeof window === 'undefined') return () => undefined;
   const tratar = (evento: Event) => {

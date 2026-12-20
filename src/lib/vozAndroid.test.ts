@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PonteDeVozAndroid } from './vozAndroid';
 import {
   EVENTO_DE_VOZ_ANDROID,
+  erroReconhecedorEhSilencio,
   ouvirEventosDeVozAndroid,
   ponteDeVozAndroid,
   reconhecimentoAndroidDisponivel,
@@ -77,6 +78,14 @@ describe('ponte nativa de voz do JARVIS', () => {
 });
 
 describe('recuperação da fala parcial do reconhecedor Android', () => {
+  it.each(['recognizer-7', 'recognizer-6', 'no-match', 'no-speech'])('classifica %s como silêncio recuperável, não falha fatal', (codigo) => {
+    expect(erroReconhecedorEhSilencio(codigo)).toBe(true);
+  });
+
+  it.each(['audio-capture', 'not-allowed', 'service-unavailable', 'permission'])('mantém %s como erro real', (codigo) => {
+    expect(erroReconhecedorEhSilencio(codigo)).toBe(false);
+  });
+
   it('usa a última transcrição parcial quando o serviço falha antes do resultado final', () => {
     expect(resolverTranscricaoNativa('', '', '  Boa noite Jarvis  ')).toBe('Boa noite Jarvis');
   });

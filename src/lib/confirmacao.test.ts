@@ -9,7 +9,7 @@ describe('confirmação do chat', () => {
     expect(pendenciaDeConfirmacao('executado', 'desligar o pc')).toBeNull();
   });
 
-  it.each(['sim', 'sim,', 'sim, pode', 'pode', 'ok', 'confirmo', 'autorizo'])('reconhece “%s” como confirmação', (texto) => {
+  it.each(['sim', 'sim,', 'sim, pode', 'pode', 'pd', 'pod', 'pode sim', 'isso', 'ok', 'confirmo', 'autorizo'])('reconhece “%s” como confirmação', (texto) => {
     expect(respostaAfirmaConfirmacao(texto)).toBe(true);
   });
 
@@ -19,7 +19,7 @@ describe('confirmação do chat', () => {
 });
 
 describe('confirmação falada para abrir app', () => {
-  it.each(['sim', 'pode', 'isso', 'sim pode'])('aceita “%s”', (texto) => {
+  it.each(['sim', 'pode', 'pd', 'pod', 'pode sim', 'isso', 'ok'])('aceita “%s”', (texto) => {
     expect(respostaConfirmacaoAberturaApp(texto)).toBe('confirmar');
   });
 

@@ -9,10 +9,10 @@ import { motivoDoNavegador } from '../lib/vozDiagnostico';
 import { useNow } from '../hooks/useNow';
 import { avisoDaSituacao, formatarDecorrido, situacao } from '../lib/progresso';
 import { classNames } from '../lib/utils';
-import { temAplicativoAndroidNativo } from '../lib/vozAndroid';
+import { erroReconhecedorEhSilencio, temAplicativoAndroidNativo } from '../lib/vozAndroid';
 
 export function ChatPanel({ full = false }: { full?: boolean }) {
-  const { messages, sendMessage, enviarPorVoz, falando, clearMessages, pushToast, processing, etapa, cancelarProcessamento, backendOnline, aiStatus, preferences, pendingAndroidApp, androidActionBusy, accessibilitySettingsVisible, confirmarAppAndroid, cancelarAppAndroid, responderConfirmacaoAppPorVoz, abrirConfiguracoesAcessibilidade } = useApp();
+  const { messages, sendMessage, enviarPorVoz, falando, clearMessages, pushToast, processing, etapa, cancelarProcessamento, backendOnline, aiStatus, preferences, pendingAndroidApp, pendingAndroidClarification, androidActionBusy, accessibilitySettingsVisible, confirmarAppAndroid, cancelarAppAndroid, responderConfirmacaoAppPorVoz, abrirConfiguracoesAcessibilidade } = useApp();
   // O relógio só corre enquanto há pedido: parado, não consome render.
   const agora = useNow(processing ? 1000 : 60_000);
   const [input, setInput] = useState('');
@@ -35,8 +35,10 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
   }, [messages.length, processing]);
 
   useEffect(() => {
-    if (voice.listening && voice.transcript) setInput(voice.transcript);
-  }, [voice.listening, voice.transcript]);
+    if (voice.transcript && (voice.listening || voice.nativeStatus.includes('transcrição parcial preservada'))) {
+      setInput(voice.transcript);
+    }
+  }, [voice.listening, voice.nativeStatus, voice.transcript]);
 
   useEffect(() => {
     if (voice.error) pushToast('Não foi possível usar o microfone', voice.error, 'warning');
@@ -93,14 +95,16 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
     };
   }, [falando, pendingAndroidApp, responderConfirmacaoAppPorVoz, voice.start, voice.stop]);
 
-  // SpeechRecognizer pode encerrar uma tentativa após uma pausa/no-match. Só
-  // esses erros recuperáveis reabrem a sessão, sem repetir erros de permissão
-  // ou de inicialização, e sempre dentro do prazo da pergunta.
+  // SpeechRecognizer pode encerrar uma tentativa após uma pausa/no-match.
+  // Silêncio é estado recuperável (sem toast/código); erros reais só reiniciam
+  // quando o código é explicitamente recuperável. Tudo respeita o prazo.
   useEffect(() => {
-    if (!pendingAndroidApp || !temAplicativoAndroidNativo() || !voice.error) return undefined;
+    if (!pendingAndroidApp || !temAplicativoAndroidNativo()) return undefined;
+    const silencio = voice.nativeStatus.startsWith('Nenhuma fala');
     const codigo = voice.nativeStatus.match(/^Erro ([^:]+):/)?.[1] ?? '';
-    const recuperavel = codigo === 'no-match' || codigo === 'recognizer-6' || codigo === 'recognizer-7';
-    if (!recuperavel || confirmationRetriesRef.current >= 4 || Date.now() >= confirmationDeadlineRef.current) return undefined;
+    const codigoRelatorio = voice.relatorio?.codigo ?? '';
+    const recuperavel = erroReconhecedorEhSilencio(codigo || codigoRelatorio);
+    if ((!silencio && (!voice.error || !recuperavel)) || confirmationRetriesRef.current >= 20 || Date.now() >= confirmationDeadlineRef.current) return undefined;
 
     confirmationRetriesRef.current += 1;
     const retry = window.setTimeout(() => {
@@ -110,7 +114,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
       });
     }, 350);
     return () => window.clearTimeout(retry);
-  }, [pendingAndroidApp, responderConfirmacaoAppPorVoz, voice.error, voice.nativeStatus, voice.start]);
+  }, [pendingAndroidApp, responderConfirmacaoAppPorVoz, voice.error, voice.nativeStatus, voice.relatorio, voice.start]);
 
   const submit = () => {
     const value = input.trim();
@@ -143,6 +147,14 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
   };
 
   const alternarEscuta = () => {
+    if (temAplicativoAndroidNativo()) {
+      pushToast(
+        'Palavra de ativação ainda indisponível (Etapa 2)',
+        'A Etapa 1 é separada: abra Seg. → Diagnóstico local → Escuta contínua para ligar/desligar o serviço e conferir a notificação “JARVIS — Ouvindo”.',
+        'info',
+      );
+      return;
+    }
     if (escuta.ativa) {
       escuta.desligar();
       return;
@@ -187,7 +199,9 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
         ))}
         {pendingAndroidApp && (
           <div className="chat-action-confirmation" role="group" aria-label="Confirmar abertura de aplicativo">
-            <span>Posso abrir o {pendingAndroidApp === 'youtube-revanced' ? 'YouTube ReVanced' : pendingAndroidApp === 'youtube' ? 'YouTube' : 'WhatsApp'}? Responda “sim”, “pode” ou “isso” em até 10 segundos; “não” cancela.</span>
+            <span>{pendingAndroidClarification
+              ? 'Você quis dizer YouTube ReVanced? Responda “sim”, “pode”, “pd”, “pod”, “pode sim”, “ok” ou “isso” em até 10 segundos; “não” ou “cancelar” recusa.'
+              : `Posso abrir o ${pendingAndroidApp === 'youtube-revanced' ? 'YouTube ReVanced' : pendingAndroidApp === 'youtube' ? 'YouTube' : 'WhatsApp'}? Responda “sim”, “pode”, “pd”, “pod”, “pode sim”, “ok” ou “isso” em até 10 segundos; “não” ou “cancelar” recusa.`}</span>
             <div className="chat-voice-test" role="status" aria-live="polite">
               <strong>{temAplicativoAndroidNativo()
                 ? voice.error
@@ -312,9 +326,9 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
           <button
             className={classNames('mic-button', escuta.ativa && 'active')}
             onClick={alternarEscuta}
-            aria-label={escuta.ativa ? 'Parar a escuta' : 'Chamar o JARVIS pelo nome'}
+            aria-label={escuta.ativa ? 'Parar a escuta' : temAplicativoAndroidNativo() ? 'Palavra de ativação (Etapa 2, ainda indisponível)' : 'Chamar o JARVIS pelo nome'}
             aria-pressed={escuta.ativa}
-            title={escuta.ativa ? 'Escuta ligada: diga “Jarvis”' : 'Chamar o JARVIS pelo nome (diga “Jarvis”)'}
+            title={escuta.ativa ? 'Escuta ligada: diga “Jarvis”' : temAplicativoAndroidNativo() ? 'Etapa 2 ainda indisponível; controle a escuta da Etapa 1 no menu Seg.' : 'Chamar o JARVIS pelo nome (diga “Jarvis”)'}
           >
             <Ear size={17} />
           </button>
