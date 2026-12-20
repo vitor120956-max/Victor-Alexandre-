@@ -39,6 +39,27 @@ Registro operacional compartilhado: o agente que mantém este repositório lê e
 - [ ] Testar no aparelho: permissão, medidor de áudio, rota/dispositivo, texto parcial e final; registrar Android/modelo, resultado e log diagnóstico sem dados sensíveis.
 - [ ] Só marcar a falha resolvida depois que o usuário confirmar a captação/transcrição no aparelho.
 
+## Sala do APK — instalação e atualização de `JARVIS (teste)`
+
+### Observação e diagnóstico
+
+- Screenshot recebido: Android tentou instalar `app-full-debug.apk`, mostrou `JARVIS (teste)` e devolveu apenas “App não instalado”. A imagem não contém o código detalhado de falha do Package Installer.
+- Confirmado no projeto: `android/app/build.gradle` configura `applicationIdSuffix '.test'` no tipo `debug` (linhas 87–91) para instalar a variante de teste lado a lado. Esse tipo não define uma chave de assinatura persistente própria; o Gradle usa a debug keystore do runner.
+- Hipótese principal, ainda não confirmada no aparelho: cada runner limpo do GitHub Actions gera sua própria debug keystore. Se já existir outro `com.vitoralexandre.jarvis.test` assinado por uma chave diferente, o Android rejeita a atualização com uma mensagem genérica. Build aprovado não verifica a compatibilidade de assinatura.
+- A release estável é uma identidade de pacote/assinatura diferente e usa outro segredo PKCS#12. Não copiar a chave release para o build de teste nem colocar qualquer keystore/senha no Git, no APK, em `.env` enviado ou no chat.
+
+### Transição segura
+
+1. **Não desinstalar ainda** se os dados locais do `JARVIS (teste)` forem importantes. Exportar primeiro o backup disponível no app e conferir onde salvá-lo; isso pode não incluir dados do backend Android ou preferências do sistema.
+2. Para confirmar causa com ADB, executar `adb install -r app-full-debug.apk`; `INSTALL_FAILED_UPDATE_INCOMPATIBLE` aponta conflito de assinatura. Sem log detalhado, tratar a causa como provável, não como certa.
+3. Gerar uma chave **dedicada e estável para teste** fora do repositório e configurar seus valores apenas como GitHub Actions Secrets, por exemplo `ANDROID_TEST_KEYSTORE_BASE64` e `ANDROID_TEST_KEYSTORE_PASSWORD`. O workflow de Debug deve assinar sempre com essa mesma chave e falhar claramente se ela não estiver configurada, em vez de publicar um APK que não atualiza instalações anteriores.
+4. A chave nova não consegue atualizar uma instalação assinada pela chave efêmera antiga. Para uma migração única, é necessário recuperar exatamente a chave antiga (se existir) ou, após backup/aceite da perda de dados locais, desinstalar a variante de teste antiga e instalar a primeira APK assinada pela chave estável. Depois disso, builds com a chave estável podem atualizar por cima.
+5. Confirmar no aparelho uma atualização da versão assinada pela chave estável para a seguinte antes de registrar a falha como resolvida.
+
+### Regra de registro contínuo
+
+Toda mudança, build, diagnóstico, hipótese não confirmada e resultado de teste que afete este projeto deve ser anotado neste Palácio ou em [`docs/REGISTRO_APKS.md`](REGISTRO_APKS.md), com commit/run, caminhos e linhas quando houver código. Nunca registrar valores de segredos.
+
 ## Limites de memória do app
 
 - Notas do usuário ficam em `localStorage` (`jarvis:notes:v1`); não são automaticamente compartilhadas entre navegador, instalação Android ou sessões do agente.
