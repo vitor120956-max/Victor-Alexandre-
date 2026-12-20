@@ -66,6 +66,13 @@ Registro operacional compartilhado: o agente que mantém este repositório lê e
 - Commits publicados na branch `arena/2d0bf311-victor-alexandre`: `a613b9a`, `c2c810f`, `a41ea05`, `fdb71be`. PR #4 permanece aberto. As builds Debug passaram; a build do commit `fdb71be` é run [50655586260](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50655586260), ZIP [17377963406](https://api.github.com/repos/vitor120956-max/Victor-Alexandre-/actions/artifacts/17377963406/zip). Runs/ZIPs anteriores e escopo estão em `docs/REGISTRO_APKS.md`.
 - Instalação segura: usuário está com `JARVIS (teste)` (`.test`). Não desinstalar antes de instalar e verificar a estável; os pacotes são distintos e podem coexistir. Dados do teste não migram automaticamente. A interface atual exporta backup, mas não oferece restauração; não prometer recuperação.
 
+### Diagnóstico novo — tela pede segredo mesmo com servidor no APK
+
+- Screenshot do usuário: barra nativa mostra **“Servidor neste app”**, enquanto a WebView exibe a tela **“Acesso a esta instalação”** e pede o segredo do terminal Termux. Não há segredo visível no screenshot; não pedir nem compartilhar segredo/token.
+- Fato do código: `src/components/InstallationAuthGate.tsx` abre o formulário quando `/api/auth/status` retorna `required=true` e `authenticated=false`. Para servidor integrado, `android/app/src/main/java/com/vitoralexandre/jarvis/MainActivity.java` deveria ler o token privado em `filesDir/JARVIS/storage/installation-token.txt`, instalar cookie `jarvis_install` HttpOnly no `CookieManager` e só então carregar a WebView; `jarvis_android.py` exige autenticação e cria o token dentro do mesmo `JARVIS/storage/`.
+- Portanto o fluxo de autenticação integrada não está sendo reconhecido na imagem, mas **a causa técnica não está confirmada**. Possibilidades a investigar: cookie não instalado/enviado, diferença de origem/host salvo, token persistido diferente ou uma build/variante distinta da estável. O rótulo nativo demonstra prontidão da porta local, não prova que o cookie foi aceito.
+- Orientação provisória sem perda de dados: não digitar segredo do Termux quando o servidor é integrado, não desinstalar e não apagar dados do app. Pode tentar `SERVIDOR → Iniciar neste app` e reabrir a tela para que o caminho nativo reaplique o cookie; se persistir, coletar somente versão/variante do app e informar se foi escolhida a opção integrada ou Termux (nunca o token). Ainda não foi aplicado patch nem validado em aparelho.
+
 ### Atualização automática segura que já existe
 
 - O pedido para não baixar APK manualmente e atualizar ao abrir já tem uma implementação: `MainActivity.java` linhas 640–644 e 887–901 chamam `AppUpdater.verificarAoAbrir()` no `onResume`.
