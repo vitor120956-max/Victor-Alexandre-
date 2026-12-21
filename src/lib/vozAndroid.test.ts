@@ -6,6 +6,7 @@ import {
   erroReconhecedorEhRecuperavel,
   erroReconhecedorEhSilencio,
   ouvirEventosDeVozAndroid,
+  parcialPodePedirConfirmacaoDeApp,
   ponteDeVozAndroid,
   reconhecimentoAndroidDisponivel,
   resolverTranscricaoNativa,
@@ -109,5 +110,14 @@ describe('recuperação da fala parcial do reconhecedor Android', () => {
     expect(resolverTranscricaoNativa('  ', 'Boa noite Jarvis', 'Boa noite')).toBe('Boa noite Jarvis');
     expect(resolverTranscricaoNativa('Oi', 'Boa noite Jarvis', 'Boa noite')).toBe('Oi');
     expect(resolverTranscricaoNativa('', '', '  ')).toBe('');
+  });
+
+  it('só aproveita parcial recuperável se for um destino Android permitido que pedirá confirmação', () => {
+    expect(parcialPodePedirConfirmacaoDeApp('Já abriu YouTube Revanches', 'recognizer-timeout')).toBe(true);
+    expect(parcialPodePedirConfirmacaoDeApp('abrir YouTube', 'no-match')).toBe(true);
+    expect(parcialPodePedirConfirmacaoDeApp('abrir Instagram', 'recognizer-timeout')).toBe(false);
+    expect(parcialPodePedirConfirmacaoDeApp('criar uma tarefa', 'recognizer-timeout')).toBe(false);
+    expect(parcialPodePedirConfirmacaoDeApp('abrir YouTube Revanced', 'not-allowed')).toBe(false);
+    expect(parcialPodePedirConfirmacaoDeApp('abrir YouTube Revanced', 'recognizer-8')).toBe(false);
   });
 });

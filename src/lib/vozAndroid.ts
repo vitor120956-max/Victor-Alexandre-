@@ -1,3 +1,5 @@
+import { detectarPedidoAbrirAppAndroid } from './comandoAndroid';
+
 export const EVENTO_DE_VOZ_ANDROID = 'jarvis-native-voice';
 
 export type EventoDeVozAndroid =
@@ -95,6 +97,19 @@ export function erroReconhecedorEhRecuperavel(codigo: string): boolean {
     || erroReconhecedorEhOcupado(normalizado)
     || normalizado === 'capture-timeout'
     || normalizado === 'recognizer-timeout';
+}
+
+/**
+ * Partial speech is normally never dispatched as a command. A narrow exception
+ * is safe for the allowlisted Android app-opening flow: it can only ask for
+ * explicit confirmation, and the app is not launched until that confirmation.
+ */
+export function parcialPodePedirConfirmacaoDeApp(texto: string, codigo: string): boolean {
+  const normalizado = (codigo || '').trim().toLowerCase();
+  return Boolean(texto.trim())
+    && erroReconhecedorEhRecuperavel(normalizado)
+    && !erroReconhecedorEhOcupado(normalizado)
+    && detectarPedidoAbrirAppAndroid(texto) !== null;
 }
 
 export function ouvirEventosDeVozAndroid(aoEvento: (evento: EventoDeVozAndroid) => void): () => void {

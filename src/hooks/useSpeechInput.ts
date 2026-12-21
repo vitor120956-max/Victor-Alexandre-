@@ -4,6 +4,7 @@ import {
   erroReconhecedorEhOcupado,
   erroReconhecedorEhRecuperavel,
   ouvirEventosDeVozAndroid,
+  parcialPodePedirConfirmacaoDeApp,
   ponteDeVozAndroid,
   reconhecimentoAndroidDisponivel,
   resolverTranscricaoNativa,
@@ -323,8 +324,17 @@ export function useSpeechInput() {
         setTranscript(texto);
         setError('');
         if (mensagemDeErro) {
+          const parcialSeguro = parcialPodePedirConfirmacaoDeApp(texto, codigoDeErro);
           const recuperavel = erroReconhecedorEhRecuperavel(codigoDeErro);
           const ocupado = erroReconhecedorEhOcupado(codigoDeErro);
+          if (parcialSeguro) {
+            setError('');
+            setNativeStatus('Pedido parcial de abertura reconhecido; aguardando sua confirmação antes de abrir o app.');
+            // A allowlist do Android só cria um pedido de confirmação; não abre
+            // o app até o usuário confirmar explicitamente.
+            onFinalRef.current?.(texto);
+            return;
+          }
           setError(recuperavel ? '' : mensagemDeErro);
           setNativeStatus(ocupado
             ? 'Reconhecedor ocupado; aguardando para tentar novamente…'

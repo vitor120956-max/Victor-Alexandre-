@@ -133,7 +133,7 @@ ARQUIVOS_IGNORADOS = {
 # Cache de build do TypeScript: muda a cada `tsc -b` e não é código. Se entrasse,
 # a cópia do usuário apareceria sempre “divergente” por causa de um arquivo que
 # ninguém edita à mão.
-SUFIXOS_IGNORADOS = (".pyc", ".pyo", ".log", ".tmp", ".swp", ".tsbuildinfo")
+SUFIXOS_IGNORADOS = (".pyc", ".pyo", ".log", ".tmp", ".swp", ".tsbuildinfo", ".patch")
 
 MAX_ARQUIVO = 12 * 1024 * 1024  # o maior arquivo do projeto é bem menor
 MAX_ARQUIVOS = 5_000
