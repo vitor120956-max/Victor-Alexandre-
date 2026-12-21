@@ -5,10 +5,16 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.media.AudioDeviceInfo;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
+import android.media.MicrophoneInfo;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -18,9 +24,12 @@ import android.speech.tts.Voice;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.IOException;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Set;
@@ -28,35 +37,47 @@ import java.util.Set;
 /**
  * Native microphone bridge for the JARVIS web interface.
  *
- * SpeechRecognizer.createOnDeviceSpeechRecognizer manages microphone capture through
- * Android's recognition service. The app does not create an audio file or send audio
- * to a network endpoint. Speech output uses Android TextToSpeech with an installed
- * offline Portuguese voice.
+ * AudioRecord explicitly requests Android's MIC source, not CAMCORDER. PCM is streamed only through
+ * an in-memory pipe to SpeechRecognizer.createOnDeviceSpeechRecognizer; no audio
+ * file is created and this class never sends audio to a network endpoint. Speech
+ * output uses Android TextToSpeech with an installed offline Portuguese voice.
  */
 public final class NativeVoiceBridge {
+    private static final int SAMPLE_RATE = 16000;
+    private static final int CHANNEL_MASK = AudioFormat.CHANNEL_IN_MONO;
+    private static final int PCM_ENCODING = AudioFormat.ENCODING_PCM_16BIT;
     private static final int CAPTURE_LIMIT_MS = 30000;
     private static final int FINAL_RESULT_LIMIT_MS = 7000;
+    private static final String EXTRA_AUDIO_SOURCE = "android.speech.extra.AUDIO_SOURCE";
+    private static final String EXTRA_AUDIO_SOURCE_CHANNEL_COUNT = "android.speech.extra.AUDIO_SOURCE_CHANNEL_COUNT";
+    private static final String EXTRA_AUDIO_SOURCE_ENCODING = "android.speech.extra.AUDIO_SOURCE_ENCODING";
+    private static final String EXTRA_AUDIO_SOURCE_SAMPLING_RATE = "android.speech.extra.AUDIO_SOURCE_SAMPLING_RATE";
     private static final String EXTRA_PREFER_OFFLINE = "android.speech.extra.PREFER_OFFLINE";
 
     private final MainActivity activity;
     private final WebView webView;
     private final Handler main = new Handler(Looper.getMainLooper());
 
-    private volatile boolean active;
+    private volatile boolean pumpingAudio;
+    private boolean active;
     private String pendingLanguage;
     private String language = "pt-BR";
+    private AudioRecord recorder;
     private SpeechRecognizer recognizer;
-    private long lastRmsEventAt;
+    private ParcelFileDescriptor inputPipe;
+    private ParcelFileDescriptor outputPipe;
+    private OutputStream pipeOutput;
+    private Thread captureThread;
     private volatile TextToSpeech textToSpeech;
     private volatile boolean textToSpeechReady;
 
     private final Runnable captureTimeout = () -> {
-        if (active) fail("capture-timeout", "O serviço local não concluiu uma frase em 30 segundos; a escuta será retomada.");
+        if (active) fail("capture-timeout", "A tentativa de reconhecimento local chegou a 30 segundos; a escuta será retomada.");
     };
     private final Runnable resultTimeout = () -> {
         if (active) fail(
                 "recognizer-timeout",
-                "O serviço local não finalizou a transcrição após o fim da fala; a escuta será retomada."
+                "O reconhecedor offline não finalizou a transcrição do áudio PCM do microfone; a escuta será retomada."
         );
     };
 
@@ -301,7 +322,7 @@ public final class NativeVoiceBridge {
 
     private void cancelarNaUi() {
         pendingLanguage = null;
-        if (active || recognizer != null) {
+        if (active || recorder != null || recognizer != null || inputPipe != null || outputPipe != null || pipeOutput != null) {
             release(true);
         }
     }
@@ -313,7 +334,7 @@ public final class NativeVoiceBridge {
         }
         language = idioma == null || idioma.trim().isEmpty() ? "pt-BR" : idioma.trim();
         if (Build.VERSION.SDK_INT < 33) {
-            emitError("android-version", "O reconhecimento offline local exige Android 13 ou superior nesta prévia.");
+            emitError("android-version", "A entrada explícita pelo microfone local exige Android 13 ou superior nesta prévia.");
             return;
         }
         if (!disponivel()) {
@@ -349,38 +370,45 @@ public final class NativeVoiceBridge {
             emitError("offline-recognizer-unavailable", "O serviço de reconhecimento local deixou de estar disponível.");
             return;
         }
-        // O serviço Android gerencia a entrada do microfone junto ao reconhecedor.
-        // Isso evita abrir um AudioRecord paralelo que o reconhecedor poderia ignorar.
-        emitStatus("Permissão concedida; iniciando reconhecimento offline pelo microfone do Android.");
+        // startCapture só é chamado depois de RECORD_AUDIO estar concedida,
+        // seja antes ou depois do diálogo de permissão do Android.
+        emitStatus("Permissão concedida; abrindo o microfone local (MIC) e o reconhecedor offline.");
 
         try {
+            int minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_MASK, PCM_ENCODING);
+            if (minimum <= 0) {
+                throw new IllegalStateException("O aparelho não aceitou PCM mono a 16 kHz para o preset MIC.");
+            }
+            int bufferSize = Math.max(minimum * 2, 8192);
+            AudioFormat format = new AudioFormat.Builder()
+                    .setSampleRate(SAMPLE_RATE)
+                    .setChannelMask(CHANNEL_MASK)
+                    .setEncoding(PCM_ENCODING)
+                    .build();
+            recorder = new AudioRecord.Builder()
+                    .setAudioSource(MediaRecorder.AudioSource.MIC)
+                    .setAudioFormat(format)
+                    .setBufferSizeInBytes(bufferSize)
+                    .build();
+            if (recorder.getState() != AudioRecord.STATE_INITIALIZED) {
+                throw new IllegalStateException("O Android não conseguiu inicializar a entrada MIC.");
+            }
+
+            ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createPipe();
+            inputPipe = pipe[0];
+            outputPipe = pipe[1];
+            pipeOutput = new ParcelFileDescriptor.AutoCloseOutputStream(outputPipe);
+
             recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(activity);
             recognizer.setRecognitionListener(new RecognitionListener() {
                 @Override
-                public void onReadyForSpeech(Bundle params) {
-                    main.post(() -> {
-                        if (active) emitRecognizerReady();
-                    });
-                }
+                public void onReadyForSpeech(Bundle params) { }
 
                 @Override
-                public void onBeginningOfSpeech() {
-                    main.post(() -> {
-                        if (active) emitStatus("Fala detectada pelo reconhecedor offline; interpretando…");
-                    });
-                }
+                public void onBeginningOfSpeech() { }
 
                 @Override
-                public void onRmsChanged(float rmsdB) {
-                    double level = Math.max(0.0, Math.min(1.0, rmsdB / 10.0));
-                    main.post(() -> {
-                        if (!active) return;
-                        long now = System.currentTimeMillis();
-                        if (now - lastRmsEventAt < 250) return;
-                        lastRmsEventAt = now;
-                        emitLevel(level);
-                    });
-                }
+                public void onRmsChanged(float rmsdB) { }
 
                 @Override
                 public void onBufferReceived(byte[] buffer) { }
@@ -389,7 +417,7 @@ public final class NativeVoiceBridge {
                 public void onEndOfSpeech() {
                     main.post(() -> {
                         if (!active) return;
-                        emitStatus("Fim da fala detectado; aguardando a transcrição offline…");
+                        closeAudioInput();
                         main.removeCallbacks(resultTimeout);
                         main.postDelayed(resultTimeout, FINAL_RESULT_LIMIT_MS);
                     });
@@ -416,35 +444,80 @@ public final class NativeVoiceBridge {
                 public void onEvent(int eventType, Bundle params) { }
             });
 
+            recorder.startRecording();
+            if (recorder.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                throw new IllegalStateException("O Android não iniciou a gravação MIC.");
+            }
+
+            active = true;
+            pumpingAudio = true;
             Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
             intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
             intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
             intent.putExtra(EXTRA_PREFER_OFFLINE, true);
+            intent.putExtra(EXTRA_AUDIO_SOURCE, inputPipe);
+            intent.putExtra(EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1);
+            intent.putExtra(EXTRA_AUDIO_SOURCE_ENCODING, PCM_ENCODING);
+            intent.putExtra(EXTRA_AUDIO_SOURCE_SAMPLING_RATE, SAMPLE_RATE);
 
-            active = true;
-            // createOnDeviceSpeechRecognizer mantém reconhecimento no aparelho;
-            // não há fallback para Web Speech ou nuvem.
+            // This explicitly chooses the OS's on-device recognizer. It is not
+            // SpeechRecognition from the browser and has no online fallback here.
             recognizer.startListening(intent);
+            AudioRecord capture = recorder;
+            OutputStream destination = pipeOutput;
+            captureThread = new Thread(() -> pumpAudio(capture, destination), "jarvis-mic-pcm");
+            captureThread.start();
+            emitRouteStatus();
             main.removeCallbacks(captureTimeout);
-            main.removeCallbacks(resultTimeout);
             main.postDelayed(captureTimeout, CAPTURE_LIMIT_MS);
-        } catch (RuntimeException erro) {
+        } catch (Exception erro) {
             String mensagem = erro.getMessage();
-            fail("recognizer-start-failed", mensagem == null || mensagem.trim().isEmpty()
-                    ? "Não foi possível iniciar o reconhecedor offline do Android."
+            fail("microphone-start-failed", mensagem == null || mensagem.trim().isEmpty()
+                    ? "Não foi possível abrir a captura MIC no Android."
                     : mensagem);
         }
     }
 
-    private void emitRecognizerReady() {
-        JSONObject evento = new JSONObject();
-        put(evento, "tipo", "pronto");
-        put(evento, "fontePedida", "microfone padrão do Android");
-        put(evento, "reconhecimento", "dispositivo");
-        put(evento, "rota", "Gerenciada pelo serviço offline do Android; rota física não exposta");
-        emit(evento);
+    private void pumpAudio(AudioRecord capture, OutputStream destination) {
+        byte[] chunk = new byte[8192];
+        long lastLevelEvent = 0;
+        while (pumpingAudio) {
+            int count;
+            try {
+                count = capture.read(chunk, 0, chunk.length, AudioRecord.READ_BLOCKING);
+            } catch (RuntimeException erro) {
+                if (pumpingAudio) main.post(() -> fail("microphone-read-failed", "A leitura PCM da entrada MIC foi interrompida."));
+                return;
+            }
+            if (count > 0) {
+                double peak = picoPcm16(chunk, count);
+                try {
+                    destination.write(chunk, 0, count);
+                } catch (IOException erro) {
+                    if (pumpingAudio) main.post(() -> fail("audio-pipe-failed", "O fluxo local de áudio para o reconhecedor foi fechado."));
+                    return;
+                }
+                long now = System.currentTimeMillis();
+                if (now - lastLevelEvent >= 250) {
+                    lastLevelEvent = now;
+                    emitLevel(peak);
+                }
+            } else if (count < 0 && pumpingAudio) {
+                main.post(() -> fail("microphone-read-failed", "O Android parou de fornecer amostras da entrada MIC."));
+                return;
+            }
+        }
+    }
+
+    private double picoPcm16(byte[] data, int length) {
+        int pico = 0;
+        for (int i = 0; i + 1 < length; i += 2) {
+            int amostra = (short) (((data[i + 1] & 0xff) << 8) | (data[i] & 0xff));
+            pico = Math.max(pico, Math.abs(amostra));
+        }
+        return Math.min(1.0, pico / 32768.0);
     }
 
     private void resultadoParcial(Bundle bundle) {
@@ -463,7 +536,7 @@ public final class NativeVoiceBridge {
         if (texto.isEmpty()) {
             fail(
                     "no-match",
-                    "O reconhecedor offline não retornou texto nesta tentativa; a escuta contínua será retomada."
+                    "O reconhecedor offline não retornou texto desta tentativa; nenhuma ordem foi executada."
             );
             return;
         }
@@ -489,6 +562,7 @@ public final class NativeVoiceBridge {
             }
             return;
         }
+        closeAudioInput();
         SpeechRecognizer current = recognizer;
         if (current != null) {
             try {
@@ -501,9 +575,29 @@ public final class NativeVoiceBridge {
         main.postDelayed(resultTimeout, FINAL_RESULT_LIMIT_MS);
     }
 
+    private void closeAudioInput() {
+        pumpingAudio = false;
+        AudioRecord current = recorder;
+        if (current != null) {
+            try {
+                if (current.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) current.stop();
+            } catch (RuntimeException ignored) { }
+        }
+        OutputStream currentOutput = pipeOutput;
+        ParcelFileDescriptor currentOutputPipe = outputPipe;
+        pipeOutput = null;
+        outputPipe = null;
+        if (currentOutput != null) {
+            try {
+                currentOutput.close(); // EOF delimits the audio passed to the recognizer.
+            } catch (IOException ignored) { }
+        }
+        closeQuietly(currentOutputPipe);
+    }
+
     private void fail(String code, String message) {
         if (!active && ("capture-timeout".equals(code) || "recognizer-timeout".equals(code))) return;
-        boolean hasResources = recognizer != null;
+        boolean hasResources = recorder != null || recognizer != null || inputPipe != null || outputPipe != null || pipeOutput != null;
         if (active || hasResources) release(true);
         // Notify JavaScript only after this bridge has released the previous recognizer.
         emitError(code, message);
@@ -511,8 +605,31 @@ public final class NativeVoiceBridge {
 
     private void release(boolean cancelRecognizer) {
         active = false;
+        pumpingAudio = false;
         main.removeCallbacks(captureTimeout);
         main.removeCallbacks(resultTimeout);
+
+        AudioRecord currentRecorder = recorder;
+        recorder = null;
+        if (currentRecorder != null) {
+            try {
+                if (currentRecorder.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) currentRecorder.stop();
+            } catch (RuntimeException ignored) { }
+            currentRecorder.release();
+        }
+
+        OutputStream currentOutput = pipeOutput;
+        ParcelFileDescriptor currentOutputPipe = outputPipe;
+        pipeOutput = null;
+        outputPipe = null;
+        if (currentOutput != null) {
+            try {
+                currentOutput.close();
+            } catch (IOException ignored) { }
+        }
+        closeQuietly(currentOutputPipe);
+        closeQuietly(inputPipe);
+        inputPipe = null;
 
         SpeechRecognizer currentRecognizer = recognizer;
         recognizer = null;
@@ -520,22 +637,54 @@ public final class NativeVoiceBridge {
             if (cancelRecognizer) {
                 try {
                     currentRecognizer.cancel();
-                } catch (RuntimeException ignored) {
-                    // O serviço pode já ter encerrado a sessão.
-                }
+                } catch (RuntimeException ignored) { }
             }
             try {
                 currentRecognizer.destroy();
-            } catch (RuntimeException ignored) {
-                // Não há ação adicional necessária.
-            }
+            } catch (RuntimeException ignored) { }
         }
+        captureThread = null;
     }
 
-    private void emitLevel(double level) {
+    private void closeQuietly(ParcelFileDescriptor descriptor) {
+        if (descriptor == null) return;
+        try {
+            descriptor.close();
+        } catch (IOException ignored) { }
+    }
+
+    private void emitRouteStatus() {
+        JSONObject evento = new JSONObject();
+        put(evento, "tipo", "pronto");
+        put(evento, "fontePedida", "MIC (microfone local)");
+        put(evento, "reconhecimento", "dispositivo");
+        put(evento, "taxaAmostragem", SAMPLE_RATE);
+
+        String rota = "Android não informou a rota física";
+        JSONArray microfones = new JSONArray();
+        AudioRecord current = recorder;
+        if (current != null) {
+            AudioDeviceInfo device = current.getRoutedDevice();
+            if (device != null) {
+                rota = device.getProductName() + " (tipo " + device.getType() + ")";
+            }
+            try {
+                for (MicrophoneInfo microphone : current.getActiveMicrophones()) {
+                    microfones.put("id=" + microphone.getId() + ", tipo=" + microphone.getType() + ", posição=" + microphone.getLocation());
+                }
+            } catch (IOException | RuntimeException ignored) {
+                // Alguns fabricantes não expõem a lista de microfones ativos.
+            }
+        }
+        put(evento, "rota", rota);
+        put(evento, "microfones", microfones);
+        emit(evento);
+    }
+
+    private void emitLevel(double peak) {
         JSONObject evento = new JSONObject();
         put(evento, "tipo", "nivel");
-        put(evento, "nivel", level);
+        put(evento, "nivel", peak);
         emit(evento);
     }
 
@@ -574,7 +723,7 @@ public final class NativeVoiceBridge {
     private String mensagemDoErro(int error) {
         switch (error) {
             case SpeechRecognizer.ERROR_AUDIO:
-                return "O serviço de reconhecimento offline não conseguiu acessar o áudio do microfone.";
+                return "O serviço offline não conseguiu ler o áudio PCM do microfone local.";
             case SpeechRecognizer.ERROR_CLIENT:
                 return "O serviço de reconhecimento local encerrou a solicitação.";
             case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
@@ -586,7 +735,7 @@ public final class NativeVoiceBridge {
             case SpeechRecognizer.ERROR_SERVER:
                 return "O serviço do aparelho informou falha. O JARVIS não mudou para reconhecimento online.";
             case SpeechRecognizer.ERROR_NO_MATCH:
-                return "Nenhuma fala foi reconhecida pelo serviço offline; a escuta será retomada para o próximo comando.";
+                return "Nenhuma fala foi reconhecida pelo serviço offline; a captura continuará aberta para a próxima ordem.";
             case SpeechRecognizer.ERROR_SPEECH_TIMEOUT:
                 return "O reconhecedor offline não detectou uma frase antes do tempo limite.";
             case SpeechRecognizer.ERROR_RECOGNIZER_BUSY:
@@ -599,7 +748,7 @@ public final class NativeVoiceBridge {
     void destruir() {
         Runnable cleanup = () -> {
             pendingLanguage = null;
-            if (active || recognizer != null) release(true);
+            if (active || recorder != null || recognizer != null || inputPipe != null || outputPipe != null) release(true);
             TextToSpeech engine = textToSpeech;
             textToSpeech = null;
             textToSpeechReady = false;
