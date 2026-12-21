@@ -42,7 +42,7 @@ O workflow Android anexa `APK_CHANGELOG.md` **dentro de cada ZIP de artefatos**.
 
 - Publicada como estável `android-v0.105.26-auto-update`, `versionCode=105026`; workflow assinado [50675429700](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50675429700) concluiu sucesso, verificou metadados e continuidade da assinatura, publicou as duas APKs e atualizou `android-latest`.
 - Release: [JARVIS Android 0.105.26](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.26-auto-update). APK completa `jarvis-android.apk` (34,726,423 bytes); BankSafe `jarvis-android-banksafe.apk` (34,725,795 bytes).
-- Esta versão traz diagnóstico nativo categorizado do gate de início e retry, mantendo autenticação obrigatória. Ainda não foi testada no Galaxy A34; não afirmar que resolveu o início do servidor até o usuário atualizar e informar se a tela abriu ou qual motivo aparece.
+- Esta versão traz diagnóstico nativo categorizado do gate de início e retry, mantendo autenticação obrigatória. Teste físico no Galaxy A34 falhou com `token_recusado`: HTTP 200 do endpoint de status informou `required=true`, `authenticated=false`. Isso confirma que algum backend JARVIS respondeu na porta local, mas não prova qual processo nem que seja Termux. Ainda não resolvido; ver análise e próximo teste seguro no Palácio de Memória.
 
 ## Correção do gate de autenticação do servidor integrado — publicada em 0.105.25
 
