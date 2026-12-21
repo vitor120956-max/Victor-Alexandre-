@@ -47,6 +47,8 @@ public final class NativeVoiceBridge {
     private static final int CHANNEL_MASK = AudioFormat.CHANNEL_IN_MONO;
     private static final int PCM_ENCODING = AudioFormat.ENCODING_PCM_16BIT;
     private static final int CAPTURE_LIMIT_MS = 30000;
+    private static final int NO_AUDIO_SIGNAL_LIMIT_MS = 12000;
+    private static final double MIN_AUDIO_SIGNAL_PEAK = 0.02;
     private static final int FINAL_RESULT_LIMIT_MS = 7000;
     private static final String EXTRA_AUDIO_SOURCE = "android.speech.extra.AUDIO_SOURCE";
     private static final String EXTRA_AUDIO_SOURCE_CHANNEL_COUNT = "android.speech.extra.AUDIO_SOURCE_CHANNEL_COUNT";
@@ -59,6 +61,7 @@ public final class NativeVoiceBridge {
     private final Handler main = new Handler(Looper.getMainLooper());
 
     private volatile boolean pumpingAudio;
+    private volatile boolean audioSignalDetected;
     private boolean active;
     private String pendingLanguage;
     private String language = "pt-BR";
@@ -78,6 +81,12 @@ public final class NativeVoiceBridge {
         if (active) fail(
                 "recognizer-timeout",
                 "O reconhecedor local não finalizou a transcrição do fluxo CAMCORDER. A rota foi solicitada, mas ainda precisa ser confirmada no aparelho."
+        );
+    };
+    private final Runnable noAudioSignalTimeout = () -> {
+        if (active && !audioSignalDetected) fail(
+                "no-audio-signal",
+                "O JARVIS não detectou sinal de áudio acima de 2% nos primeiros 12 segundos. Nenhum comando foi reconhecido; confira se o microfone do aparelho está liberado e fale perto dele."
         );
     };
 
@@ -451,6 +460,7 @@ public final class NativeVoiceBridge {
 
             active = true;
             pumpingAudio = true;
+            audioSignalDetected = false;
             Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
@@ -471,7 +481,9 @@ public final class NativeVoiceBridge {
             captureThread.start();
             emitRouteStatus();
             main.removeCallbacks(captureTimeout);
+            main.removeCallbacks(noAudioSignalTimeout);
             main.postDelayed(captureTimeout, CAPTURE_LIMIT_MS);
+            main.postDelayed(noAudioSignalTimeout, NO_AUDIO_SIGNAL_LIMIT_MS);
         } catch (Exception erro) {
             String mensagem = erro.getMessage();
             fail("camcorder-start-failed", mensagem == null || mensagem.trim().isEmpty()
@@ -492,16 +504,21 @@ public final class NativeVoiceBridge {
                 return;
             }
             if (count > 0) {
+                double peak = picoPcm16(chunk, count);
                 try {
                     destination.write(chunk, 0, count);
                 } catch (IOException erro) {
                     if (pumpingAudio) main.post(() -> fail("audio-pipe-failed", "O fluxo local de áudio para o reconhecedor foi fechado."));
                     return;
                 }
+                if (peak >= MIN_AUDIO_SIGNAL_PEAK && !audioSignalDetected) {
+                    audioSignalDetected = true;
+                    main.removeCallbacks(noAudioSignalTimeout);
+                }
                 long now = System.currentTimeMillis();
                 if (now - lastLevelEvent >= 250) {
                     lastLevelEvent = now;
-                    emitLevel(picoPcm16(chunk, count));
+                    emitLevel(peak);
                 }
             } else if (count < 0 && pumpingAudio) {
                 main.post(() -> fail("camcorder-read-failed", "O Android parou de fornecer amostras da entrada CAMCORDER."));
@@ -607,6 +624,7 @@ public final class NativeVoiceBridge {
         pumpingAudio = false;
         main.removeCallbacks(captureTimeout);
         main.removeCallbacks(resultTimeout);
+        main.removeCallbacks(noAudioSignalTimeout);
 
         AudioRecord currentRecorder = recorder;
         recorder = null;

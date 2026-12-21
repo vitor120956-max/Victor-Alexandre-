@@ -72,6 +72,16 @@ def test_variantes_debug_e_estavel_usam_portas_embutidas_distintas():
     assert 'port=int(port)' in bootstrap
 
 
+def test_captura_nativa_encerra_com_diagnostico_se_nao_chegar_audio():
+    fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java").read_text(encoding="utf-8")
+    assert "NO_AUDIO_SIGNAL_LIMIT_MS = 12000" in fonte
+    assert "MIN_AUDIO_SIGNAL_PEAK = 0.02" in fonte
+    assert '"no-audio-signal"' in fonte
+    assert "!audioSignalDetected" in fonte
+    assert "main.postDelayed(noAudioSignalTimeout, NO_AUDIO_SIGNAL_LIMIT_MS)" in fonte
+    assert "main.removeCallbacks(noAudioSignalTimeout)" in fonte
+
+
 def test_prontidao_servidor_integrado_exige_identidade_e_sessao_da_instalacao():
     fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
     trecho = fonte[fonte.index("private String verificarBackendIntegrado"):fonte.index("private void aguardarServidorIntegrado")]

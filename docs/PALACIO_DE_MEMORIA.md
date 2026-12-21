@@ -10,7 +10,8 @@ Registro operacional compartilhado: o agente que mantém este repositório lê e
 - O caminho Android nativo passa por `android/app/src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java`.
 - O commit `47e51ce7da6d1490f043ea4628e237ca97c89bc5` mantém a captura visualmente ativa entre tentativas após silêncio, reconhecedor ocupado ou erro recuperável. O build Android desse commit passou no run [50646925532](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50646925532).
 - Build e testes aprovados comprovam compilação e testes automatizados, **não** comprovam que o aparelho esteja captando ou transcrevendo fala.
-- No último relato conhecido, o usuário disse que o botão ainda não funcionava apesar de mostrar “Estou ouvindo”. Portanto, a falha funcional continua aberta até confirmação em aparelho real.
+- **Novo teste físico relatado em 2026-12-20, 21:25:** o usuário informou que a tela inicial continua “escutando” e não aceita o comando. Nas capturas `Screenshot_20261220_212508_JARVIS.jpg` e `Screenshot_20261220_212511_JARVIS.jpg`, a UI mostra sessão de captação ativa, `CAMCORDER` solicitado, reconhecimento offline no aparelho e “Android não informou a rota física”. O medidor está vazio ou mostra barras curtas abaixo do limiar atual de 2%; não há transcrição parcial/final visível. Isso confirma falha funcional, mas não identifica se o gargalo é rota, nível de entrada, serviço offline ou pipe PCM.
+- **Prevenção/diagnóstico em desenvolvimento nesta branch:** a captura nativa termina com erro explícito se não detectar pico PCM de 2% em 12 s; a UI descreve o caso como sinal baixo/ausente, em vez de prometer que está ouvindo. Não muda a fonte CAMCORDER, não introduz serviço de nuvem e não submete qualquer texto. Testes automatizados, build Android Debug e validação física ainda são necessários; não marcar como resolvido até confirmar entrada e transcrição no aparelho.
 
 ### Trilha histórica — comparar antes de mexer
 

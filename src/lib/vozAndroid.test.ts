@@ -94,9 +94,10 @@ describe('recuperação da fala parcial do reconhecedor Android', () => {
     expect(erroReconhecedorEhSilencio('recognizer-8')).toBe(false);
   });
 
-  it('mantém erros de permissão e serviço como não recuperáveis', () => {
+  it('mantém erros de permissão, serviço e ausência real de sinal como não recuperáveis', () => {
     expect(erroReconhecedorEhRecuperavel('not-allowed')).toBe(false);
     expect(erroReconhecedorEhRecuperavel('service-unavailable')).toBe(false);
+    expect(erroReconhecedorEhRecuperavel('no-audio-signal')).toBe(false);
   });
 
   it('usa a última transcrição parcial quando o serviço falha antes do resultado final', () => {

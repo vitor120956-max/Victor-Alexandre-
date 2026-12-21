@@ -59,7 +59,7 @@ O texto reconhecido pelo botão de microfone da interface volta ao JARVIS; no fl
 
 A versão é deliberadamente **manual**: o dono toca no microfone com o JARVIS aberto e fala um comando. A orelha de ativação contínua fica bloqueada neste wrapper para não usar o reconhecedor web; tela bloqueada/segundo plano não fazem parte desta etapa.
 
-O serviço local do Android precisa estar disponível e ter modelo `pt-BR` instalado. O app não baixa modelo nem troca para um serviço online. Se o aparelho/serviço não aceitar a entrada PCM injetada, a prévia informa erro — não afirma que o áudio foi ouvido.
+O serviço local do Android precisa estar disponível e ter modelo `pt-BR` instalado. O app não baixa modelo nem troca para um serviço online. A tela diferencia nível de áudio de transcrição: se não detectar pico acima de 2% nos primeiros 12 segundos, encerra a tentativa e informa que o áudio está muito baixo ou ausente, em vez de permanecer em “ouvindo”. Isso é um limite diagnóstico e ainda precisa ser validado no Galaxy A34. Se o aparelho/serviço não aceitar a entrada PCM injetada, a prévia informa erro — não afirma que o áudio foi ouvido.
 
 ## Baixar o APK sem instalar ferramentas no PC
 

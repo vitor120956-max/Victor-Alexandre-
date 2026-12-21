@@ -100,7 +100,7 @@ export function CommandCenter() {
           <span>{voice.nativeStatus}</span>
           {voice.listening && (
             <div className="native-live-meter">
-              <span>{sinalAudioDetectado ? 'Sinal de áudio chegando ao JARVIS.' : 'Sem sinal de áudio detectado ainda; fale perto do microfone.'}</span>
+              <span>{sinalAudioDetectado ? 'Sinal de áudio acima do limite chegando ao JARVIS; isso ainda não confirma uma transcrição.' : 'Sinal muito baixo ou ausente; fale mais perto do microfone.'}</span>
               <div
                 className="voice-meter"
                 role="meter"
