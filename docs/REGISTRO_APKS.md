@@ -38,11 +38,13 @@ O workflow Android anexa `APK_CHANGELOG.md` **dentro de cada ZIP de artefatos**.
 - Teste físico negativo em 2026-12-20: após atualizar para 0.105.25, a tela ficou preta com `Servidor iniciando…`; depois o app exibiu `Servidor local não validado` e o aviso “A porta local não confirmou a sessão privada deste JARVIS”. O usuário confirmou Termux instalado, mas não usado. Capturas registradas no Palácio. Fato: `/api/auth/status` não confirmou em 45 s e o app bloqueou a WebView com segurança. Causa exata permanece aberta (backend não iniciou/respondeu, conflito na porta 8000 ou token divergente).
 - Diagnóstico nativo publicado na 0.105.26: expõe somente categoria segura do erro (sem token/corpo), repete a leitura do token enquanto o backend prepara o arquivo e oferece retry. A autenticação obrigatória permanece intacta. Testes direcionados Android/auth/versão/manifesto passaram (19); os 618 testes web passaram após o build embutido; build Android Debug passou no run [50675162574](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50675162574). Ainda falta o teste físico desta versão diagnóstica.
 
-## Release Android 0.105.29 — recuperação segura do pedido parcial (em validação)
+## Release Android 0.105.29 — recuperação segura do pedido parcial (publicada)
 
 - A gravação `Screen_Recording_20261221_013027_JARVIS.mp4` mostra atividade de áudio e parciais compatíveis com “Jarvis, abrir YouTube ReVanced”, seguidos de falha sem resultado final. A rota física reportada segue indisponível; a gravação não confirma o microfone físico.
 - A mudança mantém CAMCORDER e o reconhecedor offline. Em erro recuperável, um parcial só segue adiante se for um destino Android permitido; isso abre o pedido de confirmação existente, sem iniciar o app. Outros parciais permanecem sem envio; silêncio continua retentando.
-- Testes dirigidos a reconhecer “Já abriu YouTube Revanches” e a limitar a recuperação a destinos permitidos/erros recuperáveis passaram (58). Build e publicação estável ainda pendentes; nenhuma confirmação física no Galaxy A34.
+- Testes web: 622 passaram; testes direcionados de parser/segurança: 58 passaram; `manifest.json` conferido com 1.053 arquivos. Build Android Debug passou em [50730289852](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50730289852).
+- Publicação assinada concluída no run [50730580203](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50730580203): metadados e continuidade do certificado verificados; release pública [JARVIS Android 0.105.29](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.29-auto-update) criada e canal `android-latest` atualizado. APK completa: 34.731.091 bytes; BankSafe: 34.730.787 bytes; manifesto do canal: 244 bytes.
+- Ainda falta teste físico no Galaxy A34. Não declarar a transcrição funcional até o usuário confirmar que o comando chega à etapa de confirmação correta e que o app só abre após confirmação.
 
 ## Release Android 0.105.28 — correção de captura CAMCORDER (publicada)
 
