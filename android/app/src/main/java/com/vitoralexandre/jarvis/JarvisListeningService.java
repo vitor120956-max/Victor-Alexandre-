@@ -32,6 +32,7 @@ public final class JarvisListeningService extends Service {
     private static final String CHANNEL_ID = "jarvis_microphone_listening";
     private static final int NOTIFICATION_ID = 8051;
     private static final String ACTION_START = "com.vitoralexandre.jarvis.ESCUTA_START";
+    private static final String ACTION_CONVERSATION_START = "com.vitoralexandre.jarvis.CONVERSA_START";
     private static final String ACTION_STOP = "com.vitoralexandre.jarvis.ESCUTA_STOP";
     private static final int SAMPLE_RATE = 16000;
     private static final int CHANNEL_MASK = AudioFormat.CHANNEL_IN_MONO;
@@ -49,6 +50,26 @@ public final class JarvisListeningService extends Service {
     private volatile Thread captureThread;
     private volatile String failureDiagnostic;
     private volatile boolean stopRequestedByUser;
+    private volatile boolean conversationMode;
+
+    /** Start a visible microphone foreground session before handing off to an external app. */
+    static boolean startConversation(Context context, String appName) {
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            recordScreenDiagnostic(context, "Bloqueada", "A permissão de microfone não foi concedida; a conversa por voz em segundo plano não começou.");
+            return false;
+        }
+        Intent intent = new Intent(context, JarvisListeningService.class)
+                .setAction(ACTION_CONVERSATION_START)
+                .putExtra("app_name", appName == null ? "outro app" : appName.trim());
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent);
+            else context.startService(intent);
+            return true;
+        } catch (RuntimeException error) {
+            recordScreenDiagnostic(context, "Falha ao iniciar", "O Android recusou a sessão de voz em segundo plano: " + safeMessage(error));
+            return false;
+        }
+    }
 
     /** Called only from the visible activity after explicit button action and permission checks. */
     static boolean startFromUser(Context context) {
@@ -94,7 +115,7 @@ public final class JarvisListeningService extends Service {
 
     static boolean isMarkedActive(Context context) {
         String state = context.getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE).getString(KEY_STATE, "");
-        return "Preparando".equals(state) || "Ouvindo".equals(state);
+        return "Preparando".equals(state) || "Ouvindo".equals(state) || "Conversando".equals(state);
     }
 
     static void recordScreenDiagnostic(Context context, String state, String diagnostic) {
@@ -123,35 +144,51 @@ public final class JarvisListeningService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+        String action = intent == null ? null : intent.getAction();
+        if (ACTION_STOP.equals(action)) {
             stopRequestedByUser = true;
-            capturing = false;
-            recordScreenDiagnostic(this, "Desligada", "Escuta desligada pelo usuário pela notificação ou pelo botão do app.");
+            conversationMode = false;
+            stopCapture();
+            JarvisAccessibilityService.pararSessao();
+            recordScreenDiagnostic(this, "Desligada", "Escuta e conversa em segundo plano encerradas pelo usuário.");
             stopSelf(startId);
             return START_NOT_STICKY;
         }
 
-        if (intent == null || !ACTION_START.equals(intent.getAction())) {
-            recordScreenDiagnostic(this, "Desligada", "O serviço não foi iniciado: falta uma ação explícita de início enviada pelo usuário.");
+        boolean novaConversa = ACTION_CONVERSATION_START.equals(action);
+        if (!novaConversa && !ACTION_START.equals(action)) {
+            recordScreenDiagnostic(this, "Desligada", "O serviço não foi iniciado: falta uma ação explícita enviada pelo usuário.");
             stopSelf(startId);
-            return START_NOT_STICKY;
-        }
-
-        if (capturing) {
-            updateNotification();
             return START_NOT_STICKY;
         }
 
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            failureDiagnostic = "Permissão RECORD_AUDIO ausente no início do serviço; captura não iniciada.";
+            failureDiagnostic = "Permissão RECORD_AUDIO ausente; sessão de microfone não iniciada.";
             recordScreenDiagnostic(this, "Bloqueada", failureDiagnostic);
             stopSelf(startId);
             return START_NOT_STICKY;
         }
 
+        if (novaConversa) {
+            conversationMode = true;
+            stopCapture(); // NativeVoiceBridge owns the CAMCORDER PCM capture; this FGS only keeps its background use authorized.
+        } else {
+            conversationMode = false;
+            if (capturing) {
+                updateNotification();
+                return START_NOT_STICKY;
+            }
+        }
+
         try {
-            recordScreenDiagnostic(this, "Preparando", "Permissão de microfone concedida; iniciando serviço foreground do tipo microphone.");
-            Notification notification = buildNotification("Preparando a escuta local…");
+            String appName = intent == null ? "outro app" : intent.getStringExtra("app_name");
+            String detail = novaConversa
+                    ? "Sessão de conversa por voz ativa em " + (appName == null ? "outro app" : appName) + ". A captura de reconhecimento usa CAMCORDER no NativeVoiceBridge; áudio não é guardado nem enviado."
+                    : "Permissão de microfone concedida; iniciando serviço foreground do tipo microphone.";
+            recordScreenDiagnostic(this, novaConversa ? "Conversando" : "Preparando", detail);
+            Notification notification = buildNotification(novaConversa
+                    ? "Conversa ativa · fale naturalmente; diga ‘silenciar’ para parar."
+                    : "Preparando a escuta local…");
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
             } else {
@@ -159,13 +196,34 @@ public final class JarvisListeningService extends Service {
             }
         } catch (RuntimeException error) {
             failureDiagnostic = "Falha ao promover para foreground microphone: " + safeMessage(error);
+            conversationMode = false;
             recordScreenDiagnostic(this, "Falha ao iniciar", failureDiagnostic);
             stopSelf(startId);
             return START_NOT_STICKY;
         }
 
-        if (!capturing) startCapture();
+        if (novaConversa) return START_NOT_STICKY;
+        startCapture();
         return START_NOT_STICKY;
+    }
+
+    private void stopCapture() {
+        capturing = false;
+        AudioRecord current = recorder;
+        recorder = null;
+        Thread thread = captureThread;
+        captureThread = null;
+        if (current != null) {
+            try {
+                if (current.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) current.stop();
+            } catch (RuntimeException ignored) { }
+        }
+        if (thread != null && thread != Thread.currentThread()) {
+            try { thread.join(350L); } catch (InterruptedException error) { Thread.currentThread().interrupt(); }
+        }
+        if (current != null) {
+            try { current.release(); } catch (RuntimeException ignored) { }
+        }
     }
 
     private void startCapture() {
@@ -309,14 +367,14 @@ public final class JarvisListeningService extends Service {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setContentTitle("JARVIS — Ouvindo")
+                .setContentTitle(conversationMode ? "JARVIS — Conversa ativa" : "JARVIS — Ouvindo")
                 .setContentText(text)
                 .setContentIntent(content)
                 .setCategory(Notification.CATEGORY_SERVICE)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
-                .addAction(android.R.drawable.ic_media_pause, "Desligar escuta", stop)
+                .addAction(android.R.drawable.ic_media_pause, conversationMode ? "Encerrar conversa" : "Desligar escuta", stop)
                 .build();
     }
 
@@ -331,15 +389,19 @@ public final class JarvisListeningService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        recordScreenDiagnostic(this, capturing ? "Ouvindo" : screenStatus(this),
-                capturing ? "Tarefa do app removida; serviço foreground continua ativo." : diagnostics(this));
+        recordScreenDiagnostic(this, conversationMode ? "Conversando" : capturing ? "Ouvindo" : screenStatus(this),
+                conversationMode
+                        ? "Tarefa do app removida; o serviço foreground permanece, mas a captura de reconhecimento é mantida pelo NativeVoiceBridge e não foi validada após destruição da Activity."
+                        : capturing ? "Tarefa do app removida; serviço foreground continua ativo." : diagnostics(this));
         super.onTaskRemoved(rootIntent);
     }
 
     @Override
     public void onDestroy() {
         boolean wasCapturing = capturing;
+        boolean wasConversation = conversationMode;
         capturing = false;
+        conversationMode = false;
         AudioRecord current = recorder;
         recorder = null;
         if (current != null) {
@@ -352,8 +414,8 @@ public final class JarvisListeningService extends Service {
             recordScreenDiagnostic(this, "Desligada", "Escuta desligada pelo usuário.");
         } else if (failureDiagnostic != null) {
             recordScreenDiagnostic(this, "Falha na captura", failureDiagnostic);
-        } else if (wasCapturing) {
-            recordScreenDiagnostic(this, "Interrompida", "onDestroy recebido sem solicitação do usuário; o sistema não informou uma causa mais específica.");
+        } else if (wasConversation || wasCapturing) {
+            recordScreenDiagnostic(this, "Interrompida", "O sistema encerrou o serviço de microfone; não foi uma ordem do usuário.");
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE);
         else stopForeground(true);

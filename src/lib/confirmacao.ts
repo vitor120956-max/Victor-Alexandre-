@@ -29,6 +29,24 @@ export function respostaAfirmaConfirmacao(texto: string): boolean {
   return /^(?:sim(?:,?\s+pode)?|pode|pd|pod|pode sim|isso|confirmo|autorizo|vai|manda|beleza|ok)$/.test(valor);
 }
 
+/**
+ * WhatsApp send is stricter than opening an app: only an explicit spoken
+ * “sim” (or “sim, pode enviar”) confirms. Generic “ok”/“pode” do not send.
+ */
+export function respostaConfirmacaoEnvioWhatsApp(texto: string): 'confirmar' | 'cancelar' | null {
+  const valor = (texto || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .replace(/[.!?,;:]+/g, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLocaleLowerCase('pt-BR');
+  if (/^(?:sim|sim pode enviar)$/.test(valor)) return 'confirmar';
+  if (/^(?:nao|cancelar|cancela)$/.test(valor)) return 'cancelar';
+  return null;
+}
+
 /** Respostas curtas aceitas apenas para a confirmação leve de abertura de app. */
 export function respostaConfirmacaoAberturaApp(texto: string): 'confirmar' | 'cancelar' | null {
   const valor = (texto || '')

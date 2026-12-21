@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { ReactNode } from 'react';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import { evaluateExpression, formatCalculation } from '../lib/calculator';
-import { autorizacaoParaConfirmar, pendenciaDeConfirmacao, respostaAfirmaConfirmacao, respostaConfirmacaoAberturaApp } from '../lib/confirmacao';
+import { autorizacaoParaConfirmar, pendenciaDeConfirmacao, respostaAfirmaConfirmacao, respostaConfirmacaoAberturaApp, respostaConfirmacaoEnvioWhatsApp } from '../lib/confirmacao';
 import { helpText, parseCommand } from '../lib/jarvisEngine';
 import { conferirDia, contagemPara, resumoDeAmanha, resumoDoDia } from '../lib/calendario';
 import { ApiError, ensinarAgente, esquecerAgente, executePythonSkill, getAIStatus, getBackendHealth, listPythonSkills, listarLembretes, listarSkillsLocais, pesquisarAgente, registrarFalhaDeVoz, requestCalendario,
@@ -10,6 +10,7 @@ import { ApiError, ensinarAgente, esquecerAgente, executePythonSkill, getAIStatu
   requestJogosWeb,
   requestJogoAnalisar, requestAgenteLocal, requestAIChat, requestPesquisa, requestTempo } from '../lib/api';
 import { dividirParaFalar } from '../lib/fala';
+import { ehComandoDeMudo } from '../lib/palavraDeAtivacao';
 import { juntarPassos, limparMarcacao } from '../lib/vozDiagnostico';
 import { falarCom, mereceLeituraDoAparelho as mereceLeituraDaVoz, relatorioDaVoz, type RelatorioDaVoz } from '../lib/vozSaida';
 import { ponteDeVozAndroid, ouvirEventosDeVozAndroid } from '../lib/vozAndroid';
@@ -64,6 +65,27 @@ export interface NewAutomation {
   schedule: AutomationSchedule;
 }
 
+export type FaseConversaAndroid =
+  | 'destinatario'
+  | 'localizando-destinatario'
+  | 'mensagem'
+  | 'preparando-rascunho'
+  | 'confirmacao-envio'
+  | 'enviando'
+  | 'midia'
+  | 'executando-midia'
+  | 'apos-envio';
+
+export interface ConversaAppAndroid {
+  id: string;
+  app: AppAndroidPermitido;
+  fase: FaseConversaAndroid;
+  contato?: string;
+  texto?: string;
+  requestId?: string;
+  servicoMicrofoneSolicitado: boolean;
+}
+
 interface AppContextValue {
   tasks: Task[];
   notes: MemoryNote[];
@@ -98,6 +120,10 @@ interface AppContextValue {
   pendingAndroidApp: AppAndroidPermitido | null;
   pendingAndroidClarification: boolean;
   pendingAndroidExpiresAt: number | null;
+  conversaAppAndroid: ConversaAppAndroid | null;
+  responderConversaAppAndroid: (texto: string) => void;
+  interromperFala: () => void;
+  encerrarConversaAppAndroid: () => void;
   androidActionBusy: boolean;
   accessibilitySettingsVisible: boolean;
   confirmarAppAndroid: () => void;
@@ -186,6 +212,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [pendingAndroidApp, setPendingAndroidApp] = useState<AppAndroidPermitido | null>(null);
   const [pendingAndroidClarification, setPendingAndroidClarification] = useState(false);
   const [pendingAndroidExpiresAt, setPendingAndroidExpiresAt] = useState<number | null>(null);
+  const [conversaAppAndroid, setConversaAppAndroid] = useState<ConversaAppAndroid | null>(null);
+  const conversaAppAndroidRef = useRef<ConversaAppAndroid | null>(null);
+  const definirConversaAppAndroid = useCallback((conversa: ConversaAppAndroid | null) => {
+    conversaAppAndroidRef.current = conversa;
+    setConversaAppAndroid(conversa);
+  }, []);
   const [androidActionBusy, setAndroidActionBusy] = useState(false);
   const [accessibilitySettingsVisible, setAccessibilitySettingsVisible] = useState(false);
   const androidActionRequestRef = useRef<string | null>(null);
@@ -200,6 +232,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const ultimoFalho = useRef('');
   // Pedido que parou para pedir o "sim": a próxima fala pode ser só a autorização.
   const confirmacaoPendente = useRef<{ pedido: string } | null>(null);
+  const interrupcaoDuranteLeituraRascunhoRef = useRef(false);
   const completionRef = useRef('');
 
   const dismissToast = useCallback((id: string) => {
@@ -265,6 +298,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const pedidoPorVoz = useRef(false);
   const vozDoProximo = useRef(false);
   const [falando, setFalando] = useState(false);
+  const falandoRef = useRef(falando);
+  falandoRef.current = falando;
   const [vozSilenciada, setVozSilenciada] = useState(false);
   const testeNativoPendenteRef = useRef(false);
 
@@ -284,6 +319,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (androidVoice?.silenciarTudo) androidVoice.silenciarTudo();
       else androidVoice?.pararFala?.();
     } catch { /* o controle nativo pode não estar disponível */ }
+    setFalando(false);
+  }, []);
+  const interromperFala = useCallback(() => {
+    if (falandoRef.current && conversaAppAndroidRef.current?.fase === 'confirmacao-envio') {
+      interrupcaoDuranteLeituraRascunhoRef.current = true;
+    }
+    falaIdRef.current += 1;
+    try { if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); } catch { /* já parado */ }
+    try { ponteDeVozAndroid()?.pararFala?.(); } catch { /* TTS já interrompido */ }
     setFalando(false);
   }, []);
   const reativarVoz = useCallback(() => setVozSilenciada(false), []);
@@ -419,10 +463,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const nome = nomeDoAppAndroid(evento.app);
     setAccessibilitySettingsVisible(evento.resultado === 'acessibilidade-desligada');
     if (evento.resultado === 'aberto') {
-      const contexto = evento.app === 'whatsapp'
-        ? 'Se quiser preparar uma mensagem, escolha o contato e revise o texto do rascunho. Não vou enviar nada sem confirmação explícita.'
-        : `O ${nome} está aberto. Você pode pedir uma pesquisa ou indicar o próximo passo; não vou iniciar conteúdo por conta própria.`;
-      appendJarvisMessage(`${evento.packageId ? `Abri ${nome} (${evento.packageId}).` : `Abri ${nome}.`} ${contexto}`);
+      const servicoMicrofoneSolicitado = Boolean(evento.conversaSolicitada);
+      const controleTelaSolicitado = Boolean(evento.controleTelaSolicitado);
+      const conversa: ConversaAppAndroid = {
+        id: createId('conversa-app'),
+        app: evento.app,
+        fase: evento.app === 'whatsapp' ? 'destinatario' : 'midia',
+        servicoMicrofoneSolicitado,
+      };
+      definirConversaAppAndroid(conversa);
+      const pergunta = evento.app === 'whatsapp'
+        ? 'WhatsApp aberto, senhor. Para quem deseja mandar mensagem hoje?'
+        : `${nome} aberto, senhor. O que deseja ouvir ou assistir hoje?`;
+      const complemento = [
+        servicoMicrofoneSolicitado
+          ? ' O serviço foreground de microfone foi solicitado; isso ainda não valida a captura CAMCORDER nem o reconhecimento fora do JARVIS.'
+          : ' O Android não confirmou a solicitação do serviço de microfone em segundo plano. A conversa por voz pode não funcionar fora do JARVIS.',
+        controleTelaSolicitado
+          ? ''
+          : ' O controle contextual da tela não conectou; não vou selecionar contato, inserir mensagem nem acionar mídia sem conseguir verificar o alvo.',
+      ].filter(Boolean).join('');
+      pedidoPorVoz.current = true;
+      appendJarvisMessage(pergunta + complemento);
       return;
     }
     if (evento.resultado === 'nao-encontrado') {
@@ -434,7 +496,56 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return;
     }
     appendJarvisMessage(`Não consegui abrir ${nome}: ${evento.mensagem || 'falha no Android'}. Nada foi executado.`);
-  }), [appendJarvisMessage]);
+  }), [appendJarvisMessage, definirConversaAppAndroid]);
+
+  useEffect(() => ouvirEventosDeVozAndroid((evento) => {
+    if (evento.tipo !== 'conversa-encerrada') return;
+    if (!conversaAppAndroidRef.current) return;
+    definirConversaAppAndroid(null);
+    try { ponteDeVozAndroid()?.encerrarConversaApp?.(); } catch { /* encerra na UI; a notificação também tem controle de parada */ }
+  }), [definirConversaAppAndroid]);
+
+  useEffect(() => ouvirEventosDeVozAndroid((evento) => {
+    if (evento.tipo !== 'interacao-app') return;
+    const atual = conversaAppAndroidRef.current;
+    if (!atual || atual.requestId !== evento.requestId) return;
+    const limpa = { ...atual, requestId: undefined };
+    if (evento.acao === 'selecionar-contato') {
+      if (evento.ok) {
+        definirConversaAppAndroid({ ...limpa, fase: 'mensagem', contato: evento.contato || atual.contato });
+        appendJarvisMessage(`Encontrei ${evento.contato || atual.contato}, senhor. Qual mensagem deseja enviar?`);
+      } else {
+        definirConversaAppAndroid({ ...limpa, fase: 'destinatario' });
+        appendJarvisMessage(evento.mensagem || `Não localizei ${atual.contato} com segurança. Diga o nome como aparece no WhatsApp ou encerre a conversa; não selecionei outro contato.`);
+      }
+      return;
+    }
+    if (evento.acao === 'preparar-mensagem') {
+      if (evento.ok) {
+        const texto = evento.texto || atual.texto || '';
+        definirConversaAppAndroid({ ...limpa, fase: 'confirmacao-envio', texto });
+        appendJarvisMessage(`Rascunho para ${atual.contato}: “${texto}”. Deseja enviar? Diga “sim” para enviar ou “não” para cancelar.`);
+      } else {
+        definirConversaAppAndroid({ ...limpa, fase: 'mensagem' });
+        appendJarvisMessage(evento.mensagem || 'Não consegui preparar o rascunho. Nada foi enviado. Diga novamente a mensagem ou encerre a conversa.');
+      }
+      return;
+    }
+    if (evento.acao === 'enviar-mensagem') {
+      if (evento.ok) {
+        definirConversaAppAndroid({ ...limpa, fase: 'apos-envio' });
+        appendJarvisMessage(`Mensagem enviada para ${atual.contato}. Deseja fazer mais alguma coisa?`);
+      } else {
+        definirConversaAppAndroid({ ...limpa, fase: 'confirmacao-envio' });
+        appendJarvisMessage(evento.mensagem || 'Não consegui confirmar o envio; não tentarei novamente automaticamente. Confira o WhatsApp antes de pedir outra tentativa.');
+      }
+      return;
+    }
+    if (evento.acao === 'comando-midia') {
+      definirConversaAppAndroid({ ...limpa, fase: 'midia' });
+      appendJarvisMessage(evento.mensagem || 'Entendido, senhor. Quer ouvir ou assistir a mais alguma coisa?');
+    }
+  }), [appendJarvisMessage, definirConversaAppAndroid]);
 
   useEffect(() => {
     if (!pendingAndroidApp || pendingAndroidExpiresAt === null) return undefined;
@@ -779,6 +890,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const confirmarAppAndroid = useCallback(() => {
     const app = pendingAndroidApp;
     if (!app || androidActionBusy) return;
+    const nome = nomeDoAppAndroid(app);
     const ponte = ponteDeVozAndroid();
     setPendingAndroidApp(null);
     setPendingAndroidClarification(false);
@@ -793,7 +905,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const requestId = createId('android-action');
     androidActionRequestRef.current = requestId;
     setAndroidActionBusy(true);
-    appendJarvisMessage('Vou verificar a Acessibilidade antes de tentar abrir o app.');
+    appendJarvisMessage(`Certo, senhor. Abrindo o ${nome}.`);
     try {
       ponte.abrirAppAndroid(app, requestId);
     } catch {
@@ -921,21 +1033,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         appendJarvisMessage('Você quis dizer YouTube ReVanced?');
         return;
       }
-      if (!ponteAndroid?.verificarAcessibilidadeAndroid || !ponteAndroid.abrirAppAndroid) {
-        appendJarvisMessage('A abertura nativa de apps não está disponível nesta versão. Não tentei abrir uma página nem executar outra ação.');
+      if (!ponteAndroid?.abrirAppAndroid) {
+        appendJarvisMessage('Não consigo abrir apps Android nesta interface. Nada foi executado.');
         return;
       }
-      const requestId = createId('android-preflight');
-      androidActionRequestRef.current = requestId;
-      setAndroidActionBusy(true);
-      appendJarvisMessage('Conferindo agora se a Acessibilidade do JARVIS está ligada…');
-      try {
-        ponteAndroid.verificarAcessibilidadeAndroid(abrirAppAndroid, requestId);
-      } catch {
-        androidActionRequestRef.current = null;
-        setAndroidActionBusy(false);
-        appendJarvisMessage('Não consegui consultar a Acessibilidade. Não tentei abrir o app nem uma página.');
-      }
+      setPendingAndroidClarification(false);
+      setPendingAndroidExpiresAt(Date.now() + PRAZO_DE_CONFIRMACAO_DE_APP_MS);
+      setPendingAndroidApp(abrirAppAndroid);
+      appendJarvisMessage(`Posso abrir o ${nomeDoAppAndroid(abrirAppAndroid)}?`);
       return;
     }
 
@@ -1645,6 +1750,132 @@ export function AppProvider({ children }: { children: ReactNode }) {
     appendJarvisMessage(reply);
   }, [addNote, addTask, aiStatus.configured, aiStatus.provider, appendJarvisMessage, automations, backendOnline, buildSummary, cancelarAppAndroid, clearMessages, confirmarAppAndroid, detectarPedidoAbrirAppAndroid, ehPedidoDeAbrirAppAndroid, enviarRecusaDeAppAndroid, executeSkill, exportBackup, focus, hostToken, modoDono, logActivity, messages, notes, pendingAndroidApp, pauseFocus, preferences.aiEnabled, preferences.name, preferences.shareContextWithAI, processing, pushToast, pythonSkills, iniciarPedido, refreshBackend, responderComIA, resumeFocus, setPreferences, setTasks, startFocus, stopFocus, tasks, toggleTask]);
 
+  const responderConversaAppAndroid = useCallback((rawText: string) => {
+    const texto = rawText.trim();
+    const conversa = conversaAppAndroidRef.current;
+    if (!texto || !conversa || conversa.requestId) return;
+    pedidoPorVoz.current = true;
+    vozDoProximo.current = false;
+    setMessages((current) => [...current, {
+      id: createId('message'), role: 'user' as const, content: texto, timestamp: new Date().toISOString(),
+    }].slice(-120));
+
+    const comandoLimpo = normalizeText(texto).replace(/^(?:(?:ei|oi|jarvis|assistente|chat)[,\s:-]+)+/, '').trim();
+    if (ehComandoDeMudo(comandoLimpo)) {
+      definirConversaAppAndroid(null);
+      try { ponteDeVozAndroid()?.encerrarConversaApp?.(); } catch { /* o mudo também interrompe a sessão local */ }
+      silenciarJarvis();
+      return;
+    }
+    if (/^(?:parar|encerrar|sair|finalizar) (?:a )?conversa(?: com o jarvis)?$/.test(comandoLimpo)
+        || /^(?:voltar|fechar) (?:ao|para o) jarvis$/.test(comandoLimpo)) {
+      definirConversaAppAndroid(null);
+      try { ponteDeVozAndroid()?.encerrarConversaApp?.(); } catch { /* a resposta ainda pode ser falada */ }
+      appendJarvisMessage('Entendido, senhor. Encerrei a conversa por voz; não farei novas ações.');
+      return;
+    }
+
+    const bridge = ponteDeVozAndroid();
+    const iniciarAcao = (
+      fase: FaseConversaAndroid,
+      acao: string,
+      progresso: string,
+      chamar: (requestId: string) => void,
+      proximo: Partial<ConversaAppAndroid>,
+    ) => {
+      const requestId = createId('interacao-app');
+      definirConversaAppAndroid({ ...conversa, ...proximo, fase, requestId });
+      appendJarvisMessage(progresso);
+      try { chamar(requestId); } catch {
+        definirConversaAppAndroid({ ...conversa, ...proximo, fase });
+        appendJarvisMessage(`Não consegui concluir ${acao}. Não executei nenhuma ação adicional; tente novamente ou encerre a conversa.`);
+      }
+    };
+
+    if (conversa.fase === 'destinatario') {
+      const contato = texto.slice(0, 120).trim();
+      if (!contato) {
+        appendJarvisMessage('Não ouvi o nome do contato, senhor. Para quem deseja mandar mensagem?');
+        return;
+      }
+      if (!bridge?.selecionarContatoWhatsApp) {
+        appendJarvisMessage('Não consigo localizar contatos automaticamente nesta interface. Não selecionei ninguém nem preparei uma mensagem.');
+        return;
+      }
+      iniciarAcao('localizando-destinatario', 'localizar o contato', `Certo, senhor. Vou localizar ${contato} no WhatsApp.`,
+        (requestId) => bridge.selecionarContatoWhatsApp?.(contato, requestId), { contato });
+      return;
+    }
+
+    if (conversa.fase === 'mensagem') {
+      if (texto.length > 1500) {
+        appendJarvisMessage('A mensagem passou do limite seguro. Diga uma versão mais curta; nada foi preparado nem enviado.');
+        return;
+      }
+      if (!bridge?.prepararMensagemWhatsApp) {
+        appendJarvisMessage('Não consigo preparar o rascunho nesta interface. Nada foi enviado.');
+        return;
+      }
+      iniciarAcao('preparando-rascunho', 'preparar o rascunho', 'Certo, senhor. Vou preparar o rascunho para você revisar.',
+        (requestId) => bridge.prepararMensagemWhatsApp?.(texto, requestId), { texto });
+      return;
+    }
+
+    if (conversa.fase === 'confirmacao-envio') {
+      const respostaEnvio = respostaConfirmacaoEnvioWhatsApp(texto);
+      const confirmaEnvio = respostaEnvio === 'confirmar';
+      const cancelaEnvio = respostaEnvio === 'cancelar';
+      if (confirmaEnvio && interrupcaoDuranteLeituraRascunhoRef.current) {
+        interrupcaoDuranteLeituraRascunhoRef.current = false;
+        appendJarvisMessage(`Não enviei, senhor: você interrompeu a leitura do rascunho. Vou relê-lo completo para revisão: “${conversa.texto || ''}”. Depois que a leitura terminar, diga “sim” para enviar ou “não” para cancelar.`);
+        return;
+      }
+      interrupcaoDuranteLeituraRascunhoRef.current = false;
+      if (cancelaEnvio) {
+        try { bridge?.cancelarEnvioWhatsApp?.(conversa.requestId || ''); } catch { /* o rascunho continua sem envio */ }
+        definirConversaAppAndroid({ ...conversa, fase: 'mensagem', requestId: undefined });
+        appendJarvisMessage('Entendido, senhor. Não enviei a mensagem. O rascunho continua no campo do WhatsApp; apague-o manualmente antes de pedir outro texto, para eu não substituir nada sem conferir.');
+        return;
+      }
+      if (!confirmaEnvio) {
+        appendJarvisMessage('Para eu não enviar por engano, diga “sim” para enviar ou “não” para cancelar.');
+        return;
+      }
+      if (!bridge?.confirmarEnvioWhatsApp) {
+        appendJarvisMessage('Não consigo confirmar o envio nesta interface. A mensagem continua sem ser enviada.');
+        return;
+      }
+      iniciarAcao('enviando', 'enviar a mensagem', `Confirmado, senhor. Vou enviar a mensagem para ${conversa.contato}.`,
+        (requestId) => bridge.confirmarEnvioWhatsApp?.(requestId), {});
+      return;
+    }
+
+    if (conversa.fase === 'apos-envio') {
+      definirConversaAppAndroid({ ...conversa, fase: 'destinatario', contato: undefined, texto: undefined });
+      appendJarvisMessage('Claro, senhor. Para quem deseja mandar a próxima mensagem?');
+      return;
+    }
+
+    if (conversa.fase === 'midia') {
+      if (!bridge?.executarComandoMedia) {
+        appendJarvisMessage(`Ouvi “${texto}”, senhor, mas não consigo controlar esse app por voz nesta interface.`);
+        return;
+      }
+      iniciarAcao('executando-midia', 'executar o pedido de mídia', 'Entendido, senhor. Vou procurar isso agora.',
+        (requestId) => bridge.executarComandoMedia?.(texto, requestId), {});
+      return;
+    }
+
+    if (conversa.fase === 'executando-midia') {
+      appendJarvisMessage('Ainda estou cuidando do pedido anterior. Aguarde só um instante, senhor.');
+    }
+  }, [appendJarvisMessage, definirConversaAppAndroid, setMessages, silenciarJarvis]);
+
+  const encerrarConversaAppAndroid = useCallback(() => {
+    definirConversaAppAndroid(null);
+    try { ponteDeVozAndroid()?.encerrarConversaApp?.(); } catch { /* a notificação ainda permite encerrar */ }
+  }, [definirConversaAppAndroid]);
+
   const responderConfirmacaoAppPorVoz = useCallback((texto: string) => {
     if (!pendingAndroidApp) return;
     const resposta = respostaConfirmacaoAberturaApp(texto);
@@ -1829,6 +2060,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     pendingAndroidApp,
     pendingAndroidClarification,
     pendingAndroidExpiresAt,
+    conversaAppAndroid,
+    responderConversaAppAndroid,
+    interromperFala,
+    encerrarConversaAppAndroid,
     androidActionBusy,
     accessibilitySettingsVisible,
     confirmarAppAndroid,

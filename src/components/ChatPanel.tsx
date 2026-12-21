@@ -18,7 +18,7 @@ const prazoDeConfirmacaoAtivo = (prazo: number | null): boolean =>
   prazo !== null && Date.now() < prazo;
 
 export function ChatPanel({ full = false }: { full?: boolean }) {
-  const { messages, sendMessage, enviarPorVoz, falando, vozSilenciada, silenciarJarvis, reativarVoz, clearMessages, pushToast, processing, etapa, cancelarProcessamento, backendOnline, aiStatus, preferences, pendingAndroidApp, pendingAndroidClarification, pendingAndroidExpiresAt, androidActionBusy, accessibilitySettingsVisible, confirmarAppAndroid, cancelarAppAndroid, responderConfirmacaoAppPorVoz, abrirConfiguracoesAcessibilidade } = useApp();
+  const { messages, sendMessage, enviarPorVoz, falando, vozSilenciada, silenciarJarvis, reativarVoz, clearMessages, pushToast, processing, etapa, cancelarProcessamento, backendOnline, aiStatus, preferences, pendingAndroidApp, pendingAndroidClarification, pendingAndroidExpiresAt, conversaAppAndroid, responderConversaAppAndroid, interromperFala, androidActionBusy, accessibilitySettingsVisible, confirmarAppAndroid, cancelarAppAndroid, responderConfirmacaoAppPorVoz, abrirConfiguracoesAcessibilidade } = useApp();
   // O relógio só corre enquanto há pedido: parado, não consome render.
   const agora = useNow(processing ? 1000 : 60_000);
   const [input, setInput] = useState('');
@@ -123,6 +123,51 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
     }, atrasoMs);
     return () => window.clearTimeout(retry);
   }, [falando, pendingAndroidApp, pendingAndroidExpiresAt, responderConfirmacaoAppPorVoz, voice.error, voice.nativeStatus, voice.relatorio, voice.start]);
+
+  // Depois de confirmar a abertura, o modo de conversa fica em turnos naturais:
+  // o JARVIS fala, ouve uma fala inteira e só então processa/responde. A sessão
+  // não expira por silêncio; o usuário encerra por comando ou pelo controle de mudo.
+  useEffect(() => {
+    if (!conversaAppAndroid || conversaAppAndroid.requestId || vozSilenciada
+        || processing || androidActionBusy || pendingAndroidApp || voice.listening || !temAplicativoAndroidNativo()) {
+      voice.cancel();
+      return undefined;
+    }
+    const iniciar = window.setTimeout(() => {
+      if (vozSilenciada || processing || androidActionBusy || pendingAndroidApp) return;
+      const responder = (texto: string) => {
+        setInput('');
+        responderConversaAppAndroid(texto);
+      };
+      voice.start(responder, responder, interromperFala);
+    }, 450);
+    return () => window.clearTimeout(iniciar);
+  }, [androidActionBusy, conversaAppAndroid?.fase, conversaAppAndroid?.id, conversaAppAndroid?.requestId, interromperFala, pendingAndroidApp, processing, responderConversaAppAndroid, vozSilenciada, voice.cancel, voice.listening, voice.start]);
+
+  // Silêncio e BUSY são estados recuperáveis, não fim da conversa. Reabre a
+  // captura indefinidamente enquanto o diálogo continua ativo e não há TTS.
+  useEffect(() => {
+    if (!conversaAppAndroid || conversaAppAndroid.requestId || vozSilenciada
+        || processing || androidActionBusy || pendingAndroidApp || voice.listening
+        || !temAplicativoAndroidNativo()) return undefined;
+    const silencio = voice.nativeStatus.startsWith('Nenhuma fala');
+    const ocupado = voice.nativeStatus.startsWith('Reconhecedor ocupado');
+    const codigo = voice.nativeStatus.match(/^Erro ([^:]+):/)?.[1] ?? '';
+    const codigoRelatorio = voice.relatorio?.codigo ?? '';
+    const recuperavel = erroReconhecedorEhRecuperavel(codigo || codigoRelatorio);
+    if (!silencio && !ocupado && (!voice.error || !recuperavel)) return undefined;
+    const atrasoMs = ocupado ? Math.min(4000, 500 * (2 ** Math.min(busyRetriesRef.current++, 3))) : 350;
+    const retry = window.setTimeout(() => {
+      if (!vozSilenciada && !processing && !androidActionBusy) {
+        const responder = (texto: string) => {
+          setInput('');
+          responderConversaAppAndroid(texto);
+        };
+        voice.start(responder, responder, interromperFala);
+      }
+    }, atrasoMs);
+    return () => window.clearTimeout(retry);
+  }, [androidActionBusy, conversaAppAndroid?.fase, conversaAppAndroid?.id, conversaAppAndroid?.requestId, interromperFala, pendingAndroidApp, processing, responderConversaAppAndroid, vozSilenciada, voice.error, voice.listening, voice.nativeStatus, voice.relatorio, voice.start]);
 
   const submit = () => {
     const value = input.trim();

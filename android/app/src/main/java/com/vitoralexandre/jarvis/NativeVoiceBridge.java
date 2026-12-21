@@ -53,6 +53,7 @@ public final class NativeVoiceBridge {
     private static final String EXTRA_AUDIO_SOURCE_ENCODING = "android.speech.extra.AUDIO_SOURCE_ENCODING";
     private static final String EXTRA_AUDIO_SOURCE_SAMPLING_RATE = "android.speech.extra.AUDIO_SOURCE_SAMPLING_RATE";
     private static final String EXTRA_PREFER_OFFLINE = "android.speech.extra.PREFER_OFFLINE";
+    private static volatile NativeVoiceBridge atual;
 
     private final MainActivity activity;
     private final WebView webView;
@@ -84,6 +85,7 @@ public final class NativeVoiceBridge {
     NativeVoiceBridge(MainActivity activity, WebView webView) {
         this.activity = activity;
         this.webView = webView;
+        atual = this;
         textToSpeech = new TextToSpeech(activity, result -> {
             TextToSpeech engine = textToSpeech;
             textToSpeechReady = result == TextToSpeech.SUCCESS && configureOfflinePortugueseVoice(engine);
@@ -163,6 +165,83 @@ public final class NativeVoiceBridge {
         main.post(() -> abrirAppAndroidNaUi(appId, id));
     }
 
+    @JavascriptInterface
+    public void selecionarContatoWhatsApp(String contato, String requestId) {
+        String nome = contato == null ? "" : contato.trim();
+        String id = requestId == null ? "" : requestId.trim();
+        if (nome.isEmpty() || nome.length() > 120 || !idValido(id)) return;
+        if (!JarvisAccessibilityService.selecionarContatoWhatsApp(nome, id)) {
+            emitirInteracao(id, "selecionar-contato", false, "Não consegui acessar a conversa do WhatsApp; não selecionei nenhum contato.", nome, "");
+        }
+    }
+
+    @JavascriptInterface
+    public void prepararMensagemWhatsApp(String texto, String requestId) {
+        String mensagem = texto == null ? "" : texto.trim();
+        String id = requestId == null ? "" : requestId.trim();
+        if (mensagem.isEmpty() || mensagem.length() > 1500 || !idValido(id)) return;
+        if (!JarvisAccessibilityService.prepararMensagemWhatsApp(mensagem, id)) {
+            emitirInteracao(id, "preparar-mensagem", false, "Não consegui preparar o rascunho; nada foi enviado.", "", mensagem);
+        }
+    }
+
+    @JavascriptInterface
+    public void confirmarEnvioWhatsApp(String requestId) {
+        String id = requestId == null ? "" : requestId.trim();
+        if (!idValido(id)) return;
+        if (!JarvisAccessibilityService.confirmarEnvioWhatsApp(id)) {
+            emitirInteracao(id, "enviar-mensagem", false, "O WhatsApp não confirmou o envio; não tentarei clicar em outro controle.", "", "");
+        }
+    }
+
+    @JavascriptInterface
+    public void cancelarEnvioWhatsApp(String requestId) {
+        JarvisAccessibilityService.cancelarEnvioWhatsApp();
+    }
+
+    @JavascriptInterface
+    public void executarComandoMedia(String texto, String requestId) {
+        String comando = texto == null ? "" : texto.trim();
+        String id = requestId == null ? "" : requestId.trim();
+        if (comando.isEmpty() || comando.length() > 500 || !idValido(id)) return;
+        if (!JarvisAccessibilityService.executarComandoMedia(comando, id)) {
+            emitirInteracao(id, "comando-midia", false, "Não consegui controlar o app de mídia nesta tela; não iniciei nenhum conteúdo.", "", "");
+        }
+    }
+
+    @JavascriptInterface
+    public void encerrarConversaApp() {
+        JarvisAccessibilityService.pararConversa();
+        JarvisListeningService.stopFromUser(activity);
+    }
+
+    private boolean idValido(String id) {
+        return id != null && !id.isEmpty() && id.length() <= 100;
+    }
+
+    static void emitirInteracao(String requestId, String acao, boolean ok, String mensagem, String contato, String texto) {
+        NativeVoiceBridge bridge = atual;
+        if (bridge == null) return;
+        JSONObject event = new JSONObject();
+        bridge.put(event, "tipo", "interacao-app");
+        bridge.put(event, "requestId", requestId);
+        bridge.put(event, "acao", acao);
+        bridge.put(event, "ok", ok);
+        bridge.put(event, "mensagem", mensagem);
+        bridge.put(event, "contato", contato);
+        bridge.put(event, "texto", texto);
+        bridge.emit(event);
+    }
+
+    static void emitirConversaEncerrada(String mensagem) {
+        NativeVoiceBridge bridge = atual;
+        if (bridge == null) return;
+        JSONObject event = new JSONObject();
+        bridge.put(event, "tipo", "conversa-encerrada");
+        bridge.put(event, "mensagem", mensagem);
+        bridge.emit(event);
+    }
+
     private void abrirAppAndroidNaUi(String app, String requestId) {
         String nome;
         String[] pacotes;
@@ -183,14 +262,8 @@ public final class NativeVoiceBridge {
             return;
         }
 
-        // Reconsulta o estado real do sistema para cada confirmação; não confia
-        // num valor armazenado quando o pedido foi feito.
-        if (!activity.acessibilidadeDoJarvisAtivaAgora()) {
-            emitResultadoApp(requestId, app, "acessibilidade-desligada", "A Acessibilidade do JARVIS está desligada ou ainda não conectou.", "");
-            activity.abrirConfiguracoesAcessibilidade();
-            return;
-        }
-
+        // Abrir um app permitido após a confirmação não depende da Acessibilidade.
+        // O serviço só será necessário depois, se a pessoa pedir controle de tela.
         Intent launch = null;
         String packageId = "";
         for (String pacote : pacotes) {
@@ -205,10 +278,14 @@ public final class NativeVoiceBridge {
             return;
         }
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        boolean backgroundMicReady = JarvisListeningService.startConversation(activity, nome);
         try {
             activity.startActivity(launch);
-            emitResultadoApp(requestId, app, "aberto", "Intent de abertura enviada ao Android.", packageId);
+            boolean accessibilitySessionRequested = JarvisAccessibilityService.iniciarConversa(app, packageId);
+            emitResultadoApp(requestId, app, "aberto", "App aberto após a confirmação.", packageId, backgroundMicReady, accessibilitySessionRequested);
         } catch (RuntimeException error) {
+            JarvisListeningService.stopFromUser(activity);
+            JarvisAccessibilityService.pararConversa();
             emitResultadoApp(requestId, app, "erro", "O Android recusou a intent de abertura.", packageId);
         }
     }
@@ -227,6 +304,14 @@ public final class NativeVoiceBridge {
     }
 
     private void emitResultadoApp(String requestId, String app, String result, String message, String packageId) {
+        emitResultadoApp(requestId, app, result, message, packageId, false);
+    }
+
+    private void emitResultadoApp(String requestId, String app, String result, String message, String packageId, boolean conversaSolicitada) {
+        emitResultadoApp(requestId, app, result, message, packageId, conversaSolicitada, false);
+    }
+
+    private void emitResultadoApp(String requestId, String app, String result, String message, String packageId, boolean conversaSolicitada, boolean controleTelaSolicitado) {
         JSONObject event = new JSONObject();
         put(event, "tipo", "acao-app");
         put(event, "requestId", requestId);
@@ -234,6 +319,8 @@ public final class NativeVoiceBridge {
         put(event, "resultado", result);
         put(event, "mensagem", message);
         put(event, "packageId", packageId);
+        put(event, "conversaSolicitada", conversaSolicitada);
+        put(event, "controleTelaSolicitado", controleTelaSolicitado);
         emit(event);
     }
 
@@ -759,6 +846,7 @@ public final class NativeVoiceBridge {
     }
 
     void destruir() {
+        if (atual == this) atual = null;
         Runnable cleanup = () -> {
             pendingLanguage = null;
             if (active || recorder != null || recognizer != null || inputPipe != null || outputPipe != null) release(true);

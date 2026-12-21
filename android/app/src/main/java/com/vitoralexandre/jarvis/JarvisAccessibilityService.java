@@ -103,6 +103,12 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     };
 
     private volatile boolean sessaoAtiva;
+    private volatile boolean modoConversa;
+    private String appDaConversa;
+    private String contatoSelecionado;
+    private String pedidoMediaId;
+    private String resultadoMedia;
+    private boolean envioAcionadoComSucesso;
     private long sessaoAte;
     private String pacoteAlvo;
     private String nomeAppAlvo;
@@ -226,7 +232,13 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 .apply();
         // Android permite ao próprio serviço pedir para ser desligado, mas não
         // permite reativá-lo depois sem uma ação explícita do usuário.
+        boolean eraConversa = modoConversa;
         encerrarSessaoNaUi(null);
+        if (eraConversa) {
+            String motivo = "A conversa por voz foi encerrada ao abrir um app financeiro; nenhum texto foi enviado.";
+            NativeVoiceBridge.emitirConversaEncerrada(motivo);
+            JarvisListeningService.stopFromUser(this);
+        }
         JarvisBackendService.parar(this);
         disableSelf();
     }
@@ -295,6 +307,305 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         if (atual != null) atual.principal.post(() -> atual.encerrarSessaoNaUi("Sessão parada a pedido do usuário."));
     }
 
+    public static void pararConversa() { pararSessao(); }
+
+    /** Opens a persistent, explicitly user-confirmed voice dialogue scoped to the launched app. */
+    public static boolean iniciarConversa(String app, String pacote) {
+        JarvisAccessibilityService atual = instancia;
+        if (atual == null || pacote == null || pacote.trim().isEmpty()) return false;
+        atual.principal.post(() -> atual.iniciarConversaNaUi(app, pacote));
+        return true;
+    }
+
+    public static boolean selecionarContatoWhatsApp(String contato, String requestId) {
+        JarvisAccessibilityService atual = instancia;
+        if (atual == null || !atual.modoConversa) return false;
+        atual.principal.post(() -> atual.iniciarBuscaContatoWhatsApp(contato, requestId, 0));
+        return true;
+    }
+
+    public static boolean prepararMensagemWhatsApp(String texto, String requestId) {
+        JarvisAccessibilityService atual = instancia;
+        if (atual == null || !atual.modoConversa) return false;
+        atual.principal.post(() -> atual.prepararMensagemWhatsAppNaUi(texto, requestId));
+        return true;
+    }
+
+    public static boolean confirmarEnvioWhatsApp(String requestId) {
+        JarvisAccessibilityService atual = instancia;
+        if (atual == null || !atual.modoConversa) return false;
+        atual.principal.post(() -> {
+            atual.envioAcionadoComSucesso = false;
+            atual.executarEnvioConfirmado();
+            boolean enviado = atual.envioAcionadoComSucesso;
+            NativeVoiceBridge.emitirInteracao(requestId, "enviar-mensagem", enviado,
+                    enviado ? "Acionei o botão de envio após sua confirmação falada; confira o status no WhatsApp."
+                            : "Não consegui validar o destinatário, o texto e o botão; não acionei o envio.", "", "");
+        });
+        return true;
+    }
+
+    public static void cancelarEnvioWhatsApp() {
+        JarvisAccessibilityService atual = instancia;
+        if (atual != null) atual.principal.post(() -> atual.envioPendente = null);
+    }
+
+    public static boolean executarComandoMedia(String comando, String requestId) {
+        JarvisAccessibilityService atual = instancia;
+        if (atual == null || !atual.modoConversa) return false;
+        atual.principal.post(() -> atual.executarComandoMediaNaUi(comando, requestId));
+        return true;
+    }
+
+    private void iniciarConversaNaUi(String app, String pacote) {
+        if (instancia != this) return;
+        if (sessaoAtiva) encerrarSessaoNaUi(null);
+        sessaoAtiva = true;
+        modoConversa = true;
+        appDaConversa = app == null ? "" : app;
+        sessaoAte = Long.MAX_VALUE;
+        pacoteAlvo = pacote;
+        nomeAppAlvo = nomeDoApp(pacote);
+        youtubeReVancedConfirmado = pacoteYouTubeReVanced(pacote);
+        envioPendente = null;
+        rascunhoPendente = null;
+        limparHistorico();
+        limparDesinstalacaoPendente();
+        contatoSelecionado = null;
+        pedidoMediaId = null;
+        resultadoMedia = null;
+        principal.removeCallbacks(encerrarPorTempo);
+    }
+
+    private void iniciarBuscaContatoWhatsApp(String contato, String requestId, int tentativa) {
+        if (!modoConversa || !estaAtiva() || !"whatsapp".equals(appDaConversa)
+                || !pacoteWhatsApp(pacoteAlvo) || !pacoteAlvo.equals(pacoteEmPrimeiroPlano())) {
+            NativeVoiceBridge.emitirInteracao(requestId, "selecionar-contato", false,
+                    "WhatsApp não está em foco; não pesquisei nem selecionei contato.", contato, "");
+            return;
+        }
+        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz == null) {
+            if (tentativa < 3) principal.postDelayed(() -> iniciarBuscaContatoWhatsApp(contato, requestId, tentativa + 1), 400L);
+            else NativeVoiceBridge.emitirInteracao(requestId, "selecionar-contato", false,
+                    "A tela de contatos do WhatsApp não ficou acessível; nada foi selecionado.", contato, "");
+            return;
+        }
+        try {
+            List<AccessibilityNodeInfo> campos = new ArrayList<>();
+            coletarCamposDeBusca(raiz, campos, new int[]{0}, 0);
+            if (campos.size() == 1) {
+                AccessibilityNodeInfo campo = campos.get(0);
+                try {
+                    Bundle args = new Bundle();
+                    args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, contato);
+                    campo.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+                    if (!campo.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+                        NativeVoiceBridge.emitirInteracao(requestId, "selecionar-contato", false,
+                                "O campo de busca do WhatsApp recusou o nome; nenhum contato foi selecionado.", contato, "");
+                        return;
+                    }
+                } finally { campo.recycle(); }
+                principal.postDelayed(() -> selecionarResultadoContatoWhatsApp(contato, requestId, 0), 750L);
+                return;
+            }
+            reciclar(campos);
+            if (campos.size() > 1) {
+                NativeVoiceBridge.emitirInteracao(requestId, "selecionar-contato", false,
+                        "Encontrei mais de um campo de busca; não digitei o nome.", contato, "");
+                return;
+            }
+            List<AccessibilityNodeInfo> botoes = new ArrayList<>();
+            for (String rotulo : new String[]{"Pesquisar", "Buscar", "Search"}) {
+                botoes = encontrarBotoesPorRotulo(raiz, rotulo);
+                if (!botoes.isEmpty()) break;
+            }
+            if (botoes.size() == 1) {
+                AccessibilityNodeInfo botao = botoes.get(0);
+                boolean abriu = botao.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                botao.recycle();
+                if (abriu) {
+                    principal.postDelayed(() -> iniciarBuscaContatoWhatsApp(contato, requestId, tentativa + 1), 450L);
+                    return;
+                }
+            } else reciclar(botoes);
+            NativeVoiceBridge.emitirInteracao(requestId, "selecionar-contato", false,
+                    "Não encontrei uma busca única acessível do WhatsApp; nenhum contato foi selecionado.", contato, "");
+        } finally { raiz.recycle(); }
+    }
+
+    private void selecionarResultadoContatoWhatsApp(String contato, String requestId, int tentativa) {
+        if (!modoConversa || !estaAtiva() || !pacoteWhatsApp(pacoteAlvo)
+                || !pacoteAlvo.equals(pacoteEmPrimeiroPlano())) {
+            NativeVoiceBridge.emitirInteracao(requestId, "selecionar-contato", false,
+                    "WhatsApp saiu de foco; não selecionei nenhum contato.", contato, "");
+            return;
+        }
+        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz == null) {
+            if (tentativa < 3) principal.postDelayed(() -> selecionarResultadoContatoWhatsApp(contato, requestId, tentativa + 1), 350L);
+            else NativeVoiceBridge.emitirInteracao(requestId, "selecionar-contato", false,
+                    "Os resultados do WhatsApp não ficaram acessíveis; nada foi selecionado.", contato, "");
+            return;
+        }
+        boolean clicado = false;
+        try {
+            List<AccessibilityNodeInfo> resultados = encontrarBotoesPorRotulo(raiz, contato);
+            if (resultados.size() == 1) {
+                AccessibilityNodeInfo resultado = resultados.get(0);
+                clicado = resultado.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                resultado.recycle();
+            } else {
+                reciclar(resultados);
+            }
+        } finally { raiz.recycle(); }
+        if (!clicado) {
+            NativeVoiceBridge.emitirInteracao(requestId, "selecionar-contato", false,
+                    "Não encontrei um único resultado acessível com o nome exato; não selecionei contato algum.", contato, "");
+            return;
+        }
+        principal.postDelayed(() -> verificarCabecalhoContatoWhatsApp(contato, requestId, 0), 350L);
+    }
+
+    private void verificarCabecalhoContatoWhatsApp(String contato, String requestId, int tentativa) {
+        if (!modoConversa || !estaAtiva() || !pacoteWhatsApp(pacoteAlvo)
+                || !pacoteAlvo.equals(pacoteEmPrimeiroPlano())) {
+            NativeVoiceBridge.emitirInteracao(requestId, "selecionar-contato", false,
+                    "WhatsApp saiu de foco; não preparei mensagem.", contato, "");
+            return;
+        }
+        AccessibilityNodeInfo chat = obterRaizDoAppAlvo();
+        if (chat == null) {
+            if (tentativa < 3) principal.postDelayed(() -> verificarCabecalhoContatoWhatsApp(contato, requestId, tentativa + 1), 350L);
+            else NativeVoiceBridge.emitirInteracao(requestId, "selecionar-contato", false,
+                    "Não consegui validar o título do chat; não preparei mensagem.", contato, "");
+            return;
+        }
+        String cabecalho;
+        try { cabecalho = detectarCabecalho(chat); } finally { chat.recycle(); }
+        if (!normalizar(cabecalho).equals(normalizar(contato))) {
+            if (tentativa < 3) {
+                principal.postDelayed(() -> verificarCabecalhoContatoWhatsApp(contato, requestId, tentativa + 1), 350L);
+                return;
+            }
+            NativeVoiceBridge.emitirInteracao(requestId, "selecionar-contato", false,
+                    "O título do chat não correspondeu exatamente ao nome solicitado; não preparei mensagem.", contato, "");
+            return;
+        }
+        contatoSelecionado = contato;
+        cabecalhoHistorico = cabecalho;
+        NativeVoiceBridge.emitirInteracao(requestId, "selecionar-contato", true,
+                "Contato único selecionado e título do chat conferido.", contato, "");
+    }
+
+    private void prepararMensagemWhatsAppNaUi(String texto, String requestId) {
+        if (!modoConversa || !estaAtiva() || !pacoteWhatsApp(pacoteAlvo)
+                || !pacoteAlvo.equals(pacoteEmPrimeiroPlano()) || contatoSelecionado == null) {
+            NativeVoiceBridge.emitirInteracao(requestId, "preparar-mensagem", false,
+                    "Não há um contato WhatsApp conferido em primeiro plano; nada foi inserido.", contatoSelecionado, texto);
+            return;
+        }
+        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz == null) {
+            NativeVoiceBridge.emitirInteracao(requestId, "preparar-mensagem", false,
+                    "A tela de mensagem não está acessível; nada foi inserido.", contatoSelecionado, texto);
+            return;
+        }
+        String cabecalho;
+        boolean inserido = false;
+        String rotuloEnviar = "";
+        try {
+            cabecalho = detectarCabecalho(raiz);
+            if (!normalizar(cabecalho).equals(normalizar(contatoSelecionado))) {
+                NativeVoiceBridge.emitirInteracao(requestId, "preparar-mensagem", false,
+                        "O chat aberto não corresponde ao contato conferido; nada foi inserido.", contatoSelecionado, texto);
+                return;
+            }
+            AccessibilityNodeInfo campo = encontrarCampoEditavelUnico(raiz);
+            if (campo == null || !textoDoCampo(campo).trim().isEmpty()) {
+                if (campo != null) campo.recycle();
+                NativeVoiceBridge.emitirInteracao(requestId, "preparar-mensagem", false,
+                        "O campo de mensagem não é único e vazio; não substituí texto existente.", contatoSelecionado, texto);
+                return;
+            }
+            try {
+                Bundle args = new Bundle();
+                args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, texto);
+                campo.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+                inserido = campo.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+            } finally { campo.recycle(); }
+            if (inserido) rotuloEnviar = detectarBotaoDeEnvio();
+        } finally { raiz.recycle(); }
+        if (!inserido) {
+            NativeVoiceBridge.emitirInteracao(requestId, "preparar-mensagem", false,
+                    "O WhatsApp recusou o rascunho; nada foi enviado.", contatoSelecionado, texto);
+            return;
+        }
+        if (!rotuloEnviar.isEmpty()) {
+            envioPendente = new PendingSend(pacoteAlvo, rotuloEnviar, cabecalho, texto);
+        } else {
+            envioPendente = null; // revisão continua possível, envio permanece bloqueado.
+        }
+        NativeVoiceBridge.emitirInteracao(requestId, "preparar-mensagem", true,
+                rotuloEnviar.isEmpty()
+                        ? "Rascunho inserido no campo vazio. Não encontrei botão de envio único; o envio ficará bloqueado."
+                        : "Rascunho inserido no campo vazio; ainda não enviado.", contatoSelecionado, texto);
+    }
+
+    private String extrairConsultaDeMidia(String frase) {
+        String original = frase == null ? "" : frase.trim();
+        String chave = original.toLowerCase(Locale.ROOT);
+        String[] prefixos = {
+                "por favor, toque ", "por favor, toque em ", "por favor toque ", "por favor, ", "por favor ",
+                "quero ouvir ", "quero escutar ", "quero tocar ", "quero assistir ", "quero ver ",
+                "gostaria de ouvir ", "gostaria de assistir ", "toca ", "toque ", "tocar ", "ouvir ",
+                "escutar ", "assistir ", "ver ", "reproduzir ", "buscar ", "pesquisar ", "procure por ", "procura por "
+        };
+        for (int rodada = 0; rodada < 2; rodada++) {
+            boolean removeu = false;
+            for (String prefixo : prefixos) {
+                if (!chave.startsWith(prefixo)) continue;
+                original = original.substring(prefixo.length()).trim();
+                chave = original.toLowerCase(Locale.ROOT);
+                removeu = true;
+                break;
+            }
+            if (!removeu) break;
+        }
+        for (String artigo : new String[]{"a música ", "uma música ", "música ", "o vídeo ", "um vídeo ", "vídeo ", "video ", "a música de ", "a faixa "}) {
+            if (chave.startsWith(artigo)) {
+                original = original.substring(artigo.length()).trim();
+                break;
+            }
+        }
+        return original.length() > 100 ? original.substring(0, 100).trim() : original;
+    }
+
+    private void executarComandoMediaNaUi(String comando, String requestId) {
+        if (!modoConversa || !estaAtiva() || !pacoteAlvo.equals(pacoteEmPrimeiroPlano())) {
+            NativeVoiceBridge.emitirInteracao(requestId, "comando-midia", false,
+                    "O app de mídia não está em foco; não executei o pedido.", "", "");
+            return;
+        }
+        pedidoMediaId = requestId;
+        resultadoMedia = "Não reconheci um comando de mídia seguro; não acionei controles.";
+        String chave = normalizar(comando);
+        if (contemAlgum(chave, "pausar", "pausa", "pause")) controlarReproducao(false);
+        else if (contemAlgum(chave, "continuar", "retomar", "reproduzir", "play", "tocar", "ouvir", "escutar", "assistir", "ver video")) {
+            String termo = extrairConsultaDeMidia(comando);
+            if (termo.isEmpty()) controlarReproducao(true);
+            else pesquisarMusica(termo);
+        } else if (contemAlgum(chave, "proxima", "próxima", "avancar", "avançar", "next")) avancarFaixaMusical();
+        else if (contemAlgum(chave, "anterior", "voltar faixa", "previous")) voltarFaixaMusical();
+        else if (contemAlgum(chave, "abrir musica", "categoria musica", "mostrar musica")) abrirCategoriaMusica();
+        else pesquisarMusica(comando);
+        principal.postDelayed(() -> {
+            String resultado = resultadoMedia == null ? "O comando terminou sem confirmação; confira a tela do app." : resultadoMedia;
+            NativeVoiceBridge.emitirInteracao(requestId, "comando-midia", true, resultado, "", comando);
+            if (requestId.equals(pedidoMediaId)) pedidoMediaId = null;
+        }, 1700L);
+    }
+
     private boolean estaAtiva() {
         if (!sessaoAtiva) return false;
         if (SystemClock.elapsedRealtime() >= sessaoAte) {
@@ -307,6 +618,9 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private void iniciarSessaoNaUi() {
         if (instancia != this) return;
         if (sessaoAtiva) encerrarSessaoNaUi("Sessão reiniciada.");
+        modoConversa = false;
+        appDaConversa = null;
+        contatoSelecionado = null;
         sessaoAtiva = true;
         sessaoAte = SystemClock.elapsedRealtime() + DURACAO_SESSAO_MS;
         pacoteAlvo = null;
@@ -327,6 +641,11 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private void encerrarSessaoNaUi(String motivo) {
         boolean haviaSessao = sessaoAtiva;
         sessaoAtiva = false;
+        modoConversa = false;
+        appDaConversa = null;
+        contatoSelecionado = null;
+        pedidoMediaId = null;
+        resultadoMedia = null;
         sessaoAte = 0L;
         principal.removeCallbacks(encerrarPorTempo);
         principal.removeCallbacks(conferirAppEmFoco);
@@ -350,10 +669,17 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         String atual = pacoteEmPrimeiroPlano();
         if (atual == null) return; // teclado ou janela do sistema: não leia nem clique nela.
         if (!getPackageName().equals(atual) && !pacoteAlvo.equals(atual)) {
-            encerrarSessaoNaUi("O app em foco mudou; a sessão foi encerrada e o texto temporário foi apagado.");
+            String motivo = "O app em foco mudou; a conversa por voz foi encerrada e nenhum rascunho foi enviado.";
+            boolean eraConversa = modoConversa;
+            encerrarSessaoNaUi(motivo);
+            if (eraConversa) {
+                NativeVoiceBridge.emitirConversaEncerrada(motivo);
+                JarvisListeningService.stopFromUser(this);
+            }
             return;
         }
         if (getPackageName().equals(atual)) {
+            if (modoConversa) return; // a conversa continua; comandos de tela só funcionam quando o app-alvo volta ao foco.
             encerrarSessaoNaUi("Você voltou ao JARVIS; a sessão foi encerrada e o texto temporário foi apagado.");
             return;
         }
@@ -374,7 +700,11 @@ public final class JarvisAccessibilityService extends AccessibilityService {
 
     /** The former accessibility panel has been removed from the interaction flow. */
     private void definirEstado(String mensagem) {
-        // Chat-driven result delivery will be used instead of persistent overlay UI.
+        // Chat-driven results replace the old persistent overlay. During a media
+        // request, retain the latest accessibility-level outcome for the chat.
+        if (modoConversa && pedidoMediaId != null && mensagem != null && !mensagem.trim().isEmpty()) {
+            resultadoMedia = mensagem.trim();
+        }
     }
 
     private void mostrarPainel(String titulo, String mensagem) {
@@ -611,21 +941,21 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         if (contemAlgum(comando, "abrir revanced", "abra revanced", "abre revanced",
                 "abrir o revanced", "abrir youtube revanced", "abrir o youtube revanced",
                 "abrir youtube music revanced", "iniciar revanced", "inicie revanced")) {
-            abrirYouTubeReVanced();
+            definirEstado("Para abrir YouTube ReVanced, peça pelo chat JARVIS e confirme a pergunta com um ‘sim’ explícito. Não abri nenhum app.");
             return;
         }
         if (contemAlgum(comando, "abrir whatsapp", "abra whatsapp", "abre whatsapp",
                 "abrir o whatsapp", "abra o whatsapp", "abrir app whatsapp", "abrir o app whatsapp",
                 "abrir aplicativo whatsapp", "abrir o aplicativo whatsapp", "iniciar whatsapp",
                 "inicie whatsapp", "entrar no whatsapp", "ir para whatsapp", "acessar whatsapp")) {
-            abrirAppFixo("WhatsApp", new String[] {"com.whatsapp", "com.whatsapp.w4b"});
+            definirEstado("Para abrir WhatsApp, peça pelo chat JARVIS e confirme a pergunta com um ‘sim’ explícito. Não abri nenhum app.");
             return;
         }
         if (contemAlgum(comando, "abrir youtube", "abra youtube", "abre youtube",
                 "abrir o youtube", "abra o youtube", "abrir app youtube", "abrir o app youtube",
                 "abrir aplicativo youtube", "abrir o aplicativo youtube", "iniciar youtube",
                 "inicie youtube", "entrar no youtube", "ir para youtube", "acessar youtube")) {
-            abrirAppFixo("YouTube", new String[] {"com.google.android.youtube"});
+            definirEstado("Para abrir YouTube, peça pelo chat JARVIS e confirme a pergunta com um ‘sim’ explícito. Não abri nenhum app.");
             return;
         }
         if (contemAlgum(comando, "confirmar que e revanced", "confirmar revanced", "este e o revanced", "essa e a versao revanced")) {
@@ -1066,6 +1396,10 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         return pacote != null && pacote.equals(localizarPacoteYouTubeReVanced());
     }
 
+    private boolean pacoteWhatsApp(String pacote) {
+        return "com.whatsapp".equals(pacote) || "com.whatsapp.w4b".equals(pacote);
+    }
+
     private void abrirYouTubeReVanced() {
         if (!estaAtiva()) return;
         String pacote = localizarPacoteYouTubeReVanced();
@@ -1101,6 +1435,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     }
 
     private boolean exigirReVancedConfirmado() {
+        if (modoConversa && "youtube".equals(appDaConversa)
+                && "com.google.android.youtube".equals(pacoteAlvo)) return true;
         if (!pacoteYouTubeReVanced(pacoteAlvo) || !youtubeReVancedConfirmado) {
             definirEstado("Antes, abra o app com ‘abrir ReVanced’, confira visualmente que é mesmo o ReVanced e diga ‘confirmar ReVanced’. Nenhuma ação de música foi feita.");
             return false;
@@ -2040,6 +2376,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     }
 
     private void executarEnvioConfirmado() {
+        envioAcionadoComSucesso = false;
         PendingSend pendente = envioPendente;
         envioPendente = null;
         if (pendente == null || SystemClock.elapsedRealtime() >= pendente.expiraEm
@@ -2076,6 +2413,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             AccessibilityNodeInfo alvo = alvos.get(0);
             boolean sucesso = alvo.performAction(AccessibilityNodeInfo.ACTION_CLICK);
             alvo.recycle();
+            envioAcionadoComSucesso = sucesso;
             definirEstado(sucesso ? "Envio acionado após sua confirmação individual." : "O app recusou o clique; não tentei outro controle.");
         } finally {
             raiz.recycle();

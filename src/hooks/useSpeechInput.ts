@@ -110,6 +110,8 @@ export function useSpeechInput() {
   const interimRef = useRef('');
   const onFinalRef = useRef<((text: string) => void) | undefined>(undefined);
   const onRecoverablePartialRef = useRef<((text: string) => void) | undefined>(undefined);
+  const onSpeechDetectedRef = useRef<(() => void) | undefined>(undefined);
+  const speechDetectedForAttemptRef = useRef(false);
   const tentativasRef = useRef(0);
   const ouvindoRef = useRef(false);
   const encerradoRef = useRef(true);
@@ -385,6 +387,10 @@ export function useSpeechInput() {
       if (evento.tipo === 'parcial') {
         interimRef.current = evento.texto.trim();
         setTranscript(interimRef.current);
+        if (interimRef.current && !speechDetectedForAttemptRef.current) {
+          speechDetectedForAttemptRef.current = true;
+          onSpeechDetectedRef.current?.();
+        }
         return;
       }
       if (evento.tipo === 'resultado') {
@@ -460,6 +466,10 @@ export function useSpeechInput() {
       }
       interimRef.current = texto.trim();
       if (final.trim()) finalTextRef.current = final.trim();
+      if (texto.trim() && !speechDetectedForAttemptRef.current) {
+        speechDetectedForAttemptRef.current = true;
+        onSpeechDetectedRef.current?.();
+      }
       setTranscript(texto.trim());
     };
     recognition.onaudiostart = () => armar();
@@ -551,11 +561,13 @@ export function useSpeechInput() {
     if (texto) onFinalRef.current?.(texto);
   }, [abortar, cancelarSessaoNativa, marcarOuvindo, soltar]);
 
-  const start = useCallback((onFinal?: (text: string) => void, onRecoverablePartial?: (text: string) => void): boolean => {
+  const start = useCallback((onFinal?: (text: string) => void, onRecoverablePartial?: (text: string) => void, onSpeechDetected?: () => void): boolean => {
     // Durante o teste do microfone não dá para abrir o reconhecedor: no Android
     // os dois disputam o mesmo microfone.
     if (ouvindoRef.current || medindoRef.current || nativeActiveRef.current) return false;
     onRecoverablePartialRef.current = onRecoverablePartial;
+    onSpeechDetectedRef.current = onSpeechDetected;
+    speechDetectedForAttemptRef.current = false;
     perdidoRef.current = false;
     tentativasRef.current = 1;
     if (modoNativo) {
@@ -579,6 +591,8 @@ export function useSpeechInput() {
     interimRef.current = '';
     onFinalRef.current = undefined;
     onRecoverablePartialRef.current = undefined;
+    onSpeechDetectedRef.current = undefined;
+    speechDetectedForAttemptRef.current = false;
     perdidoRef.current = false;
     cancelarSessaoNativa();
     abortar();

@@ -19,7 +19,9 @@ export type EventoDeVozAndroid =
   | { tipo: 'nivel'; nivel: number }
   | { tipo: 'fala'; estado: 'iniciada' | 'concluida' | 'erro'; codigo?: string; mensagem?: string }
   | { tipo: 'verificacao-app'; requestId: string; app: 'whatsapp' | 'youtube' | 'youtube-revanced'; permitido: boolean; mensagem?: string }
-  | { tipo: 'acao-app'; requestId: string; app: 'whatsapp' | 'youtube' | 'youtube-revanced'; resultado: 'aberto' | 'nao-encontrado' | 'acessibilidade-desligada' | 'erro'; mensagem?: string; packageId?: string }
+  | { tipo: 'acao-app'; requestId: string; app: 'whatsapp' | 'youtube' | 'youtube-revanced'; resultado: 'aberto' | 'nao-encontrado' | 'acessibilidade-desligada' | 'erro'; mensagem?: string; packageId?: string; conversaSolicitada?: boolean; controleTelaSolicitado?: boolean }
+  | { tipo: 'interacao-app'; requestId: string; acao: 'selecionar-contato' | 'preparar-mensagem' | 'enviar-mensagem' | 'comando-midia' | 'encerrar-conversa'; ok: boolean; mensagem: string; contato?: string; texto?: string }
+  | { tipo: 'conversa-encerrada'; mensagem: string }
   | { tipo: 'erro'; codigo: string; mensagem: string };
 
 export interface PonteDeVozAndroid {
@@ -36,6 +38,13 @@ export interface PonteDeVozAndroid {
   silenciarTudo?: () => void;
   verificarAcessibilidadeAndroid?: (app: 'whatsapp' | 'youtube' | 'youtube-revanced', requestId: string) => void;
   abrirAppAndroid?: (app: 'whatsapp' | 'youtube' | 'youtube-revanced', requestId: string) => void;
+  iniciarConversaApp?: (app: 'whatsapp' | 'youtube' | 'youtube-revanced') => boolean;
+  encerrarConversaApp?: () => void;
+  selecionarContatoWhatsApp?: (contato: string, requestId: string) => void;
+  prepararMensagemWhatsApp?: (texto: string, requestId: string) => void;
+  confirmarEnvioWhatsApp?: (requestId: string) => void;
+  cancelarEnvioWhatsApp?: (requestId: string) => void;
+  executarComandoMedia?: (texto: string, requestId: string) => void;
   abrirConfiguracoesAcessibilidade?: () => void;
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { autorizacaoParaConfirmar, pendenciaDeConfirmacao, respostaAfirmaConfirmacao, respostaConfirmacaoAberturaApp } from './confirmacao';
+import { autorizacaoParaConfirmar, pendenciaDeConfirmacao, respostaAfirmaConfirmacao, respostaConfirmacaoAberturaApp, respostaConfirmacaoEnvioWhatsApp } from './confirmacao';
 
 describe('confirmação do chat', () => {
   it('registra o pedido original só quando o agente pede confirmação', () => {
@@ -29,6 +29,20 @@ describe('confirmação falada para abrir app', () => {
 
   it.each(['sim, pode abrir', 'pode desligar', 'talvez', 'abrir YouTube'])('não trata “%s” como confirmação/cancelamento', (texto) => {
     expect(respostaConfirmacaoAberturaApp(texto)).toBeNull();
+  });
+});
+
+describe('confirmação falada para enviar WhatsApp', () => {
+  it.each(['sim', 'sim.', 'sim pode enviar', 'sim, pode enviar!'])('aceita apenas o “sim” explícito: %s', (texto) => {
+    expect(respostaConfirmacaoEnvioWhatsApp(texto)).toBe('confirmar');
+  });
+
+  it.each(['não', 'nao', 'cancelar'])('permite cancelar com “%s”', (texto) => {
+    expect(respostaConfirmacaoEnvioWhatsApp(texto)).toBe('cancelar');
+  });
+
+  it.each(['ok', 'pode', 'isso', 'sim pode', 'manda', 'sim, envie a mensagem', 'talvez'])('não envia com confirmação vaga “%s”', (texto) => {
+    expect(respostaConfirmacaoEnvioWhatsApp(texto)).toBeNull();
   });
 });
 
