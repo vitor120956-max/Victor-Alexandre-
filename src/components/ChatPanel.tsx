@@ -26,6 +26,9 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
   const busyRetriesRef = useRef(0);
   const [confirmationSeconds, setConfirmationSeconds] = useState(10);
   const voice = useSpeechInput();
+  // Captura da conversa contextual é separada da voz manual/da confirmação do
+  // app: cancelamentos de uma trilha não podem derrubar o microfone da outra.
+  const conversationVoice = useSpeechInput();
   // 0.103.0 — chamar o JARVIS pelo nome, como um assistente: a escuta fica
   // ligada, o dono diz "Jarvis" e o pedido vai para a conversa.
   const escuta = useEscutaContinua({
@@ -127,10 +130,17 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
   // Depois de confirmar a abertura, o modo de conversa fica em turnos naturais:
   // o JARVIS fala, ouve uma fala inteira e só então processa/responde. A sessão
   // não expira por silêncio; o usuário encerra por comando ou pelo controle de mudo.
+  // Esta trilha usa um hook próprio: o hook de confirmação/voz manual não pode
+  // chamar cancel() sobre a captura da conversa (nem ser cancelado por ela).
   useEffect(() => {
-    if (!conversaAppAndroid || conversaAppAndroid.requestId || vozSilenciada
-        || processing || androidActionBusy || pendingAndroidApp || voice.listening || !temAplicativoAndroidNativo()) {
-      voice.cancel();
+    if (!conversaAppAndroid) {
+      conversationVoice.cancel();
+      return undefined;
+    }
+    if (conversationVoice.listening) return undefined;
+    if (conversaAppAndroid.requestId || vozSilenciada
+        || processing || androidActionBusy || pendingAndroidApp || !temAplicativoAndroidNativo()) {
+      conversationVoice.cancel();
       return undefined;
     }
     const iniciar = window.setTimeout(() => {
@@ -139,23 +149,23 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
         setInput('');
         responderConversaAppAndroid(texto);
       };
-      voice.start(responder, responder, interromperFala);
+      conversationVoice.start(responder, responder, interromperFala);
     }, 450);
     return () => window.clearTimeout(iniciar);
-  }, [androidActionBusy, conversaAppAndroid?.fase, conversaAppAndroid?.id, conversaAppAndroid?.requestId, interromperFala, pendingAndroidApp, processing, responderConversaAppAndroid, vozSilenciada, voice.cancel, voice.listening, voice.start]);
+  }, [androidActionBusy, conversaAppAndroid?.fase, conversaAppAndroid?.id, conversaAppAndroid?.requestId, conversationVoice.cancel, conversationVoice.listening, conversationVoice.start, interromperFala, pendingAndroidApp, processing, responderConversaAppAndroid, vozSilenciada]);
 
   // Silêncio e BUSY são estados recuperáveis, não fim da conversa. Reabre a
   // captura indefinidamente enquanto o diálogo continua ativo e não há TTS.
   useEffect(() => {
     if (!conversaAppAndroid || conversaAppAndroid.requestId || vozSilenciada
-        || processing || androidActionBusy || pendingAndroidApp || voice.listening
+        || processing || androidActionBusy || pendingAndroidApp || conversationVoice.listening
         || !temAplicativoAndroidNativo()) return undefined;
-    const silencio = voice.nativeStatus.startsWith('Nenhuma fala');
-    const ocupado = voice.nativeStatus.startsWith('Reconhecedor ocupado');
-    const codigo = voice.nativeStatus.match(/^Erro ([^:]+):/)?.[1] ?? '';
-    const codigoRelatorio = voice.relatorio?.codigo ?? '';
+    const silencio = conversationVoice.nativeStatus.startsWith('Nenhuma fala');
+    const ocupado = conversationVoice.nativeStatus.startsWith('Reconhecedor ocupado');
+    const codigo = conversationVoice.nativeStatus.match(/^Erro ([^:]+):/)?.[1] ?? '';
+    const codigoRelatorio = conversationVoice.relatorio?.codigo ?? '';
     const recuperavel = erroReconhecedorEhRecuperavel(codigo || codigoRelatorio);
-    if (!silencio && !ocupado && (!voice.error || !recuperavel)) return undefined;
+    if (!silencio && !ocupado && (!conversationVoice.error || !recuperavel)) return undefined;
     const atrasoMs = ocupado ? Math.min(4000, 500 * (2 ** Math.min(busyRetriesRef.current++, 3))) : 350;
     const retry = window.setTimeout(() => {
       if (!vozSilenciada && !processing && !androidActionBusy) {
@@ -163,11 +173,11 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
           setInput('');
           responderConversaAppAndroid(texto);
         };
-        voice.start(responder, responder, interromperFala);
+        conversationVoice.start(responder, responder, interromperFala);
       }
     }, atrasoMs);
     return () => window.clearTimeout(retry);
-  }, [androidActionBusy, conversaAppAndroid?.fase, conversaAppAndroid?.id, conversaAppAndroid?.requestId, interromperFala, pendingAndroidApp, processing, responderConversaAppAndroid, vozSilenciada, voice.error, voice.listening, voice.nativeStatus, voice.relatorio, voice.start]);
+  }, [androidActionBusy, conversaAppAndroid?.fase, conversaAppAndroid?.id, conversaAppAndroid?.requestId, conversationVoice.error, conversationVoice.listening, conversationVoice.nativeStatus, conversationVoice.relatorio, conversationVoice.start, interromperFala, pendingAndroidApp, processing, responderConversaAppAndroid, vozSilenciada]);
 
   const submit = () => {
     const value = input.trim();
@@ -343,6 +353,11 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
         {voice.nativeStatus && (voice.listening || pendingAndroidApp) && (
           <div className="chat-voice-test" role="status"><strong>Captação nativa:</strong> {voice.nativeStatus}</div>
         )}
+        {conversaAppAndroid && (conversationVoice.nativeStatus || conversationVoice.error) && (
+          <div className="chat-voice-test" role="status">
+            <strong>Conversa por voz:</strong> {conversationVoice.error || conversationVoice.nativeStatus}
+          </div>
+        )}
         {voice.medindo && (
           <div className="chat-voice-test" role="status">Testando o microfone… fale alguma coisa.</div>
         )}
@@ -374,7 +389,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
           </div>
         )}
         <RelatorioDeVoz classe="chat-voice-report" />
-        <div className={classNames('chat-composer', (voice.listening || escuta.estado === 'ouvindo') && 'is-listening')}>
+        <div className={classNames('chat-composer', (voice.listening || conversationVoice.listening || escuta.estado === 'ouvindo') && 'is-listening')}>
           <textarea
             value={input}
             onChange={(event) => setInput(event.target.value)}
@@ -384,12 +399,12 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
                 submit();
               }
             }}
-            placeholder={voice.listening ? 'Ouvindo...' : 'Digite um comando ou pergunta...'}
+            placeholder={voice.listening || conversationVoice.listening ? 'Ouvindo...' : 'Digite um comando ou pergunta...'}
             rows={1}
             maxLength={1000}
             aria-label="Mensagem para o JARVIS"
           />
-          <button className={classNames('mic-button', voice.listening && 'active')} onClick={startVoice} disabled={vozSilenciada} aria-label={vozSilenciada ? 'Comandos de voz mutados' : voice.listening ? 'Parar de ouvir' : 'Falar com o JARVIS'} title={vozSilenciada ? 'Reative o JARVIS no botão de mudo para usar a voz' : 'Comando por voz'}>
+          <button className={classNames('mic-button', (voice.listening || conversationVoice.listening) && 'active')} onClick={startVoice} disabled={vozSilenciada || Boolean(conversaAppAndroid)} aria-label={vozSilenciada ? 'Comandos de voz mutados' : conversaAppAndroid ? 'Comandos de voz da conversa ativos' : voice.listening ? 'Parar de ouvir' : 'Falar com o JARVIS'} title={vozSilenciada ? 'Reative o JARVIS no botão de mudo para usar a voz' : conversaAppAndroid ? 'A conversa com o app está ouvindo por voz' : 'Comando por voz'}>
             <Mic size={17} />
           </button>
           <button

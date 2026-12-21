@@ -78,7 +78,9 @@ O app solicita a permissão Android de **instalar apps desconhecidos** apenas qu
 
 ## Construir no PC (opcional)
 
-Se preferir compilar localmente, os requisitos são Android Studio com JDK 17 e Android SDK 35. No PC:
+Para usar um ambiente reproduzível com JDK 17, Android SDK 35 e Python 3.11, abra o repositório no VS Code e use **Dev Containers: Reopen in Container**. As instruções estão em [`docs/ANDROID-DEVCONTAINER.md`](../docs/ANDROID-DEVCONTAINER.md).
+
+Se preferir compilar fora do Dev Container, os requisitos são Android Studio com JDK 17 e Android SDK 35. No PC:
 
 ```text
 android\gradlew.bat assembleDebug

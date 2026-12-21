@@ -96,6 +96,19 @@ def test_comando_usa_entrada_camcorder_explicita_com_reconhecimento_offline():
     assert '"recognizer-timeout"' in fonte
 
 
+def test_chat_isola_captura_contextual_da_confirmacao_e_do_microfone_manual():
+    fonte = (ROOT / "src/components/ChatPanel.tsx").read_text(encoding="utf-8")
+    assert "const voice = useSpeechInput();" in fonte
+    assert "const conversationVoice = useSpeechInput();" in fonte
+    inicio = fonte.index("// Depois de confirmar a abertura")
+    fim = fonte.index("\n  const submit =", inicio)
+    conversa = fonte[inicio:fim]
+    assert "conversationVoice.start(" in conversa
+    assert "conversationVoice.cancel()" in conversa
+    assert "voice.start(" not in conversa
+    assert "voice.cancel()" not in conversa
+
+
 def test_prontidao_servidor_integrado_exige_identidade_e_sessao_da_instalacao():
     fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
     trecho = fonte[fonte.index("private String verificarBackendIntegrado"):fonte.index("private void aguardarServidorIntegrado")]

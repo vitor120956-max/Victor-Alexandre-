@@ -1,0 +1,22 @@
+# Keep credentials and machine-local data out of Docker build contexts.
+.git
+.env
+.env.*
+!.env.example
+*.key
+*.patch
+cofre/
+storage/
+perfil-cdp/
+
+# Recreate build products and caches inside the container when needed.
+node_modules/
+.venv/
+dist/
+coverage/
+.pytest_cache/
+__pycache__/
+.cache/
+android/.gradle/
+android/local.properties
+android/**/build/
