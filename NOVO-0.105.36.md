@@ -1,0 +1,8 @@
+# JARVIS Android 0.105.36 — entrega de eventos de voz em segundo plano
+
+- **Objetivo do teste físico:** evitar que um resultado final de voz ou ação do app se perca entre a Activity/WebView pausada, o serviço foreground e o retorno ao JARVIS. O JARVIS ainda tenta despachar diretamente para a WebView enquanto o app alvo está aberto; mantém também um buffer RAM limitado e reentrega eventos ao retomar. Cada evento tem ID para deduplicar replays.
+- **Rota de áudio inalterada:** `MediaRecorder.AudioSource.CAMCORDER` com reconhecimento offline local; não muda para `MIC`, não grava áudio em arquivo nem envia áudio à nuvem.
+- **Como atualizar:** abrir o JARVIS estável e aceitar o atualizador interno quando ele oferecer a versão 0.105.36; confirmar a instalação no Android. Não baixar APK de Actions nem desinstalar o app.
+- **Teste que o usuário quer:** com a sessão contextual iniciada, abrir YouTube/WhatsApp, falar uma ordem sequencial e conferir se o comando aparece no chat e se o JARVIS responde/atua. Para WhatsApp, não enviar mensagem sem a confirmação explícita já existente.
+- **Limite importante:** esta é uma candidata para teste, não uma declaração de que reconhecimento/captura foi corrigido. O vídeo anterior mostra a abertura do YouTube após toque em “Sim”, mas não mostra o comando seguinte. Indicador verde e nível do medidor não provam que a fala foi transcrita.
+- **Validações locais antes da publicação:** `npm run test:web` (653 testes/31 arquivos); `server/tests/test_android_contratos.py` (14 testes); `npm run build:embutido` (167 arquivos/2,11 MB; limite de chunks respeitado). Build Android CI e publicação assinada serão anotados aqui após confirmação dos workflows, release e manifesto `android-latest`.
