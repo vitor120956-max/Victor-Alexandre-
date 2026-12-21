@@ -117,6 +117,7 @@ def test_gerenciado_recusa_caminho_perigoso():
     assert not atualizacao.gerenciado(Path(".venv/Lib/site.py"))
     assert not atualizacao.gerenciado(Path(".env"))
     assert not atualizacao.gerenciado(Path("storage/estado.json"))
+    assert not atualizacao.gerenciado(Path("review-8780f80-fe995d5.patch"))
 
 
 def test_comparar_nao_marca_igual_como_alterado(projeto: Path):

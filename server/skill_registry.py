@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from .pydantic_compat import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from .agency import (
     AgencyError,

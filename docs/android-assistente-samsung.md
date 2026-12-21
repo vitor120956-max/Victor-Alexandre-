@@ -1,0 +1,24 @@
+# JARVIS no seletor de assistente Android/Samsung
+
+**Consulta realizada em 11/12/2026.** Este documento registra apenas o que foi possível confirmar em documentação pública oficial; não é um teste de elegibilidade no Galaxy A34.
+
+## Resultado
+
+- O Android define a função `ROLE_ASSISTANT`. A disponibilidade deve ser consultada em tempo de execução; para solicitar a função, a API entrega uma intent para o próprio sistema apresentar ao usuário. O sistema exige que o app se qualifique e exige consentimento explícito do usuário. A documentação descreve componentes elegíveis, mas não promete que qualquer app será aceito como titular da função. [Android `RoleManager`](https://developer.android.com/reference/android/app/role/RoleManager)
+- A biblioteca AndroidX informa que um app elegível precisa implementar `VoiceInteractionService` **ou** responder a `ACTION_ASSIST`; depois disso, o usuário ainda concede a função pela interface do sistema. Isso é uma condição técnica Android, não uma garantia de inclusão na interface Samsung. [AndroidX `RoleManagerCompat`](https://developer.android.com/reference/androidx/core/role/RoleManagerCompat)
+- Não localizei documentação pública oficial Samsung que enumere critérios de aprovação para a seção “Assistentes de IA otimizados para Galaxy” ou que permita a um app de terceiros forçar sua inclusão. A documentação pública da Samsung consultada trata de recursos Galaxy AI e informa que disponibilidade varia conforme modelo/versão; não explica esse seletor como uma lista aberta nem publica critérios de certificação para ela. [Samsung: disponibilidade de recursos Galaxy AI](https://www.samsung.com/us/support/answer/ANS10000753/)
+- Portanto, o caminho legítimo é declarar uma integração Android válida, verificar `ROLE_ASSISTANT`/elegibilidade e abrir somente a tela de seleção/consentimento do sistema quando aplicável. A seleção permanece do usuário e do Android/One UI. Este projeto não usa nem recomenda contornar a seleção, editar bancos/configurações privadas da Samsung, ou imitar componentes privilegiados.
+- A existência de `ROLE_ASSISTANT` no Android não comprova que o Galaxy A34/Android 16 mostrará o JARVIS em uma lista específica da Samsung. Isso requer auditoria do manifest final, teste da interface no aparelho e, para eventual lista Galaxy específica, confirmação da Samsung.
+
+## Hotword local e tela bloqueada
+
+- `SpeechRecognizer` é uma API de reconhecimento de fala sob demanda, não uma API de palavra de ativação contínua; sua documentação alerta que implementações podem transmitir áudio a servidores. O modo explicitamente on-device reduz essa dependência, mas precisa ser selecionado/verificado no dispositivo e não equivale por si só a um detector persistente “ok Jarvis”. [Android `SpeechRecognizer`](https://developer.android.com/reference/android/speech/SpeechRecognizer)
+- No Android 14+, um foreground service precisa declarar o tipo adequado. Para microfone, são exigidos tipo/permissão correspondentes e `RECORD_AUDIO`; a permissão de microfone tem restrições de uso-em-primeiro-plano, então não se pode presumir que iniciar captura a partir de background/tela bloqueada será autorizado. [Android: requisitos de foreground services](https://developer.android.com/about/versions/14/changes/fgs-types-required)
+- O Android documenta prioridade/compartilhamento da entrada de áudio. Um app comum não tem automaticamente o privilégio de um assistente pré-instalado/titular da função; a captura pode ser silenciada quando outro app ou estado do sistema prevalece. [Android: compartilhamento da entrada de áudio](https://developer.android.com/guide/topics/media/sharing-audio-input)
+- Assim, não declaramos que a hotword funciona com tela bloqueada. A implementação exige serviço foreground visível, indicação/notificação persistente, detector estritamente local (sem enviar áudio para nuvem) e validação real em Android 16 no Galaxy A34, incluindo bloqueio, economia de bateria, concorrência de microfone, reinicialização e parada pelo usuário. Ainda não foi feito esse teste.
+
+## Estado neste checkout
+
+- A implementação atual deste escopo ainda não adiciona um `VoiceInteractionService`, fluxo de solicitação de `ROLE_ASSISTANT` ou serviço de hotword. Não se deve anunciar compatibilidade com o seletor Samsung nem suporte à hotword em tela bloqueada.
+- Foi acrescentado um destino separado para YouTube ReVanced, que procura apps instalados cujo rótulo contém “YouTube” e “ReVanced”, não usa o pacote oficial do YouTube como fallback e falha fechado se não encontrar ou se a identificação for ambígua. O `applicationId` instalado real continua **não verificado**, pois não houve acesso ao Package Manager do Galaxy A34.
+- Compilação e teste Android deste checkout ainda dependem de ambiente com JDK/Android SDK (nesta execução, `java` não está instalado); os testes e build web não substituem o teste nativo no aparelho.

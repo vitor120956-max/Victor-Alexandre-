@@ -1,0 +1,432 @@
+package com.vitoralexandre.jarvis;
+
+import android.Manifest;
+import android.app.ActivityManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+
+import org.json.JSONObject;
+
+import java.text.Normalizer;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * User-started foreground owner of CAMCORDER capture and on-device speech recognition.
+ * The Activity/WebView may be stopped or destroyed without releasing an active capture.
+ * Audio exists only in a short-lived RAM pipe; it is not stored or sent to a network.
+ */
+public final class JarvisListeningService extends Service implements CamcorderSpeechCapture.Listener {
+    private static final String CHANNEL_ID = "jarvis_microphone_listening";
+    private static final int NOTIFICATION_ID = 8051;
+    private static final String ACTION_START = "com.vitoralexandre.jarvis.ESCUTA_START";
+    private static final String ACTION_CONVERSATION_START = "com.vitoralexandre.jarvis.CONVERSA_START";
+    private static final String ACTION_RECOGNITION_START = "com.vitoralexandre.jarvis.RECOGNITION_START";
+    private static final String ACTION_RECOGNITION_STOP = "com.vitoralexandre.jarvis.RECOGNITION_STOP";
+    private static final String ACTION_RECOGNITION_CANCEL = "com.vitoralexandre.jarvis.RECOGNITION_CANCEL";
+    private static final String ACTION_STOP = "com.vitoralexandre.jarvis.ESCUTA_STOP";
+    private static final String KEY_STATE = "escuta_fgs_state";
+    private static final String KEY_DIAGNOSTIC = "escuta_fgs_diagnostic";
+    private static final String KEY_ROUTE = "escuta_fgs_route";
+    private static final String KEY_MICROPHONES = "escuta_fgs_microphones";
+    private static final String KEY_PEAK = "escuta_fgs_peak";
+    private static final String KEY_UPDATED_AT = "escuta_fgs_updated_at";
+    private static final long RESTART_DELAY_MS = 350L;
+    private static final long INITIAL_CONVERSATION_DELAY_MS = 6500L;
+
+    private final Handler main = new Handler(android.os.Looper.getMainLooper());
+    private volatile String failureDiagnostic;
+    private volatile boolean stopRequestedByUser;
+    private volatile boolean conversationMode;
+    private volatile boolean recognitionRequested;
+    private volatile boolean foregroundStarted;
+    private String appName = "JARVIS";
+    private String language = "pt-BR";
+    private CamcorderSpeechCapture capture;
+    private final Runnable restartCapture = () -> {
+        if (recognitionRequested && (conversationMode || !stopRequestedByUser)) startCaptureSession();
+    };
+
+    /** Start a visible foreground conversation before opening an external app. */
+    static boolean startConversation(Context context, String targetApp) {
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            recordScreenDiagnostic(context, "Bloqueada", "Permissão de microfone ausente; conversa em segundo plano não iniciada.");
+            return false;
+        }
+        Intent intent = new Intent(context, JarvisListeningService.class)
+                .setAction(ACTION_CONVERSATION_START)
+                .putExtra("app_name", targetApp == null ? "outro app" : targetApp.trim());
+        return startForegroundServiceSafely(context, intent, "O Android recusou iniciar a conversa em foreground.");
+    }
+
+    /** Explicit user action from the continuous-listening control. */
+    static boolean startFromUser(Context context) {
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            recordScreenDiagnostic(context, "Bloqueada", "Permissão RECORD_AUDIO ausente; escuta não iniciada.");
+            return false;
+        }
+        return startForegroundServiceSafely(context,
+                new Intent(context, JarvisListeningService.class).setAction(ACTION_START),
+                "O Android recusou iniciar a escuta foreground.");
+    }
+
+    /** Start one foreground-owned recognition attempt from the visible voice UI. */
+    static boolean startRecognition(Context context, String language) {
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            recordScreenDiagnostic(context, "Bloqueada", "Permissão RECORD_AUDIO ausente; reconhecimento CAMCORDER não iniciado.");
+            return false;
+        }
+        Intent intent = new Intent(context, JarvisListeningService.class)
+                .setAction(ACTION_RECOGNITION_START)
+                .putExtra("language", language == null ? "pt-BR" : language);
+        return startForegroundServiceSafely(context, intent, "O Android recusou iniciar o reconhecedor foreground.");
+    }
+
+    private static boolean startForegroundServiceSafely(Context context, Intent intent, String fallback) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent);
+            else context.startService(intent);
+            return true;
+        } catch (RuntimeException error) {
+            recordScreenDiagnostic(context, "Falha ao iniciar", fallback + " " + safeMessage(error));
+            return false;
+        }
+    }
+
+    static void stopRecognition(Context context) {
+        sendServiceCommand(context, ACTION_RECOGNITION_STOP);
+    }
+
+    /** Cancels the foreground-owned attempt; persistent sessions immediately recover. */
+    static void cancelRecognition(Context context) {
+        sendServiceCommand(context, ACTION_RECOGNITION_CANCEL);
+    }
+
+    /** Notification and in-app stop both turn off capture and remove the foreground service. */
+    static void stopFromUser(Context context) {
+        sendServiceCommand(context, ACTION_STOP);
+    }
+
+    private static void sendServiceCommand(Context context, String action) {
+        try {
+            context.startService(new Intent(context, JarvisListeningService.class).setAction(action));
+        } catch (RuntimeException error) {
+            recordScreenDiagnostic(context, "Falha ao controlar", "Não consegui encaminhar o controle do microfone: " + safeMessage(error));
+        }
+    }
+
+    static boolean isRunning(Context context) {
+        ActivityManager manager = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+        if (manager == null) return false;
+        try {
+            List<ActivityManager.RunningServiceInfo> services = manager.getRunningServices(Integer.MAX_VALUE);
+            for (ActivityManager.RunningServiceInfo service : services) {
+                if (service.service != null && JarvisListeningService.class.getName().equals(service.service.getClassName())) return true;
+            }
+        } catch (RuntimeException ignored) { }
+        return false;
+    }
+
+    static boolean isMarkedActive(Context context) {
+        String state = context.getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE).getString(KEY_STATE, "");
+        return "Preparando".equals(state) || "Ouvindo".equals(state) || "Conversando".equals(state)
+                || "Reconhecendo".equals(state);
+    }
+
+    static void recordScreenDiagnostic(Context context, String state, String diagnostic) {
+        context.getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE).edit()
+                .putString(KEY_STATE, state)
+                .putString(KEY_DIAGNOSTIC, diagnostic)
+                .putLong(KEY_UPDATED_AT, System.currentTimeMillis())
+                .apply();
+    }
+
+    static String diagnostics(Context context) {
+        return context.getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE)
+                .getString(KEY_DIAGNOSTIC, "A escuta contínua ainda não foi iniciada.");
+    }
+
+    static String screenStatus(Context context) {
+        return context.getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE).getString(KEY_STATE, "Desligada");
+    }
+
+    @Override public void onCreate() {
+        super.onCreate();
+        createNotificationChannel();
+        capture = new CamcorderSpeechCapture(this, this);
+    }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        String action = intent == null ? null : intent.getAction();
+        if (ACTION_STOP.equals(action)) {
+            stopRequestedByUser = true;
+            recognitionRequested = false;
+            conversationMode = false;
+            main.removeCallbacks(restartCapture);
+            if (capture != null) capture.cancel();
+            JarvisAccessibilityService.pararSessao();
+            recordScreenDiagnostic(this, "Desligada", "Escuta e conversa encerradas explicitamente pelo usuário.");
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
+        if (ACTION_RECOGNITION_STOP.equals(action)) {
+            if (capture != null) capture.stopAndFinalize();
+            return conversationMode ? START_STICKY : START_NOT_STICKY;
+        }
+        if (ACTION_RECOGNITION_CANCEL.equals(action)) {
+            if (!conversationMode) {
+                recognitionRequested = false;
+                if (capture != null) capture.cancel();
+                stopSelf(startId);
+            } else if (capture != null && !capture.isActive()) {
+                scheduleRestart();
+            }
+            return conversationMode ? START_STICKY : START_NOT_STICKY;
+        }
+
+        boolean newConversation = ACTION_CONVERSATION_START.equals(action);
+        boolean startListening = ACTION_START.equals(action);
+        boolean startRecognition = ACTION_RECOGNITION_START.equals(action);
+        if (!newConversation && !startListening && !startRecognition) {
+            if (intent == null && conversationMode && recognitionRequested) {
+                // Best-effort service recreation while the user-started session remains active.
+                return START_STICKY;
+            }
+            recordScreenDiagnostic(this, "Desligada", "Serviço não iniciado: nenhuma ação explícita de escuta foi solicitada.");
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            failureDiagnostic = "Permissão RECORD_AUDIO ausente; captura CAMCORDER não iniciada.";
+            recordScreenDiagnostic(this, "Bloqueada", failureDiagnostic);
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
+
+        if (newConversation) {
+            conversationMode = true;
+            recognitionRequested = true; // service fallback starts even if the Activity is later destroyed
+            appName = safeAppName(intent == null ? null : intent.getStringExtra("app_name"));
+            language = "pt-BR";
+        } else if (startListening) {
+            conversationMode = true;
+            recognitionRequested = true;
+            appName = "JARVIS";
+            language = "pt-BR";
+        } else if (startRecognition) {
+            recognitionRequested = true;
+            if (intent != null && intent.hasExtra("language")) language = safeLanguage(intent.getStringExtra("language"));
+        }
+        stopRequestedByUser = false;
+        if (!promoteToForeground(startId)) return START_NOT_STICKY;
+
+        if (newConversation) {
+            updateNotification("Conversa ativa em " + appName + " · CAMCORDER local; diga ‘Jarvis pare’ para interromper.");
+            main.removeCallbacks(restartCapture);
+            main.postDelayed(restartCapture, INITIAL_CONVERSATION_DELAY_MS);
+        } else if (recognitionRequested && (capture == null || !capture.isActive())) {
+            startCaptureSession();
+        } else {
+            updateNotification(conversationMode
+                    ? "Sessão ativa em " + appName + " · reconhecimento CAMCORDER local pronto."
+                    : "Reconhecimento local CAMCORDER ativo.");
+        }
+        return conversationMode ? START_STICKY : START_NOT_STICKY;
+    }
+
+    private boolean promoteToForeground(int startId) {
+        try {
+            String state = conversationMode ? "Conversando" : "Preparando";
+            recordScreenDiagnostic(this, state, conversationMode
+                    ? "Sessão foreground ativa; o reconhecedor CAMCORDER pertence a este serviço, não à Activity."
+                    : "Sessão foreground de reconhecimento CAMCORDER solicitada pelo usuário.");
+            Notification notification = buildNotification(conversationMode
+                    ? "Conversa ativa · CAMCORDER local · diga ‘Jarvis pare’ para interromper."
+                    : "Preparando reconhecimento CAMCORDER offline…");
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+            } else {
+                startForeground(NOTIFICATION_ID, notification);
+            }
+            foregroundStarted = true;
+            return true;
+        } catch (RuntimeException error) {
+            failureDiagnostic = "Falha ao promover o serviço para foreground microphone: " + safeMessage(error);
+            conversationMode = false;
+            recognitionRequested = false;
+            recordScreenDiagnostic(this, "Falha ao iniciar", failureDiagnostic);
+            stopSelf(startId);
+            return false;
+        }
+    }
+
+    private void startCaptureSession() {
+        main.removeCallbacks(restartCapture);
+        if (capture == null || capture.isActive() || !recognitionRequested) return;
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            failureDiagnostic = "Permissão RECORD_AUDIO revogada durante a sessão.";
+            recordScreenDiagnostic(this, "Bloqueada", failureDiagnostic);
+            updateNotification(failureDiagnostic);
+            return;
+        }
+        recordScreenDiagnostic(this, "Reconhecendo", "Captura CAMCORDER e ASR offline ativos no JarvisListeningService, independentes da Activity/WebView.");
+        updateNotification("Ouvindo pelo CAMCORDER · reconhecimento offline no serviço foreground.");
+        capture.start(language);
+    }
+
+    private void scheduleRestart() {
+        if (!conversationMode || !recognitionRequested || stopRequestedByUser) return;
+        main.removeCallbacks(restartCapture);
+        main.postDelayed(restartCapture, RESTART_DELAY_MS);
+    }
+
+    @Override public void onVoiceEvent(JSONObject event) {
+        if (event == null) return;
+        main.post(() -> {
+            String type = event.optString("tipo", "");
+            if ("resultado".equals(type) || "parcial".equals(type)) {
+                String text = event.optString("texto", "").trim();
+                String normalized = Normalizer.normalize(text.toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
+                        .replaceAll("\\p{M}+", "").replaceAll("[^a-z0-9 ]", " ").trim().replaceAll("\\s+", " ");
+                if ("parcial".equals(type) && conversationMode && "jarvis".equals(normalized)) {
+                    NativeVoiceBridge.interruptForWakeCommand("ativar", text);
+                    return;
+                }
+                if ("resultado".equals(type)) {
+                    if (normalized.matches("jarvis (pare|para|parar|pare de falar)|pare jarvis|para jarvis")) {
+                        NativeVoiceBridge.interruptForWakeCommand("parar", text);
+                        return;
+                    }
+                    if (normalized.matches("(jarvis )?voce esta ai( jarvis)?") || "jarvis".equals(normalized)) {
+                        NativeVoiceBridge.interruptForWakeCommand("presente", text);
+                        return;
+                    }
+                }
+            }
+            NativeVoiceBridge.deliverServiceEvent(event);
+            if ("pronto".equals(type)) {
+                String route = event.optString("rota", "Android não informou a rota física");
+                String microphones = event.optJSONArray("microfones") == null ? "" : event.optJSONArray("microfones").toString();
+                saveCaptureDiagnostic("Reconhecendo", "Reconhecimento offline ativo; AudioRecord solicitou CAMCORDER.", route, microphones, 0.0);
+            } else if ("nivel".equals(type)) {
+                double peak = event.optDouble("nivel", 0.0);
+                String route = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE).getString(KEY_ROUTE, "Android não informou a rota física");
+                String microphones = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE).getString(KEY_MICROPHONES, "");
+                saveCaptureDiagnostic("Reconhecendo", peak > 0.0 ? "AudioRecord CAMCORDER fornece sinal PCM ao ASR offline." : "AudioRecord CAMCORDER ativo; nível PCM zero neste intervalo.", route, microphones, peak);
+            } else if ("estado".equals(type)) {
+                recordScreenDiagnostic(this, "Reconhecendo", event.optString("mensagem", "Reconhecimento local ativo."));
+            } else if ("erro".equals(type)) {
+                failureDiagnostic = event.optString("mensagem", "Falha na captura CAMCORDER.");
+                recordScreenDiagnostic(this, conversationMode ? "Retomando" : "Falha na captura", failureDiagnostic);
+                updateNotification(conversationMode ? "Falha recuperável; tentando CAMCORDER novamente…" : "Falha na captura CAMCORDER.");
+            }
+        });
+    }
+
+    @Override public void onCaptureEnded(boolean finalResult) {
+        main.post(() -> {
+            if (conversationMode && recognitionRequested && !stopRequestedByUser) {
+                scheduleRestart();
+            } else if (!conversationMode) {
+                recognitionRequested = false;
+                recordScreenDiagnostic(this, finalResult ? "Pronto" : "Interrompida",
+                        finalResult ? "Reconhecimento finalizado; nenhum áudio foi salvo." : "Tentativa CAMCORDER finalizada.");
+                stopSelf();
+            }
+        });
+    }
+
+    private String safeAppName(String value) {
+        return value == null || value.trim().isEmpty() ? "outro app" : value.trim();
+    }
+
+    private String safeLanguage(String value) {
+        return value == null || value.trim().isEmpty() ? "pt-BR" : value.trim();
+    }
+
+    private void saveCaptureDiagnostic(String state, String diagnostic, String route, String microphones, double peak) {
+        getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE).edit()
+                .putString(KEY_STATE, state)
+                .putString(KEY_DIAGNOSTIC, diagnostic)
+                .putString(KEY_ROUTE, route)
+                .putString(KEY_MICROPHONES, microphones)
+                .putFloat(KEY_PEAK, (float) peak)
+                .putLong(KEY_UPDATED_AT, System.currentTimeMillis())
+                .apply();
+    }
+
+    private void createNotificationChannel() {
+        NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "Escuta contínua do JARVIS", NotificationManager.IMPORTANCE_LOW);
+        channel.setDescription("Notificação fixa enquanto a captura CAMCORDER e o reconhecimento local do JARVIS estão ativos.");
+        channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        getSystemService(NotificationManager.class).createNotificationChannel(channel);
+    }
+
+    private Notification buildNotification(String text) {
+        Intent openIntent = new Intent(this, MainActivity.class);
+        PendingIntent content = PendingIntent.getActivity(this, 0, openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Intent stopIntent = new Intent(this, JarvisListeningService.class).setAction(ACTION_STOP);
+        PendingIntent stop = PendingIntent.getService(this, 8052, stopIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Builder(this, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentTitle(conversationMode ? "JARVIS — Conversa ativa" : "JARVIS — Reconhecimento local")
+                .setContentText(text)
+                .setContentIntent(content)
+                .setCategory(Notification.CATEGORY_SERVICE)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .addAction(android.R.drawable.ic_media_pause, conversationMode ? "Encerrar conversa" : "Desligar escuta", stop)
+                .build();
+    }
+
+    private void updateNotification(String text) {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        manager.notify(NOTIFICATION_ID, buildNotification(text));
+    }
+
+    @Override public void onTaskRemoved(Intent rootIntent) {
+        recordScreenDiagnostic(this, conversationMode ? "Conversando" : capture != null && capture.isActive() ? "Reconhecendo" : screenStatus(this),
+                "Tarefa removida; a captura e o reconhecimento permanecem no serviço foreground enquanto o usuário não encerrar a sessão.");
+        super.onTaskRemoved(rootIntent);
+    }
+
+    @Override public void onDestroy() {
+        main.removeCallbacks(restartCapture);
+        boolean stoppedByUser = stopRequestedByUser;
+        boolean wasConversation = conversationMode;
+        conversationMode = false;
+        recognitionRequested = false;
+        if (capture != null) {
+            capture.cancel();
+            capture = null;
+        }
+        if (stoppedByUser) recordScreenDiagnostic(this, "Desligada", "Escuta desligada pelo usuário.");
+        else if (failureDiagnostic != null) recordScreenDiagnostic(this, "Falha na captura", failureDiagnostic);
+        else if (wasConversation) recordScreenDiagnostic(this, "Interrompida", "O Android encerrou o serviço foreground; a sessão precisa ser reativada pelo usuário.");
+        if (foregroundStarted) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE);
+            else stopForeground(true);
+        }
+        super.onDestroy();
+    }
+
+    @Override public IBinder onBind(Intent intent) { return null; }
+
+    private static String safeMessage(Throwable error) {
+        String message = error.getMessage();
+        return message == null || message.trim().isEmpty() ? error.getClass().getSimpleName() : message;
+    }
+}

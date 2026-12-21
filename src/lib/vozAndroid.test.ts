@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PonteDeVozAndroid } from './vozAndroid';
 import {
   EVENTO_DE_VOZ_ANDROID,
+  erroReconhecedorEhOcupado,
+  erroReconhecedorEhRecuperavel,
+  erroReconhecedorEhSilencio,
   ouvirEventosDeVozAndroid,
+  parcialPodePedirConfirmacaoDeApp,
+  parcialPodeResponderConfirmacaoApp,
   ponteDeVozAndroid,
   reconhecimentoAndroidDisponivel,
   resolverTranscricaoNativa,
@@ -77,6 +82,27 @@ describe('ponte nativa de voz do JARVIS', () => {
 });
 
 describe('recuperação da fala parcial do reconhecedor Android', () => {
+  it.each(['recognizer-7', 'recognizer-6', 'no-match', 'no-speech'])('classifica %s como silêncio recuperável, não falha fatal', (codigo) => {
+    expect(erroReconhecedorEhSilencio(codigo)).toBe(true);
+  });
+
+  it.each(['audio-capture', 'not-allowed', 'service-unavailable', 'permission', 'recognizer-8'])('não classifica %s como silêncio', (codigo) => {
+    expect(erroReconhecedorEhSilencio(codigo)).toBe(false);
+  });
+
+  it('trata recognizer-8 como ocupado e recuperável, mas não como silêncio', () => {
+    expect(erroReconhecedorEhOcupado('recognizer-8')).toBe(true);
+    expect(erroReconhecedorEhRecuperavel('recognizer-8')).toBe(true);
+    expect(erroReconhecedorEhSilencio('recognizer-8')).toBe(false);
+  });
+
+  it('repete a captura contínua após timeout e mantém falhas terminais sem retry', () => {
+    expect(erroReconhecedorEhRecuperavel('capture-timeout')).toBe(true);
+    expect(erroReconhecedorEhRecuperavel('recognizer-timeout')).toBe(true);
+    expect(erroReconhecedorEhRecuperavel('not-allowed')).toBe(false);
+    expect(erroReconhecedorEhRecuperavel('service-unavailable')).toBe(false);
+  });
+
   it('usa a última transcrição parcial quando o serviço falha antes do resultado final', () => {
     expect(resolverTranscricaoNativa('', '', '  Boa noite Jarvis  ')).toBe('Boa noite Jarvis');
   });
@@ -85,5 +111,25 @@ describe('recuperação da fala parcial do reconhecedor Android', () => {
     expect(resolverTranscricaoNativa('  ', 'Boa noite Jarvis', 'Boa noite')).toBe('Boa noite Jarvis');
     expect(resolverTranscricaoNativa('Oi', 'Boa noite Jarvis', 'Boa noite')).toBe('Oi');
     expect(resolverTranscricaoNativa('', '', '  ')).toBe('');
+  });
+
+  it('só aproveita parcial recuperável se for um destino Android permitido que pedirá confirmação', () => {
+    expect(parcialPodePedirConfirmacaoDeApp('Já abriu YouTube Revanches', 'recognizer-timeout')).toBe(true);
+    expect(parcialPodePedirConfirmacaoDeApp('abrir YouTube', 'no-match')).toBe(true);
+    expect(parcialPodePedirConfirmacaoDeApp('abrir Instagram', 'recognizer-timeout')).toBe(false);
+    expect(parcialPodePedirConfirmacaoDeApp('criar uma tarefa', 'recognizer-timeout')).toBe(false);
+    expect(parcialPodePedirConfirmacaoDeApp('abrir YouTube Revanced', 'not-allowed')).toBe(false);
+    expect(parcialPodePedirConfirmacaoDeApp('abrir YouTube Revanced', 'recognizer-8')).toBe(false);
+  });
+
+  it('resgata parcial recuperável somente quando for resposta curta explícita à confirmação de app', () => {
+    expect(parcialPodeResponderConfirmacaoApp('sim pode', 'recognizer-timeout')).toBe(true);
+    expect(parcialPodeResponderConfirmacaoApp('sim', 'no-match')).toBe(true);
+    expect(parcialPodeResponderConfirmacaoApp('não', 'capture-timeout')).toBe(true);
+    expect(parcialPodeResponderConfirmacaoApp('abrir YouTube', 'recognizer-timeout')).toBe(false);
+    expect(parcialPodeResponderConfirmacaoApp('sim pode desligar', 'recognizer-timeout')).toBe(false);
+    expect(parcialPodeResponderConfirmacaoApp('talvez', 'recognizer-timeout')).toBe(false);
+    expect(parcialPodeResponderConfirmacaoApp('sim', 'not-allowed')).toBe(false);
+    expect(parcialPodeResponderConfirmacaoApp('sim', 'recognizer-8')).toBe(false);
   });
 });

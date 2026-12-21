@@ -48,6 +48,14 @@ Quatro regras, e nenhuma delas é sobre estilo:
 
 | versão | teste(s) |
 |---|---|
+| 0.105.24 | `src/pages/MakerPage.test.tsx`, `server/tests/test_api.py` e `server/tests/test_versao_unica.py`: simulador local, limites dos rascunhos HTML/firmware, modo inválido, ausência explícita de IA e versão única em `package.json` refletida no backend, lockfile, build embutido e Gradle. A geração não compila, executa nem grava em hardware. |
+| 0.105.23 | `server/tests/test_android_contratos.py`: contrato estático da edição compatível remove serviço de Acessibilidade, servidor embutido e permissões sensíveis; não substitui instalação/teste em aparelho. |
+| 0.105.22 | `server/tests/test_android_contratos.py`: servidor nativo opt-in e loopback; valida também a remoção do serviço na edição compatível. Build/execução Android requer ambiente/aparelho próprio. |
+| 0.105.21 | `server/tests/test_acesso_celular.py` e `server/tests/test_android_contratos.py`: distinção entre loopback/celular e contrato do backend local Android. |
+| 0.105.20 | `server/tests/test_android_contratos.py`: permissões e serviços da edição compatível; leitura de uso/arquivo requer validação manual no Android e não é prova de malware. |
+| 0.105.19 | `server/tests/test_android_contratos.py`: contratos de permissões e modo de uso limitado; leituras térmicas/desempenho não foram validadas em aparelho nesta execução. |
+| 0.105.18 | `server/tests/test_android_contratos.py`: contrato das permissões Android; triagem local é heurística e não é detecção antivírus. |
+| 0.105.17 | `server/tests/test_android_contratos.py`: comando de faixa anterior usa controle acessível específico, sem gesto de deslizar se não encontrar um alvo único. Requer validação com ReVanced em aparelho. |
 | 0.105.4 | `server/tests/test_github_actions.py` e `server/tests/test_github_app_api.py`: JWT RS256, permissão mínima e token `Secrets: write`, cifragem SealedBox, cofre AES-GCM/Scrypt e backup/restauração, confirmação individual, expiração automática e rate limits, conta/instalação permitidas, bloqueio Android por repositório e validações sem ecoar payloads sensíveis. |
 | 0.105.3 | `server/tests/test_agente_local.py`, `server/tests/test_pc.py`, `src/lib/confirmacao.test.ts` e `src/lib/jarvisEngine.test.ts`: destinos permitidos no PC, confirmação antes de abrir/desligar e cancelamento de confirmação antiga. |
 | 0.105.2 | `src/lib/jarvisEngine.test.ts`: pedidos curtos de notícias de hoje chegam à pesquisa atual e não roubam outros assuntos. |

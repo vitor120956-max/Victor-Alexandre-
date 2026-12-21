@@ -4,9 +4,18 @@ on:
   push:
     tags:
       - 'android-v*'
+  workflow_dispatch:
+    inputs:
+      confirm_publication:
+        description: 'Confirme a publicação pública da versão estável.'
+        type: choice
+        options:
+          - PUBLICAR
+        required: true
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   release-android:
@@ -40,6 +49,45 @@ jobs:
           cache: gradle
           cache-dependency-path: android/gradle/wrapper/gradle-wrapper.properties
 
+      - name: Set up Python 3.11 for Chaquopy package builds
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Resolve release version and validate publication request
+        id: release-version
+        env:
+          RELEASE_CONFIRMATION: ${{ inputs.confirm_publication }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          version = json.loads(Path('package.json').read_text(encoding='utf-8')).get('version', '')
+          if not re.fullmatch(r'\d+\.\d+\.\d+', version):
+              raise SystemExit('package.json version must be MAJOR.MINOR.PATCH')
+          parts = [int(item) for item in version.split('.')]
+          if any(item >= 1000 for item in parts):
+              raise SystemExit('Each version component must be below 1000')
+          version_code = parts[0] * 1_000_000 + parts[1] * 1_000 + parts[2]
+          version_name = version + '-auto-update'
+          tag = 'android-v' + version_name
+          event = os.environ['GITHUB_EVENT_NAME']
+          if event == 'push' and os.environ['GITHUB_REF_NAME'] != tag:
+              raise SystemExit(f"Tag {os.environ['GITHUB_REF_NAME']} must equal {tag}")
+          if event == 'workflow_dispatch' and os.environ.get('RELEASE_CONFIRMATION') != 'PUBLICAR':
+              raise SystemExit('Manual publication requires the explicit PUBLICAR confirmation')
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              output.write(f'version_code={version_code}\n')
+              output.write(f'version_name={version_name}\n')
+              output.write(f'tag={tag}\n')
+          print(f'Preparing signed release {tag} (versionCode {version_code})')
+          PY
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
@@ -47,26 +95,110 @@ jobs:
           log-accepted-android-sdk-licenses: 'false'
           packages: 'platforms;android-35 build-tools;35.0.0 platform-tools'
 
-      - name: Validate tag and build signed release APK
+      - name: Build signed release APKs
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/jarvis-release.p12
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          RELEASE_TAG: ${{ steps.release-version.outputs.tag }}
         shell: bash
         run: |
           set -euo pipefail
+          echo "Building signed release $RELEASE_TAG"
           cd android
-          version_name=$(sed -n "s/^[[:space:]]*versionName[[:space:]]*'\([^']*\)'.*/\1/p" app/build.gradle | head -n 1)
-          if [[ -z "$version_name" || "$GITHUB_REF_NAME" != "android-v${version_name}" ]]; then
-            echo "Tag $GITHUB_REF_NAME must match android-v<versionName> from app/build.gradle."
+          chmod +x gradlew
+          set +e
+          ./gradlew --no-daemon --stacktrace --console=plain assembleFullRelease assembleBankSafeRelease 2>&1 | tee "$RUNNER_TEMP/jarvis-release-gradle.log"
+          gradle_status=${PIPESTATUS[0]}
+          set -e
+          if (( gradle_status != 0 )); then
+            {
+              echo '### Signed Android release build failure (last 60 lines)'
+              echo '```text'
+              tail -n 60 "$RUNNER_TEMP/jarvis-release-gradle.log"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            diagnostic=$(tail -n 14 "$RUNNER_TEMP/jarvis-release-gradle.log" | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=Signed Android release build failed::$diagnostic"
+            exit "$gradle_status"
+          fi
+          cp app/build/outputs/apk/full/release/app-full-release.apk "$RUNNER_TEMP/jarvis-android.apk"
+          cp app/build/outputs/apk/bankSafe/release/app-bankSafe-release.apk "$RUNNER_TEMP/jarvis-android-banksafe.apk"
+          sha256sum "$RUNNER_TEMP/jarvis-android.apk" "$RUNNER_TEMP/jarvis-android-banksafe.apk"
+
+      - name: Validate APK identity and version metadata
+        env:
+          EXPECTED_VERSION_CODE: ${{ steps.release-version.outputs.version_code }}
+          EXPECTED_VERSION_NAME: ${{ steps.release-version.outputs.version_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for variant in full banksafe; do
+            apk="$RUNNER_TEMP/jarvis-android${variant/banksafe/-banksafe}.apk"
+            [[ "$variant" == full ]] && apk="$RUNNER_TEMP/jarvis-android.apk"
+            package=$(apkanalyzer manifest application-id "$apk")
+            code=$(apkanalyzer manifest version-code "$apk")
+            name=$(apkanalyzer manifest version-name "$apk")
+            if [[ "$package" != com.vitoralexandre.jarvis || "$code" != "$EXPECTED_VERSION_CODE" || "$name" != "$EXPECTED_VERSION_NAME" ]]; then
+              echo "Unexpected metadata in $apk: package=$package code=$code name=$name"
+              exit 1
+            fi
+          done
+
+      - name: Verify signing continuity with the current stable APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          current="$RUNNER_TEMP/current-stable"
+          mkdir -p "$current"
+          echo "Downloading the current channel manifest for signing continuity validation."
+          gh release download android-latest --pattern android-update.json --dir "$current" || {
+            echo "::error title=Current channel manifest unavailable::Could not download android-update.json; refusing publication."
+            exit 1
+          }
+          current_tag=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["releaseTag"])' "$current/android-update.json")
+          echo "Current stable release tag: $current_tag"
+          gh release download "$current_tag" --pattern jarvis-android.apk --dir "$current" || {
+            echo "::error title=Current stable APK unavailable::Could not download $current_tag/jarvis-android.apk; refusing publication."
+            exit 1
+          }
+          apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          if [[ ! -x "$apksigner" ]]; then
+            echo "::error title=Signing validation unavailable::Could not find apksigner at the configured Android build-tools path; refusing publication."
             exit 1
           fi
-          chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/jarvis-android.apk"
-          sha256sum "$RUNNER_TEMP/jarvis-android.apk"
+          "$apksigner" verify --print-certs "$current/jarvis-android.apk" > "$RUNNER_TEMP/current-signer.txt"
+          current_digest=$(sed -n 's/.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/current-signer.txt" | head -n 1)
+          if [[ -z "$current_digest" ]]; then
+            echo "::error title=Signing validation failed::Could not read the current stable APK signing certificate; refusing publication."
+            exit 1
+          fi
+          echo "Current stable signing certificate SHA-256: $current_digest"
+          for apk in "$RUNNER_TEMP/jarvis-android.apk" "$RUNNER_TEMP/jarvis-android-banksafe.apk"; do
+            "$apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/new-signer.txt"
+            new_digest=$(sed -n 's/.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/new-signer.txt" | head -n 1)
+            echo "Built APK $(basename "$apk") signing certificate SHA-256: ${new_digest:-unavailable}"
+            if [[ -z "$new_digest" || "$current_digest" != "$new_digest" ]]; then
+              {
+                echo '### Android release stopped: signing certificate mismatch'
+                echo "Current release: $current_tag"
+                echo "Current certificate SHA-256: $current_digest"
+                echo "Built APK $(basename "$apk") certificate SHA-256: ${new_digest:-unavailable}"
+                echo 'No APK or update manifest was published.'
+              } >> "$GITHUB_STEP_SUMMARY"
+              echo "::error title=Signing certificate mismatch::Current $current_tag SHA-256 $current_digest; built $(basename "$apk") SHA-256 ${new_digest:-unavailable}. Refusing publication."
+              exit 1
+            fi
+          done
+          echo "Signing certificate continuity verified against $current_tag for both variants."
 
       - name: Create versioned release manifest
         id: metadata
+        env:
+          RELEASE_TAG: ${{ steps.release-version.outputs.tag }}
+          RELEASE_VERSION_CODE: ${{ steps.release-version.outputs.version_code }}
+          RELEASE_VERSION_NAME: ${{ steps.release-version.outputs.version_name }}
         shell: bash
         run: |
           set -euo pipefail
@@ -74,53 +206,51 @@ jobs:
           import hashlib
           import json
           import os
-          import re
           from pathlib import Path
 
-          gradle = Path("android/app/build.gradle").read_text(encoding="utf-8")
-          code = re.search(r"\bversionCode\s+(\d+)", gradle)
-          name = re.search(r"\bversionName\s+'([^']+)'", gradle)
-          if not code or not name:
-              raise SystemExit("Could not read Android versionCode/versionName")
-          tag = os.environ["GITHUB_REF_NAME"]
-          expected = f"android-v{name.group(1)}"
-          if tag != expected:
-              raise SystemExit(f"Tag {tag!r} does not match {expected!r}")
+          tag = os.environ["RELEASE_TAG"]
           apk = Path(os.environ["RUNNER_TEMP"]) / "jarvis-android.apk"
           manifest = {
               "packageName": "com.vitoralexandre.jarvis",
-              "versionCode": int(code.group(1)),
-              "versionName": name.group(1),
+              "versionCode": int(os.environ["RELEASE_VERSION_CODE"]),
+              "versionName": os.environ["RELEASE_VERSION_NAME"],
               "releaseTag": tag,
               "sha256": hashlib.sha256(apk.read_bytes()).hexdigest(),
           }
           destination = Path(os.environ["RUNNER_TEMP"]) / "android-update.json"
           destination.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"tag={tag}\n")
           print(f"Prepared manifest for {manifest['versionName']} (code {manifest['versionCode']})")
           PY
 
       - name: Publish the versioned Android release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.metadata.outputs.tag }}
         shell: bash
         run: |
           set -euo pipefail
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" \
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" \
               "$RUNNER_TEMP/jarvis-android.apk#jarvis-android.apk" \
+              "$RUNNER_TEMP/jarvis-android-banksafe.apk#jarvis-android-banksafe.apk" \
               "$RUNNER_TEMP/android-update.json#android-update.json" \
               --clobber
           else
-            gh release create "$GITHUB_REF_NAME" \
+            gh release create "$RELEASE_TAG" \
               "$RUNNER_TEMP/jarvis-android.apk#jarvis-android.apk" \
+              "$RUNNER_TEMP/jarvis-android-banksafe.apk#jarvis-android-banksafe.apk" \
               "$RUNNER_TEMP/android-update.json#android-update.json" \
-              --title "JARVIS Android $GITHUB_REF_NAME" \
-              --notes "APK assinada para atualização in-place. O Android ainda solicita confirmação de instalação. A primeira migração de uma APK de depuração pode exigir desinstalação única; versões posteriores devem usar a mesma chave estável."
+              --title "JARVIS Android $RELEASE_TAG" \
+              --target "$GITHUB_SHA" \
+              --notes "Inclui duas APKs assinadas: jarvis-android.apk (com recursos completos, incluindo Acessibilidade e servidor Python local) e jarvis-android-banksafe.apk (sem declarar Acessibilidade, permissões de consulta ampla/instalação e serviço de servidor local; conecta a um backend externo). A edição completa tenta reconhecer apps financeiros pelo nome/pacote e, ao detectar um, encerra a sessão, para o backend local e pede ao Android para desativar a Acessibilidade. A detecção é heurística; ao sair do banco, o Android exige reativação manual. A edição compatível reduz capacidades, mas nenhuma variante garante aceitação se o banco usar lista de bloqueio do pacote. O servidor integrado da edição completa ainda precisa ser validado no Galaxy A34; permanece experimental, ocupa mais espaço e consome bateria enquanto ativo. Recursos de GitHub Actions criptografados e análise visual de layout/OCR/PPTX/PDF gerado não estão disponíveis no Android. Atualizações assinadas; o Android ainda pede confirmação."
           fi
 
       - name: Update the stable channel manifest
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.metadata.outputs.tag }}
         shell: bash
         run: |
           set -euo pipefail

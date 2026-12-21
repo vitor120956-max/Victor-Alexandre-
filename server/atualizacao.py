@@ -61,7 +61,17 @@ from typing import Any, Callable
 
 from . import dados as dados_locais
 
-VERSAO = "0.105.4"
+
+def _versao_do_pacote(base: Path | None = None) -> str:
+    """A versão publicada vive em `package.json`; o backend não a duplica."""
+    raiz = Path(base) if base is not None else Path(__file__).resolve().parents[1]
+    try:
+        return str(json.loads((raiz / "package.json").read_text(encoding="utf-8")).get("version") or "")
+    except (OSError, json.JSONDecodeError):
+        return ""
+
+
+VERSAO = _versao_do_pacote()
 NOME_MANIFESTO = "manifest.json"
 
 # Onde o manifesto e os arquivos moram. Trocável por `JARVIS_ATUALIZACAO_URL`
@@ -111,7 +121,7 @@ AMBIENTE_AUTO = "JARVIS_AUTO_ATUALIZAR"
 PASTAS_IGNORADAS = {
     ".git", ".venv", "storage", "node_modules", "__pycache__", "dist",
     ".pytest_cache", ".mypy_cache", ".ruff_cache", "coverage", ".next", "out",
-    "build", ".idea", ".vscode",
+    "build", ".idea", ".vscode", "google_drive",
     # O perfil do Chrome do JARVIS (0.91.33). Milhares de arquivos, centenas de
     # MB e dados de login: jamais no manifesto — e jamais baixado por cima do
     # perfil do dono.
@@ -123,7 +133,7 @@ ARQUIVOS_IGNORADOS = {
 # Cache de build do TypeScript: muda a cada `tsc -b` e não é código. Se entrasse,
 # a cópia do usuário apareceria sempre “divergente” por causa de um arquivo que
 # ninguém edita à mão.
-SUFIXOS_IGNORADOS = (".pyc", ".pyo", ".log", ".tmp", ".swp", ".tsbuildinfo")
+SUFIXOS_IGNORADOS = (".pyc", ".pyo", ".log", ".tmp", ".swp", ".tsbuildinfo", ".patch")
 
 MAX_ARQUIVO = 12 * 1024 * 1024  # o maior arquivo do projeto é bem menor
 MAX_ARQUIVOS = 5_000
@@ -243,13 +253,6 @@ def gerar_manifesto(*, raiz: Path | None = None, versao: str = "", agora: dateti
         "gerado": (agora or datetime.now(timezone.utc)).isoformat(timespec="seconds"),
         "arquivos": arquivos,
     }
-
-
-def _versao_do_pacote(base: Path) -> str:
-    try:
-        return str(json.loads((base / "package.json").read_text(encoding="utf-8")).get("version") or "")
-    except (OSError, json.JSONDecodeError):
-        return ""
 
 
 def hashes_locais(raiz: Path | None = None) -> dict[str, str]:

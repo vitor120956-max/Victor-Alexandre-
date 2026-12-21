@@ -19,9 +19,16 @@ import time
 from typing import Any, Callable
 from urllib.parse import urlencode
 
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
-from nacl.public import PublicKey, SealedBox
+try:
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+except ImportError:  # Android embutido mantém o backend funcional sem este recurso opcional.
+    hashes = serialization = padding = rsa = None  # type: ignore[assignment]
+
+try:
+    from nacl.public import PublicKey, SealedBox
+except ImportError:  # PyNaCl/lib­sodium não está disponível em todos os runtimes Android.
+    PublicKey = SealedBox = None  # type: ignore[assignment]
 
 API_BASE = "https://api.github.com"
 API_VERSION = "2026-03-10"
@@ -86,6 +93,8 @@ class GitHubAppClient:
         requester: Requester | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
+        if hashes is None or serialization is None or padding is None or rsa is None:
+            raise GitHubActionsError("A função GitHub Actions exige o pacote cryptography, indisponível neste runtime Android.")
         self.app_id = str(app_id or "").strip()
         if not _RE_APP_ID.fullmatch(self.app_id):
             raise GitHubActionsError("O App ID deve conter apenas números.")
@@ -299,6 +308,8 @@ class GitHubAppClient:
         bruto = texto.encode("utf-8")
         if len(bruto) > MAX_SECRET_BYTES:
             raise GitHubActionsError("O valor passa do limite de 48 KB do GitHub Actions.")
+        if PublicKey is None or SealedBox is None:
+            raise GitHubActionsError("Esta operação exige PyNaCl/libsodium, indisponível neste runtime Android.")
         token = self._token_instalacao(installation_id)
         dono, nome_repo = repo.split("/", 1)
         caminho = f"/repos/{dono}/{nome_repo}/actions/secrets"

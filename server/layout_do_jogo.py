@@ -48,7 +48,10 @@ import time
 from collections import deque
 from typing import Any
 
-from PIL import Image, ImageChops, ImageFilter
+try:
+    from PIL import Image, ImageChops, ImageFilter
+except ImportError:  # PIL/Pillow pode não ter wheel Android no runtime embutido.
+    Image = ImageChops = ImageFilter = None  # type: ignore[assignment]
 
 # A foto é reduzida para esta largura: os traços dos controles ficam com 1 a 3
 # px, e a análise inteira leva um quarto de segundo em Python puro.
@@ -308,6 +311,8 @@ def detectar(png: bytes) -> dict[str, Any]:
     válida (`analogico: None`, `botoes: []`). Levanta `LayoutError` só quando
     os bytes não são uma imagem.
     """
+    if Image is None:
+        raise LayoutError("A análise visual de layout precisa de Pillow, que não está empacotado neste Android.")
     inicio = time.monotonic()
     try:
         imagem = Image.open(io.BytesIO(png))

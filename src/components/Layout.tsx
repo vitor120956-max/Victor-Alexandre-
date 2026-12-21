@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
@@ -39,7 +39,9 @@ export function Layout() {
           <InterfaceBanner />
           <CotaBanner />
           <UpdateBanner />
-          <Outlet />
+          <Suspense fallback={<div className="page-loading" role="status" aria-live="polite">Carregando página…</div>}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
       <CommandPalette open={commandOpen} onClose={() => setCommandOpen(false)} />

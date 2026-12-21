@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { autorizacaoParaConfirmar, pendenciaDeConfirmacao, respostaAfirmaConfirmacao } from './confirmacao';
+import { autorizacaoParaConfirmar, pendenciaDeConfirmacao, respostaAfirmaConfirmacao, respostaConfirmacaoAberturaApp, respostaConfirmacaoEnvioWhatsApp } from './confirmacao';
 
 describe('confirmação do chat', () => {
   it('registra o pedido original só quando o agente pede confirmação', () => {
@@ -9,12 +9,40 @@ describe('confirmação do chat', () => {
     expect(pendenciaDeConfirmacao('executado', 'desligar o pc')).toBeNull();
   });
 
-  it.each(['sim', 'sim,', 'sim, pode', 'pode', 'ok', 'confirmo', 'autorizo'])('reconhece “%s” como confirmação', (texto) => {
+  it.each(['sim', 'sim,', 'sim, pode', 'pode', 'pd', 'pod', 'pode sim', 'isso', 'ok', 'confirmo', 'autorizo'])('reconhece “%s” como confirmação', (texto) => {
     expect(respostaAfirmaConfirmacao(texto)).toBe(true);
   });
 
   it.each(['não', 'nao', 'talvez', 'abre o YouTube no PC', 'pode abrir o Gmail', 'sim, pode desligar', 'sim, mas não'])('não aceita “%s” como confirmação', (texto) => {
     expect(respostaAfirmaConfirmacao(texto)).toBe(false);
+  });
+});
+
+describe('confirmação falada para abrir app', () => {
+  it.each(['sim', 'pode', 'pd', 'pod', 'pode sim', 'isso', 'ok'])('aceita “%s”', (texto) => {
+    expect(respostaConfirmacaoAberturaApp(texto)).toBe('confirmar');
+  });
+
+  it.each(['não', 'nao', 'cancelar', 'cancela'])('cancela com “%s”', (texto) => {
+    expect(respostaConfirmacaoAberturaApp(texto)).toBe('cancelar');
+  });
+
+  it.each(['sim, pode abrir', 'pode desligar', 'talvez', 'abrir YouTube'])('não trata “%s” como confirmação/cancelamento', (texto) => {
+    expect(respostaConfirmacaoAberturaApp(texto)).toBeNull();
+  });
+});
+
+describe('confirmação falada para enviar WhatsApp', () => {
+  it.each(['sim', 'sim.', 'sim pode enviar', 'sim, pode enviar!'])('aceita apenas o “sim” explícito: %s', (texto) => {
+    expect(respostaConfirmacaoEnvioWhatsApp(texto)).toBe('confirmar');
+  });
+
+  it.each(['não', 'nao', 'cancelar'])('permite cancelar com “%s”', (texto) => {
+    expect(respostaConfirmacaoEnvioWhatsApp(texto)).toBe('cancelar');
+  });
+
+  it.each(['ok', 'pode', 'isso', 'sim pode', 'manda', 'sim, envie a mensagem', 'talvez'])('não envia com confirmação vaga “%s”', (texto) => {
+    expect(respostaConfirmacaoEnvioWhatsApp(texto)).toBeNull();
   });
 });
 

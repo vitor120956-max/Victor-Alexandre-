@@ -1,13 +1,13 @@
 {
   "name": "jarvis-nucleo-pessoal",
   "private": true,
-  "version": "0.105.4",
+  "version": "0.105.34",
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:web": "vite --host 0.0.0.0",
     "dev:api": "node scripts/python.mjs -m uvicorn server.app:app --reload --host 0.0.0.0 --port 8000",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/verificar-chunks.mjs",
     "build:embutido": "npm run build && node scripts/embutir-interface.mjs",
     "preview": "vite preview --host 0.0.0.0",
     "start": "node scripts/python.mjs -m uvicorn server.app:app --host 0.0.0.0 --port 8000",

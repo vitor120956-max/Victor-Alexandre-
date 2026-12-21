@@ -69,7 +69,7 @@ writeFileSync(
 const resumoDosAssets = () => {
   const linhas = [];
   const visitar = (caminho) => {
-    for (const entrada of readdirSync(caminho, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    for (const entrada of readdirSync(caminho, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
       const completo = join(caminho, entrada.name);
       if (entrada.isDirectory()) visitar(completo);
       else if (entrada.isFile()) {

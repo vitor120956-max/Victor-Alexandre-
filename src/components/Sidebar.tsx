@@ -59,6 +59,7 @@ const navigation = [
   { to: '/reversa', label: 'Reversa', icon: Fingerprint },
   { to: '/anatomia', label: 'Anatomia', icon: Microscope },
   { to: '/jogo', label: 'Meu jogo', icon: Gamepad2 },
+  { to: '/maker', label: 'Maker Lab', icon: Bot },
   { to: '/lean', label: 'Enxuto', icon: Leaf },
   { to: '/agencia', label: 'Agentes', icon: ShieldCheck },
   { to: '/estudio', label: 'Estúdio', icon: SwatchBook },

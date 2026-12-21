@@ -1255,6 +1255,13 @@ export async function requestAIChat(input: {
   return apiFetch('/api/ai/chat', { method: 'POST', body: JSON.stringify(input) });
 }
 
+export async function gerarRascunhoMaker(modo: 'pagina' | 'firmware', pedido: string): Promise<{
+  ok: boolean;
+  result: { modo: 'pagina' | 'firmware'; codigo: string; nota: string; provedor: string };
+}> {
+  return apiFetch('/api/maker/gerar', { method: 'POST', body: JSON.stringify({ modo, pedido }) });
+}
+
 // ---------------------------------------------------------------- estação (executor real)
 
 export interface EstacaoChamada {

@@ -1,10 +1,38 @@
 plugins {
     id 'com.android.application'
+    id 'com.chaquo.python'
 }
+
+def jarvisRepositoryRoot = rootProject.projectDir.parentFile
+def jarvisPackage = new groovy.json.JsonSlurper().parse(new File(jarvisRepositoryRoot, 'package.json'))
+def jarvisVersion = jarvisPackage.version?.toString()
+def jarvisVersionParts = jarvisVersion?.tokenize('.')?.collect { Integer.parseInt(it) }
+if (!jarvisVersionParts || jarvisVersionParts.size() != 3 || jarvisVersionParts.any { it < 0 || it >= 1000 }) {
+    throw new GradleException("package.json version must be numeric MAJOR.MINOR.PATCH to derive Android versionCode")
+}
+def jarvisVersionCode = jarvisVersionParts[0] * 1000000 + jarvisVersionParts[1] * 1000 + jarvisVersionParts[2]
 
 def signingStorePath = System.getenv('ANDROID_KEYSTORE_PATH')
 def signingStorePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
 def stableSigningAvailable = signingStorePath && signingStorePassword
+def signingKeyAlias = null
+
+if (stableSigningAvailable) {
+    def signingKeyStore = java.security.KeyStore.getInstance('PKCS12')
+    new File(signingStorePath).withInputStream { input ->
+        signingKeyStore.load(input, signingStorePassword.toCharArray())
+    }
+    def privateKeyAliases = java.util.Collections.list(signingKeyStore.aliases()).findAll { alias ->
+        signingKeyStore.entryInstanceOf(alias, java.security.KeyStore.PrivateKeyEntry.class)
+    }
+    if (privateKeyAliases.size() != 1) {
+        throw new GradleException(
+            "Expected exactly one private-key entry in the Android PKCS#12 signing keystore, " +
+            "but found ${privateKeyAliases.size()}."
+        )
+    }
+    signingKeyAlias = privateKeyAliases.first()
+}
 
 android {
     namespace 'com.vitoralexandre.jarvis'
@@ -18,8 +46,29 @@ android {
         applicationId 'com.vitoralexandre.jarvis'
         minSdk 33
         targetSdk 35
-        versionCode 4
-        versionName '0.105.6-auto-update'
+        versionCode jarvisVersionCode
+        versionName jarvisVersion
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+    }
+
+    flavorDimensions 'edition'
+    productFlavors {
+        full {
+            dimension 'edition'
+            buildConfigField 'boolean', 'BANK_SAFE_EDITION', 'false'
+        }
+        bankSafe {
+            dimension 'edition'
+            buildConfigField 'boolean', 'BANK_SAFE_EDITION', 'true'
+        }
+    }
+
+    sourceSets {
+        main {
+            assets.srcDir(layout.buildDirectory.dir('generated/jarvisAssets'))
+        }
     }
 
     signingConfigs {
@@ -27,7 +76,7 @@ android {
             stableRelease {
                 storeFile file(signingStorePath)
                 storePassword signingStorePassword
-                keyAlias 'jarvis-release'
+                keyAlias signingKeyAlias
                 keyPassword signingStorePassword
                 storeType 'PKCS12'
             }
@@ -35,7 +84,15 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Allow installing test builds alongside the owner's stable-signed app.
+            // This avoids signature-conflict uninstall prompts and preserves its data.
+            applicationIdSuffix '.test'
+            resValue 'string', 'app_name', 'JARVIS (teste)'
+            resValue 'string', 'jarvis_voice_session_service', 'com.vitoralexandre.jarvis.test/com.vitoralexandre.jarvis.JarvisVoiceInteractionSessionService'
+        }
         release {
+            versionNameSuffix '-auto-update'
             if (stableSigningAvailable) signingConfig signingConfigs.stableRelease
             minifyEnabled false
         }
@@ -45,6 +102,63 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+chaquopy {
+    defaultConfig {
+        version = '3.11'
+        buildPython 'python3.11'
+        pip {
+            install 'fastapi==0.115.12'
+            install 'uvicorn==0.34.2'
+            install 'httpx==0.28.1'
+            install 'pydantic==1.10.22'
+            install 'python-dotenv==1.1.0'
+            install 'python-docx==1.1.2'
+            install 'openpyxl==3.1.5'
+            install 'pypdf==5.6.0'
+            install 'python-multipart==0.0.20'
+        }
+    }
+}
+
+def embeddedBackendDirectory = layout.buildDirectory.dir('generated/jarvisBackend')
+def embeddedAssetsDirectory = layout.buildDirectory.dir('generated/jarvisAssets')
+
+tasks.register('prepareEmbeddedBackend', Sync) {
+    from(new File(jarvisRepositoryRoot, 'server')) {
+        into 'server'
+        include '**/*.py'
+        exclude 'tests/**'
+    }
+    from(new File(jarvisRepositoryRoot, 'server/legal_data')) {
+        into 'server/legal_data'
+    }
+    from(new File(jarvisRepositoryRoot, 'web-dist')) {
+        into 'web-dist'
+    }
+    from(new File(jarvisRepositoryRoot, 'docs')) {
+        into 'docs'
+        include '**/*.md'
+    }
+    from(new File(jarvisRepositoryRoot, 'package.json')) {
+        into '.'
+    }
+    from(new File(jarvisRepositoryRoot, 'requirements.txt')) {
+        into '.'
+    }
+    into embeddedBackendDirectory
+}
+
+tasks.register('packageEmbeddedBackend', Zip) {
+    dependsOn 'prepareEmbeddedBackend'
+    from embeddedBackendDirectory
+    archiveFileName = 'jarvis-backend.zip'
+    destinationDirectory = embeddedAssetsDirectory
+}
+
+tasks.named('preBuild').configure {
+    dependsOn 'packageEmbeddedBackend'
 }
 
 dependencies {

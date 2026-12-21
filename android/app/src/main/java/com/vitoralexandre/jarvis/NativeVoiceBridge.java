@@ -3,6 +3,7 @@ package com.vitoralexandre.jarvis;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
@@ -17,6 +18,9 @@ import android.os.ParcelFileDescriptor;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 
@@ -26,14 +30,19 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Locale;
+import java.text.Normalizer;
+import java.util.Set;
 
 /**
  * Native microphone bridge for the JARVIS web interface.
  *
- * AudioRecord requests the Android CAMCORDER source. PCM is streamed only through
+ * AudioRecord explicitly requests Android's CAMCORDER source, the capture path confirmed by the user. PCM is streamed only through
  * an in-memory pipe to SpeechRecognizer.createOnDeviceSpeechRecognizer; no audio
- * file is created and this class never sends audio to a network endpoint.
+ * file is created and this class never sends audio to a network endpoint. Speech
+ * output uses Android TextToSpeech with an installed offline Portuguese voice.
  */
 public final class NativeVoiceBridge {
     private static final int SAMPLE_RATE = 16000;
@@ -46,6 +55,9 @@ public final class NativeVoiceBridge {
     private static final String EXTRA_AUDIO_SOURCE_ENCODING = "android.speech.extra.AUDIO_SOURCE_ENCODING";
     private static final String EXTRA_AUDIO_SOURCE_SAMPLING_RATE = "android.speech.extra.AUDIO_SOURCE_SAMPLING_RATE";
     private static final String EXTRA_PREFER_OFFLINE = "android.speech.extra.PREFER_OFFLINE";
+    private static volatile NativeVoiceBridge atual;
+    private static final int MAX_PENDING_SERVICE_EVENTS = 12;
+    private static final ArrayDeque<String> PENDING_SERVICE_EVENTS = new ArrayDeque<>();
 
     private final MainActivity activity;
     private final WebView webView;
@@ -53,6 +65,7 @@ public final class NativeVoiceBridge {
 
     private volatile boolean pumpingAudio;
     private boolean active;
+    private boolean serviceManaged;
     private String pendingLanguage;
     private String language = "pt-BR";
     private AudioRecord recorder;
@@ -61,20 +74,395 @@ public final class NativeVoiceBridge {
     private ParcelFileDescriptor outputPipe;
     private OutputStream pipeOutput;
     private Thread captureThread;
+    private volatile TextToSpeech textToSpeech;
+    private volatile boolean textToSpeechReady;
 
     private final Runnable captureTimeout = () -> {
-        if (active) fail("capture-timeout", "A captura CAMCORDER passou de 30 segundos e foi encerrada.");
+        if (active) fail("capture-timeout", "A tentativa de reconhecimento local chegou a 30 segundos; a escuta será retomada.");
     };
     private final Runnable resultTimeout = () -> {
         if (active) fail(
                 "recognizer-timeout",
-                "O reconhecedor local não finalizou a transcrição do fluxo CAMCORDER. A rota foi solicitada, mas ainda precisa ser confirmada no aparelho."
+                "O reconhecedor offline não finalizou a transcrição do áudio PCM do microfone; a escuta será retomada."
         );
     };
 
     NativeVoiceBridge(MainActivity activity, WebView webView) {
         this.activity = activity;
         this.webView = webView;
+        atual = this;
+        textToSpeech = new TextToSpeech(activity, result -> {
+            TextToSpeech engine = textToSpeech;
+            textToSpeechReady = result == TextToSpeech.SUCCESS && configureOfflinePortugueseVoice(engine);
+            if (!textToSpeechReady) emitTts("erro", "native-tts-unavailable", "O Android não disponibilizou uma voz offline em português. Confira Texto para voz nas configurações de Acessibilidade.");
+        });
+    }
+
+    /** Called by the foreground service; no Activity reference is retained by the capture engine. */
+    static void interruptForWakeCommand(String command, String text) {
+        NativeVoiceBridge bridge = atual;
+        if (bridge != null) {
+            bridge.main.post(() -> {
+                TextToSpeech engine = bridge.textToSpeech;
+                if (engine != null) engine.stop();
+                if ("parar".equals(command)) JarvisAccessibilityService.pararSessao();
+                JSONObject event = new JSONObject();
+                bridge.put(event, "tipo", "wake-command");
+                bridge.put(event, "comando", command);
+                bridge.put(event, "texto", text);
+                bridge.emit(event);
+            });
+            return;
+        }
+        JSONObject event = new JSONObject();
+        try {
+            event.put("tipo", "wake-command");
+            event.put("comando", command);
+            event.put("texto", text);
+        } catch (org.json.JSONException ignored) { }
+        synchronized (PENDING_SERVICE_EVENTS) {
+            if (PENDING_SERVICE_EVENTS.size() >= MAX_PENDING_SERVICE_EVENTS) PENDING_SERVICE_EVENTS.removeFirst();
+            PENDING_SERVICE_EVENTS.addLast(event.toString());
+        }
+    }
+
+    static void deliverServiceEvent(JSONObject event) {
+        if (event == null) return;
+        NativeVoiceBridge bridge = atual;
+        if (bridge != null && !bridge.activity.isFinishing() && !bridge.activity.isDestroyed()) {
+            bridge.onServiceEvent(event);
+            return;
+        }
+        String type = event.optString("tipo", "");
+        if ("nivel".equals(type)) return;
+        synchronized (PENDING_SERVICE_EVENTS) {
+            if (PENDING_SERVICE_EVENTS.size() >= MAX_PENDING_SERVICE_EVENTS) PENDING_SERVICE_EVENTS.removeFirst();
+            PENDING_SERVICE_EVENTS.addLast(event.toString());
+        }
+    }
+
+    private void onServiceEvent(JSONObject event) {
+        String type = event.optString("tipo", "");
+        if ("resultado".equals(type) || "erro".equals(type) || "parado".equals(type)) active = false;
+        serviceManaged = true;
+        emit(event);
+    }
+
+    private boolean drainPendingServiceEvents() {
+        ArrayDeque<String> pending = new ArrayDeque<>();
+        synchronized (PENDING_SERVICE_EVENTS) {
+            while (!PENDING_SERVICE_EVENTS.isEmpty()) pending.addLast(PENDING_SERVICE_EVENTS.removeFirst());
+        }
+        boolean deliveredFinal = false;
+        while (!pending.isEmpty()) {
+            try {
+                JSONObject event = new JSONObject(pending.removeFirst());
+                if ("resultado".equals(event.optString("tipo", ""))) deliveredFinal = true;
+                onServiceEvent(event);
+            } catch (org.json.JSONException ignored) { }
+        }
+        return deliveredFinal;
+    }
+
+    /** True only after Android TTS has selected an installed offline Portuguese voice. */
+    @JavascriptInterface
+    public boolean falaDisponivel() {
+        return textToSpeechReady;
+    }
+
+    @JavascriptInterface
+    public boolean falar(String texto, float taxa) {
+        if (!textToSpeechReady || texto == null || texto.trim().isEmpty()) return false;
+        String safeText = texto.trim();
+        float safeRate = Math.max(0.7f, Math.min(1.4f, taxa));
+        main.post(() -> speakOnMainThread(safeText, safeRate));
+        return true;
+    }
+
+    @JavascriptInterface
+    public void pararFala() {
+        main.post(() -> {
+            TextToSpeech engine = textToSpeech;
+            if (engine != null) engine.stop();
+            emitTts("concluida", "", "");
+        });
+    }
+
+    /** User-requested mute: stop speech and all JARVIS microphone sessions. */
+    @JavascriptInterface
+    public void silenciarTudo() {
+        main.post(() -> {
+            cancelarNaUi();
+            TextToSpeech engine = textToSpeech;
+            if (engine != null) engine.stop();
+            JarvisAccessibilityService.pararSessao();
+            JarvisListeningService.stopFromUser(activity);
+            emitTts("concluida", "", "");
+        });
+    }
+
+    /** Opens Android accessibility settings only after an explicit tap in chat. */
+    @JavascriptInterface
+    public void abrirConfiguracoesAcessibilidade() {
+        main.post(activity::abrirConfiguracoesAcessibilidade);
+    }
+
+    /** Checks live accessibility status before presenting the chat confirmation. */
+    @JavascriptInterface
+    public void verificarAcessibilidadeAndroid(String app, String requestId) {
+        String appId = app == null ? "" : app.trim().toLowerCase(Locale.ROOT);
+        String id = requestId == null ? "" : requestId.trim();
+        if (id.isEmpty() || id.length() > 100) return;
+        main.post(() -> {
+            boolean alvoPermitido = "youtube".equals(appId) || "youtube-revanced".equals(appId) || "whatsapp".equals(appId);
+            boolean ativo = alvoPermitido && activity.acessibilidadeDoJarvisAtivaAgora();
+            JSONObject event = new JSONObject();
+            put(event, "tipo", "verificacao-app");
+            put(event, "requestId", id);
+            put(event, "app", appId);
+            put(event, "permitido", ativo);
+            put(event, "mensagem", ativo ? "A Acessibilidade está conectada." : "A Acessibilidade do JARVIS está desligada ou ainda não conectou.");
+            emit(event);
+            if (!ativo) activity.abrirConfiguracoesAcessibilidade();
+        });
+    }
+
+    /** Opens only an explicitly confirmed, allowlisted app target. */
+    @JavascriptInterface
+    public void abrirAppAndroid(String app, String requestId) {
+        String appId = app == null ? "" : app.trim().toLowerCase(Locale.ROOT);
+        String id = requestId == null ? "" : requestId.trim();
+        if (id.isEmpty() || id.length() > 100) return;
+        main.post(() -> abrirAppAndroidNaUi(appId, id));
+    }
+
+    @JavascriptInterface
+    public void selecionarContatoWhatsApp(String contato, String requestId) {
+        String nome = contato == null ? "" : contato.trim();
+        String id = requestId == null ? "" : requestId.trim();
+        if (nome.isEmpty() || nome.length() > 120 || !idValido(id)) return;
+        if (!JarvisAccessibilityService.selecionarContatoWhatsApp(nome, id)) {
+            emitirInteracao(id, "selecionar-contato", false, "Não consegui acessar a conversa do WhatsApp; não selecionei nenhum contato.", nome, "");
+        }
+    }
+
+    @JavascriptInterface
+    public void prepararMensagemWhatsApp(String texto, String requestId) {
+        String mensagem = texto == null ? "" : texto.trim();
+        String id = requestId == null ? "" : requestId.trim();
+        if (mensagem.isEmpty() || mensagem.length() > 1500 || !idValido(id)) return;
+        if (!JarvisAccessibilityService.prepararMensagemWhatsApp(mensagem, id)) {
+            emitirInteracao(id, "preparar-mensagem", false, "Não consegui preparar o rascunho; nada foi enviado.", "", mensagem);
+        }
+    }
+
+    @JavascriptInterface
+    public void confirmarEnvioWhatsApp(String requestId) {
+        String id = requestId == null ? "" : requestId.trim();
+        if (!idValido(id)) return;
+        if (!JarvisAccessibilityService.confirmarEnvioWhatsApp(id)) {
+            emitirInteracao(id, "enviar-mensagem", false, "O WhatsApp não confirmou o envio; não tentarei clicar em outro controle.", "", "");
+        }
+    }
+
+    @JavascriptInterface
+    public void cancelarEnvioWhatsApp(String requestId) {
+        JarvisAccessibilityService.cancelarEnvioWhatsApp();
+    }
+
+    @JavascriptInterface
+    public void executarComandoMedia(String texto, String requestId) {
+        String comando = texto == null ? "" : texto.trim();
+        String id = requestId == null ? "" : requestId.trim();
+        if (comando.isEmpty() || comando.length() > 500 || !idValido(id)) return;
+        if (!JarvisAccessibilityService.executarComandoMedia(comando, id)) {
+            emitirInteracao(id, "comando-midia", false, "Não consegui controlar o app de mídia nesta tela; não iniciei nenhum conteúdo.", "", "");
+        }
+    }
+
+    @JavascriptInterface
+    public void encerrarConversaApp() {
+        JarvisAccessibilityService.pararConversa();
+        JarvisListeningService.stopFromUser(activity);
+    }
+
+    private boolean idValido(String id) {
+        return id != null && !id.isEmpty() && id.length() <= 100;
+    }
+
+    static void emitirInteracao(String requestId, String acao, boolean ok, String mensagem, String contato, String texto) {
+        NativeVoiceBridge bridge = atual;
+        if (bridge == null) return;
+        JSONObject event = new JSONObject();
+        bridge.put(event, "tipo", "interacao-app");
+        bridge.put(event, "requestId", requestId);
+        bridge.put(event, "acao", acao);
+        bridge.put(event, "ok", ok);
+        bridge.put(event, "mensagem", mensagem);
+        bridge.put(event, "contato", contato);
+        bridge.put(event, "texto", texto);
+        bridge.emit(event);
+    }
+
+    static void emitirConversaEncerrada(String mensagem) {
+        NativeVoiceBridge bridge = atual;
+        if (bridge == null) return;
+        JSONObject event = new JSONObject();
+        bridge.put(event, "tipo", "conversa-encerrada");
+        bridge.put(event, "mensagem", mensagem);
+        bridge.emit(event);
+    }
+
+    private void abrirAppAndroidNaUi(String app, String requestId) {
+        String nome;
+        String[] pacotes;
+        if ("youtube".equals(app)) {
+            nome = "YouTube";
+            pacotes = new String[] {"com.google.android.youtube"};
+        } else if ("youtube-revanced".equals(app)) {
+            nome = "YouTube ReVanced";
+            // Descobre o package ID instalado no próprio Package Manager; nunca
+            // usa o pacote do YouTube oficial como fallback.
+            String reVanced = localizarPacoteYouTubeReVanced();
+            pacotes = reVanced == null ? new String[0] : new String[] {reVanced};
+        } else if ("whatsapp".equals(app)) {
+            nome = "WhatsApp";
+            pacotes = new String[] {"com.whatsapp", "com.whatsapp.w4b"};
+        } else {
+            emitResultadoApp(requestId, app, "erro", "Destino não permitido.", "");
+            return;
+        }
+
+        // Abrir um app permitido após a confirmação não depende da Acessibilidade.
+        // O serviço só será necessário depois, se a pessoa pedir controle de tela.
+        Intent launch = null;
+        String packageId = "";
+        for (String pacote : pacotes) {
+            launch = activity.getPackageManager().getLaunchIntentForPackage(pacote);
+            if (launch != null) {
+                packageId = pacote;
+                break;
+            }
+        }
+        if (launch == null) {
+            emitResultadoApp(requestId, app, "nao-encontrado", "Não encontrei " + nome + " instalado; nada foi aberto.", "");
+            return;
+        }
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        boolean backgroundMicReady = JarvisListeningService.startConversation(activity, nome);
+        try {
+            activity.startActivity(launch);
+            boolean accessibilitySessionRequested = JarvisAccessibilityService.iniciarConversa(app, packageId);
+            emitResultadoApp(requestId, app, "aberto", "App aberto após a confirmação.", packageId, backgroundMicReady, accessibilitySessionRequested);
+        } catch (RuntimeException error) {
+            JarvisListeningService.stopFromUser(activity);
+            JarvisAccessibilityService.pararConversa();
+            emitResultadoApp(requestId, app, "erro", "O Android recusou a intent de abertura.", packageId);
+        }
+    }
+
+    private String localizarPacoteYouTubeReVanced() {
+        PackageManager manager = activity.getPackageManager();
+        String encontrado = null;
+        for (ApplicationInfo info : manager.getInstalledApplications(0)) {
+            CharSequence label = manager.getApplicationLabel(info);
+            String normalized = label == null ? "" : label.toString().trim().toLowerCase(Locale.ROOT);
+            if (!normalized.contains("youtube") || !normalized.contains("revanced")) continue;
+            if (encontrado != null) return null; // ambíguo: não escolhe por tentativa
+            encontrado = info.packageName;
+        }
+        return encontrado;
+    }
+
+    private void emitResultadoApp(String requestId, String app, String result, String message, String packageId) {
+        emitResultadoApp(requestId, app, result, message, packageId, false);
+    }
+
+    private void emitResultadoApp(String requestId, String app, String result, String message, String packageId, boolean conversaSolicitada) {
+        emitResultadoApp(requestId, app, result, message, packageId, conversaSolicitada, false);
+    }
+
+    private void emitResultadoApp(String requestId, String app, String result, String message, String packageId, boolean conversaSolicitada, boolean controleTelaSolicitado) {
+        JSONObject event = new JSONObject();
+        put(event, "tipo", "acao-app");
+        put(event, "requestId", requestId);
+        put(event, "app", app);
+        put(event, "resultado", result);
+        put(event, "mensagem", message);
+        put(event, "packageId", packageId);
+        put(event, "conversaSolicitada", conversaSolicitada);
+        put(event, "controleTelaSolicitado", controleTelaSolicitado);
+        emit(event);
+    }
+
+    private boolean configureOfflinePortugueseVoice(TextToSpeech engine) {
+        if (engine == null) return false;
+        try {
+            Set<Voice> voices = engine.getVoices();
+            if (voices == null) return false;
+            Voice selected = null;
+            for (Voice voice : voices) {
+                if (voice == null || voice.isNetworkConnectionRequired() || voice.getLocale() == null
+                        || !"pt".equalsIgnoreCase(voice.getLocale().getLanguage())) continue;
+                if ("BR".equalsIgnoreCase(voice.getLocale().getCountry())) { selected = voice; break; }
+                if (selected == null) selected = voice;
+            }
+            return selected != null && engine.setVoice(selected) == TextToSpeech.SUCCESS;
+        } catch (RuntimeException error) {
+            return false;
+        }
+    }
+
+    private void speakOnMainThread(String text, float rate) {
+        TextToSpeech engine = textToSpeech;
+        if (engine == null || !textToSpeechReady) {
+            emitTts("erro", "native-tts-unavailable", "A voz nativa offline não está pronta; nenhuma fala foi enviada.");
+            return;
+        }
+        engine.stop();
+        engine.setSpeechRate(rate);
+        engine.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+            @Override public void onStart(String utteranceId) { emitTts("iniciada", "", ""); }
+            @Override public void onDone(String utteranceId) {
+                if (utteranceId.endsWith("-last")) emitTts("concluida", "", "");
+            }
+            @Override public void onError(String utteranceId) { emitTts("erro", "native-tts-failed", "O mecanismo de voz do Android encerrou a fala com erro."); }
+        });
+        ArrayList<String> chunks = splitForTts(text, 3000);
+        for (int i = 0; i < chunks.size(); i++) {
+            String suffix = i == chunks.size() - 1 ? "-last" : "-" + i;
+            int result = engine.speak(chunks.get(i), i == 0 ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD,
+                    null, "jarvis-native-tts" + suffix);
+            if (result != TextToSpeech.SUCCESS) {
+                emitTts("erro", "native-tts-failed", "O Android recusou a solicitação de fala.");
+                return;
+            }
+        }
+    }
+
+    private ArrayList<String> splitForTts(String text, int limit) {
+        ArrayList<String> chunks = new ArrayList<>();
+        String remaining = text == null ? "" : text.trim();
+        while (!remaining.isEmpty()) {
+            if (remaining.length() <= limit) {
+                chunks.add(remaining);
+                break;
+            }
+            int cut = remaining.lastIndexOf(' ', limit);
+            if (cut < limit / 2) cut = limit;
+            chunks.add(remaining.substring(0, cut).trim());
+            remaining = remaining.substring(cut).trim();
+        }
+        return chunks;
+    }
+
+    private void emitTts(String state, String code, String message) {
+        JSONObject event = new JSONObject();
+        put(event, "tipo", "fala");
+        put(event, "estado", state);
+        put(event, "codigo", code);
+        put(event, "mensagem", message);
+        emit(event);
     }
 
     /** Presence of an installed on-device recognizer; no cloud fallback is used. */
@@ -98,14 +486,33 @@ public final class NativeVoiceBridge {
         main.post(this::pararNaUi);
     }
 
+    @JavascriptInterface
+    public void cancelar() {
+        main.post(this::cancelarNaUi);
+    }
+
+    private void cancelarNaUi() {
+        pendingLanguage = null;
+        if (serviceManaged) {
+            // Detaching this WebView must not cancel a foreground-owned conversation.
+            JarvisListeningService.cancelRecognition(activity);
+            active = false;
+            return;
+        }
+        if (active || recorder != null || recognizer != null || inputPipe != null || outputPipe != null || pipeOutput != null) {
+            release(true);
+        }
+    }
+
     private void iniciarNaUi(String idioma) {
+        if (drainPendingServiceEvents()) return;
         if (active) {
-            emitError("busy", "O microfone nativo do JARVIS já está em uso.");
+            emitError("busy", "O reconhecimento de voz nativo já está ativo.");
             return;
         }
         language = idioma == null || idioma.trim().isEmpty() ? "pt-BR" : idioma.trim();
         if (Build.VERSION.SDK_INT < 33) {
-            emitError("android-version", "A captura local CAMCORDER exige Android 13 ou superior nesta prévia.");
+            emitError("android-version", "A entrada explícita pelo microfone local exige Android 13 ou superior nesta prévia.");
             return;
         }
         if (!disponivel()) {
@@ -121,7 +528,18 @@ public final class NativeVoiceBridge {
             activity.pedirPermissaoDeAudio();
             return;
         }
-        startCapture();
+        iniciarNoServicoForeground(language);
+    }
+
+    private void iniciarNoServicoForeground(String languageToStart) {
+        language = languageToStart;
+        active = true;
+        serviceManaged = true;
+        if (!JarvisListeningService.startRecognition(activity, languageToStart)) {
+            active = false;
+            serviceManaged = false;
+            emitError("foreground-recognizer-start-failed", JarvisListeningService.diagnostics(activity));
+        }
     }
 
     void resultadoDaPermissaoDeAudio(boolean permitido) {
@@ -132,8 +550,7 @@ public final class NativeVoiceBridge {
             emitError("microphone-permission-denied", "A permissão de microfone foi negada; o JARVIS não abriu a captura.");
             return;
         }
-        language = languageToStart;
-        startCapture();
+        iniciarNoServicoForeground(languageToStart);
     }
 
     private void startCapture() {
@@ -141,6 +558,9 @@ public final class NativeVoiceBridge {
             emitError("offline-recognizer-unavailable", "O serviço de reconhecimento local deixou de estar disponível.");
             return;
         }
+        // startCapture só é chamado depois de RECORD_AUDIO estar concedida,
+        // seja antes ou depois do diálogo de permissão do Android.
+        emitStatus("Permissão concedida; abrindo a entrada CAMCORDER e o reconhecedor offline.");
 
         try {
             int minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_MASK, PCM_ENCODING);
@@ -242,7 +662,7 @@ public final class NativeVoiceBridge {
             main.postDelayed(captureTimeout, CAPTURE_LIMIT_MS);
         } catch (Exception erro) {
             String mensagem = erro.getMessage();
-            fail("camcorder-start-failed", mensagem == null || mensagem.trim().isEmpty()
+            fail("microphone-start-failed", mensagem == null || mensagem.trim().isEmpty()
                     ? "Não foi possível abrir a captura CAMCORDER no Android."
                     : mensagem);
         }
@@ -256,10 +676,11 @@ public final class NativeVoiceBridge {
             try {
                 count = capture.read(chunk, 0, chunk.length, AudioRecord.READ_BLOCKING);
             } catch (RuntimeException erro) {
-                if (pumpingAudio) main.post(() -> fail("camcorder-read-failed", "A leitura PCM da entrada CAMCORDER foi interrompida."));
+                if (pumpingAudio) main.post(() -> fail("microphone-read-failed", "A leitura PCM da entrada CAMCORDER foi interrompida."));
                 return;
             }
             if (count > 0) {
+                double peak = picoPcm16(chunk, count);
                 try {
                     destination.write(chunk, 0, count);
                 } catch (IOException erro) {
@@ -269,10 +690,10 @@ public final class NativeVoiceBridge {
                 long now = System.currentTimeMillis();
                 if (now - lastLevelEvent >= 250) {
                     lastLevelEvent = now;
-                    emitLevel(picoPcm16(chunk, count));
+                    emitLevel(peak);
                 }
             } else if (count < 0 && pumpingAudio) {
-                main.post(() -> fail("camcorder-read-failed", "O Android parou de fornecer amostras da entrada CAMCORDER."));
+                main.post(() -> fail("microphone-read-failed", "O Android parou de fornecer amostras da entrada CAMCORDER."));
                 return;
             }
         }
@@ -303,15 +724,15 @@ public final class NativeVoiceBridge {
         if (texto.isEmpty()) {
             fail(
                     "no-match",
-                    "O reconhecedor offline não encontrou fala compreensível. CAMCORDER foi solicitado; a rota ainda precisa ser confirmada com este serviço no aparelho."
+                    "O reconhecedor offline não retornou texto desta tentativa; nenhuma ordem foi executada."
             );
             return;
         }
         JSONObject evento = new JSONObject();
         put(evento, "tipo", "resultado");
         put(evento, "texto", texto);
-        emit(evento);
         release(false);
+        emit(evento);
     }
 
     private String primeiroResultado(Bundle bundle) {
@@ -364,9 +785,10 @@ public final class NativeVoiceBridge {
 
     private void fail(String code, String message) {
         if (!active && ("capture-timeout".equals(code) || "recognizer-timeout".equals(code))) return;
-        emitError(code, message);
         boolean hasResources = recorder != null || recognizer != null || inputPipe != null || outputPipe != null || pipeOutput != null;
         if (active || hasResources) release(true);
+        // Notify JavaScript only after this bridge has released the previous recognizer.
+        emitError(code, message);
     }
 
     private void release(boolean cancelRecognizer) {
@@ -450,7 +872,7 @@ public final class NativeVoiceBridge {
     private void emitLevel(double peak) {
         JSONObject evento = new JSONObject();
         put(evento, "tipo", "nivel");
-        put(evento, "pico", peak);
+        put(evento, "nivel", peak);
         emit(evento);
     }
 
@@ -489,7 +911,7 @@ public final class NativeVoiceBridge {
     private String mensagemDoErro(int error) {
         switch (error) {
             case SpeechRecognizer.ERROR_AUDIO:
-                return "O serviço offline não conseguiu ler o fluxo de áudio enviado. A entrada CAMCORDER foi solicitada, mas não foi confirmada.";
+                return "O serviço offline não conseguiu ler o áudio PCM do microfone local.";
             case SpeechRecognizer.ERROR_CLIENT:
                 return "O serviço de reconhecimento local encerrou a solicitação.";
             case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
@@ -501,7 +923,7 @@ public final class NativeVoiceBridge {
             case SpeechRecognizer.ERROR_SERVER:
                 return "O serviço do aparelho informou falha. O JARVIS não mudou para reconhecimento online.";
             case SpeechRecognizer.ERROR_NO_MATCH:
-                return "Nenhuma fala foi reconhecida. CAMCORDER foi solicitado, mas o resultado não confirma qual microfone físico foi usado.";
+                return "Nenhuma fala foi reconhecida pelo serviço offline; a captura continuará aberta para a próxima ordem.";
             case SpeechRecognizer.ERROR_SPEECH_TIMEOUT:
                 return "O reconhecedor offline não detectou uma frase antes do tempo limite.";
             case SpeechRecognizer.ERROR_RECOGNIZER_BUSY:
@@ -512,9 +934,17 @@ public final class NativeVoiceBridge {
     }
 
     void destruir() {
+        if (atual == this) atual = null;
         Runnable cleanup = () -> {
             pendingLanguage = null;
             if (active || recorder != null || recognizer != null || inputPipe != null || outputPipe != null) release(true);
+            TextToSpeech engine = textToSpeech;
+            textToSpeech = null;
+            textToSpeechReady = false;
+            if (engine != null) {
+                engine.stop();
+                engine.shutdown();
+            }
         };
         if (Looper.myLooper() == Looper.getMainLooper()) cleanup.run();
         else main.post(cleanup);

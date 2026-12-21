@@ -3,14 +3,21 @@ name: Build JARVIS Android APK
 on:
   push:
     branches:
-      - arena/cb946edc-victor-alexandre
+      - arena/2d0bf311-victor-alexandre
     paths:
       - 'android/**'
+      - 'server/**'
+      - 'web-dist/**'
+      - 'skills/**'
+      - 'docs/**'
+      - 'package.json'
+      - 'requirements.txt'
       - '.github/workflows/build-android-apk.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   build-debug-apk:
@@ -20,6 +27,8 @@ jobs:
     steps:
       - name: Check out this branch
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -28,6 +37,30 @@ jobs:
           java-version: '17'
           cache: gradle
           cache-dependency-path: android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Set up Python 3.11 for Chaquopy package builds
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Find the previous successful APK build
+        id: apk-base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          response=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            -G --data-urlencode "branch=$GITHUB_REF_NAME" --data-urlencode 'status=success' --data-urlencode 'per_page=20' \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/build-android-apk.yml/runs")
+          previous=$(printf '%s' "$response" | python3 -c 'import json,sys; runs=json.load(sys.stdin).get("workflow_runs", []); print(runs[0].get("head_sha", "") if runs else "")')
+          base="$previous"
+          if [[ -z "$base" ]]; then base="${{ github.event.before }}"; fi
+          if [[ -z "$base" || "$base" =~ ^0+$ ]]; then base=$(git rev-parse HEAD^); fi
+          git fetch --no-tags --depth=1 origin "$base" || true
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null; then base=$(git rev-parse HEAD^); fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "Comparing APK source against $base"
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -43,7 +76,7 @@ jobs:
           cd android
           chmod +x gradlew
           set +e
-          ./gradlew --no-daemon --stacktrace --console=plain assembleDebug assembleRelease 2>&1 | tee "$RUNNER_TEMP/jarvis-gradle-build.log"
+          ./gradlew --no-daemon --stacktrace --console=plain assembleFullDebug assembleBankSafeDebug assembleFullRelease assembleBankSafeRelease 2>&1 | tee "$RUNNER_TEMP/jarvis-gradle-build.log"
           gradle_status=${PIPESTATUS[0]}
           set -e
           if (( gradle_status != 0 )); then
@@ -53,16 +86,37 @@ jobs:
               tail -n 60 "$RUNNER_TEMP/jarvis-gradle-build.log"
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
-            diagnostic=$(tail -n 14 "$RUNNER_TEMP/jarvis-gradle-build.log" | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e ':a;N;$!ba;s/\n/%0A/g')
+            diagnostic=$(grep -n -i -m 1 -A 24 -B 3 -E 'ERROR:|error:|no matching distribution|not supported|unsupported|failed to|failed building|could not|unable to|What went wrong:' "$RUNNER_TEMP/jarvis-gradle-build.log")
+            if [[ -z "$diagnostic" ]]; then diagnostic=$(tail -n 20 "$RUNNER_TEMP/jarvis-gradle-build.log"); fi
+            diagnostic=$(printf '%s' "$diagnostic" | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e ':a;N;$!ba;s/\n/%0A/g')
             echo "::error title=Gradle build failed::$diagnostic"
             exit "$gradle_status"
           fi
-          sha256sum app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/full/debug/app-full-debug.apk app/build/outputs/apk/bankSafe/debug/app-bankSafe-debug.apk
+          sha256sum app/build/outputs/apk/full/debug/app-full-debug.apk app/build/outputs/apk/bankSafe/debug/app-bankSafe-debug.apk
+
+      - name: Generate per-APK implementation notes
+        shell: bash
+        env:
+          APK_BASE_SHA: ${{ steps.apk-base.outputs.base }}
+          APK_HEAD_SHA: ${{ github.sha }}
+          APK_RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 scripts/gerar_notas_apk.py \
+            --base "$APK_BASE_SHA" \
+            --head "$APK_HEAD_SHA" \
+            --run-url "$APK_RUN_URL" \
+            --output android/app/build/outputs/apk/APK_CHANGELOG.md
+          cat android/app/build/outputs/apk/APK_CHANGELOG.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: jarvis-android-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: jarvis-android-apk-variants
+          path: |
+            android/app/build/outputs/apk/full/debug/app-full-debug.apk
+            android/app/build/outputs/apk/bankSafe/debug/app-bankSafe-debug.apk
+            android/app/build/outputs/apk/APK_CHANGELOG.md
           if-no-files-found: error
           retention-days: 30

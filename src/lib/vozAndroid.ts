@@ -1,3 +1,6 @@
+import { detectarPedidoAbrirAppAndroid } from './comandoAndroid';
+import { respostaConfirmacaoAberturaApp } from './confirmacao';
+
 export const EVENTO_DE_VOZ_ANDROID = 'jarvis-native-voice';
 
 export type EventoDeVozAndroid =
@@ -12,8 +15,14 @@ export type EventoDeVozAndroid =
   | { tipo: 'parcial'; texto: string }
   | { tipo: 'resultado'; texto: string }
   | { tipo: 'parado'; texto?: string }
+  | { tipo: 'wake-command'; comando: 'ativar' | 'parar' | 'presente'; texto: string }
   | { tipo: 'estado'; mensagem: string }
-  | { tipo: 'nivel'; pico: number }
+  | { tipo: 'nivel'; nivel: number }
+  | { tipo: 'fala'; estado: 'iniciada' | 'concluida' | 'erro'; codigo?: string; mensagem?: string }
+  | { tipo: 'verificacao-app'; requestId: string; app: 'whatsapp' | 'youtube' | 'youtube-revanced'; permitido: boolean; mensagem?: string }
+  | { tipo: 'acao-app'; requestId: string; app: 'whatsapp' | 'youtube' | 'youtube-revanced'; resultado: 'aberto' | 'nao-encontrado' | 'acessibilidade-desligada' | 'erro'; mensagem?: string; packageId?: string; conversaSolicitada?: boolean; controleTelaSolicitado?: boolean }
+  | { tipo: 'interacao-app'; requestId: string; acao: 'selecionar-contato' | 'preparar-mensagem' | 'enviar-mensagem' | 'comando-midia' | 'encerrar-conversa'; ok: boolean; mensagem: string; contato?: string; texto?: string }
+  | { tipo: 'conversa-encerrada'; mensagem: string }
   | { tipo: 'erro'; codigo: string; mensagem: string };
 
 export interface PonteDeVozAndroid {
@@ -21,6 +30,23 @@ export interface PonteDeVozAndroid {
   disponivel: () => boolean;
   iniciar: (idioma: string) => void;
   parar: () => void;
+  /** Cancel immediately and discard any partial result, unlike parar(). */
+  cancelar?: () => void;
+  falaDisponivel?: () => boolean;
+  falar?: (texto: string, taxa: number) => boolean;
+  pararFala?: () => void;
+  /** Stop native speech, active command capture, and the foreground listening service. */
+  silenciarTudo?: () => void;
+  verificarAcessibilidadeAndroid?: (app: 'whatsapp' | 'youtube' | 'youtube-revanced', requestId: string) => void;
+  abrirAppAndroid?: (app: 'whatsapp' | 'youtube' | 'youtube-revanced', requestId: string) => void;
+  iniciarConversaApp?: (app: 'whatsapp' | 'youtube' | 'youtube-revanced') => boolean;
+  encerrarConversaApp?: () => void;
+  selecionarContatoWhatsApp?: (contato: string, requestId: string) => void;
+  prepararMensagemWhatsApp?: (texto: string, requestId: string) => void;
+  confirmarEnvioWhatsApp?: (requestId: string) => void;
+  cancelarEnvioWhatsApp?: (requestId: string) => void;
+  executarComandoMedia?: (texto: string, requestId: string) => void;
+  abrirConfiguracoesAcessibilidade?: () => void;
 }
 
 declare global {
@@ -66,6 +92,50 @@ export function resolverTranscricaoNativa(
   return [resultadoDoEvento, resultadoFinalAnterior, transcricaoParcial]
     .map((texto) => texto.trim())
     .find(Boolean) ?? '';
+}
+
+/** No-match/timeout codes mean silence, not a broken microphone or service. */
+export function erroReconhecedorEhSilencio(codigo: string): boolean {
+  return ['recognizer-6', 'recognizer-7', 'no-match', 'no-speech'].includes((codigo || '').trim().toLowerCase());
+}
+
+/** ERROR_RECOGNIZER_BUSY (8) can be retried after the previous session releases. */
+export function erroReconhecedorEhOcupado(codigo: string): boolean {
+  return (codigo || '').trim().toLowerCase() === 'recognizer-8';
+}
+
+export function erroReconhecedorEhRecuperavel(codigo: string): boolean {
+  const normalizado = (codigo || '').trim().toLowerCase();
+  return erroReconhecedorEhSilencio(normalizado)
+    || erroReconhecedorEhOcupado(normalizado)
+    || normalizado === 'capture-timeout'
+    || normalizado === 'recognizer-timeout';
+}
+
+/**
+ * Partial speech is normally never dispatched as a command. A narrow exception
+ * is safe for the allowlisted Android app-opening flow: it can only ask for
+ * explicit confirmation, and the app is not launched until that confirmation.
+ */
+export function parcialPodePedirConfirmacaoDeApp(texto: string, codigo: string): boolean {
+  const normalizado = (codigo || '').trim().toLowerCase();
+  return Boolean(texto.trim())
+    && erroReconhecedorEhRecuperavel(normalizado)
+    && !erroReconhecedorEhOcupado(normalizado)
+    && detectarPedidoAbrirAppAndroid(texto) !== null;
+}
+
+/**
+ * Durante uma confirmação pendente, um resultado parcial recuperável pode
+ * concluir apenas uma resposta curta explícita. Nunca converte outro comando
+ * ou fala ambígua em autorização para abrir o app.
+ */
+export function parcialPodeResponderConfirmacaoApp(texto: string, codigo: string): boolean {
+  const normalizado = (codigo || '').trim().toLowerCase();
+  return Boolean(texto.trim())
+    && erroReconhecedorEhRecuperavel(normalizado)
+    && !erroReconhecedorEhOcupado(normalizado)
+    && respostaConfirmacaoAberturaApp(texto) !== null;
 }
 
 export function ouvirEventosDeVozAndroid(aoEvento: (evento: EventoDeVozAndroid) => void): () => void {

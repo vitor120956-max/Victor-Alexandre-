@@ -1,0 +1,9 @@
+# JARVIS Android 0.105.29
+
+- Mantém `MediaRecorder.AudioSource.CAMCORDER`, PCM em memória e reconhecimento offline; não troca para MIC nem envia áudio à rede.
+- A gravação de tela do usuário confirmou que o reconhecedor recebe atividade e mostra fragmentos como “Já abriu YouTube ReVanced”, mas não conclui o resultado final. Isso explicava a ordem não chegar ao fluxo de comando.
+- Se uma tentativa termina com erro recuperável e o parcial corresponde a um app Android permitido, o JARVIS passa a usar esse texto somente para abrir o fluxo de confirmação. O aplicativo não é aberto até o usuário confirmar. Parciais de outras frases continuam sem execução e a escuta mantém o retry após silêncio.
+- A normalização entende a variante de reconhecimento “já abriu” como “abrir” somente no início da frase; destinos continuam limitados à allowlist Android.
+- Testes web: 622 passaram; 58 testes direcionados de classificação do pedido parcial/allowlist passaram; `manifest.json` conferido com 1.053 arquivos. Build Android Debug passou no run [50730289852](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50730289852).
+- Publicação assinada concluída no run [50730580203](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50730580203): identidade/metadados e continuidade do certificado verificadas; releases e canal estável atualizados. Release pública [JARVIS Android 0.105.29](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.29-auto-update), tag `android-v0.105.29-auto-update`, APK completa 34.731.091 bytes e BankSafe 34.730.787 bytes. `android-latest` recebeu o manifesto de 244 bytes.
+- Isso não substitui o teste físico no Galaxy A34; ainda não declarar a transcrição funcional. O próximo teste esperado é dizer “Jarvis abrir YouTube ReVanced” (ou “abrir YouTube ReVanced”) e verificar se JARVIS pede confirmação para abrir o alvo correto antes de qualquer abertura.

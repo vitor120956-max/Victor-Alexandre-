@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { registrarFalhaDeVoz } from '../lib/api';
 import {
+  erroReconhecedorEhOcupado,
+  erroReconhecedorEhRecuperavel,
   ouvirEventosDeVozAndroid,
+  parcialPodePedirConfirmacaoDeApp,
+  parcialPodeResponderConfirmacaoApp,
   ponteDeVozAndroid,
   reconhecimentoAndroidDisponivel,
   resolverTranscricaoNativa,
@@ -105,6 +109,9 @@ export function useSpeechInput() {
   const finalTextRef = useRef('');
   const interimRef = useRef('');
   const onFinalRef = useRef<((text: string) => void) | undefined>(undefined);
+  const onRecoverablePartialRef = useRef<((text: string) => void) | undefined>(undefined);
+  const onSpeechDetectedRef = useRef<(() => void) | undefined>(undefined);
+  const speechDetectedForAttemptRef = useRef(false);
   const tentativasRef = useRef(0);
   const ouvindoRef = useRef(false);
   const encerradoRef = useRef(true);
@@ -171,7 +178,8 @@ export function useSpeechInput() {
     limparSessaoNativa();
     if (!estavaAtiva) return;
     try {
-      ponte?.parar();
+      if (ponte?.cancelar) ponte.cancelar();
+      else ponte?.parar();
     } catch {
       // A Activity pode já ter sido encerrada.
     }
@@ -300,18 +308,15 @@ export function useSpeechInput() {
     onFinalRef.current = onFinal;
     setTranscript('');
     setError('');
-    setNativeStatus('Abrindo CAMCORDER e o reconhecedor local…');
+    setNativeStatus('Abrindo CAMCORDER e reconhecedor offline…');
     relatorioRef.current = null;
     setRelatorio(null);
     pedirMicrofone(nomeRef.current, perder);
     nativeBridgeRef.current = nativeBridge;
     nativeActiveRef.current = true;
 
-    const concluir = (textoBruto: string, mensagemDeErro = '') => {
+    const concluir = (textoBruto: string, mensagemDeErro = '', codigoDeErro = '') => {
       if (!nativeActiveRef.current) return;
-      const parcialRecuperado = !textoBruto.trim()
-        && !finalTextRef.current.trim()
-        && Boolean(interimRef.current.trim());
       const texto = resolverTranscricaoNativa(textoBruto, finalTextRef.current, interimRef.current);
       limparSessaoNativa();
       marcarOuvindo(false);
@@ -322,12 +327,43 @@ export function useSpeechInput() {
         interimRef.current = texto;
         setTranscript(texto);
         setError('');
-        if (parcialRecuperado && mensagemDeErro) {
-          setNativeStatus('O reconhecedor encerrou antes de finalizar; aproveitei e enviei a transcrição parcial ao JARVIS.');
+        if (mensagemDeErro) {
+          const parcialSeguro = parcialPodePedirConfirmacaoDeApp(texto, codigoDeErro);
+          const recuperavel = erroReconhecedorEhRecuperavel(codigoDeErro);
+          const ocupado = erroReconhecedorEhOcupado(codigoDeErro);
+          if (parcialSeguro) {
+            setError('');
+            setNativeStatus('Pedido parcial de abertura reconhecido; aguardando sua confirmação antes de abrir o app.');
+            // A allowlist do Android só cria um pedido de confirmação; não abre
+            // o app até o usuário confirmar explicitamente.
+            onFinalRef.current?.(texto);
+            return;
+          }
+          if (onRecoverablePartialRef.current && parcialPodeResponderConfirmacaoApp(texto, codigoDeErro)) {
+            setError('');
+            setNativeStatus('Resposta curta reconhecida em parcial; aplicando a confirmação explícita.');
+            onRecoverablePartialRef.current(texto);
+            return;
+          }
+          setError(recuperavel ? '' : mensagemDeErro);
+          setNativeStatus(ocupado
+            ? 'Reconhecedor ocupado; aguardando para tentar novamente…'
+            : recuperavel
+              ? 'Nenhuma fala finalizada; transcrição parcial preservada sem envio; preparando nova tentativa…'
+              : `Transcrição parcial preservada; não enviada. ${mensagemDeErro}`);
+          return;
         }
         onFinalRef.current?.(texto);
       } else {
-        setError(mensagemDeErro || 'O reconhecedor local não devolveu uma frase compreensível.');
+        const recuperavel = !mensagemDeErro || erroReconhecedorEhRecuperavel(codigoDeErro);
+        if (recuperavel) {
+          setError('');
+          setNativeStatus(erroReconhecedorEhOcupado(codigoDeErro)
+            ? 'Reconhecedor ocupado; aguardando para tentar novamente…'
+            : 'Nenhuma fala reconhecida; aguardando nova tentativa.');
+        } else {
+          setError(mensagemDeErro);
+        }
       }
     };
 
@@ -345,12 +381,16 @@ export function useSpeechInput() {
         return;
       }
       if (evento.tipo === 'nivel') {
-        setNivelAoVivo(Math.max(0, Math.min(1, evento.pico)));
+        setNivelAoVivo(Math.max(0, Math.min(1, evento.nivel)));
         return;
       }
       if (evento.tipo === 'parcial') {
         interimRef.current = evento.texto.trim();
         setTranscript(interimRef.current);
+        if (interimRef.current && !speechDetectedForAttemptRef.current) {
+          speechDetectedForAttemptRef.current = true;
+          onSpeechDetectedRef.current?.();
+        }
         return;
       }
       if (evento.tipo === 'resultado') {
@@ -361,7 +401,10 @@ export function useSpeechInput() {
         concluir(evento.texto || '');
         return;
       }
-      concluir('', evento.mensagem || `Falha no reconhecimento local (${evento.codigo}).`);
+      if (evento.tipo === 'erro') {
+        setNativeStatus(`Erro ${evento.codigo || 'captura'}: ${evento.mensagem || 'falha no reconhecimento local.'}`);
+        concluir('', evento.mensagem || `Falha no reconhecimento local (${evento.codigo}).`, evento.codigo || '');
+      }
     });
 
     marcarOuvindo(true);
@@ -423,6 +466,10 @@ export function useSpeechInput() {
       }
       interimRef.current = texto.trim();
       if (final.trim()) finalTextRef.current = final.trim();
+      if (texto.trim() && !speechDetectedForAttemptRef.current) {
+        speechDetectedForAttemptRef.current = true;
+        onSpeechDetectedRef.current?.();
+      }
       setTranscript(texto.trim());
     };
     recognition.onaudiostart = () => armar();
@@ -514,22 +561,67 @@ export function useSpeechInput() {
     if (texto) onFinalRef.current?.(texto);
   }, [abortar, cancelarSessaoNativa, marcarOuvindo, soltar]);
 
+  const start = useCallback((onFinal?: (text: string) => void, onRecoverablePartial?: (text: string) => void, onSpeechDetected?: () => void): boolean => {
+    // Durante o teste do microfone não dá para abrir o reconhecedor: no Android
+    // os dois disputam o mesmo microfone.
+    if (ouvindoRef.current || medindoRef.current || nativeActiveRef.current) return false;
+    onRecoverablePartialRef.current = onRecoverablePartial;
+    onSpeechDetectedRef.current = onSpeechDetected;
+    speechDetectedForAttemptRef.current = false;
+    perdidoRef.current = false;
+    tentativasRef.current = 1;
+    if (modoNativo) {
+      iniciarVozNativa(onFinal);
+      return nativeReady;
+    }
+    if (!supported) {
+      iniciarTentativa(onFinal); // mantém a mensagem diagnóstica do botão manual
+      return false;
+    }
+    iniciarTentativa(onFinal);
+    return true;
+  }, [iniciarTentativa, iniciarVozNativa, modoNativo, nativeReady, supported]);
+
+  /** Cancels a session silently, discarding callbacks and any stale status. */
+  const cancel = useCallback(() => {
+    encerradoRef.current = true;
+    reagendarRef.current = false;
+    falhaRef.current = '';
+    finalTextRef.current = '';
+    interimRef.current = '';
+    onFinalRef.current = undefined;
+    onRecoverablePartialRef.current = undefined;
+    onSpeechDetectedRef.current = undefined;
+    speechDetectedForAttemptRef.current = false;
+    perdidoRef.current = false;
+    cancelarSessaoNativa();
+    abortar();
+    limparTimers();
+    try {
+      analisadorRef.current?.parar();
+    } catch {
+      // Já solto.
+    }
+    analisadorRef.current = null;
+    medindoRef.current = false;
+    soltar();
+    marcarOuvindo(false);
+    setMedindo(false);
+    setNivelAoVivo(0);
+    setTranscript('');
+    setError('');
+    setRelatorio(null);
+    relatorioRef.current = null;
+    setNativeStatus('');
+  }, [abortar, cancelarSessaoNativa, limparTimers, marcarOuvindo, soltar]);
+
   const toggle = useCallback((onFinal?: (text: string) => void) => {
     if (ouvindoRef.current) {
       stop();
       return;
     }
-    // Durante o teste do microfone não dá para abrir o reconhecedor: no Android
-    // os dois disputam o mesmo microfone.
-    if (medindoRef.current) return;
-    perdidoRef.current = false;
-    tentativasRef.current = 1;
-    if (modoNativo) {
-      iniciarVozNativa(onFinal);
-      return;
-    }
-    iniciarTentativa(onFinal);
-  }, [iniciarTentativa, iniciarVozNativa, modoNativo, stop]);
+    start(onFinal);
+  }, [start, stop]);
 
   useEffect(() => {
     montadoRef.current = true;
@@ -549,5 +641,5 @@ export function useSpeechInput() {
     };
   }, [abortar, cancelarSessaoNativa, soltar]);
 
-  return { supported, listening, transcript, error, relatorio, medindo, nivelAoVivo, nativeStatus, toggle, stop, medirDeNovo };
+  return { supported, listening, transcript, error, relatorio, medindo, nivelAoVivo, nativeStatus, start, toggle, stop, cancel, medirDeNovo };
 }

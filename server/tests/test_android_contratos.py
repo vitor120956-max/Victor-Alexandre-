@@ -1,0 +1,163 @@
+"""Contratos estáticos de segurança das edições Android.
+
+Estes testes protegem decisões verificáveis no manifesto/código-fonte. Não
+substituem build Android nem validação em aparelho físico.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[2]
+ANDROID = ROOT / "android" / "app"
+ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
+TOOLS_NS = "{http://schemas.android.com/tools}"
+
+
+def _manifesto(caminho: Path):
+    return ET.parse(caminho).getroot()
+
+
+def test_edicao_banksafe_remove_capacidades_sensiveis_do_manifesto():
+    """A edição compatível remove permissões e serviços; não é só um rótulo/UI."""
+    raiz = _manifesto(ANDROID / "src/bankSafe/AndroidManifest.xml")
+    removidas = {
+        elemento.get(ANDROID_NS + "name")
+        for elemento in raiz.findall("uses-permission")
+        if elemento.get(TOOLS_NS + "node") == "remove"
+    }
+    assert {
+        "android.permission.QUERY_ALL_PACKAGES",
+        "android.permission.PACKAGE_USAGE_STATS",
+        "android.permission.REQUEST_DELETE_PACKAGES",
+        "android.permission.REQUEST_INSTALL_PACKAGES",
+        "android.permission.FOREGROUND_SERVICE",
+    } <= removidas
+    application = raiz.find("application")
+    assert application is not None
+    servicos_removidos = {
+        elemento.get(ANDROID_NS + "name")
+        for elemento in application.findall("service")
+        if elemento.get(TOOLS_NS + "node") == "remove"
+    }
+    assert {".JarvisAccessibilityService", ".JarvisBackendService"} <= servicos_removidos
+
+
+def test_edicao_completa_mantem_acessibilidade_com_finalidade_declarada():
+    raiz = _manifesto(ANDROID / "src/main/AndroidManifest.xml")
+    servico = next(
+        e for e in raiz.findall("./application/service")
+        if e.get(ANDROID_NS + "name") == ".JarvisAccessibilityService"
+    )
+    assert servico.get(ANDROID_NS + "permission") == "android.permission.BIND_ACCESSIBILITY_SERVICE"
+    assert servico.find("./intent-filter/action").get(ANDROID_NS + "name") == "android.accessibilityservice.AccessibilityService"
+
+
+def test_servidor_embutido_e_loopback_e_opt_in():
+    fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
+    assert "BuildConfig.DEBUG ? 18000 : 8000" in fonte
+    assert '"http://127.0.0.1:" + PORTA_SERVIDOR_EMBUTIDO' in fonte
+    assert 'construtor.setNeutralButton("Iniciar neste app"' in fonte
+    assert "BuildConfig.BANK_SAFE_EDITION" in fonte
+
+
+def test_variantes_debug_e_estavel_usam_portas_embutidas_distintas():
+    atividade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
+    servico = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisBackendService.java").read_text(encoding="utf-8")
+    bootstrap = (ANDROID / "src/main/python/jarvis_android.py").read_text(encoding="utf-8")
+    assert "BuildConfig.DEBUG ? 18000 : 8000" in atividade
+    assert "BuildConfig.DEBUG ? 18000 : 8000" in servico
+    assert '"run_server", getFilesDir().getAbsolutePath(), archive.getAbsolutePath(), PORTA_SERVIDOR' in servico
+    assert "def run_server(files_dir: str, archive_path: str, port: int = 8000)" in bootstrap
+    assert 'port=int(port)' in bootstrap
+
+
+def test_release_tag_aponta_para_o_mesmo_commit_que_foi_buildado():
+    workflow = (ROOT / ".github/workflows/release-android-apk.yml").read_text(encoding="utf-8")
+    inicio = workflow.index('gh release create "$RELEASE_TAG"')
+    fim = workflow.index("\n      - name: Update the stable channel manifest", inicio)
+    assert '--target "$GITHUB_SHA"' in workflow[inicio:fim]
+
+
+def test_comando_usa_entrada_camcorder_explicita_com_reconhecimento_offline():
+    fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java").read_text(encoding="utf-8")
+    assert "SpeechRecognizer.createOnDeviceSpeechRecognizer(activity)" in fonte
+    assert "recognizer.startListening(intent)" in fonte
+    assert "new AudioRecord.Builder()" in fonte
+    assert ".setAudioSource(MediaRecorder.AudioSource.CAMCORDER)" in fonte
+    assert '"android.speech.extra.AUDIO_SOURCE"' in fonte
+    assert "EXTRA_AUDIO_SOURCE_CHANNEL_COUNT" in fonte
+    assert "EXTRA_AUDIO_SOURCE_ENCODING" in fonte
+    assert "EXTRA_AUDIO_SOURCE_SAMPLING_RATE" in fonte
+    assert "MediaRecorder.AudioSource.MIC)" not in fonte
+    assert "noAudioSignalTimeout" not in fonte
+    assert "EXTRA_PREFER_OFFLINE" in fonte
+    assert '"fontePedida", "CAMCORDER"' in fonte
+    assert '"recognizer-timeout"' in fonte
+
+
+def test_prontidao_servidor_integrado_exige_identidade_e_sessao_da_instalacao():
+    fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
+    trecho = fonte[fonte.index("private String verificarBackendIntegrado"):fonte.index("private void aguardarServidorIntegrado")]
+    assert '"/api/auth/status"' in trecho
+    assert '"X-Jarvis-Installation-Token"' in trecho
+    assert "Proxy.NO_PROXY" in trecho
+    assert "setInstanceFollowRedirects(false)" in trecho
+    assert 'optBoolean("required", false)' in trecho
+    assert 'optBoolean("authenticated", false)' in trecho
+    assert 'return "sem_resposta"' in trecho
+    assert 'return "tempo_esgotado"' in trecho
+    assert 'return "token_recusado"' in trecho
+    assert "erro.getMessage()" not in trecho
+    assert "new Socket()" not in fonte
+    # Sem token/cookie privado não deve carregar uma página que peça ao usuário
+    # o segredo Termux por engano.
+    carregar = fonte[fonte.index("private void carregarServidorIntegradoAutenticado"):fonte.index("private boolean mesmaOrigem")]
+    falha_cookie = carregar[carregar.index("if (!Boolean.TRUE.equals(sucesso) || !cookiePrivadoPresente)"):carregar.index("cookies.flush();")]
+    assert "return;" in falha_cookie
+    assert "webView.loadUrl(url);" in carregar
+
+
+def test_gate_integrado_tenta_de_novo_enquanto_o_token_local_e_criado():
+    fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
+    trecho = fonte[fonte.index("private void aguardarServidorIntegrado"):fonte.index("private void mostrarFalhaServidorIntegrado")]
+    assert "while (!isFinishing() && System.currentTimeMillis() - inicio < PRAZO_SERVIDOR_EMBUTIDO_MS)" in trecho
+    assert "String segredo = lerSegredoInstalacaoIntegrado();" in trecho
+    assert 'ultimoEstado = "token_local_indisponivel"' in trecho
+    assert "Thread.sleep(300)" in trecho
+
+
+def test_falha_do_gate_integrado_exibe_diagnostico_sem_segredo_e_permite_retry():
+    fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
+    trecho = fonte[fonte.index("private void mostrarFalhaServidorIntegrado"):fonte.index("private void carregarServidorIntegradoAutenticado")]
+    assert 'Nenhum servidor respondeu em 127.0.0.1:" + PORTA_SERVIDOR_EMBUTIDO' in trecho
+    assert '"Um backend respondeu, mas não reconheceu a sessão privada desta instalação."' in trecho
+    assert 'setPositiveButton("Tentar novamente"' in trecho
+    assert 'setNegativeButton("Fechar"' in trecho
+    assert "+ segredo" not in trecho
+    assert "Log.w(\"JarvisBackend\", \"Gate integrado recusado; categoria=\" + estadoFinal)" in fonte
+
+
+def test_musica_anterior_usa_acoes_de_interface_sem_forcar_coordenadas():
+    fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    assert '"musica anterior"' in fonte
+    assert '"Previous track"' in fonte
+    assert "Não fiz gesto de deslizar" in fonte
+    # A resolução da ação usa nós de acessibilidade/título em vez de toques cegos.
+    trecho = fonte[fonte.index('"Previous track"') - 700: fonte.index('"Previous track"') + 1200]
+    assert "AccessibilityNodeInfo" in trecho
+
+
+def test_central_de_seguranca_nao_promete_analise_antivirus_ou_metricas_de_cpu():
+    fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
+    assert "não revela CPU/GPU nem prova mineração" in fonte
+    assert "não mede gasto de bateria, processamento ou mineração" in fonte
+    assert "não comparada com base de malware" in fonte
+    assert "Nada foi instalado nem enviado." in fonte
+
+
+def test_remocao_de_app_exige_revisao_e_confirmacao_separada():
+    fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    assert "confirmar desinstalação de [app]" in fonte
+    assert "Não há confirmação válida para esse app" in fonte
+    assert "Nada foi removido." in fonte

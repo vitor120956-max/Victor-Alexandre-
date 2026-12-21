@@ -47,6 +47,22 @@ export function normalizar(texto: string): string {
     .toLowerCase();
 }
 
+const COMANDOS_DE_MUDO = new Set([
+  'fique em silencio',
+  'desligar',
+  'desligue',
+  'mutar',
+  'mute',
+  'silenciar',
+  'mudo',
+]);
+
+/** Reconhece ordens curtas de mudo sem aceitar frases acidentalmente parecidas. */
+export function ehComandoDeMudo(texto: string): boolean {
+  const frase = normalizar(texto).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return COMANDOS_DE_MUDO.has(frase);
+}
+
 export function encontrarAtivacao(texto: string): Ativacao {
   const frase = String(texto ?? '');
   let ultima: RegExpExecArray | null = null;

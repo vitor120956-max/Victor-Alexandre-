@@ -7,6 +7,7 @@ usuário chama, e a saída JSON é conferida item por item.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -22,9 +23,16 @@ pytestmark = pytest.mark.skipif(NODE is None, reason="Node não está instalado 
 
 
 def rodar(script: Path = SCRIPT, cwd: Path = RAIZ) -> tuple[int, dict]:
+    ambiente = os.environ.copy()
+    # O script é de pré-instalação e procura o Python do sistema primeiro.
+    # Nos testes, apontamos explicitamente para o mesmo interpretador que já
+    # tem as dependências de teste, sem exigir que a máquina do desenvolvedor
+    # instale FastAPI globalmente.
+    ambiente["PYTHON"] = sys.executable
     processo = subprocess.run(
         [NODE, str(script), "--json"],
         cwd=str(cwd),
+        env=ambiente,
         capture_output=True,
         text=True,
         timeout=120,
@@ -78,7 +86,7 @@ def test_pasta_que_nao_e_projeto_reprova(tmp_path):
 
 def test_saida_humana_tem_uma_linha_por_item():
     processo = subprocess.run(
-        [NODE, str(SCRIPT)], cwd=str(RAIZ), capture_output=True, text=True, timeout=120, check=False
+        [NODE, str(SCRIPT)], cwd=str(RAIZ), env={**os.environ, "PYTHON": sys.executable}, capture_output=True, text=True, timeout=120, check=False
     )
     assert "JARVIS — checagem desta pasta" in processo.stdout
     assert processo.stdout.count("OK") + processo.stdout.count("ATENÇÃO") + processo.stdout.count("FALTA") >= 10
