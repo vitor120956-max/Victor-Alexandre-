@@ -2,6 +2,13 @@
 
 O workflow Android anexa `APK_CHANGELOG.md` **dentro de cada ZIP de artefatos**. O mapa compara o commit da build com o commit do último APK aprovado, resume os commits e registra as linhas no código-fonte que entrou no pacote. Bundles `web-dist/` são gerados e têm hashes; para localizar a implementação, use as linhas da fonte `src/` indicadas no relatório.
 
+## Candidata após Android 0.105.35 — buffer de eventos de voz da WebView (não publicada)
+
+- Motivação/evidência: gravação do usuário mostra v0.105.35, confirmação tocada e YouTube ReVanced aberto; não mostra o próximo comando nem retorno ao JARVIS. Indicador de microfone verde e CAMCORDER solicitado não provam sinal útil ou transcrição.
+- `NativeVoiceBridge` tenta encaminhar eventos à WebView mesmo durante pausa da Activity, para preservar a execução em segundo plano. Eventos importantes são mantidos em RAM também como fallback quando pausada e reentregues após resume; o `entregaId` e o listener TS deduplicam replays. Quando a página está carregando ou Activity destruída, a fila drena após page-finished/resume. Níveis, estados, rota e parciais não se acumulam; fila limitada a 32. `MainActivity` informa ciclo de vida/carregamento. CAMCORDER permanece inalterado.
+- Testes disponíveis nesta etapa: `npm run test:web` (653/31), `server/tests/test_android_contratos.py` (14) e `npm run build:embutido` (167 arquivos/2,11 MB) passaram; `git diff --check` passou. Build Android local não iniciou: `java`/`javac` ausentes; ainda falta build CI e teste físico da transcrição/entrega enquanto YouTube ou WhatsApp está em primeiro plano. O patch não é causa confirmada nem prova de correção.
+- Sem bump de versão, commit/release, alteração do `android-latest` ou APK enviada. Não usar como versão publicada; manter 0.105.35 como release estável atual até compilação e validação adequadas.
+
 ## Release estável assinada Android 0.105.35 — publicada
 
 - Fonte: commit `f6021efbb1d6d63271bad276b1f6460e8c4fb111`, versão `0.105.35`, `versionCode=105035`. Build web embutido/TypeScript passou; 652 testes web e os contratos Python direcionados passaram.

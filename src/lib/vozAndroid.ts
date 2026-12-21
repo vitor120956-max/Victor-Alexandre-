@@ -140,9 +140,21 @@ export function parcialPodeResponderConfirmacaoApp(texto: string, codigo: string
 
 export function ouvirEventosDeVozAndroid(aoEvento: (evento: EventoDeVozAndroid) => void): () => void {
   if (typeof window === 'undefined') return () => undefined;
+  const eventosVistos = new Set<string>();
+  const ordemEventosVistos: string[] = [];
   const tratar = (evento: Event) => {
     const detalhe = (evento as CustomEvent<unknown>).detail;
     if (!detalhe || typeof detalhe !== 'object' || !('tipo' in detalhe)) return;
+    if ('entregaId' in detalhe && typeof detalhe.entregaId === 'number') {
+      const entregaId = String(detalhe.entregaId);
+      if (eventosVistos.has(entregaId)) return;
+      eventosVistos.add(entregaId);
+      ordemEventosVistos.push(entregaId);
+      if (ordemEventosVistos.length > 256) {
+        const removido = ordemEventosVistos.shift();
+        if (removido) eventosVistos.delete(removido);
+      }
+    }
     aoEvento(detalhe as EventoDeVozAndroid);
   };
   window.addEventListener(EVENTO_DE_VOZ_ANDROID, tratar);

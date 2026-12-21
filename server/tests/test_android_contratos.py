@@ -109,6 +109,25 @@ def test_chat_isola_captura_contextual_da_confirmacao_e_do_microfone_manual():
     assert "voice.cancel()" not in conversa
 
 
+def test_eventos_de_voz_sao_bufferizados_durante_pause_e_reentregues_ao_retomar():
+    bridge = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java").read_text(encoding="utf-8")
+    atividade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
+    assert "private volatile boolean activityResumed;" in bridge
+    assert "private volatile boolean webPageReady;" in bridge
+    assert "if (activity.isFinishing() || activity.isDestroyed() || !webPageReady)" in bridge
+    emitir = bridge[bridge.index("private void emit(JSONObject detail)"):bridge.index("private void put(JSONObject object")]
+    assert "if (!activityResumed) enfileirarEventoDeServico(detail);" in emitir
+    assert "dispatchToWebView(detail);" in emitir
+    assert "enfileirarEventoDeServico(detail);" in bridge
+    assert "entregaId" in bridge
+    assert 'if ("nivel".equals(type) || "parcial".equals(type) || "estado".equals(type) || "pronto".equals(type)) return;' in bridge
+    assert "drainPendingServiceEvents();" in bridge
+    assert "ponteDeVoz.setActivityResumed(false)" in atividade
+    assert "ponteDeVoz.setActivityResumed(true)" in atividade
+    assert "ponteDeVoz.setWebPageReady(false)" in atividade
+    assert "ponteDeVoz.setWebPageReady(true)" in atividade
+
+
 def test_prontidao_servidor_integrado_exige_identidade_e_sessao_da_instalacao():
     fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
     trecho = fonte[fonte.index("private String verificarBackendIntegrado"):fonte.index("private void aguardarServidorIntegrado")]

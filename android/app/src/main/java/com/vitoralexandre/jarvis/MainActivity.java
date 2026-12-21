@@ -16,6 +16,7 @@ import android.content.pm.Signature;
 import android.content.res.XmlResourceParser;
 import android.app.usage.UsageStats;
 import android.app.usage.UsageStatsManager;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -175,6 +176,16 @@ public final class MainActivity extends Activity {
         settings.setSafeBrowsingEnabled(true);
 
         view.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageStarted(WebView target, String url, Bitmap favicon) {
+                if (ponteDeVoz != null) ponteDeVoz.setWebPageReady(false);
+            }
+
+            @Override
+            public void onPageFinished(WebView target, String url) {
+                if (ponteDeVoz != null) ponteDeVoz.setWebPageReady(true);
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView target, WebResourceRequest request) {
                 Uri url = request.getUrl();
@@ -974,8 +985,15 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        if (ponteDeVoz != null) ponteDeVoz.setActivityResumed(false);
+        super.onPause();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        if (ponteDeVoz != null) ponteDeVoz.setActivityResumed(true);
         if (AppUpdater.retomarInstalacaoSeAutorizada(this)) return;
         if (mostrarAvisoDesativacaoFinanceira()) {
             verificarAtualizacaoUmaVez();

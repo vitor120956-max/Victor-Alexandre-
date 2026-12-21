@@ -79,6 +79,17 @@ describe('ponte nativa de voz do JARVIS', () => {
     window.dispatchEvent(new CustomEvent(EVENTO_DE_VOZ_ANDROID, { detail: { tipo: 'parado' } }));
     expect(aoEvento).toHaveBeenCalledTimes(1);
   });
+
+  it('deduplica por listener eventos nativos reentregues após retorno do segundo plano', () => {
+    const aoEvento = vi.fn();
+    const remover = ouvirEventosDeVozAndroid(aoEvento);
+    const detalhe = { tipo: 'resultado', texto: 'Abrir música', entregaId: 71 } as const;
+    window.dispatchEvent(new CustomEvent(EVENTO_DE_VOZ_ANDROID, { detail: detalhe }));
+    window.dispatchEvent(new CustomEvent(EVENTO_DE_VOZ_ANDROID, { detail: detalhe }));
+    expect(aoEvento).toHaveBeenCalledTimes(1);
+    expect(aoEvento).toHaveBeenCalledWith(detalhe);
+    remover();
+  });
 });
 
 describe('recuperação da fala parcial do reconhecedor Android', () => {
