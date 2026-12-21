@@ -75,15 +75,15 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
   // callback e limpa todos os estados de captação.
   useEffect(() => {
     if (!pendingAndroidApp || !temAplicativoAndroidNativo()) return undefined;
-    if (falando || !prazoDeConfirmacaoAtivo(pendingAndroidExpiresAt)) {
+    if (vozSilenciada || falando || !prazoDeConfirmacaoAtivo(pendingAndroidExpiresAt)) {
       voice.cancel();
       return undefined;
     }
     const expiresAt = pendingAndroidExpiresAt;
     const startTimer = window.setTimeout(() => {
-      if (!prazoDeConfirmacaoAtivo(expiresAt)) return;
+      if (vozSilenciada || !prazoDeConfirmacaoAtivo(expiresAt)) return;
       const responder = (texto: string) => {
-        if (!prazoDeConfirmacaoAtivo(expiresAt)) return;
+        if (vozSilenciada || !prazoDeConfirmacaoAtivo(expiresAt)) return;
         setInput('');
         responderConfirmacaoAppPorVoz(texto);
       };
@@ -95,12 +95,12 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
       window.clearTimeout(startTimer);
       voice.cancel();
     };
-  }, [falando, pendingAndroidApp, pendingAndroidExpiresAt, responderConfirmacaoAppPorVoz, voice.cancel, voice.start]);
+  }, [falando, pendingAndroidApp, pendingAndroidExpiresAt, responderConfirmacaoAppPorVoz, vozSilenciada, voice.cancel, voice.start]);
 
   // Pausa/silêncio e ERROR_RECOGNIZER_BUSY são recuperáveis sem exibir erro.
   // Busy usa backoff; todo início e callback usa a mesma borda exclusiva do prazo.
   useEffect(() => {
-    if (!pendingAndroidApp || !temAplicativoAndroidNativo() || falando
+    if (!pendingAndroidApp || !temAplicativoAndroidNativo() || vozSilenciada || falando
         || pendingAndroidExpiresAt === null
         || !prazoDeConfirmacaoAtivo(pendingAndroidExpiresAt)) return undefined;
     const expiresAt = pendingAndroidExpiresAt;
@@ -113,16 +113,16 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
 
     const atrasoMs = ocupado ? Math.min(1600, 600 * (2 ** busyRetriesRef.current++)) : 350;
     const retry = window.setTimeout(() => {
-      if (!prazoDeConfirmacaoAtivo(expiresAt)) return;
+      if (vozSilenciada || !prazoDeConfirmacaoAtivo(expiresAt)) return;
       const responder = (texto: string) => {
-        if (!prazoDeConfirmacaoAtivo(expiresAt)) return;
+        if (vozSilenciada || !prazoDeConfirmacaoAtivo(expiresAt)) return;
         setInput('');
         responderConfirmacaoAppPorVoz(texto);
       };
       voice.start(responder, responder);
     }, atrasoMs);
     return () => window.clearTimeout(retry);
-  }, [falando, pendingAndroidApp, pendingAndroidExpiresAt, responderConfirmacaoAppPorVoz, voice.error, voice.nativeStatus, voice.relatorio, voice.start]);
+  }, [falando, pendingAndroidApp, pendingAndroidExpiresAt, responderConfirmacaoAppPorVoz, vozSilenciada, voice.error, voice.nativeStatus, voice.relatorio, voice.start]);
 
   // Depois de confirmar a abertura, o modo de conversa fica em turnos naturais:
   // o JARVIS fala, ouve uma fala inteira e só então processa/responde. A sessão
@@ -270,8 +270,10 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
               ? `Você quis dizer YouTube ReVanced? Responda “sim”, “pode”, “pd”, “pod”, “pode sim”, “ok” ou “isso” em até ${PRAZO_DE_CONFIRMACAO_DE_APP_MS / 1000} segundos; “não” ou “cancelar” recusa.`
               : `Posso abrir o ${pendingAndroidApp === 'youtube-revanced' ? 'YouTube ReVanced' : pendingAndroidApp === 'youtube' ? 'YouTube' : 'WhatsApp'}? Responda “sim”, “pode”, “pd”, “pod”, “pode sim”, “ok” ou “isso” em até ${PRAZO_DE_CONFIRMACAO_DE_APP_MS / 1000} segundos; “não” ou “cancelar” recusa.`}</span>
             <div className="chat-voice-test" role="status" aria-live="polite">
-              <strong>{temAplicativoAndroidNativo()
-                ? voice.error
+              <strong>{vozSilenciada
+                ? 'Mudo ativado — microfone pausado'
+                : temAplicativoAndroidNativo()
+                  ? voice.error
                   ? 'Falha na captura'
                   : voice.nativeStatus.includes('Aguardando a permissão')
                     ? 'Aguardando permissão de microfone'
@@ -407,7 +409,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
             aria-pressed={vozSilenciada}
             title={vozSilenciada ? 'Mudo ativado: toque para reativar a fala. A escuta não será reiniciada.' : 'Mutar: interromper agora a escuta e a fala do JARVIS'}
           >
-            {vozSilenciada ? <Volume2 size={17} /> : <VolumeX size={17} />}
+            {vozSilenciada ? <VolumeX size={17} /> : <Volume2 size={17} />}
           </button>
           <button className="send-button" onClick={submit} disabled={!input.trim() || Boolean(processing)} aria-label="Enviar mensagem"><ArrowUp size={18} /></button>
         </div>
