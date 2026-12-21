@@ -361,7 +361,7 @@ export function useSpeechInput() {
         return;
       }
       if (evento.tipo === 'nivel') {
-        setNivelAoVivo(Math.max(0, Math.min(1, evento.pico)));
+        setNivelAoVivo(Math.max(0, Math.min(1, evento.nivel)));
         return;
       }
       if (evento.tipo === 'parcial') {

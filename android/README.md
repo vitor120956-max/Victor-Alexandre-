@@ -25,10 +25,9 @@ O backend e a interface web são empacotados no APK; o diretório gravável de d
 
 ## O que a prévia faz
 
-- solicita `AudioRecord` com `MediaRecorder.AudioSource.CAMCORDER`;
-- transmite PCM mono, 16 kHz, em um pipe apenas em memória para `SpeechRecognizer.createOnDeviceSpeechRecognizer`;
-- pede português do Brasil e resultados parciais;
-- mostra no JARVIS a rota/microfones que o Android conseguir informar;
+- usa `SpeechRecognizer.createOnDeviceSpeechRecognizer`, que gerencia diretamente a entrada do microfone pelo serviço de reconhecimento do Android;
+- pede português do Brasil, prefere modo offline e solicita resultados parciais;
+- mostra atividade de áudio reportada pelo reconhecedor e distingue isso de uma transcrição; a rota física pode não ser exposta pelo serviço;
 - não solicita permissão de câmera, não grava vídeo/arquivo de áudio e não envia áudio a um endpoint de rede;
 - não recorre ao reconhecedor web/nuvem se o serviço local não estiver disponível.
 
@@ -55,11 +54,11 @@ O texto reconhecido pelo botão de microfone da interface volta ao JARVIS; no fl
 
 ## Limites que ainda precisam de teste no aparelho
 
-`CAMCORDER` é o preset Android para captação de áudio de vídeo, não um ID universal chamado “microfone frontal”. O HAL/fabricante ainda escolhe o microfone físico. A interface exibe `getRoutedDevice()` e `getActiveMicrophones()` quando publicados pelo aparelho, mas isso não prova, por si só, que o serviço de reconhecimento consumiu o pipe injetado: o Android permite que um serviço ignore `EXTRA_AUDIO_SOURCE`. O resultado precisa ser validado no telefone.
+A rota física do microfone é escolhida pelo Android/serviço de reconhecimento e pode não ser exposta à interface. Agora o mesmo serviço offline gerencia a entrada e o reconhecimento, sem um `AudioRecord` paralelo nem pipe PCM que o serviço possa ignorar. O medidor vem do callback RMS do reconhecedor; ele comprova apenas atividade reportada pelo serviço, não a compreensão do comando. O resultado ainda precisa ser validado no telefone.
 
 A versão é deliberadamente **manual**: o dono toca no microfone com o JARVIS aberto e fala um comando. A orelha de ativação contínua fica bloqueada neste wrapper para não usar o reconhecedor web; tela bloqueada/segundo plano não fazem parte desta etapa.
 
-O serviço local do Android precisa estar disponível e ter modelo `pt-BR` instalado. O app não baixa modelo nem troca para um serviço online. A tela diferencia nível de áudio de transcrição: se não detectar pico acima de 2% nos primeiros 12 segundos, encerra a tentativa e informa que o áudio está muito baixo ou ausente, em vez de permanecer em “ouvindo”. Isso é um limite diagnóstico e ainda precisa ser validado no Galaxy A34. Se o aparelho/serviço não aceitar a entrada PCM injetada, a prévia informa erro — não afirma que o áudio foi ouvido.
+O serviço local do Android precisa estar disponível e ter modelo `pt-BR` instalado. O app não baixa modelo nem troca para um serviço online. Pausas/silêncio não encerram a intenção de escuta: erros recuperáveis e timeouts reiniciam o reconhecedor enquanto você mantiver a captura ativa. O JARVIS só envia um comando quando recebe texto final; se não houver transcrição, nada é executado. Esse caminho precisa ser validado no Galaxy A34.
 
 ## Baixar o APK sem instalar ferramentas no PC
 
@@ -103,10 +102,10 @@ Escolha onde o backend está realmente em execução; o APK é cliente e não in
 
 Para HTTP, o app aceita somente loopback ou endereços locais privados; HTTPS também é aceito. A URL personalizada fica nas preferências privadas do app e é apagada ao desinstalar. Se usar um endpoint diferente do Termux, anote-o num lugar seguro antes de remover o app; nunca ponha tokens/senhas na URL.
 
-Depois de conectar, toque no microfone e conceda a permissão de áudio do Android. Fale uma frase curta em português e confira a transcrição e o estado `CAMCORDER` na tela.
+Depois de conectar, toque no microfone e conceda a permissão de áudio do Android. Fale uma frase curta em português e confira se aparece a transcrição parcial/final do reconhecedor offline; pausas não devem desativar a escuta.
 
 A permissão `CAMERA` não está declarada. `RECORD_AUDIO` é solicitada quando você usa o microfone da interface ou escolhe habilitar comandos de voz na sessão de Acessibilidade. Se não quiser conceder, a sessão continua com os botões de toque; não é preciso microfone para ler a tela, avançar, pausar ou encerrar.
 
 ## Verificar que a transcrição é local
 
-Para validar o modo offline sem confundir reconhecimento com resposta da IA, mantenha o servidor do JARVIS acessível pela rede local e bloqueie a saída para a internet; fale uma frase curta. A captura e a transcrição devem funcionar no aparelho. O JARVIS pode enviar o texto ao backend local, mas uma skill/IA que dependa de serviço remoto pode falhar. Isso ainda não prova que o serviço de reconhecimento consumiu o pipe CAMCORDER. Não é necessário compartilhar gravação: o app não salva o áudio.
+Para validar o modo offline sem confundir reconhecimento com resposta da IA, mantenha o servidor do JARVIS acessível pela rede local e bloqueie a saída para a internet; fale uma frase curta. A transcrição deve vir do reconhecedor local. O JARVIS pode enviar o texto ao backend local, mas uma skill/IA que dependa de serviço remoto pode falhar. Não é necessário compartilhar gravação: o app não salva o áudio.

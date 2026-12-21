@@ -13,7 +13,7 @@ export type EventoDeVozAndroid =
   | { tipo: 'resultado'; texto: string }
   | { tipo: 'parado'; texto?: string }
   | { tipo: 'estado'; mensagem: string }
-  | { tipo: 'nivel'; pico: number }
+  | { tipo: 'nivel'; nivel: number }
   | { tipo: 'fala'; estado: 'iniciada' | 'concluida' | 'erro'; codigo?: string; mensagem?: string }
   | { tipo: 'verificacao-app'; requestId: string; app: 'whatsapp' | 'youtube' | 'youtube-revanced'; permitido: boolean; mensagem?: string }
   | { tipo: 'acao-app'; requestId: string; app: 'whatsapp' | 'youtube' | 'youtube-revanced'; resultado: 'aberto' | 'nao-encontrado' | 'acessibilidade-desligada' | 'erro'; mensagem?: string; packageId?: string }
@@ -90,7 +90,11 @@ export function erroReconhecedorEhOcupado(codigo: string): boolean {
 }
 
 export function erroReconhecedorEhRecuperavel(codigo: string): boolean {
-  return erroReconhecedorEhSilencio(codigo) || erroReconhecedorEhOcupado(codigo);
+  const normalizado = (codigo || '').trim().toLowerCase();
+  return erroReconhecedorEhSilencio(normalizado)
+    || erroReconhecedorEhOcupado(normalizado)
+    || normalizado === 'capture-timeout'
+    || normalizado === 'recognizer-timeout';
 }
 
 export function ouvirEventosDeVozAndroid(aoEvento: (evento: EventoDeVozAndroid) => void): () => void {

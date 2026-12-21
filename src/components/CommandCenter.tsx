@@ -100,11 +100,11 @@ export function CommandCenter() {
           <span>{voice.nativeStatus}</span>
           {voice.listening && (
             <div className="native-live-meter">
-              <span>{sinalAudioDetectado ? 'Sinal de áudio acima do limite chegando ao JARVIS; isso ainda não confirma uma transcrição.' : 'Sinal muito baixo ou ausente; fale mais perto do microfone.'}</span>
+              <span>{sinalAudioDetectado ? 'Atividade de áudio reportada pelo serviço offline; aguardando a transcrição.' : 'O serviço offline ainda não reporta fala; pode continuar falando perto do microfone.'}</span>
               <div
                 className="voice-meter"
                 role="meter"
-                aria-label="Nível de áudio recebido pelo JARVIS"
+                aria-label="Nível de áudio reportado pelo reconhecedor offline"
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={Math.round(nivelAudio * 100)}

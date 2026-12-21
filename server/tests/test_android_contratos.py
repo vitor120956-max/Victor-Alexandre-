@@ -72,14 +72,15 @@ def test_variantes_debug_e_estavel_usam_portas_embutidas_distintas():
     assert 'port=int(port)' in bootstrap
 
 
-def test_captura_nativa_encerra_com_diagnostico_se_nao_chegar_audio():
+def test_comando_usa_reconhecedor_offline_para_gerenciar_a_entrada_do_microfone():
     fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java").read_text(encoding="utf-8")
-    assert "NO_AUDIO_SIGNAL_LIMIT_MS = 12000" in fonte
-    assert "MIN_AUDIO_SIGNAL_PEAK = 0.02" in fonte
-    assert '"no-audio-signal"' in fonte
-    assert "!audioSignalDetected" in fonte
-    assert "main.postDelayed(noAudioSignalTimeout, NO_AUDIO_SIGNAL_LIMIT_MS)" in fonte
-    assert "main.removeCallbacks(noAudioSignalTimeout)" in fonte
+    assert "SpeechRecognizer.createOnDeviceSpeechRecognizer(activity)" in fonte
+    assert "recognizer.startListening(intent)" in fonte
+    assert "EXTRA_AUDIO_SOURCE" not in fonte
+    assert "new AudioRecord.Builder()" not in fonte
+    assert "EXTRA_PREFER_OFFLINE" in fonte
+    assert "onRmsChanged(float rmsdB)" in fonte
+    assert '"recognizer-timeout"' in fonte
 
 
 def test_prontidao_servidor_integrado_exige_identidade_e_sessao_da_instalacao():
