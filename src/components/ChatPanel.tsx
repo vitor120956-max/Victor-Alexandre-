@@ -340,7 +340,11 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
           <button onClick={() => sendMessage('Resumo do dia')}>Resumo do dia</button>
           <button onClick={() => sendMessage('O que você pode fazer?')}>Explorar comandos</button>
           {temAplicativoAndroidNativo() && (
-            <button type="button" onClick={() => ponteDeVozAndroid()?.transcreverMidia?.()}>
+            <button
+              type="button"
+              title="Na primeira vez, o JARVIS baixa e verifica o modelo Whisper (~76 MiB) e carrega o runtime. O áudio é transcrito no aparelho e não é enviado."
+              onClick={() => ponteDeVozAndroid()?.transcreverMidia?.()}
+            >
               Transcrever MP4 offline
             </button>
           )}

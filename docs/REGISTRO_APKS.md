@@ -2,6 +2,13 @@
 
 O workflow Android anexa `APK_CHANGELOG.md` **dentro de cada ZIP de artefatos**. O mapa compara o commit da build com o commit do último APK aprovado, resume os commits e registra as linhas no código-fonte que entrou no pacote. Bundles `web-dist/` são gerados e têm hashes; para localizar a implementação, use as linhas da fonte `src/` indicadas no relatório.
 
+## Candidata Android 0.105.38 — Whisper base local para transcrever MP4
+
+- Substitui o reconhecedor que dependia de modelo do sistema Android por Whisper base int8 ONNX/WASM em Web Worker. O seletor e decode de mídia permanecem nativos; PCM sai do Java apenas para a WebView no próprio aparelho. Nenhum áudio é enviado.
+- Modelo fixado em `tempest-whisper-base@1.0.0` (~76 MiB, licença Apache-2.0), validado por hashes SHA-256 e cacheado para uso offline depois do primeiro download. ONNX Runtime Web fixado em 1.31.1 via CDN. Na primeira transcrição exige internet para obter modelo/runtime; o JARVIS avisa. WebView nativa recebe COOP/COEP de modo restrito para o WASM.
+- Usei o MP4 `Screen_Recording_20261221_174010_YouTube ReVanced.mp4` com esse modelo local: reconheceu no trecho 20–40 s “botar música” e “colocar música”, com erros de reconhecimento em outras partes. Isso testa o motor Whisper em PCM do arquivo, não o pipeline físico da candidata.
+- Testes web 653/31; 55 testes contratos/interface; build embutido 169 arquivos/2,14 MB, maior JS 493.269 bytes; `npm audit` sem vulnerabilidades. CI Android, APK assinada e teste físico ainda pendentes. Nota: [`NOVO-0.105.38.md`](../NOVO-0.105.38.md).
+
 ## Release Android 0.105.37 — transcrição local de MP4 (publicada; teste físico pendente)
 
 - Adiciona “Transcrever MP4 offline” na conversa Android. O seletor nativo aceita vídeo MP4 do aparelho/Drive; MediaExtractor/MediaCodec decodifica a faixa, produz PCM mono 16 kHz na RAM e o reconhecedor offline pt-BR transcreve em blocos. Texto é exibido na conversa sem enviar fala como comando. Sem persistência do áudio ou envio à rede. Limites: 180 s, 120 MiB no arquivo, 32 MiB de PCM.

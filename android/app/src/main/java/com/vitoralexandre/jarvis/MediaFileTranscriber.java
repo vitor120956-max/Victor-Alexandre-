@@ -10,22 +10,16 @@ import android.media.MediaFormat;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
-import android.speech.RecognitionListener;
-import android.speech.RecognizerIntent;
-import android.speech.SpeechRecognizer;
+import android.util.Base64;
 
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.util.ArrayList;
-import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -36,12 +30,7 @@ final class MediaFileTranscriber {
     private static final int TARGET_RATE = 16_000;
     private static final int MAX_SECONDS = 180;
     private static final long MAX_FILE_BYTES = 120L * 1024L * 1024L;
-    private static final int SEGMENT_SECONDS = 20;
-    private static final String EXTRA_AUDIO_SOURCE = "android.speech.extra.AUDIO_SOURCE";
-    private static final String EXTRA_AUDIO_SOURCE_CHANNEL_COUNT = "android.speech.extra.AUDIO_SOURCE_CHANNEL_COUNT";
-    private static final String EXTRA_AUDIO_SOURCE_ENCODING = "android.speech.extra.AUDIO_SOURCE_ENCODING";
-    private static final String EXTRA_AUDIO_SOURCE_SAMPLING_RATE = "android.speech.extra.AUDIO_SOURCE_SAMPLING_RATE";
-    private static final String EXTRA_PREFER_OFFLINE = "android.speech.extra.PREFER_OFFLINE";
+    private static final int PCM_CHUNK_BYTES = 256 * 1024;
 
     private final Context context;
     private final Listener listener;
@@ -55,10 +44,7 @@ final class MediaFileTranscriber {
     private String fileName = "gravação";
     private byte[] pcm16Mono;
     private int nextOffsetBytes;
-    private final StringBuilder transcript = new StringBuilder();
-    private SpeechRecognizer recognizer;
-    private ParcelFileDescriptor pipeRead;
-    private ParcelFileDescriptor pipeWrite;
+    private String streamId;
 
     MediaFileTranscriber(Context context, Listener listener) {
         this.context = context.getApplicationContext();
@@ -69,17 +55,27 @@ final class MediaFileTranscriber {
         if (uri == null || active) return;
         active = true;
         fileName = readDisplayName(uri);
-        transcript.setLength(0);
         emit("transcricao-midia-status", "Preparando o áudio de " + fileName + " no aparelho.", null);
         decoder.execute(() -> {
             try {
                 byte[] decoded = decodeToPcm16Mono(uri);
                 main.post(() -> {
-                    if (!active) return;
+                    if (!active) {
+                        java.util.Arrays.fill(decoded, (byte) 0);
+                        return;
+                    }
                     pcm16Mono = decoded;
                     nextOffsetBytes = 0;
-                    emit("transcricao-midia-status", "Áudio extraído sem salvar arquivo. Reconhecendo offline em trechos…", null);
-                    transcribeNextSegment();
+                    streamId = java.util.UUID.randomUUID().toString();
+                    JSONObject start = new JSONObject();
+                    put(start, "tipo", "transcricao-midia-pcm-inicio");
+                    put(start, "streamId", streamId);
+                    put(start, "arquivo", fileName);
+                    put(start, "bytes", decoded.length);
+                    put(start, "taxaAmostragem", TARGET_RATE);
+                    emit(start);
+                    emit("transcricao-midia-status", "Áudio extraído no aparelho. Preparando transcrição Whisper local…", null);
+                    enviarProximoBlocoPcm();
                 });
             } catch (Exception error) {
                 main.post(() -> fail(error.getMessage() == null ? "Não consegui extrair o áudio deste arquivo." : error.getMessage()));
@@ -88,22 +84,18 @@ final class MediaFileTranscriber {
     }
 
     void cancel() {
-        main.post(() -> finish(false));
+        main.post(() -> finish(true));
     }
 
     void destroy() {
         active = false;
         decoder.shutdownNow();
-        main.post(() -> finish(false));
+        main.post(() -> finish(true));
     }
 
     private byte[] decodeToPcm16Mono(Uri uri) throws Exception {
         long announcedSize = readSize(uri);
         if (announcedSize > MAX_FILE_BYTES) throw new IOException("O arquivo excede o limite local de 120 MiB.");
-        if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
-            throw new IOException("O Android não oferece reconhecimento de fala offline neste aparelho.");
-        }
-
         MediaExtractor extractor = new MediaExtractor();
         MediaCodec codec = null;
         ByteArrayOutputStream monoPcm = new ByteArrayOutputStream();
@@ -235,119 +227,49 @@ final class MediaFileTranscriber {
         return output.toByteArray();
     }
 
-    private void transcribeNextSegment() {
+    private void enviarProximoBlocoPcm() {
         if (!active || pcm16Mono == null) return;
         if (nextOffsetBytes >= pcm16Mono.length) {
-            if (transcript.length() == 0) fail("O reconhecedor offline não encontrou fala clara neste arquivo.");
-            else {
-                JSONObject event = new JSONObject();
-                put(event, "tipo", "transcricao-midia");
-                put(event, "arquivo", fileName);
-                put(event, "texto", transcript.toString().trim());
-                emit(event);
-                finish(false);
-            }
+            JSONObject fim = new JSONObject();
+            put(fim, "tipo", "transcricao-midia-pcm-fim");
+            put(fim, "streamId", streamId);
+            emit(fim);
+            finish(false);
             return;
         }
-        int segmentBytes = SEGMENT_SECONDS * TARGET_RATE * 2;
-        int end = Math.min(pcm16Mono.length, nextOffsetBytes + segmentBytes);
-        byte[] segment = new byte[end - nextOffsetBytes];
-        System.arraycopy(pcm16Mono, nextOffsetBytes, segment, 0, segment.length);
+        int end = Math.min(pcm16Mono.length, nextOffsetBytes + PCM_CHUNK_BYTES);
+        byte[] chunk = java.util.Arrays.copyOfRange(pcm16Mono, nextOffsetBytes, end);
         nextOffsetBytes = end;
-        int segmentNumber = (nextOffsetBytes + segmentBytes - 1) / segmentBytes;
-        int segmentCount = (pcm16Mono.length + segmentBytes - 1) / segmentBytes;
-        emit("transcricao-midia-status", "Reconhecendo trecho " + segmentNumber + " de " + segmentCount + " offline…", null);
-        try {
-            ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createPipe();
-            pipeRead = pipe[0];
-            pipeWrite = pipe[1];
-            recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context);
-            recognizer.setRecognitionListener(new RecognitionListener() {
-                @Override public void onReadyForSpeech(android.os.Bundle params) { }
-                @Override public void onBeginningOfSpeech() { }
-                @Override public void onRmsChanged(float rmsdB) { }
-                @Override public void onBufferReceived(byte[] buffer) { }
-                @Override public void onEndOfSpeech() { }
-                @Override public void onPartialResults(android.os.Bundle partialResults) { }
-                @Override public void onEvent(int eventType, android.os.Bundle params) { }
-                @Override public void onResults(android.os.Bundle results) {
-                    ArrayList<String> found = results == null ? null : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    if (found != null && !found.isEmpty() && found.get(0) != null && !found.get(0).trim().isEmpty()) {
-                        if (transcript.length() > 0) transcript.append(' ');
-                        transcript.append(found.get(0).trim());
-                    }
-                    closeRecognitionSegment();
-                    main.postDelayed(MediaFileTranscriber.this::transcribeNextSegment, 120L);
-                }
-                @Override public void onError(int error) {
-                    closeRecognitionSegment();
-                    if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                        main.postDelayed(MediaFileTranscriber.this::transcribeNextSegment, 120L);
-                    } else {
-                        fail(recognitionError(error));
-                    }
-                }
-            });
-            android.content.Intent request = new android.content.Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-            request.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            request.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR");
-            request.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
-            request.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
-            request.putExtra(EXTRA_PREFER_OFFLINE, true);
-            request.putExtra(EXTRA_AUDIO_SOURCE, pipeRead);
-            request.putExtra(EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1);
-            request.putExtra(EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT);
-            request.putExtra(EXTRA_AUDIO_SOURCE_SAMPLING_RATE, TARGET_RATE);
-            recognizer.startListening(request);
-            ParcelFileDescriptor writeEnd = pipeWrite;
-            decoder.execute(() -> writeSegment(writeEnd, segment));
-        } catch (Exception error) {
-            closeRecognitionSegment();
-            fail("Não consegui iniciar o reconhecedor offline para este trecho: " + safeMessage(error));
-        }
-    }
-
-    private void writeSegment(ParcelFileDescriptor destination, byte[] bytes) {
-        if (destination == null) return;
-        try (OutputStream output = new ParcelFileDescriptor.AutoCloseOutputStream(destination)) {
-            output.write(bytes);
-            output.flush();
-        } catch (IOException error) {
-            main.post(() -> {
-                if (active) fail("O fluxo de áudio PCM para o reconhecedor offline foi interrompido.");
-            });
-        } finally {
-            java.util.Arrays.fill(bytes, (byte) 0);
-        }
-    }
-
-    private void closeRecognitionSegment() {
-        SpeechRecognizer currentRecognizer = recognizer;
-        recognizer = null;
-        if (currentRecognizer != null) {
-            try { currentRecognizer.cancel(); } catch (RuntimeException ignored) { }
-            try { currentRecognizer.destroy(); } catch (RuntimeException ignored) { }
-        }
-        closeQuietly(pipeRead);
-        closeQuietly(pipeWrite);
-        pipeRead = null;
-        pipeWrite = null;
+        JSONObject evento = new JSONObject();
+        put(evento, "tipo", "transcricao-midia-pcm-bloco");
+        put(evento, "streamId", streamId);
+        put(evento, "offset", nextOffsetBytes - chunk.length);
+        put(evento, "dadosBase64", Base64.encodeToString(chunk, Base64.NO_WRAP));
+        java.util.Arrays.fill(chunk, (byte) 0);
+        emit(evento);
+        main.postDelayed(this::enviarProximoBlocoPcm, 10L);
     }
 
     private void fail(String message) {
         if (!active) return;
         emit("transcricao-midia-erro", message, null);
-        finish(true);
+        finish(false);
     }
 
     private void finish(boolean cancel) {
         active = false;
-        closeRecognitionSegment();
+        if (cancel && streamId != null) {
+            JSONObject cancelled = new JSONObject();
+            put(cancelled, "tipo", "transcricao-midia-pcm-cancelar");
+            put(cancelled, "streamId", streamId);
+            emit(cancelled);
+            emit("transcricao-midia-status", "Transcrição cancelada.", null);
+        }
         byte[] audio = pcm16Mono;
         pcm16Mono = null;
         if (audio != null) java.util.Arrays.fill(audio, (byte) 0);
-        transcript.setLength(0);
-        if (cancel) emit("transcricao-midia-status", "Transcrição cancelada.", null);
+        nextOffsetBytes = 0;
+        streamId = null;
     }
 
     private String readDisplayName(Uri uri) {
@@ -374,25 +296,6 @@ final class MediaFileTranscriber {
         return -1L;
     }
 
-    private String recognitionError(int code) {
-        switch (code) {
-            case SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED:
-            case SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE:
-                return "O modelo offline pt-BR não está disponível no aparelho. Nenhum áudio foi enviado à rede.";
-            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
-                return "O Android não autorizou o reconhecedor local.";
-            case SpeechRecognizer.ERROR_RECOGNIZER_BUSY:
-                return "O reconhecedor offline está ocupado. Feche outra escuta e tente novamente.";
-            case SpeechRecognizer.ERROR_NETWORK:
-            case SpeechRecognizer.ERROR_SERVER:
-                return "O reconhecedor offline falhou; não houve fallback nem envio do áudio à nuvem.";
-            case SpeechRecognizer.ERROR_AUDIO:
-                return "O reconhecedor offline não conseguiu ler o áudio PCM.";
-            default:
-                return "Falha do reconhecedor offline (código " + code + "); nenhum áudio foi enviado à rede.";
-        }
-    }
-
     private void emit(String type, String message, String ignored) {
         JSONObject event = new JSONObject();
         put(event, "tipo", type);
@@ -408,12 +311,4 @@ final class MediaFileTranscriber {
         try { event.put(key, value); } catch (JSONException ignored) { }
     }
 
-    private static void closeQuietly(ParcelFileDescriptor descriptor) {
-        if (descriptor != null) try { descriptor.close(); } catch (IOException ignored) { }
-    }
-
-    private static String safeMessage(Throwable error) {
-        String message = error.getMessage();
-        return message == null || message.trim().isEmpty() ? error.getClass().getSimpleName() : message;
-    }
 }

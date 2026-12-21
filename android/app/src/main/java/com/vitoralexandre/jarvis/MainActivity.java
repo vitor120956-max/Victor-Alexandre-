@@ -167,6 +167,7 @@ public final class MainActivity extends Activity {
 
     private void configurarWebView(WebView view) {
         WebSettings settings = view.getSettings();
+        settings.setUserAgentString(settings.getUserAgentString() + " JARVISAndroidNative/1");
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);

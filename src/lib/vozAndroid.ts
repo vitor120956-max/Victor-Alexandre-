@@ -24,6 +24,10 @@ export type EventoDeVozAndroid =
   | { tipo: 'interacao-app'; requestId: string; acao: 'selecionar-contato' | 'preparar-mensagem' | 'enviar-mensagem' | 'comando-midia' | 'encerrar-conversa'; ok: boolean; mensagem: string; contato?: string; texto?: string }
   | { tipo: 'conversa-encerrada'; mensagem: string }
   | { tipo: 'transcricao-midia'; arquivo: string; texto: string }
+  | { tipo: 'transcricao-midia-pcm-inicio'; streamId: string; arquivo: string; bytes: number; taxaAmostragem: 16000 }
+  | { tipo: 'transcricao-midia-pcm-bloco'; streamId: string; offset: number; dadosBase64: string }
+  | { tipo: 'transcricao-midia-pcm-fim'; streamId: string }
+  | { tipo: 'transcricao-midia-pcm-cancelar'; streamId: string }
   | { tipo: 'transcricao-midia-status'; mensagem: string }
   | { tipo: 'transcricao-midia-erro'; mensagem: string }
   | { tipo: 'erro'; codigo: string; mensagem: string };

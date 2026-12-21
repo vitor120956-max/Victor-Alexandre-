@@ -14,6 +14,7 @@ import { ehComandoDeMudo } from '../lib/palavraDeAtivacao';
 import { juntarPassos, limparMarcacao } from '../lib/vozDiagnostico';
 import { falarCom, mereceLeituraDoAparelho as mereceLeituraDaVoz, relatorioDaVoz, type RelatorioDaVoz } from '../lib/vozSaida';
 import { ponteDeVozAndroid, ouvirEventosDeVozAndroid } from '../lib/vozAndroid';
+import { transcreverPcmWhisper } from '../lib/transcricaoWhisper';
 import { detectarPedidoAbrirAppAndroid, ehPedidoDeAbrirAppAndroid, nomeDoAppAndroid, PRAZO_DE_CONFIRMACAO_DE_APP_MS, type AppAndroidPermitido } from '../lib/comandoAndroid';
 import { rotuloDoPedido, type Etapa } from '../lib/progresso';
 import type { AIStatus, JogoLista, PythonSkill, SkillExecution } from '../lib/api';
@@ -180,6 +181,14 @@ const actionLabels: Record<AutomationAction, string> = {
   backup: 'Backup local',
 };
 
+type BufferTranscricaoPcm = {
+  streamId: string;
+  arquivo: string;
+  bytesEsperados: number;
+  proximoOffset: number;
+  blocos: Uint8Array[];
+};
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const [tasks, setTasks] = useLocalStorage<Task[]>('jarvis:tasks:v1', seedTasks);
   const [notes, setNotes] = useLocalStorage<MemoryNote[]>('jarvis:notes:v1', seedNotes);
@@ -206,6 +215,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [interfaceServida, setInterfaceServida] = useState({ pasta: 'ausente', versao: null as string | null, velha: false });
   const [modoDono, setModoDono] = useState(false);
   const lembretesMostrados = useRef<Set<string>>(new Set());
+  const transcricaoPcmRef = useRef<BufferTranscricaoPcm | null>(null);
   const [pythonSkills, setPythonSkills] = useState<PythonSkill[]>([]);
   const [aiStatus, setAIStatus] = useState<AIStatus>(initialAIStatus);
   const [processing, setProcessing] = useState<'ai' | 'python' | null>(null);
@@ -438,6 +448,87 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [setMessages, speak]);
 
   useEffect(() => ouvirEventosDeVozAndroid((evento) => {
+    if (evento.tipo === 'transcricao-midia-pcm-inicio') {
+      if (evento.bytes <= 0 || evento.bytes > 5_760_000 || evento.taxaAmostragem !== 16000) {
+        transcricaoPcmRef.current = null;
+        pushToast('Áudio fora do limite', 'O PCM informado excede os três minutos ou não está em 16 kHz.', 'warning');
+        return;
+      }
+      transcricaoPcmRef.current = {
+        streamId: evento.streamId,
+        arquivo: evento.arquivo,
+        bytesEsperados: evento.bytes,
+        proximoOffset: 0,
+        blocos: [],
+      };
+      return;
+    }
+    if (evento.tipo === 'transcricao-midia-pcm-bloco') {
+      const stream = transcricaoPcmRef.current;
+      if (!stream || stream.streamId !== evento.streamId || evento.offset !== stream.proximoOffset) return;
+      try {
+        const binario = window.atob(evento.dadosBase64);
+        if (!binario.length || stream.proximoOffset + binario.length > stream.bytesEsperados) throw new Error('Bloco PCM excede o total anunciado.');
+        const bytes = new Uint8Array(binario.length);
+        for (let index = 0; index < binario.length; index += 1) bytes[index] = binario.charCodeAt(index);
+        stream.blocos.push(bytes);
+        stream.proximoOffset += bytes.length;
+      } catch (error) {
+        transcricaoPcmRef.current = null;
+        pushToast('Áudio incompleto', error instanceof Error ? error.message : 'Não consegui montar os blocos PCM.', 'warning');
+      }
+      return;
+    }
+    if (evento.tipo === 'transcricao-midia-pcm-cancelar') {
+      const stream = transcricaoPcmRef.current;
+      if (stream?.streamId === evento.streamId) {
+        stream.blocos.forEach((bloco) => bloco.fill(0));
+        transcricaoPcmRef.current = null;
+      }
+      return;
+    }
+    if (evento.tipo === 'transcricao-midia-pcm-fim') {
+      const stream = transcricaoPcmRef.current;
+      if (!stream || stream.streamId !== evento.streamId) return;
+      transcricaoPcmRef.current = null;
+      if (stream.proximoOffset !== stream.bytesEsperados) {
+        stream.blocos.forEach((bloco) => bloco.fill(0));
+        pushToast('Áudio incompleto', 'O JARVIS recebeu somente uma parte do PCM; nenhuma transcrição parcial foi aceita.', 'warning');
+        return;
+      }
+      const pcm = new Uint8Array(stream.bytesEsperados);
+      let offset = 0;
+      for (const bloco of stream.blocos) {
+        pcm.set(bloco, offset);
+        offset += bloco.length;
+        bloco.fill(0);
+      }
+      let ultimoStatus = '';
+      void transcreverPcmWhisper(pcm, (mensagem) => {
+        if (mensagem !== ultimoStatus) {
+          ultimoStatus = mensagem;
+          pushToast('Transcrição Whisper local', mensagem, 'info');
+        }
+      }).then((texto) => {
+        pcm.fill(0);
+        if (!texto) {
+          pushToast('Transcrição vazia', 'O Whisper local não encontrou fala reconhecível no arquivo.', 'warning');
+          return;
+        }
+        const message: ChatMessage = {
+          id: createId('message'),
+          role: 'jarvis',
+          content: `Transcrição de ${stream.arquivo.trim() || 'gravação'}:\\n\\n${texto}`,
+          source: 'local',
+          timestamp: new Date().toISOString(),
+        };
+        setMessages((current) => [...current, message].slice(-120));
+      }).catch((error: unknown) => {
+        pcm.fill(0);
+        pushToast('Falha na transcrição local', error instanceof Error ? error.message : 'Não consegui executar o Whisper offline.', 'warning');
+      });
+      return;
+    }
     if (evento.tipo === 'transcricao-midia-status') {
       pushToast('Transcrição local', evento.mensagem, 'info');
       return;

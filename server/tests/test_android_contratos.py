@@ -96,22 +96,45 @@ def test_comando_usa_entrada_camcorder_explicita_com_reconhecimento_offline():
     assert '"recognizer-timeout"' in fonte
 
 
-def test_transcritor_midia_aceita_mp4_e_processa_pcm_offline_sem_gravar_audio():
+def test_transcritor_midia_usa_whisper_int8_local_e_nao_envia_audio():
     atividade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
     ponte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java").read_text(encoding="utf-8")
     transcritor = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MediaFileTranscriber.java").read_text(encoding="utf-8")
+    whisper = (ROOT / "src/lib/transcricaoWhisper.ts").read_text(encoding="utf-8")
+    bridge = (ROOT / "src/lib/vozAndroid.ts").read_text(encoding="utf-8")
+    context = (ROOT / "src/context/AppContext.tsx").read_text(encoding="utf-8")
     chat = (ROOT / "src/components/ChatPanel.tsx").read_text(encoding="utf-8")
     assert 'seletor.setType("video/mp4")' in atividade
     assert "ACTION_OPEN_DOCUMENT" in atividade
     assert "transcreverArquivoSelecionado(data.getData())" in atividade
     assert "@JavascriptInterface\n    public void transcreverMidia()" in ponte
     assert "MediaExtractor" in transcritor and "MediaCodec" in transcritor
-    assert "SpeechRecognizer.createOnDeviceSpeechRecognizer(context)" in transcritor
-    assert '"android.speech.extra.AUDIO_SOURCE"' in transcritor
-    assert '"android.speech.extra.PREFER_OFFLINE"' in transcritor
+    assert "transcricao-midia-pcm-inicio" in transcritor
+    assert "transcricao-midia-pcm-bloco" in transcritor
+    assert "PCM_CHUNK_BYTES = 256 * 1024" in transcritor
+    assert "tempest-whisper-base@1.0.0/model" in whisper
+    assert "dtype: 'int8'" in whisper and "providers: ['wasm']" in whisper
+    assert "language: 'pt'" in whisper
+    assert "crypto.subtle.digest('SHA-256'" in whisper
+    assert "cache.put(url" in whisper
+    assert "transcricao-midia-pcm-fim" in bridge and "dadosBase64" in bridge
+    assert "transcreverPcmWhisper(pcm" in context
     assert "FileOutputStream" not in transcritor
     assert "MediaRecorder.AudioSource.MIC" not in transcritor
     assert "Transcrever MP4 offline" in chat
+
+
+def test_android_serves_wasm_isolado_somente_no_loopback_nativo():
+    fonte = (ROOT / "server/app.py").read_text(encoding="utf-8")
+    vite = (ROOT / "vite.config.ts").read_text(encoding="utf-8")
+    runtime = (ROOT / "src/lib/onnxRuntimeRemoto.ts").read_text(encoding="utf-8")
+    assert "worker: { format: 'es' }" in vite
+    assert "onnxruntime-web@1.31.1/dist/ort.wasm.min.mjs" in runtime
+    assert 'os.getenv("JARVIS_ANDROID_APP", "0") == "1"' in fonte
+    assert 'JARVISAndroidNative/' in fonte
+    assert 'JARVISAndroidNative/1' in (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
+    assert '"Cross-Origin-Opener-Policy"' in fonte
+    assert '"Cross-Origin-Embedder-Policy"' in fonte
 
 
 def test_android_usa_apenas_atualizador_assinado_e_oculta_autoupdater_de_codigo():

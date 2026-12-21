@@ -779,6 +779,17 @@ def create_app(
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "same-origin"
+        agente_nativo = "JARVISAndroidNative/" in request.headers.get("user-agent", "")
+        origem_loopback_android = (
+            os.getenv("JARVIS_ANDROID_APP", "0") == "1"
+            and request.url.hostname in {"127.0.0.1", "localhost", "::1"}
+        )
+        if agente_nativo or origem_loopback_android:
+            # Whisper int8 usa ONNX Runtime WebAssembly no aparelho. Isolar
+            # apenas navegações do app nativo permite o runtime sem mudar
+            # a política para usuários comuns nem enviar áudio para fora.
+            response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+            response.headers["Cross-Origin-Embedder-Policy"] = "credentialless"
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
         return response
