@@ -2,12 +2,14 @@
 
 O workflow Android anexa `APK_CHANGELOG.md` **dentro de cada ZIP de artefatos**. O mapa compara o commit da build com o commit do último APK aprovado, resume os commits e registra as linhas no código-fonte que entrou no pacote. Bundles `web-dist/` são gerados e têm hashes; para localizar a implementação, use as linhas da fonte `src/` indicadas no relatório.
 
-## Candidata Android 0.105.37 — transcrição local de MP4 (em validação)
+## Release Android 0.105.37 — transcrição local de MP4 (publicada; teste físico pendente)
 
 - Adiciona “Transcrever MP4 offline” na conversa Android. O seletor nativo aceita vídeo MP4 do aparelho/Drive; MediaExtractor/MediaCodec decodifica a faixa, produz PCM mono 16 kHz na RAM e o reconhecedor offline pt-BR transcreve em blocos. Texto é exibido na conversa sem enviar fala como comando. Sem persistência do áudio ou envio à rede. Limites: 180 s, 120 MiB no arquivo, 32 MiB de PCM.
 - Oculta no app Android o aviso antigo de atualização de código-fonte (que apontava para versão 0.105.16); APKs Android continuam no canal assinado `android-latest`.
 - Não é correção comprovada para reconhecimento contínuo de comandos. O usuário confirmou que falou “abrir música”, “botar música”, “colocar música” com YouTube aberto na 0.105.36 e nenhum comando chegou ao chat. A causa segue em investigação; preservar CAMCORDER.
-- Nota: [`NOVO-0.105.37.md`](../NOVO-0.105.37.md). Build/testes/publicação pendentes.
+- Testes locais: 653 testes web/31 arquivos; 16 contratos Android; build embutido 167 arquivos/2,11 MB (114 chunks; maior 469.276 bytes); `git diff --check` passou. Android Full/BankSafe Debug e Release unsigned passou no CI [50912414212](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50912414212), artifact `jarvis-android-apk-variants` ID `17484069741` (46.664.812 bytes).
+- Publicação assinada e canal atualizado com sucesso no run [50913013554](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50913013554); release [android-v0.105.37-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.37-auto-update), versionCode 105037. A API do GitHub confirma assets publicados para a release versionada e para `android-latest`; Full APK 34.798.875 bytes, BankSafe 34.798.251 bytes. A validação do workflow confirmou identidade/versionamento e continuidade do certificado.
+- Ainda pendente: usuário receber a atualização pelo canal do app, selecionar o MP4 e testar a transcrição. Não declarar voz ao vivo corrigida sem validação física. Nota: [`NOVO-0.105.37.md`](../NOVO-0.105.37.md).
 
 ## Release Android 0.105.36 — buffer/reentrega da voz em segundo plano (publicada)
 
