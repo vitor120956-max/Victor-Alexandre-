@@ -2,6 +2,14 @@
 
 O workflow Android anexa `APK_CHANGELOG.md` **dentro de cada ZIP de artefatos**. O mapa compara o commit da build com o commit do último APK aprovado, resume os commits e registra as linhas no código-fonte que entrou no pacote. Bundles `web-dist/` são gerados e têm hashes; para localizar a implementação, use as linhas da fonte `src/` indicadas no relatório.
 
+## Release estável assinada Android 0.105.35 — publicada
+
+- Fonte: commit `f6021efbb1d6d63271bad276b1f6460e8c4fb111`, versão `0.105.35`, `versionCode=105035`. Build web embutido/TypeScript passou; 652 testes web e os contratos Python direcionados passaram.
+- Build Android Debug: run [50852486455](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50852486455), sucesso com JDK 17/SDK 35/Python 3.11; artifact `jarvis-android-apk-variants`. É apenas evidência de compilação, não foi o canal enviado ao usuário.
+- Publicação assinada: run [50853733623](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50853733623), sucesso em build Full/BankSafe, identidade e versão, continuidade do certificado, release e atualização do canal. Release pública [android-v0.105.35-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.35-auto-update); `android-latest` atualizado e confirmado via API do GitHub.
+- APK estável `jarvis-android.apk`: 34.777.739 bytes, SHA-256 `067252b400ac4573d484cd2fa653f53d2cd1fff9a0981b78bdbb76d5bc283015`. APK BankSafe: 34.776.519 bytes, SHA-256 `ff3a5b0b1412ca662b37a7978076c3b384b1b8ddb4396e8d770b11d85e2325b7`. Manifesto (244 bytes), SHA-256 `945ca22c97cd9a4810931f7c5e0ddcf68b0335cd16e01b4f36caeb33057510f3`.
+- O app estável busca a atualização ao abrir/retomar. Para testar, abrir JARVIS estável, aceitar o prompt do atualizador e confirmar a instalação do Android; não baixar APK Debug. A correção da captura contextual ainda precisa de teste físico, como registrado no [`Palácio da Memória`](PALACIO_DE_MEMORIA.md) e em [`NOVO-0.105.35.md`](../NOVO-0.105.35.md).
+
 ## Candidata Android 0.105.32 — mudo global e teste físico pendente
 
 - Mudanças: botão de mudo na conversa; ao mutar, interrompe TTS e captura em browser/Android, para a sessão de Acessibilidade e o serviço foreground do microfone; ao reativar, não liga escuta automaticamente. Ordens curtas de silêncio; retries de rede sem limite enquanto a escuta permanecer ativa, com backoff de até 8 s; variações ampliadas de abertura e confirmação contextual pós-abertura.
