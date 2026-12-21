@@ -1,6 +1,6 @@
 {
- "versao": "0.105.26",
- "gerado": "2026-12-21T00:48:03+00:00",
+ "versao": "0.105.27",
+ "gerado": "2026-12-21T01:32:20+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "f550d9ad363723ec0420ba3c781ea5724ba02c6feb3f0bbaf0d65907facc8c01",
@@ -11,8 +11,8 @@
    "bytes": 5060
   },
   ".github/workflows/release-android-apk.yml": {
-   "sha256": "7d4524e7240e553a2a892d62eac5d534142783be12782bf975a3c7badd73190b",
-   "bytes": 13686
+   "sha256": "007a4786ff0b179213209875f132ea1b5e79d0c88edc72185cab29f7cf3efeea",
+   "bytes": 13725
   },
   ".gitignore": {
    "sha256": "f5d4f12a7173da94865ad9cbcfe69a9f229f1a53a7519ee0356d0a11cbe7a6c4",
@@ -97,6 +97,10 @@
   "NOVO-0.105.24.md": {
    "sha256": "887bda9367044205a51bdb56bb7ce1b39aaf08ae267ab648083a16f11ad96fee",
    "bytes": 767
+  },
+  "NOVO-0.105.27.md": {
+   "sha256": "65639a983da8c8f71800174ad639989f3276c27d5d0e86bdfe5c4e8c44963745",
+   "bytes": 830
   },
   "NOVO-0.105.3.md": {
    "sha256": "4cf5e02f37a527b6620927ea54e02d8ce6c99b626a69679b556f25ba5ca9edc3",
@@ -915,8 +919,8 @@
    "bytes": 3061
   },
   "README.md": {
-   "sha256": "fe957f8c8b4058e382d18836ee9cfd12edd2171707b50ceb5977f851475d4a63",
-   "bytes": 139579
+   "sha256": "3b66b9956102a77506b96cf75b5c8616e0b813b9c7de8b480782e63b05ed9710",
+   "bytes": 139688
   },
   "acesso-celular.bat": {
    "sha256": "7f0d68d1f991def32a8b9e7fa5b96c114b0a1cfc27d65bcd7f2e209e0a5bb848",
@@ -935,8 +939,8 @@
    "bytes": 6858
   },
   "android/README.md": {
-   "sha256": "f1b454649270be344df4ab4801a0ca005380cc383ce4a4756db2764c3aeff3fa",
-   "bytes": 18957
+   "sha256": "9c1c94f67590162e89e5d0f7c78b9f21840b17a49fa625c2df536ebd6659d2cc",
+   "bytes": 19094
   },
   "android/app/build.gradle": {
    "sha256": "c675c3b93cc7df8d8315ba1e59874c2dc5cc9c3ccfcf7a40c402e01f29d03b90",
@@ -1151,8 +1155,8 @@
    "bytes": 6239
   },
   "docs/ANDROID-TERMUX.md": {
-   "sha256": "d8a755f4035b5dd33658db09cf689d17a2046d8dec0842d58819d4d74ac6954f",
-   "bytes": 7428
+   "sha256": "c076cd6d65f51e1a23295eb869ba28b21a05954dd5cce3ad52038d142c342913",
+   "bytes": 7585
   },
   "docs/ARQUITETURA.md": {
    "sha256": "cd694f86bb6047068136813d88ac9377966ee57f3aa2313dad1aff7ac2b73286",
@@ -1379,8 +1383,8 @@
    "bytes": 7491
   },
   "docs/REGISTRO_APKS.md": {
-   "sha256": "238f07ff25970b60379717f3257a9288ad704cf4283810ab6f505050265d3ca4",
-   "bytes": 15264
+   "sha256": "d0d454906a30d0511228cad83847bcba89c9941aeb348f6bf9952f65581c3168",
+   "bytes": 16021
   },
   "docs/REPOSITORIOS.md": {
    "sha256": "60c34004e7e39e663a8dec168085082dae85848c883290553a4bcbccf3a46f1a",
@@ -1563,11 +1567,11 @@
    "bytes": 13450
   },
   "package-lock.json": {
-   "sha256": "0333ce1979ae57f7035139958c68d6068525c90a3691ea39534f00fa4fc26c56",
+   "sha256": "f1eade50b23feeadfedcbe5104e7bf23b3d89336881c880e1d8c25405305d806",
    "bytes": 82284
   },
   "package.json": {
-   "sha256": "ddca034d968b5c0131f90133b3f903db242455540d57b072edbd32800e88a3b1",
+   "sha256": "94a52af1dfd502ec63cb7d58e040c2bcb449491dc6ee312f43eb7182f552465e",
    "bytes": 1431
   },
   "parar-jarvis.bat": {
@@ -2211,8 +2215,8 @@
    "bytes": 21181
   },
   "server/tests/test_android_contratos.py": {
-   "sha256": "629fd9800b069c7ddc4f0e0bd498036d19096edcdedc8ce8e6f9b969559cbbd5",
-   "bytes": 7972
+   "sha256": "ce729314b7f9a8d28a0a652266632cf30574884486cda8c77fc88284d160e7a0",
+   "bytes": 8349
   },
   "server/tests/test_api.py": {
    "sha256": "013f72a91d8b085119ad223f93e0e3a99e9eb9a97d9dbad3c2a2c94ec0899348",
@@ -3443,7 +3447,7 @@
    "bytes": 38
   },
   "teclado-pelo-pc.bat": {
-   "sha256": "dddfd024ff024300cf9a51c9d7c2e5c3abca57a0f9f525a60436dc2be86ff3bb",
+   "sha256": "dc3d0085d7a5621c400904b0ba22e69e683300e0bc1f51c0f513623ff21fe048",
    "bytes": 5844
   },
   "testar-no-iphone.bat": {
@@ -4199,7 +4203,7 @@
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "3fea7a87523af865b9df792bbd5f731822127cf3f9acf90d9544af2561613308",
+   "sha256": "09aa4c28c718f660f0198576e58a5b27652a55047998a57580f8eac15e9afd82",
    "bytes": 69
   }
  }

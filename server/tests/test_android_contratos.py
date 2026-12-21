@@ -72,6 +72,13 @@ def test_variantes_debug_e_estavel_usam_portas_embutidas_distintas():
     assert 'port=int(port)' in bootstrap
 
 
+def test_release_tag_aponta_para_o_mesmo_commit_que_foi_buildado():
+    workflow = (ROOT / ".github/workflows/release-android-apk.yml").read_text(encoding="utf-8")
+    inicio = workflow.index('gh release create "$RELEASE_TAG"')
+    fim = workflow.index("\n      - name: Update the stable channel manifest", inicio)
+    assert '--target "$GITHUB_SHA"' in workflow[inicio:fim]
+
+
 def test_comando_usa_reconhecedor_offline_para_gerenciar_a_entrada_do_microfone():
     fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java").read_text(encoding="utf-8")
     assert "SpeechRecognizer.createOnDeviceSpeechRecognizer(activity)" in fonte

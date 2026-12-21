@@ -38,6 +38,12 @@ O workflow Android anexa `APK_CHANGELOG.md` **dentro de cada ZIP de artefatos**.
 - Teste físico negativo em 2026-12-20: após atualizar para 0.105.25, a tela ficou preta com `Servidor iniciando…`; depois o app exibiu `Servidor local não validado` e o aviso “A porta local não confirmou a sessão privada deste JARVIS”. O usuário confirmou Termux instalado, mas não usado. Capturas registradas no Palácio. Fato: `/api/auth/status` não confirmou em 45 s e o app bloqueou a WebView com segurança. Causa exata permanece aberta (backend não iniciou/respondeu, conflito na porta 8000 ou token divergente).
 - Diagnóstico nativo publicado na 0.105.26: expõe somente categoria segura do erro (sem token/corpo), repete a leitura do token enquanto o backend prepara o arquivo e oferece retry. A autenticação obrigatória permanece intacta. Testes direcionados Android/auth/versão/manifesto passaram (19); os 618 testes web passaram após o build embutido; build Android Debug passou no run [50675162574](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50675162574). Ainda falta o teste físico desta versão diagnóstica.
 
+## Release Android 0.105.27 — voz contínua pelo reconhecedor nativo
+
+- A versão `0.105.27` (versionCode `105027`, versionName `0.105.27-auto-update`) mantém a sessão ativa após silêncio/timeouts recuperáveis e deixa `SpeechRecognizer.createOnDeviceSpeechRecognizer` gerenciar o microfone. Remove a entrada paralela `AudioRecord` CAMCORDER e o pipe PCM; não há reconhecimento online nem execução sem texto final.
+- O usuário autorizou lançar esta atualização. A 0.105.26 permanece sem a mudança até a conclusão do workflow assinado e atualização de `android-latest`.
+- O reconhecimento no aparelho ainda não foi validado fisicamente; o lançamento não deve ser descrito como prova de que o comando já foi reconhecido no Galaxy A34.
+
 ## Release Android 0.105.26 — diagnóstico de inicialização integrado
 
 - Publicada como estável `android-v0.105.26-auto-update`, `versionCode=105026`; workflow assinado [50675429700](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50675429700) concluiu sucesso, verificou metadados e continuidade da assinatura, publicou as duas APKs e atualizou `android-latest`.
