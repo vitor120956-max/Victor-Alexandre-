@@ -1,6 +1,6 @@
 {
  "versao": "0.105.26",
- "gerado": "2026-12-21T00:18:07+00:00",
+ "gerado": "2026-12-21T00:25:47+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "f550d9ad363723ec0420ba3c781ea5724ba02c6feb3f0bbaf0d65907facc8c01",
@@ -935,8 +935,8 @@
    "bytes": 6858
   },
   "android/README.md": {
-   "sha256": "88bf9d4bab691bbecfca38fea00b9e1bba319a83633dd319cd298a393d995940",
-   "bytes": 18587
+   "sha256": "f94299d665e7b3429f01806c2b859861466c9a352e4fff3244f4f4af6fc35e7d",
+   "bytes": 18669
   },
   "android/app/build.gradle": {
    "sha256": "c675c3b93cc7df8d8315ba1e59874c2dc5cc9c3ccfcf7a40c402e01f29d03b90",
@@ -959,8 +959,8 @@
    "bytes": 117063
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisBackendService.java": {
-   "sha256": "e90973dcf88e2c7d2fa7c374025d7468315bd07a41e50285cbfe36517a3a46af",
-   "bytes": 6318
+   "sha256": "45c3f30823818c0131923fb55daf5a702fb57cf822ef5048213f60d1df352d8e",
+   "bytes": 6414
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java": {
    "sha256": "3ab717d8aa8f9acc4d229736d188bf0ec0a5b84d1be2987cbb2356824118eb38",
@@ -979,16 +979,16 @@
    "bytes": 416
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/MainActivity.java": {
-   "sha256": "1b27ef2d6eb9cca276a3d8b0dfa09d076983809a035a30e7ad57fd265ac00ceb",
-   "bytes": 56937
+   "sha256": "74c5a3dca152243d25d1f43d1977c9064ffcf4f583d550bc11e1f8778698faec",
+   "bytes": 57094
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java": {
    "sha256": "0bee9b525bc0ee31774d876dcdef77399e8ba593df690d3cf61239baf5f95205",
    "bytes": 32045
   },
   "android/app/src/main/python/jarvis_android.py": {
-   "sha256": "7c8e0216322e370227a4a8823387c71b5cbbbd4b8224969e7870cae05f0af02c",
-   "bytes": 2436
+   "sha256": "e3d26225ecf014510480e98dd86b7a353f492ed127045e8caa27c6f3794f992c",
+   "bytes": 2459
   },
   "android/app/src/main/res/drawable/ic_launcher_foreground.xml": {
    "sha256": "7d55c37aeb1ca471dbf0413bfa3805c024d5c660e2fa4174dcdb53842b49e452",
@@ -1351,8 +1351,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "110c119dda82cfefd28b0a66c050a51dee5b5f210261e5f0b732355d44c7d582",
-   "bytes": 19892
+   "sha256": "c7ba60590de8aad711831c33f237baba828e76ead408cd1940ba0438d1589087",
+   "bytes": 20386
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1379,8 +1379,8 @@
    "bytes": 7491
   },
   "docs/REGISTRO_APKS.md": {
-   "sha256": "d8affe9e65ddcb547567a1501df8f4ec89187e5fef110189bd63e78fd061dd2e",
-   "bytes": 13911
+   "sha256": "a6c52ee26002880e0b415465e4d7961833ce1b498b0f9e0f9f48f298f5daf787",
+   "bytes": 14228
   },
   "docs/REPOSITORIOS.md": {
    "sha256": "60c34004e7e39e663a8dec168085082dae85848c883290553a4bcbccf3a46f1a",
@@ -2211,8 +2211,8 @@
    "bytes": 21181
   },
   "server/tests/test_android_contratos.py": {
-   "sha256": "ec1ae08c28824b09ffe08c0d9c6e65b495c402fe40e4453a932657aa2906cad0",
-   "bytes": 6538
+   "sha256": "11cdea38878b0a21e424b1d2a925c85dbde9e7b88cb3a20cbf3c25f2c3f69d5a",
+   "bytes": 7403
   },
   "server/tests/test_api.py": {
    "sha256": "013f72a91d8b085119ad223f93e0e3a99e9eb9a97d9dbad3c2a2c94ec0899348",

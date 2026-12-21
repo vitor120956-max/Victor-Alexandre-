@@ -70,7 +70,8 @@ public final class MainActivity extends Activity {
     private static final int PEDIR_MICROFONE_ESCUTA_CONTINUA = 7318;
     private static final int PEDIR_NOTIFICACOES_ESCUTA_CONTINUA = 7319;
     private static final long LIMITE_ARQUIVO_ANALISE_BYTES = 100L * 1024L * 1024L;
-    private static final String SERVIDOR_LOCAL_EMBUTIDO = "http://127.0.0.1:8000";
+    private static final int PORTA_SERVIDOR_EMBUTIDO = BuildConfig.DEBUG ? 18000 : 8000;
+    private static final String SERVIDOR_LOCAL_EMBUTIDO = "http://127.0.0.1:" + PORTA_SERVIDOR_EMBUTIDO;
     private static final long PRAZO_SERVIDOR_EMBUTIDO_MS = 45_000L;
     private final Handler handlerPrincipal = new Handler(Looper.getMainLooper());
     static final String PREFS = "jarvis-android";
@@ -758,7 +759,7 @@ public final class MainActivity extends Activity {
         Uri uri = Uri.parse(valor);
         String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
         int porta = uri.getPort() == -1 ? 80 : uri.getPort();
-        return "http".equalsIgnoreCase(uri.getScheme()) && porta == 8000
+        return "http".equalsIgnoreCase(uri.getScheme()) && porta == PORTA_SERVIDOR_EMBUTIDO
                 && ("127.0.0.1".equals(host) || "localhost".equals(host) || "::1".equals(host));
     }
 
@@ -860,7 +861,7 @@ public final class MainActivity extends Activity {
     private void mostrarFalhaServidorIntegrado(String url, String categoria) {
         String detalhe;
         if ("sem_resposta".equals(categoria)) {
-            detalhe = "Nenhum servidor respondeu em 127.0.0.1:8000. O servidor integrado pode ter parado durante a inicialização.";
+            detalhe = "Nenhum servidor respondeu em 127.0.0.1:" + PORTA_SERVIDOR_EMBUTIDO + ". O servidor integrado pode ter parado durante a inicialização.";
         } else if ("tempo_esgotado".equals(categoria)) {
             detalhe = "O servidor local não respondeu a tempo. A inicialização pode ter travado ou estar muito lenta.";
         } else if ("token_recusado".equals(categoria)) {

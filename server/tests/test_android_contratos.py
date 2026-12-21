@@ -55,9 +55,21 @@ def test_edicao_completa_mantem_acessibilidade_com_finalidade_declarada():
 
 def test_servidor_embutido_e_loopback_e_opt_in():
     fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
-    assert '"http://127.0.0.1:8000"' in fonte
+    assert "BuildConfig.DEBUG ? 18000 : 8000" in fonte
+    assert '"http://127.0.0.1:" + PORTA_SERVIDOR_EMBUTIDO' in fonte
     assert 'construtor.setNeutralButton("Iniciar neste app"' in fonte
     assert "BuildConfig.BANK_SAFE_EDITION" in fonte
+
+
+def test_variantes_debug_e_estavel_usam_portas_embutidas_distintas():
+    atividade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
+    servico = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisBackendService.java").read_text(encoding="utf-8")
+    bootstrap = (ANDROID / "src/main/python/jarvis_android.py").read_text(encoding="utf-8")
+    assert "BuildConfig.DEBUG ? 18000 : 8000" in atividade
+    assert "BuildConfig.DEBUG ? 18000 : 8000" in servico
+    assert '"run_server", getFilesDir().getAbsolutePath(), archive.getAbsolutePath(), PORTA_SERVIDOR' in servico
+    assert "def run_server(files_dir: str, archive_path: str, port: int = 8000)" in bootstrap
+    assert 'port=int(port)' in bootstrap
 
 
 def test_prontidao_servidor_integrado_exige_identidade_e_sessao_da_instalacao():
@@ -94,7 +106,7 @@ def test_gate_integrado_tenta_de_novo_enquanto_o_token_local_e_criado():
 def test_falha_do_gate_integrado_exibe_diagnostico_sem_segredo_e_permite_retry():
     fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
     trecho = fonte[fonte.index("private void mostrarFalhaServidorIntegrado"):fonte.index("private void carregarServidorIntegradoAutenticado")]
-    assert 'Nenhum servidor respondeu em 127.0.0.1:8000.' in trecho
+    assert 'Nenhum servidor respondeu em 127.0.0.1:" + PORTA_SERVIDOR_EMBUTIDO' in trecho
     assert '"Um backend respondeu, mas não reconheceu a sessão privada desta instalação."' in trecho
     assert 'setPositiveButton("Tentar novamente"' in trecho
     assert 'setNegativeButton("Fechar"' in trecho

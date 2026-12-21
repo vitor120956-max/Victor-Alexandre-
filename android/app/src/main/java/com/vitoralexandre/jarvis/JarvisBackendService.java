@@ -25,6 +25,7 @@ public final class JarvisBackendService extends Service {
     private static final int NOTIFICACAO = 8042;
     private static final String PACOTE_BACKEND = "jarvis-backend.zip";
     private static final String ACAO_PARAR = "com.vitoralexandre.jarvis.PARAR_BACKEND";
+    private static final int PORTA_SERVIDOR = BuildConfig.DEBUG ? 18000 : 8000;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private volatile boolean iniciando;
 
@@ -61,7 +62,7 @@ public final class JarvisBackendService extends Service {
                     File archive = copiarPacoteInterno();
                     if (!Python.isStarted()) Python.start(new AndroidPlatform(getApplicationContext()));
                     Python.getInstance().getModule("jarvis_android").callAttr(
-                            "run_server", getFilesDir().getAbsolutePath(), archive.getAbsolutePath());
+                            "run_server", getFilesDir().getAbsolutePath(), archive.getAbsolutePath(), PORTA_SERVIDOR);
                 } catch (Throwable erro) {
                     atualizarNotificacao("Não foi possível iniciar o servidor. Abra o JARVIS para ver o diagnóstico.");
                     android.util.Log.e("JarvisBackend", "Falha ao iniciar backend embutido", erro);

@@ -38,7 +38,7 @@ def _extrair_backend(app_data: Path, archive: Path) -> Path:
     return root
 
 
-def run_server(files_dir: str, archive_path: str) -> None:
+def run_server(files_dir: str, archive_path: str, port: int = 8000) -> None:
     """Executa o backend ligado apenas ao loopback, dentro do processo de app."""
     global _server
     from uvicorn import Config, Server
@@ -57,7 +57,7 @@ def run_server(files_dir: str, archive_path: str) -> None:
 
     from server.app import app
 
-    config = Config(app=app, host="127.0.0.1", port=8000, log_level="warning", access_log=False)
+    config = Config(app=app, host="127.0.0.1", port=int(port), log_level="warning", access_log=False)
     _server = Server(config)
     _server.run()
 
