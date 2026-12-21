@@ -81,9 +81,14 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
     const expiresAt = pendingAndroidExpiresAt;
     const startTimer = window.setTimeout(() => {
       if (!prazoDeConfirmacaoAtivo(expiresAt)) return;
-      voice.start((texto) => {
-        if (prazoDeConfirmacaoAtivo(expiresAt)) responderConfirmacaoAppPorVoz(texto);
-      });
+      const responder = (texto: string) => {
+        if (!prazoDeConfirmacaoAtivo(expiresAt)) return;
+        setInput('');
+        responderConfirmacaoAppPorVoz(texto);
+      };
+      // Só resgata parciais que sejam uma resposta explícita curta; outros
+      // parciais seguem sem envio, como antes.
+      voice.start(responder, responder);
     }, 0);
     return () => {
       window.clearTimeout(startTimer);
@@ -108,9 +113,12 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
     const atrasoMs = ocupado ? Math.min(1600, 600 * (2 ** busyRetriesRef.current++)) : 350;
     const retry = window.setTimeout(() => {
       if (!prazoDeConfirmacaoAtivo(expiresAt)) return;
-      voice.start((texto) => {
-        if (prazoDeConfirmacaoAtivo(expiresAt)) responderConfirmacaoAppPorVoz(texto);
-      });
+      const responder = (texto: string) => {
+        if (!prazoDeConfirmacaoAtivo(expiresAt)) return;
+        setInput('');
+        responderConfirmacaoAppPorVoz(texto);
+      };
+      voice.start(responder, responder);
     }, atrasoMs);
     return () => window.clearTimeout(retry);
   }, [falando, pendingAndroidApp, pendingAndroidExpiresAt, responderConfirmacaoAppPorVoz, voice.error, voice.nativeStatus, voice.relatorio, voice.start]);

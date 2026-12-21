@@ -7,6 +7,7 @@ import {
   erroReconhecedorEhSilencio,
   ouvirEventosDeVozAndroid,
   parcialPodePedirConfirmacaoDeApp,
+  parcialPodeResponderConfirmacaoApp,
   ponteDeVozAndroid,
   reconhecimentoAndroidDisponivel,
   resolverTranscricaoNativa,
@@ -119,5 +120,16 @@ describe('recuperação da fala parcial do reconhecedor Android', () => {
     expect(parcialPodePedirConfirmacaoDeApp('criar uma tarefa', 'recognizer-timeout')).toBe(false);
     expect(parcialPodePedirConfirmacaoDeApp('abrir YouTube Revanced', 'not-allowed')).toBe(false);
     expect(parcialPodePedirConfirmacaoDeApp('abrir YouTube Revanced', 'recognizer-8')).toBe(false);
+  });
+
+  it('resgata parcial recuperável somente quando for resposta curta explícita à confirmação de app', () => {
+    expect(parcialPodeResponderConfirmacaoApp('sim pode', 'recognizer-timeout')).toBe(true);
+    expect(parcialPodeResponderConfirmacaoApp('sim', 'no-match')).toBe(true);
+    expect(parcialPodeResponderConfirmacaoApp('não', 'capture-timeout')).toBe(true);
+    expect(parcialPodeResponderConfirmacaoApp('abrir YouTube', 'recognizer-timeout')).toBe(false);
+    expect(parcialPodeResponderConfirmacaoApp('sim pode desligar', 'recognizer-timeout')).toBe(false);
+    expect(parcialPodeResponderConfirmacaoApp('talvez', 'recognizer-timeout')).toBe(false);
+    expect(parcialPodeResponderConfirmacaoApp('sim', 'not-allowed')).toBe(false);
+    expect(parcialPodeResponderConfirmacaoApp('sim', 'recognizer-8')).toBe(false);
   });
 });

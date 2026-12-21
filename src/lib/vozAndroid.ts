@@ -1,4 +1,5 @@
 import { detectarPedidoAbrirAppAndroid } from './comandoAndroid';
+import { respostaConfirmacaoAberturaApp } from './confirmacao';
 
 export const EVENTO_DE_VOZ_ANDROID = 'jarvis-native-voice';
 
@@ -110,6 +111,19 @@ export function parcialPodePedirConfirmacaoDeApp(texto: string, codigo: string):
     && erroReconhecedorEhRecuperavel(normalizado)
     && !erroReconhecedorEhOcupado(normalizado)
     && detectarPedidoAbrirAppAndroid(texto) !== null;
+}
+
+/**
+ * Durante uma confirmação pendente, um resultado parcial recuperável pode
+ * concluir apenas uma resposta curta explícita. Nunca converte outro comando
+ * ou fala ambígua em autorização para abrir o app.
+ */
+export function parcialPodeResponderConfirmacaoApp(texto: string, codigo: string): boolean {
+  const normalizado = (codigo || '').trim().toLowerCase();
+  return Boolean(texto.trim())
+    && erroReconhecedorEhRecuperavel(normalizado)
+    && !erroReconhecedorEhOcupado(normalizado)
+    && respostaConfirmacaoAberturaApp(texto) !== null;
 }
 
 export function ouvirEventosDeVozAndroid(aoEvento: (evento: EventoDeVozAndroid) => void): () => void {

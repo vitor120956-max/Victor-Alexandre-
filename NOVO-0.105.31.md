@@ -1,0 +1,8 @@
+# JARVIS Android 0.105.31
+
+- **Motivo:** o usuário confirmou que falou “sim, pode” ao JARVIS no teste da 0.105.30, mas precisou tocar/enviar manualmente porque o reconhecimento não encaminhou a resposta. No vídeo, o status confirma “Nenhuma fala finalizada; transcrição parcial preservada sem envio”. Isso distingue a falha do teste anterior: houve fala, mas não houve envio automático da resposta por voz.
+- Mantém `MediaRecorder.AudioSource.CAMCORDER`, PCM em memória, reconhecimento offline, repetição em silêncio, prazo de 30 segundos e confirmação explícita para abrir apps.
+- Nova recuperação estritamente limitada: durante confirmação pendente de app, se o reconhecedor Android encerrar com código recuperável e o texto parcial corresponder exatamente a uma resposta curta permitida (`sim`, `pode`, `pd`, `pod`, `pode sim`, `sim pode`, `isso`, `ok`, `não`, `cancelar`, `cancela`), encaminha essa resposta ao fluxo normal. Não encaminha parciais ambíguos, pedidos novos, outros comandos, erros não recuperáveis ou reconhecedor ocupado.
+- Após uma resposta capturada, limpa o texto parcial do compositor e confirma/recusa no contexto pendente. A confirmação de abertura permanece o único mecanismo que executa a ação; pedido parcial de abertura não abre o app.
+- A gravação `Screen_Recording_20261221_094212_JARVIS.mp4` mostra 0.105.30, janela de 30 s, parcial preservado e o YouTube aberto depois do envio manual pelo usuário. CAMCORDER é solicitado, mas Android não informa a rota física. O áudio não foi inspecionado.
+- Testes automatizados, build e publicação assinada desta candidata ainda serão registrados após confirmação dos workflows. Até novo teste falado no Galaxy A34, não declarar a transcrição/voz funcional.

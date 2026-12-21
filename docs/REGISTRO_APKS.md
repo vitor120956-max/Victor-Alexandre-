@@ -38,6 +38,12 @@ O workflow Android anexa `APK_CHANGELOG.md` **dentro de cada ZIP de artefatos**.
 - Teste físico negativo em 2026-12-20: após atualizar para 0.105.25, a tela ficou preta com `Servidor iniciando…`; depois o app exibiu `Servidor local não validado` e o aviso “A porta local não confirmou a sessão privada deste JARVIS”. O usuário confirmou Termux instalado, mas não usado. Capturas registradas no Palácio. Fato: `/api/auth/status` não confirmou em 45 s e o app bloqueou a WebView com segurança. Causa exata permanece aberta (backend não iniciou/respondeu, conflito na porta 8000 ou token divergente).
 - Diagnóstico nativo publicado na 0.105.26: expõe somente categoria segura do erro (sem token/corpo), repete a leitura do token enquanto o backend prepara o arquivo e oferece retry. A autenticação obrigatória permanece intacta. Testes direcionados Android/auth/versão/manifesto passaram (19); os 618 testes web passaram após o build embutido; build Android Debug passou no run [50675162574](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50675162574). Ainda falta o teste físico desta versão diagnóstica.
 
+## Release Android 0.105.31 — confirmação por parcial seguro (em validação)
+
+- O usuário confirmou que a resposta “sim, pode” no teste da 0.105.30 foi falada, mas precisou ser enviada manualmente porque o JARVIS não a encaminhou. O vídeo mostra a mensagem “Nenhuma fala finalizada; transcrição parcial preservada sem envio”.
+- A candidata só reaproveita parcial recuperável dentro de uma confirmação de app se corresponder exatamente a uma das respostas curtas aceitas; outros parciais continuam sem envio. A abertura continua dependendo da confirmação pendente, sem permitir que parcial de pedido lance aplicativo.
+- Mantém CAMCORDER, offline e 30 s. Build/testes/publicação ainda pendentes; não declarar voz funcional até novo teste físico no Galaxy A34.
+
 ## Release Android 0.105.30 — comandos sequenciais e variantes ReVanced (publicada)
 
 - A gravação `Screen_Recording_20261221_021610_JARVIS.mp4` mostra transcrição em parciais, a pergunta de confirmação “Posso abrir o YouTube ReVanced?” e a expiração do prazo de 10 s. O microfone ainda aparece como CAMCORDER solicitado, sem rota física reportada.

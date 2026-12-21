@@ -5,6 +5,7 @@ import {
   erroReconhecedorEhRecuperavel,
   ouvirEventosDeVozAndroid,
   parcialPodePedirConfirmacaoDeApp,
+  parcialPodeResponderConfirmacaoApp,
   ponteDeVozAndroid,
   reconhecimentoAndroidDisponivel,
   resolverTranscricaoNativa,
@@ -108,6 +109,7 @@ export function useSpeechInput() {
   const finalTextRef = useRef('');
   const interimRef = useRef('');
   const onFinalRef = useRef<((text: string) => void) | undefined>(undefined);
+  const onRecoverablePartialRef = useRef<((text: string) => void) | undefined>(undefined);
   const tentativasRef = useRef(0);
   const ouvindoRef = useRef(false);
   const encerradoRef = useRef(true);
@@ -335,6 +337,12 @@ export function useSpeechInput() {
             onFinalRef.current?.(texto);
             return;
           }
+          if (onRecoverablePartialRef.current && parcialPodeResponderConfirmacaoApp(texto, codigoDeErro)) {
+            setError('');
+            setNativeStatus('Resposta curta reconhecida em parcial; aplicando a confirmação explícita.');
+            onRecoverablePartialRef.current(texto);
+            return;
+          }
           setError(recuperavel ? '' : mensagemDeErro);
           setNativeStatus(ocupado
             ? 'Reconhecedor ocupado; aguardando para tentar novamente…'
@@ -543,10 +551,11 @@ export function useSpeechInput() {
     if (texto) onFinalRef.current?.(texto);
   }, [abortar, cancelarSessaoNativa, marcarOuvindo, soltar]);
 
-  const start = useCallback((onFinal?: (text: string) => void): boolean => {
+  const start = useCallback((onFinal?: (text: string) => void, onRecoverablePartial?: (text: string) => void): boolean => {
     // Durante o teste do microfone não dá para abrir o reconhecedor: no Android
     // os dois disputam o mesmo microfone.
     if (ouvindoRef.current || medindoRef.current || nativeActiveRef.current) return false;
+    onRecoverablePartialRef.current = onRecoverablePartial;
     perdidoRef.current = false;
     tentativasRef.current = 1;
     if (modoNativo) {
@@ -569,6 +578,7 @@ export function useSpeechInput() {
     finalTextRef.current = '';
     interimRef.current = '';
     onFinalRef.current = undefined;
+    onRecoverablePartialRef.current = undefined;
     perdidoRef.current = false;
     cancelarSessaoNativa();
     abortar();
