@@ -438,6 +438,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [setMessages, speak]);
 
   useEffect(() => ouvirEventosDeVozAndroid((evento) => {
+    if (evento.tipo === 'transcricao-midia-status') {
+      pushToast('Transcrição local', evento.mensagem, 'info');
+      return;
+    }
+    if (evento.tipo === 'transcricao-midia-erro') {
+      pushToast('Não consegui transcrever o arquivo', evento.mensagem, 'warning');
+      return;
+    }
+    if (evento.tipo !== 'transcricao-midia') return;
+    const nome = evento.arquivo.trim() || 'gravação';
+    const texto = evento.texto.trim();
+    if (!texto) {
+      pushToast('Transcrição vazia', 'O reconhecimento offline não encontrou fala clara no arquivo.', 'warning');
+      return;
+    }
+    const message: ChatMessage = {
+      id: createId('message'),
+      role: 'jarvis',
+      content: `Transcrição de ${nome}:\n\n${texto}`,
+      source: 'local',
+      timestamp: new Date().toISOString(),
+    };
+    setMessages((current) => [...current, message].slice(-120));
+  }), [pushToast, setMessages]);
+
+  useEffect(() => ouvirEventosDeVozAndroid((evento) => {
     if (evento.tipo !== 'wake-command') return;
     cancelarProcessamento();
     interromperFala();

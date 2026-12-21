@@ -68,6 +68,7 @@ public final class MainActivity extends Activity {
     static final int PEDIR_MICROFONE = 7314;
     private static final int PEDIR_ASSISTENTE_DIGITAL = 7317;
     private static final int PEDIR_ARQUIVO_PARA_ANALISE = 7316;
+    private static final int PEDIR_MIDIA_PARA_TRANSCRICAO = 7320;
     private static final int PEDIR_MICROFONE_ESCUTA_CONTINUA = 7318;
     private static final int PEDIR_NOTIFICACOES_ESCUTA_CONTINUA = 7319;
     private static final long LIMITE_ARQUIVO_ANALISE_BYTES = 100L * 1024L * 1024L;
@@ -981,6 +982,22 @@ public final class MainActivity extends Activity {
         }
         if (requestCode == PEDIR_ARQUIVO_PARA_ANALISE && resultCode == RESULT_OK && data != null && data.getData() != null) {
             analisarArquivoLocal(data.getData());
+            return;
+        }
+        if (requestCode == PEDIR_MIDIA_PARA_TRANSCRICAO && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            if (ponteDeVoz != null) ponteDeVoz.transcreverArquivoSelecionado(data.getData());
+        }
+    }
+
+    void abrirSeletorDeMidiaParaTranscricao() {
+        if (isFinishing() || isDestroyed()) return;
+        Intent seletor = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        seletor.addCategory(Intent.CATEGORY_OPENABLE);
+        seletor.setType("video/mp4");
+        try {
+            startActivityForResult(seletor, PEDIR_MIDIA_PARA_TRANSCRICAO);
+        } catch (RuntimeException erro) {
+            Toast.makeText(this, "Não consegui abrir o seletor de arquivos do Android.", Toast.LENGTH_LONG).show();
         }
     }
 

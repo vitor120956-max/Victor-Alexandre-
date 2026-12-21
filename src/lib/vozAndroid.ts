@@ -23,6 +23,9 @@ export type EventoDeVozAndroid =
   | { tipo: 'acao-app'; requestId: string; app: 'whatsapp' | 'youtube' | 'youtube-revanced'; resultado: 'aberto' | 'nao-encontrado' | 'acessibilidade-desligada' | 'erro'; mensagem?: string; packageId?: string; conversaSolicitada?: boolean; controleTelaSolicitado?: boolean }
   | { tipo: 'interacao-app'; requestId: string; acao: 'selecionar-contato' | 'preparar-mensagem' | 'enviar-mensagem' | 'comando-midia' | 'encerrar-conversa'; ok: boolean; mensagem: string; contato?: string; texto?: string }
   | { tipo: 'conversa-encerrada'; mensagem: string }
+  | { tipo: 'transcricao-midia'; arquivo: string; texto: string }
+  | { tipo: 'transcricao-midia-status'; mensagem: string }
+  | { tipo: 'transcricao-midia-erro'; mensagem: string }
   | { tipo: 'erro'; codigo: string; mensagem: string };
 
 export interface PonteDeVozAndroid {
@@ -47,6 +50,8 @@ export interface PonteDeVozAndroid {
   cancelarEnvioWhatsApp?: (requestId: string) => void;
   executarComandoMedia?: (texto: string, requestId: string) => void;
   abrirConfiguracoesAcessibilidade?: () => void;
+  /** Opens Android's picker and transcribes a selected MP4 with on-device ASR. */
+  transcreverMidia?: () => void;
 }
 
 declare global {

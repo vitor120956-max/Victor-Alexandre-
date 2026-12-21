@@ -96,6 +96,31 @@ def test_comando_usa_entrada_camcorder_explicita_com_reconhecimento_offline():
     assert '"recognizer-timeout"' in fonte
 
 
+def test_transcritor_midia_aceita_mp4_e_processa_pcm_offline_sem_gravar_audio():
+    atividade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
+    ponte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java").read_text(encoding="utf-8")
+    transcritor = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MediaFileTranscriber.java").read_text(encoding="utf-8")
+    chat = (ROOT / "src/components/ChatPanel.tsx").read_text(encoding="utf-8")
+    assert 'seletor.setType("video/mp4")' in atividade
+    assert "ACTION_OPEN_DOCUMENT" in atividade
+    assert "transcreverArquivoSelecionado(data.getData())" in atividade
+    assert "@JavascriptInterface\n    public void transcreverMidia()" in ponte
+    assert "MediaExtractor" in transcritor and "MediaCodec" in transcritor
+    assert "SpeechRecognizer.createOnDeviceSpeechRecognizer(context)" in transcritor
+    assert '"android.speech.extra.AUDIO_SOURCE"' in transcritor
+    assert '"android.speech.extra.PREFER_OFFLINE"' in transcritor
+    assert "FileOutputStream" not in transcritor
+    assert "MediaRecorder.AudioSource.MIC" not in transcritor
+    assert "Transcrever MP4 offline" in chat
+
+
+def test_android_usa_apenas_atualizador_assinado_e_oculta_autoupdater_de_codigo():
+    banner = (ROOT / "src/components/UpdateBanner.tsx").read_text(encoding="utf-8")
+    assert "temAplicativoAndroidNativo" in banner
+    assert "if (!backendOnline || androidNativo) return;" in banner
+    assert "if (androidNativo || fechado) return null;" in banner
+
+
 def test_chat_isola_captura_contextual_da_confirmacao_e_do_microfone_manual():
     fonte = (ROOT / "src/components/ChatPanel.tsx").read_text(encoding="utf-8")
     assert "const voice = useSpeechInput();" in fonte

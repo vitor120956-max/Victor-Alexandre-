@@ -2,6 +2,13 @@
 
 O workflow Android anexa `APK_CHANGELOG.md` **dentro de cada ZIP de artefatos**. O mapa compara o commit da build com o commit do último APK aprovado, resume os commits e registra as linhas no código-fonte que entrou no pacote. Bundles `web-dist/` são gerados e têm hashes; para localizar a implementação, use as linhas da fonte `src/` indicadas no relatório.
 
+## Candidata Android 0.105.37 — transcrição local de MP4 (em validação)
+
+- Adiciona “Transcrever MP4 offline” na conversa Android. O seletor nativo aceita vídeo MP4 do aparelho/Drive; MediaExtractor/MediaCodec decodifica a faixa, produz PCM mono 16 kHz na RAM e o reconhecedor offline pt-BR transcreve em blocos. Texto é exibido na conversa sem enviar fala como comando. Sem persistência do áudio ou envio à rede. Limites: 180 s, 120 MiB no arquivo, 32 MiB de PCM.
+- Oculta no app Android o aviso antigo de atualização de código-fonte (que apontava para versão 0.105.16); APKs Android continuam no canal assinado `android-latest`.
+- Não é correção comprovada para reconhecimento contínuo de comandos. O usuário confirmou que falou “abrir música”, “botar música”, “colocar música” com YouTube aberto na 0.105.36 e nenhum comando chegou ao chat. A causa segue em investigação; preservar CAMCORDER.
+- Nota: [`NOVO-0.105.37.md`](../NOVO-0.105.37.md). Build/testes/publicação pendentes.
+
 ## Release Android 0.105.36 — buffer/reentrega da voz em segundo plano (publicada)
 
 - Motivação/evidência: a gravação do usuário mostra v0.105.35, confirmação tocada e YouTube ReVanced aberto; não mostra o próximo comando nem o retorno ao JARVIS. Indicador de microfone verde e CAMCORDER solicitado não provam sinal útil ou transcrição.

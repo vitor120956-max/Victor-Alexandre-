@@ -9,7 +9,7 @@ import { motivoDoNavegador } from '../lib/vozDiagnostico';
 import { useNow } from '../hooks/useNow';
 import { avisoDaSituacao, formatarDecorrido, situacao } from '../lib/progresso';
 import { classNames } from '../lib/utils';
-import { erroReconhecedorEhRecuperavel, temAplicativoAndroidNativo } from '../lib/vozAndroid';
+import { erroReconhecedorEhRecuperavel, ponteDeVozAndroid, temAplicativoAndroidNativo } from '../lib/vozAndroid';
 import { PRAZO_DE_CONFIRMACAO_DE_APP_MS } from '../lib/comandoAndroid';
 
 let ultimoAvisoEtapaDoisMs = 0;
@@ -339,6 +339,11 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
         <div className="suggestion-row">
           <button onClick={() => sendMessage('Resumo do dia')}>Resumo do dia</button>
           <button onClick={() => sendMessage('O que você pode fazer?')}>Explorar comandos</button>
+          {temAplicativoAndroidNativo() && (
+            <button type="button" onClick={() => ponteDeVozAndroid()?.transcreverMidia?.()}>
+              Transcrever MP4 offline
+            </button>
+          )}
         </div>
         {escuta.ativa && (
           <div className={classNames('escuta-status', escuta.estado === 'ouvindo' && 'ouvindo')} role="status">

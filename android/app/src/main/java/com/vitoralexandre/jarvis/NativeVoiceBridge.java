@@ -10,6 +10,7 @@ import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
 import android.media.MicrophoneInfo;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -64,6 +65,7 @@ public final class NativeVoiceBridge {
     private final MainActivity activity;
     private final WebView webView;
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final MediaFileTranscriber mediaTranscriber;
 
     private volatile boolean pumpingAudio;
     private boolean active;
@@ -94,6 +96,7 @@ public final class NativeVoiceBridge {
     NativeVoiceBridge(MainActivity activity, WebView webView) {
         this.activity = activity;
         this.webView = webView;
+        mediaTranscriber = new MediaFileTranscriber(activity, event -> main.post(() -> emit(event)));
         atual = this;
         textToSpeech = new TextToSpeech(activity, result -> {
             TextToSpeech engine = textToSpeech;
@@ -228,6 +231,17 @@ public final class NativeVoiceBridge {
             JarvisListeningService.stopFromUser(activity);
             emitTts("concluida", "", "");
         });
+    }
+
+    /** Opens Android's file picker so JARVIS can transcribe a user-selected media file locally. */
+    @JavascriptInterface
+    public void transcreverMidia() {
+        main.post(activity::abrirSeletorDeMidiaParaTranscricao);
+    }
+
+    void transcreverArquivoSelecionado(Uri uri) {
+        if (uri == null) return;
+        mediaTranscriber.transcribe(uri);
     }
 
     /** Opens Android accessibility settings only after an explicit tap in chat. */
@@ -982,6 +996,7 @@ public final class NativeVoiceBridge {
         if (atual == this) atual = null;
         Runnable cleanup = () -> {
             pendingLanguage = null;
+            mediaTranscriber.destroy();
             if (active || recorder != null || recognizer != null || inputPipe != null || outputPipe != null) release(true);
             TextToSpeech engine = textToSpeech;
             textToSpeech = null;
