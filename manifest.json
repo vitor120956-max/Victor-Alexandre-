@@ -1,6 +1,6 @@
 {
  "versao": "0.105.26",
- "gerado": "2026-12-21T00:25:47+00:00",
+ "gerado": "2026-12-21T00:28:56+00:00",
  "arquivos": {
   ".gitattributes": {
    "sha256": "f550d9ad363723ec0420ba3c781ea5724ba02c6feb3f0bbaf0d65907facc8c01",
@@ -935,8 +935,8 @@
    "bytes": 6858
   },
   "android/README.md": {
-   "sha256": "f94299d665e7b3429f01806c2b859861466c9a352e4fff3244f4f4af6fc35e7d",
-   "bytes": 18669
+   "sha256": "e2423304f2829f4661c8ca65380fd3dfa4e136ffd6d545fbec309fa98847575e",
+   "bytes": 18762
   },
   "android/app/build.gradle": {
    "sha256": "c675c3b93cc7df8d8315ba1e59874c2dc5cc9c3ccfcf7a40c402e01f29d03b90",
@@ -1151,8 +1151,8 @@
    "bytes": 6239
   },
   "docs/ANDROID-TERMUX.md": {
-   "sha256": "0a5c8bde93b02eeeb2efcd9272fd3c21b9001535be9c24e5ef25039234dc80e8",
-   "bytes": 7288
+   "sha256": "d8a755f4035b5dd33658db09cf689d17a2046d8dec0842d58819d4d74ac6954f",
+   "bytes": 7428
   },
   "docs/ARQUITETURA.md": {
    "sha256": "cd694f86bb6047068136813d88ac9377966ee57f3aa2313dad1aff7ac2b73286",
@@ -1351,8 +1351,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "c7ba60590de8aad711831c33f237baba828e76ead408cd1940ba0438d1589087",
-   "bytes": 20386
+   "sha256": "6e6a5439dfaf1b24b49dc67f905e7966da19822cceae6398a0f4ad88ad95af62",
+   "bytes": 20580
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1379,8 +1379,8 @@
    "bytes": 7491
   },
   "docs/REGISTRO_APKS.md": {
-   "sha256": "a6c52ee26002880e0b415465e4d7961833ce1b498b0f9e0f9f48f298f5daf787",
-   "bytes": 14228
+   "sha256": "74691a6c265c73982e14629af500fdb5a587594a1b096d95a835d401b2012392",
+   "bytes": 14302
   },
   "docs/REPOSITORIOS.md": {
    "sha256": "60c34004e7e39e663a8dec168085082dae85848c883290553a4bcbccf3a46f1a",
