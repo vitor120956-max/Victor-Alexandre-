@@ -108,6 +108,10 @@ interface AppContextValue {
   enviarPorVoz: (text: string) => void;
   /** O JARVIS está falando uma resposta agora. */
   falando: boolean;
+  /** Mudo global: bloqueia novas falas até reativação explícita. */
+  vozSilenciada: boolean;
+  silenciarJarvis: () => void;
+  reativarVoz: () => void;
   /** O que aconteceu quando a voz do JARVIS não saiu (0.105.0). */
   relatorioDeVoz: RelatorioDaVoz | null;
   /** Fala uma frase de teste, mesmo com "Responder por voz" desligado. */
@@ -261,6 +265,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const pedidoPorVoz = useRef(false);
   const vozDoProximo = useRef(false);
   const [falando, setFalando] = useState(false);
+  const [vozSilenciada, setVozSilenciada] = useState(false);
   const testeNativoPendenteRef = useRef(false);
 
   // 0.105.0 — a voz que não sai vira relatório. A 0.103.0 já quebrava a
@@ -269,6 +274,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // de o JARVIS ficar "falando" mudo. O servidor lê o volume de mídia do
   // aparelho — é por ele que a fala sai.
   const [relatorioDeVoz, setRelatorioDeVoz] = useState<RelatorioDaVoz | null>(null);
+
+  const silenciarJarvis = useCallback(() => {
+    setVozSilenciada(true);
+    falaIdRef.current += 1;
+    try { if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); } catch { /* já parado */ }
+    const androidVoice = ponteDeVozAndroid();
+    try {
+      if (androidVoice?.silenciarTudo) androidVoice.silenciarTudo();
+      else androidVoice?.pararFala?.();
+    } catch { /* o controle nativo pode não estar disponível */ }
+    setFalando(false);
+  }, []);
+  const reativarVoz = useCallback(() => setVozSilenciada(false), []);
 
   const relatarFalhaDeVoz = useCallback((codigo: string, vozes: number) => {
     const novo = relatorioDaVoz({ codigo, vozes });
@@ -294,7 +312,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const falar = useCallback((text: string, teste = false) => {
-    if (!teste && !(preferences.voiceResponse || pedidoPorVoz.current)) return;
+    if (vozSilenciada || (!teste && !(preferences.voiceResponse || pedidoPorVoz.current))) return;
     const androidVoice = ponteDeVozAndroid();
     if (androidVoice?.falar && androidVoice.falaDisponivel) {
       let ready = false;
@@ -336,7 +354,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setRelatorioDeVoz(null);
       if (teste) pushToast('A voz funcionou', 'O JARVIS falou no aparelho.', 'success');
     });
-  }, [preferences.voiceRate, preferences.voiceResponse, pushToast, relatarFalhaDeVoz]);
+  }, [preferences.voiceRate, preferences.voiceResponse, pushToast, relatarFalhaDeVoz, vozSilenciada]);
 
   useEffect(() => ouvirEventosDeVozAndroid((evento) => {
     if (evento.tipo !== 'fala') return;
@@ -401,7 +419,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const nome = nomeDoAppAndroid(evento.app);
     setAccessibilitySettingsVisible(evento.resultado === 'acessibilidade-desligada');
     if (evento.resultado === 'aberto') {
-      appendJarvisMessage(evento.packageId ? `Abri ${nome} (${evento.packageId}).` : `Abri ${nome}.`);
+      const contexto = evento.app === 'whatsapp'
+        ? 'Se quiser preparar uma mensagem, escolha o contato e revise o texto do rascunho. Não vou enviar nada sem confirmação explícita.'
+        : `O ${nome} está aberto. Você pode pedir uma pesquisa ou indicar o próximo passo; não vou iniciar conteúdo por conta própria.`;
+      appendJarvisMessage(`${evento.packageId ? `Abri ${nome} (${evento.packageId}).` : `Abri ${nome}.`} ${contexto}`);
       return;
     }
     if (evento.resultado === 'nao-encontrado') {
@@ -1816,6 +1837,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     abrirConfiguracoesAcessibilidade,
     enviarPorVoz,
     falando,
+    vozSilenciada,
+    silenciarJarvis,
+    reativarVoz,
     relatorioDeVoz,
     testarVoz,
     fecharRelatorioDeVoz,

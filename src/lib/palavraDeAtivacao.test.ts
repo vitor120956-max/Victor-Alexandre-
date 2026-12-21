@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PALAVRAS_DE_ATIVACAO, encontrarAtivacao, normalizar } from './palavraDeAtivacao';
+import { PALAVRAS_DE_ATIVACAO, encontrarAtivacao, ehComandoDeMudo, normalizar } from './palavraDeAtivacao';
 
 describe('normalizar', () => {
   it('tira acento e caixa', () => {
@@ -8,6 +8,17 @@ describe('normalizar', () => {
 
   it('não quebra com texto vazio', () => {
     expect(normalizar('')).toBe('');
+  });
+});
+
+describe('ehComandoDeMudo', () => {
+  it.each(['fique em silêncio', 'desligar', 'mutar', 'MUTE!', 'silenciar', 'mudo'])('reconhece “%s”', (texto) => {
+    expect(ehComandoDeMudo(texto)).toBe(true);
+  });
+
+  it('não silencia em frases que apenas mencionam o comando', () => {
+    expect(ehComandoDeMudo('pode mutar o áudio do vídeo?')).toBe(false);
+    expect(ehComandoDeMudo('quero ficar em silêncio')).toBe(false);
   });
 });
 

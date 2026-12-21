@@ -2,6 +2,14 @@
 
 O workflow Android anexa `APK_CHANGELOG.md` **dentro de cada ZIP de artefatos**. O mapa compara o commit da build com o commit do último APK aprovado, resume os commits e registra as linhas no código-fonte que entrou no pacote. Bundles `web-dist/` são gerados e têm hashes; para localizar a implementação, use as linhas da fonte `src/` indicadas no relatório.
 
+## Candidata Android 0.105.32 — mudo global e teste físico pendente
+
+- Mudanças: botão de mudo na conversa; ao mutar, interrompe TTS e captura em browser/Android, para a sessão de Acessibilidade e o serviço foreground do microfone; ao reativar, não liga escuta automaticamente. Ordens curtas de silêncio; retries de rede sem limite enquanto a escuta permanecer ativa, com backoff de até 8 s; variações ampliadas de abertura e confirmação contextual pós-abertura.
+- Preserva CAMCORDER como rota da captura nativa existente. O método de mudo apenas encerra os serviços ativos; não muda `AudioSource` nem o caminho PCM.
+- Web: `npm run test:web` 638 testes/31 arquivos; `npm run build` passou. Build Android local indisponível por falta do executável `java`; a validação nativa depende do GitHub Actions.
+- Status inicial: aguardando artefato Android Debug e publicação assinada. Aguardar reteste do usuário para confirmar botão/comandos de mudo e reativação. A publicação não valida o hardware de áudio.
+- Fora do escopo deste candidato: fluxo completo WhatsApp com contato + mensagem + confirmação verbal “sim”; criar evento de agenda após coletar data/hora e confirmar.
+
 ## Histórico de builds relevantes para voz e memória
 
 | Commit | Run / artefato | Implementação observada |

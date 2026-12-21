@@ -5,6 +5,7 @@ Registro operacional compartilhado: o agente que mantém este repositório lê e
 ## Regra permanente de publicação de correções
 
 - Pedido explícito do usuário: sempre que houver uma correção, publicar a atualização, deixar a observação de release e registrar a decisão/resultado neste Palácio da Memória. Seguir o fluxo de build, assinatura, release estável e atualização do canal; nunca dizer “publicado” antes de confirmar workflow, release e canal. Registrar também o que continua sem validação física.
+- **Candidata 0.105.32 em preparação para teste físico:** implementa botão de mudo, interrupção de TTS/reconhecimento Android, reativação sem religar escuta, comandos curtos de silêncio e retries contínuos com backoff; amplia variações para abrir apps e dá contexto pós-abertura. Web tests (638/31) e build passaram; build Android local não executou por ausência de Java. Aguardar build Debug no Actions e, depois, publicação assinada/canal `android-latest`. Não marcar como publicada nem como testada no aparelho até confirmar todos os gates e receber o reteste do usuário. Fluxos completos de WhatsApp (contato + texto + “sim” falado) e agenda (data/hora + confirmação) seguem fora desta versão. Notas detalhadas: [`NOVO-0.105.32.md`](../NOVO-0.105.32.md).
 
 ## Sala da voz — captura na tela inicial
 

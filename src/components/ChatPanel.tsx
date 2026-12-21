@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Ear, Expand, Mic, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowUp, Ear, Expand, Mic, Sparkles, Trash2, Volume2, VolumeX } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { useEscutaContinua } from '../hooks/useEscutaContinua';
@@ -18,7 +18,7 @@ const prazoDeConfirmacaoAtivo = (prazo: number | null): boolean =>
   prazo !== null && Date.now() < prazo;
 
 export function ChatPanel({ full = false }: { full?: boolean }) {
-  const { messages, sendMessage, enviarPorVoz, falando, clearMessages, pushToast, processing, etapa, cancelarProcessamento, backendOnline, aiStatus, preferences, pendingAndroidApp, pendingAndroidClarification, pendingAndroidExpiresAt, androidActionBusy, accessibilitySettingsVisible, confirmarAppAndroid, cancelarAppAndroid, responderConfirmacaoAppPorVoz, abrirConfiguracoesAcessibilidade } = useApp();
+  const { messages, sendMessage, enviarPorVoz, falando, vozSilenciada, silenciarJarvis, reativarVoz, clearMessages, pushToast, processing, etapa, cancelarProcessamento, backendOnline, aiStatus, preferences, pendingAndroidApp, pendingAndroidClarification, pendingAndroidExpiresAt, androidActionBusy, accessibilitySettingsVisible, confirmarAppAndroid, cancelarAppAndroid, responderConfirmacaoAppPorVoz, abrirConfiguracoesAcessibilidade } = useApp();
   // O relógio só corre enquanto há pedido: parado, não consome render.
   const agora = useNow(processing ? 1000 : 60_000);
   const [input, setInput] = useState('');
@@ -32,6 +32,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
     aoComando: enviarPorVoz,
     falando,
     ocupado: Boolean(processing),
+    aoSilenciar: silenciarJarvis,
   });
   const navigate = useNavigate();
 
@@ -151,6 +152,16 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
       setInput('');
       enviarPorVoz(text);
     });
+  };
+
+  const alternarMudo = () => {
+    if (vozSilenciada) {
+      reativarVoz();
+      return;
+    }
+    escuta.desligar();
+    voice.cancel();
+    silenciarJarvis();
   };
 
   const alternarEscuta = () => {
@@ -331,17 +342,27 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
             maxLength={1000}
             aria-label="Mensagem para o JARVIS"
           />
-          <button className={classNames('mic-button', voice.listening && 'active')} onClick={startVoice} aria-label={voice.listening ? 'Parar de ouvir' : 'Falar com o JARVIS'} title="Comando por voz">
+          <button className={classNames('mic-button', voice.listening && 'active')} onClick={startVoice} disabled={vozSilenciada} aria-label={vozSilenciada ? 'Comandos de voz mutados' : voice.listening ? 'Parar de ouvir' : 'Falar com o JARVIS'} title={vozSilenciada ? 'Reative o JARVIS no botão de mudo para usar a voz' : 'Comando por voz'}>
             <Mic size={17} />
           </button>
           <button
             className={classNames('mic-button', escuta.ativa && 'active')}
             onClick={alternarEscuta}
-            aria-label={escuta.ativa ? 'Parar a escuta' : temAplicativoAndroidNativo() ? 'Palavra de ativação (Etapa 2, ainda indisponível)' : 'Chamar o JARVIS pelo nome'}
+            disabled={vozSilenciada}
+            aria-label={vozSilenciada ? 'Escuta mutada' : escuta.ativa ? 'Parar a escuta' : temAplicativoAndroidNativo() ? 'Palavra de ativação (Etapa 2, ainda indisponível)' : 'Chamar o JARVIS pelo nome'}
             aria-pressed={escuta.ativa}
             title={escuta.ativa ? 'Escuta ligada: diga “Jarvis”' : temAplicativoAndroidNativo() ? 'Etapa 2 ainda indisponível; controle a escuta da Etapa 1 no menu Seg.' : 'Chamar o JARVIS pelo nome (diga “Jarvis”)'}
           >
             <Ear size={17} />
+          </button>
+          <button
+            className={classNames('mic-button', vozSilenciada && 'active')}
+            onClick={alternarMudo}
+            aria-label={vozSilenciada ? 'Reativar a voz do JARVIS' : 'Mutar: parar escuta e fala'}
+            aria-pressed={vozSilenciada}
+            title={vozSilenciada ? 'Mudo ativado: toque para reativar a fala. A escuta não será reiniciada.' : 'Mutar: interromper agora a escuta e a fala do JARVIS'}
+          >
+            {vozSilenciada ? <Volume2 size={17} /> : <VolumeX size={17} />}
           </button>
           <button className="send-button" onClick={submit} disabled={!input.trim() || Boolean(processing)} aria-label="Enviar mensagem"><ArrowUp size={18} /></button>
         </div>

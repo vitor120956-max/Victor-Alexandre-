@@ -10,7 +10,7 @@ import { classNames } from '../lib/utils';
 import { erroReconhecedorEhRecuperavel, temAplicativoAndroidNativo } from '../lib/vozAndroid';
 
 export function CommandCenter() {
-  const { sendMessage, enviarPorVoz, openTaskModal, startFocus, automations, pushToast, pythonSkills, backendOnline, falando, processing, pendingAndroidApp, androidActionBusy } = useApp();
+  const { sendMessage, enviarPorVoz, openTaskModal, startFocus, automations, pushToast, pythonSkills, backendOnline, falando, vozSilenciada, processing, pendingAndroidApp, androidActionBusy } = useApp();
   const voice = useSpeechInput();
   const navigate = useNavigate();
   const [orbCaptureAtiva, setOrbCaptureAtiva] = useState(false);
@@ -32,6 +32,13 @@ export function CommandCenter() {
   }, []);
 
   useEffect(() => {
+    if (!vozSilenciada) return;
+    setOrbCaptureAtiva(false);
+    retriesOcupadoRef.current = 0;
+    voice.cancel();
+  }, [vozSilenciada, voice.cancel]);
+
+  useEffect(() => {
     if (!voice.error) return;
     setOrbCaptureAtiva(false);
     retriesOcupadoRef.current = 0;
@@ -39,7 +46,7 @@ export function CommandCenter() {
   }, [pushToast, voice.error]);
 
   useEffect(() => {
-    if (!orbCaptureAtiva || !temAplicativoAndroidNativo() || voice.listening) return undefined;
+    if (vozSilenciada || !orbCaptureAtiva || !temAplicativoAndroidNativo() || voice.listening) return undefined;
     const silencio = voice.nativeStatus.startsWith('Nenhuma fala');
     const ocupado = voice.nativeStatus.startsWith('Reconhecedor ocupado');
     const codigo = voice.nativeStatus.match(/^Erro ([^:]+):/)?.[1] ?? '';
@@ -53,25 +60,26 @@ export function CommandCenter() {
       if (!voice.start(enviarComandoReconhecido) && voice.error) setOrbCaptureAtiva(false);
     }, atrasoMs);
     return () => window.clearTimeout(retry);
-  }, [enviarComandoReconhecido, orbCaptureAtiva, voice.error, voice.listening, voice.nativeStatus, voice.relatorio, voice.start]);
+  }, [enviarComandoReconhecido, orbCaptureAtiva, vozSilenciada, voice.error, voice.listening, voice.nativeStatus, voice.relatorio, voice.start]);
 
   // Após um comando final, mantenha o modo contínuo vivo e abra uma nova
   // tentativa depois da resposta falada/processamento. Pedido de confirmação de
   // app pertence ao ChatPanel; não abrir um segundo reconhecedor concorrente.
   useEffect(() => {
-    if (!orbCaptureAtiva || !paginaVisivel || !temAplicativoAndroidNativo() || voice.listening || pendingAndroidApp || androidActionBusy || falando || processing) return undefined;
+    if (vozSilenciada || !orbCaptureAtiva || !paginaVisivel || !temAplicativoAndroidNativo() || voice.listening || pendingAndroidApp || androidActionBusy || falando || processing) return undefined;
     if (voice.error || voice.nativeStatus.startsWith('Nenhuma fala') || voice.nativeStatus.startsWith('Reconhecedor ocupado')) return undefined;
     if (!voice.nativeStatus.startsWith('Fonte ')) return undefined;
 
     const restart = window.setTimeout(() => {
-      if (orbCaptureAtiva && paginaVisivel && !pendingAndroidApp && !androidActionBusy && !falando && !processing) {
+      if (!vozSilenciada && orbCaptureAtiva && paginaVisivel && !pendingAndroidApp && !androidActionBusy && !falando && !processing) {
         voice.start(enviarComandoReconhecido);
       }
     }, 900);
     return () => window.clearTimeout(restart);
-  }, [androidActionBusy, enviarComandoReconhecido, falando, orbCaptureAtiva, paginaVisivel, pendingAndroidApp, processing, voice.error, voice.listening, voice.nativeStatus, voice.start]);
+  }, [androidActionBusy, enviarComandoReconhecido, falando, orbCaptureAtiva, paginaVisivel, pendingAndroidApp, processing, vozSilenciada, voice.error, voice.listening, voice.nativeStatus, voice.start]);
 
   const alternarOrb = () => {
+    if (vozSilenciada) return;
     if (orbCaptureAtiva) {
       setOrbCaptureAtiva(false);
       retriesOcupadoRef.current = 0;
@@ -109,7 +117,8 @@ export function CommandCenter() {
         <button
           className="orb-button"
           onClick={alternarOrb}
-          aria-label={orbOuvindo ? 'Parar reconhecimento de voz' : 'Ativar comando de voz'}
+          disabled={vozSilenciada}
+          aria-label={vozSilenciada ? 'Comando de voz mutado; reative no controle de mudo da conversa' : orbOuvindo ? 'Parar reconhecimento de voz' : 'Ativar comando de voz'}
         >
           <span className="orb-halo" />
           <span className="orb-ring orb-ring-one"><i /></span>

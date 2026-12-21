@@ -32,6 +32,8 @@ export interface PonteDeVozAndroid {
   falaDisponivel?: () => boolean;
   falar?: (texto: string, taxa: number) => boolean;
   pararFala?: () => void;
+  /** Stop native speech, active command capture, and the foreground listening service. */
+  silenciarTudo?: () => void;
   verificarAcessibilidadeAndroid?: (app: 'whatsapp' | 'youtube' | 'youtube-revanced', requestId: string) => void;
   abrirAppAndroid?: (app: 'whatsapp' | 'youtube' | 'youtube-revanced', requestId: string) => void;
   abrirConfiguracoesAcessibilidade?: () => void;

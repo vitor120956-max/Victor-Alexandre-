@@ -115,6 +115,19 @@ public final class NativeVoiceBridge {
         });
     }
 
+    /** User-requested mute: stop speech and all JARVIS microphone sessions. */
+    @JavascriptInterface
+    public void silenciarTudo() {
+        main.post(() -> {
+            cancelarNaUi();
+            TextToSpeech engine = textToSpeech;
+            if (engine != null) engine.stop();
+            JarvisAccessibilityService.pararSessao();
+            JarvisListeningService.stopFromUser(activity);
+            emitTts("concluida", "", "");
+        });
+    }
+
     /** Opens Android accessibility settings only after an explicit tap in chat. */
     @JavascriptInterface
     public void abrirConfiguracoesAcessibilidade() {

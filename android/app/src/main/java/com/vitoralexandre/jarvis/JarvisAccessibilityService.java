@@ -560,6 +560,12 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         String comando = normalizar(frase);
         definirEstado("Comando ouvido no aparelho: " + limitar(frase.trim(), 100));
 
+        if (comando.equals("fique em silencio") || comando.equals("desligar")
+                || comando.equals("desligue") || comando.equals("mutar")
+                || comando.equals("silenciar") || comando.equals("mudo")) {
+            encerrarSessaoNaUi("Escuta e fala desligadas a pedido do usuário.");
+            return;
+        }
         if (contemAlgum(comando, "encerrar sessao", "parar sessao", "parar jarvis", "fechar leitura")) {
             encerrarSessaoNaUi("Sessão parada a pedido do usuário.");
             return;
@@ -602,15 +608,23 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             prepararDesinstalacao(appParaDesinstalar);
             return;
         }
-        if (contemAlgum(comando, "abrir revanced", "abrir youtube revanced", "abrir youtube music revanced")) {
+        if (contemAlgum(comando, "abrir revanced", "abra revanced", "abre revanced",
+                "abrir o revanced", "abrir youtube revanced", "abrir o youtube revanced",
+                "abrir youtube music revanced", "iniciar revanced", "inicie revanced")) {
             abrirYouTubeReVanced();
             return;
         }
-        if (contemAlgum(comando, "abrir whatsapp", "abra whatsapp", "abrir o whatsapp", "abra o whatsapp")) {
+        if (contemAlgum(comando, "abrir whatsapp", "abra whatsapp", "abre whatsapp",
+                "abrir o whatsapp", "abra o whatsapp", "abrir app whatsapp", "abrir o app whatsapp",
+                "abrir aplicativo whatsapp", "abrir o aplicativo whatsapp", "iniciar whatsapp",
+                "inicie whatsapp", "entrar no whatsapp", "ir para whatsapp", "acessar whatsapp")) {
             abrirAppFixo("WhatsApp", new String[] {"com.whatsapp", "com.whatsapp.w4b"});
             return;
         }
-        if (contemAlgum(comando, "abrir youtube", "abra youtube", "abrir o youtube", "abra o youtube")) {
+        if (contemAlgum(comando, "abrir youtube", "abra youtube", "abre youtube",
+                "abrir o youtube", "abra o youtube", "abrir app youtube", "abrir o app youtube",
+                "abrir aplicativo youtube", "abrir o aplicativo youtube", "iniciar youtube",
+                "inicie youtube", "entrar no youtube", "ir para youtube", "acessar youtube")) {
             abrirAppFixo("YouTube", new String[] {"com.google.android.youtube"});
             return;
         }

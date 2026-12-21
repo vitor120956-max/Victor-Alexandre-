@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { liberarMicrofone, novoNomeDeMicrofone, pedirMicrofone } from '../lib/microfone';
-import { encontrarAtivacao } from '../lib/palavraDeAtivacao';
+import { encontrarAtivacao, ehComandoDeMudo } from '../lib/palavraDeAtivacao';
 import { temAplicativoAndroidNativo } from '../lib/vozAndroid';
 
 /**
@@ -21,8 +21,9 @@ import { temAplicativoAndroidNativo } from '../lib/vozAndroid';
  *   o bip e fala o pedido; se não falar nada, volta a dormir.
  * - **Pedido com o JARVIS ocupado fica guardado** e sai assim que ele
  *   terminar, em vez de ser descartado.
- * - **Erro que não passa sozinho desliga** (permissão negada, sem rede três
- *   vezes) e diz o que fazer — não fica religando em silêncio.
+ * - Silêncio e falhas temporárias de rede não encerram a escuta: a rede usa
+ *   retentativas com backoff enquanto o usuário não desligar. Bloqueio de
+ *   permissão continua sendo um erro que exige ação explícita.
  *
  * O que este hook não promete: o reconhecedor do navegador é um serviço do
  * próprio navegador (no Chrome, na nuvem) — precisa de internet, e a aba do
@@ -72,12 +73,14 @@ export interface OpcoesDaEscuta {
   falando: boolean;
   /** Há um pedido em andamento: o comando fica guardado até terminar. */
   ocupado: boolean;
+  /** Silencia o TTS quando uma ordem de mudo é reconhecida. */
+  aoSilenciar: () => void;
 }
 
 const JANELA_DO_COMANDO_MS = 12_000;
 const REINICIO_MS = 350;
 const MUDO_APOS_FALA_MS = 500;
-const FALHAS_DE_REDE_TOLERADAS = 2;
+const ATRASO_MAX_REDE_MS = 8_000;
 
 const MENSAGEM_INSEGURO =
   'O microfone precisa de uma conexão segura, e esta página está em `http://` numa rede. ' +
@@ -94,7 +97,7 @@ function recognitionConstructor(): RecognitionConstructor | undefined {
   return target.SpeechRecognition ?? target.webkitSpeechRecognition;
 }
 
-export function useEscutaContinua({ aoComando, falando, ocupado }: OpcoesDaEscuta) {
+export function useEscutaContinua({ aoComando, falando, ocupado, aoSilenciar }: OpcoesDaEscuta) {
   const [estado, setEstado] = useState<EstadoDaEscuta>('desligada');
   const [erro, setErro] = useState('');
   const recognitionRef = useRef<RecognitionLike | null>(null);
@@ -103,6 +106,7 @@ export function useEscutaContinua({ aoComando, falando, ocupado }: OpcoesDaEscut
   const falandoRef = useRef(falando);
   const ocupadoRef = useRef(ocupado);
   const aoComandoRef = useRef(aoComando);
+  const aoSilenciarRef = useRef(aoSilenciar);
   const mudoAteRef = useRef(0);
   const adiadoRef = useRef(false);
   const reinicioRef = useRef<number | undefined>(undefined);
@@ -128,6 +132,10 @@ export function useEscutaContinua({ aoComando, falando, ocupado }: OpcoesDaEscut
   useEffect(() => {
     ocupadoRef.current = ocupado;
   }, [ocupado]);
+
+  useEffect(() => {
+    aoSilenciarRef.current = aoSilenciar;
+  }, [aoSilenciar]);
 
   const despachar = useCallback(() => {
     const comando = pendenteRef.current;
@@ -168,6 +176,9 @@ export function useEscutaContinua({ aoComando, falando, ocupado }: OpcoesDaEscut
       return;
     }
     window.clearTimeout(reinicioRef.current);
+    const atraso = falhasDeRedeRef.current > 0
+      ? Math.min(ATRASO_MAX_REDE_MS, REINICIO_MS * (2 ** Math.min(falhasDeRedeRef.current, 5)))
+      : REINICIO_MS;
     reinicioRef.current = window.setTimeout(() => {
       if (!ativaRef.current) return;
       if (falandoRef.current) {
@@ -179,7 +190,7 @@ export function useEscutaContinua({ aoComando, falando, ocupado }: OpcoesDaEscut
       } catch {
         // Já estava ouvindo.
       }
-    }, REINICIO_MS);
+    }, atraso);
   }, []);
 
   const fecharJanela = useCallback(() => {
@@ -259,7 +270,14 @@ export function useEscutaContinua({ aoComando, falando, ocupado }: OpcoesDaEscut
         if (!resultado?.isFinal) continue;
         const texto = resultado[0]?.transcript?.trim() ?? '';
         if (!texto) continue;
+        falhasDeRedeRef.current = 0;
         const ativacao = encontrarAtivacao(texto);
+        const pedidoPossivelDeMudo = ativacao.achou ? ativacao.comando : texto;
+        if (ehComandoDeMudo(pedidoPossivelDeMudo)) {
+          desligar();
+          aoSilenciarRef.current();
+          return;
+        }
         let comando = '';
         if (estadoRef.current === 'ouvindo') {
           // Janela aberta: o que vier é o pedido, com ou sem a palavra de novo.
@@ -299,14 +317,9 @@ export function useEscutaContinua({ aoComando, falando, ocupado }: OpcoesDaEscut
         return;
       }
       if (codigo === 'network') {
+        // Enquanto a pessoa mantiver a escuta ligada, falhas de rede são
+        // temporárias: manteremos o retry com backoff, sem encerrar o modo.
         falhasDeRedeRef.current += 1;
-        if (falhasDeRedeRef.current <= FALHAS_DE_REDE_TOLERADAS) return;
-        ativaRef.current = false;
-        setErro(
-          'O reconhecimento de voz do navegador precisa de internet e a conexão falhou ' +
-            'três vezes. Confira a internet e clique no botão de novo.',
-        );
-        marcar('erro');
         return;
       }
       ativaRef.current = false;
