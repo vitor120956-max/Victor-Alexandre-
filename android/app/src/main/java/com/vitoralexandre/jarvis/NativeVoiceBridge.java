@@ -37,7 +37,7 @@ import java.util.Set;
 /**
  * Native microphone bridge for the JARVIS web interface.
  *
- * AudioRecord explicitly requests Android's MIC source, not CAMCORDER. PCM is streamed only through
+ * AudioRecord explicitly requests Android's CAMCORDER source, the capture path confirmed by the user. PCM is streamed only through
  * an in-memory pipe to SpeechRecognizer.createOnDeviceSpeechRecognizer; no audio
  * file is created and this class never sends audio to a network endpoint. Speech
  * output uses Android TextToSpeech with an installed offline Portuguese voice.
@@ -372,12 +372,12 @@ public final class NativeVoiceBridge {
         }
         // startCapture só é chamado depois de RECORD_AUDIO estar concedida,
         // seja antes ou depois do diálogo de permissão do Android.
-        emitStatus("Permissão concedida; abrindo o microfone local (MIC) e o reconhecedor offline.");
+        emitStatus("Permissão concedida; abrindo a entrada CAMCORDER e o reconhecedor offline.");
 
         try {
             int minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_MASK, PCM_ENCODING);
             if (minimum <= 0) {
-                throw new IllegalStateException("O aparelho não aceitou PCM mono a 16 kHz para o preset MIC.");
+                throw new IllegalStateException("O aparelho não aceitou PCM mono a 16 kHz para o preset CAMCORDER.");
             }
             int bufferSize = Math.max(minimum * 2, 8192);
             AudioFormat format = new AudioFormat.Builder()
@@ -386,12 +386,12 @@ public final class NativeVoiceBridge {
                     .setEncoding(PCM_ENCODING)
                     .build();
             recorder = new AudioRecord.Builder()
-                    .setAudioSource(MediaRecorder.AudioSource.MIC)
+                    .setAudioSource(MediaRecorder.AudioSource.CAMCORDER)
                     .setAudioFormat(format)
                     .setBufferSizeInBytes(bufferSize)
                     .build();
             if (recorder.getState() != AudioRecord.STATE_INITIALIZED) {
-                throw new IllegalStateException("O Android não conseguiu inicializar a entrada MIC.");
+                throw new IllegalStateException("O Android não conseguiu inicializar a entrada CAMCORDER.");
             }
 
             ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createPipe();
@@ -446,7 +446,7 @@ public final class NativeVoiceBridge {
 
             recorder.startRecording();
             if (recorder.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
-                throw new IllegalStateException("O Android não iniciou a gravação MIC.");
+                throw new IllegalStateException("O Android não iniciou a gravação CAMCORDER.");
             }
 
             active = true;
@@ -467,7 +467,7 @@ public final class NativeVoiceBridge {
             recognizer.startListening(intent);
             AudioRecord capture = recorder;
             OutputStream destination = pipeOutput;
-            captureThread = new Thread(() -> pumpAudio(capture, destination), "jarvis-mic-pcm");
+            captureThread = new Thread(() -> pumpAudio(capture, destination), "jarvis-camcorder-pcm");
             captureThread.start();
             emitRouteStatus();
             main.removeCallbacks(captureTimeout);
@@ -475,7 +475,7 @@ public final class NativeVoiceBridge {
         } catch (Exception erro) {
             String mensagem = erro.getMessage();
             fail("microphone-start-failed", mensagem == null || mensagem.trim().isEmpty()
-                    ? "Não foi possível abrir a captura MIC no Android."
+                    ? "Não foi possível abrir a captura CAMCORDER no Android."
                     : mensagem);
         }
     }
@@ -488,7 +488,7 @@ public final class NativeVoiceBridge {
             try {
                 count = capture.read(chunk, 0, chunk.length, AudioRecord.READ_BLOCKING);
             } catch (RuntimeException erro) {
-                if (pumpingAudio) main.post(() -> fail("microphone-read-failed", "A leitura PCM da entrada MIC foi interrompida."));
+                if (pumpingAudio) main.post(() -> fail("microphone-read-failed", "A leitura PCM da entrada CAMCORDER foi interrompida."));
                 return;
             }
             if (count > 0) {
@@ -505,7 +505,7 @@ public final class NativeVoiceBridge {
                     emitLevel(peak);
                 }
             } else if (count < 0 && pumpingAudio) {
-                main.post(() -> fail("microphone-read-failed", "O Android parou de fornecer amostras da entrada MIC."));
+                main.post(() -> fail("microphone-read-failed", "O Android parou de fornecer amostras da entrada CAMCORDER."));
                 return;
             }
         }
@@ -656,7 +656,7 @@ public final class NativeVoiceBridge {
     private void emitRouteStatus() {
         JSONObject evento = new JSONObject();
         put(evento, "tipo", "pronto");
-        put(evento, "fontePedida", "MIC (microfone local)");
+        put(evento, "fontePedida", "CAMCORDER");
         put(evento, "reconhecimento", "dispositivo");
         put(evento, "taxaAmostragem", SAMPLE_RATE);
 

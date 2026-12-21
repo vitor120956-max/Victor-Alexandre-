@@ -79,20 +79,20 @@ def test_release_tag_aponta_para_o_mesmo_commit_que_foi_buildado():
     assert '--target "$GITHUB_SHA"' in workflow[inicio:fim]
 
 
-def test_comando_usa_microfone_mic_explicito_com_reconhecimento_offline():
+def test_comando_usa_entrada_camcorder_explicita_com_reconhecimento_offline():
     fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java").read_text(encoding="utf-8")
     assert "SpeechRecognizer.createOnDeviceSpeechRecognizer(activity)" in fonte
     assert "recognizer.startListening(intent)" in fonte
     assert "new AudioRecord.Builder()" in fonte
-    assert ".setAudioSource(MediaRecorder.AudioSource.MIC)" in fonte
+    assert ".setAudioSource(MediaRecorder.AudioSource.CAMCORDER)" in fonte
     assert '"android.speech.extra.AUDIO_SOURCE"' in fonte
     assert "EXTRA_AUDIO_SOURCE_CHANNEL_COUNT" in fonte
     assert "EXTRA_AUDIO_SOURCE_ENCODING" in fonte
     assert "EXTRA_AUDIO_SOURCE_SAMPLING_RATE" in fonte
-    assert "MediaRecorder.AudioSource.CAMCORDER" not in fonte
+    assert "MediaRecorder.AudioSource.MIC)" not in fonte
     assert "noAudioSignalTimeout" not in fonte
     assert "EXTRA_PREFER_OFFLINE" in fonte
-    assert '"fontePedida", "MIC (microfone local)"' in fonte
+    assert '"fontePedida", "CAMCORDER"' in fonte
     assert '"recognizer-timeout"' in fonte
 
 

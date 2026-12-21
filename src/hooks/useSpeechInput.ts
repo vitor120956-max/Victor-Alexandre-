@@ -291,7 +291,7 @@ export function useSpeechInput() {
         'Este JARVIS precisa do serviço de reconhecimento offline em português do aparelho. ' +
           'Não vou trocar silenciosamente para o reconhecimento do navegador ou da nuvem.',
       );
-      setNativeStatus('Microfone local não iniciado: serviço offline indisponível.');
+      setNativeStatus('CAMCORDER não iniciado: serviço offline indisponível.');
       return;
     }
     if (nativeActiveRef.current) return;
@@ -303,7 +303,7 @@ export function useSpeechInput() {
     onFinalRef.current = onFinal;
     setTranscript('');
     setError('');
-    setNativeStatus('Abrindo microfone local (MIC) e reconhecedor offline…');
+    setNativeStatus('Abrindo CAMCORDER e reconhecedor offline…');
     relatorioRef.current = null;
     setRelatorio(null);
     pedirMicrofone(nomeRef.current, perder);
@@ -353,7 +353,7 @@ export function useSpeechInput() {
         const rota = evento.rota ? ` · rota reportada: ${evento.rota}` : '';
         const microfones = evento.microfones?.length ? ` · microfones: ${evento.microfones.join(', ')}` : '';
         const reconhecimento = evento.reconhecimento === 'dispositivo' ? 'offline no aparelho' : 'local solicitado';
-        setNativeStatus(`Fonte ${evento.fontePedida || 'MIC (microfone local)'} solicitada · reconhecimento ${reconhecimento}${rota}${microfones}`);
+        setNativeStatus(`Fonte ${evento.fontePedida || 'CAMCORDER'} solicitada · reconhecimento ${reconhecimento}${rota}${microfones}`);
         return;
       }
       if (evento.tipo === 'estado') {
@@ -387,7 +387,7 @@ export function useSpeechInput() {
     try {
       nativeBridge.iniciar('pt-BR');
     } catch {
-      concluir('', 'O Android não conseguiu iniciar a captura pelo microfone local.');
+      concluir('', 'O Android não conseguiu iniciar a captura CAMCORDER.');
     }
   }, [limparSessaoNativa, marcarOuvindo, nativeBridge, nativeReady, perder, soltar]);
 
