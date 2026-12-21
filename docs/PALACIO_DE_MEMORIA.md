@@ -14,6 +14,14 @@
 
 Registro operacional compartilhado: o agente que mantém este repositório lê este arquivo antes de mexer no código; o JARVIS também recebe a regra de voz como memória recuperável no app. Atualize este registro quando um teste real confirmar uma mudança ou quando uma decisão de escopo mudar. Não transforme hipótese em fato.
 
+## 2026-12-11 — Voz contextual, build assinado e correção da rota de teste
+
+- O usuário corrigiu o fluxo de validação: não mandar APK Debug/artifact para download manual quando o objetivo é atualizar o Jarvis instalado. Usar a assinatura permanente e o atualizador do próprio app (`android-latest`), sem solicitar de novo `PUBLICAR`; essa autorização já está registrada abaixo.
+- Commit `1a1f1bb` enviado no branch ativo: separa o hook de captura da conversa contextual do hook da confirmação/voz manual, acrescenta contrato estático e registra o Dev Container com Node 22, JDK 17, Android SDK 35 e Python 3.11. `web-dist` foi recompilado para incluir o código no app Android.
+- Validação: 652 testes web/31 arquivos, testes Python direcionados, `npm run build:embutido` (167 arquivos/2,11 MB), checagens JSON/shell e `git diff --check` passaram. Build Android Debug passou no GitHub Actions run [50852486455](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50852486455). Isso confirma compilação, não captura nem transcrição no aparelho.
+- Versão 0.105.35 preparada com a mesma identidade de assinatura; publicação estável e atualização de `android-latest` seguem pendentes da execução/validação do workflow. Registrar tag, run, hashes e canal aqui e em `NOVO-0.105.35.md` apenas depois de confirmar sucesso.
+- **Ainda pendente:** depois que `android-latest` for atualizado, o app estável deve oferecer a atualização em seu próprio fluxo. O usuário não deve baixar APK Debug nem instalar manualmente. O teste no Galaxy A34 continua necessário: falar “sim, pode” na confirmação e conferir, separadamente, a transcrição como mensagem do usuário e a resposta do chat. Indicador verde não prova transcrição. Não declarar a falha resolvida sem esse teste.
+
 ## Comportamento de voz Android pedido pelo usuário — integração inicial feita, ainda não validada
 
 - A sessão de escuta deve continuar ativa enquanto o usuário a mantém ligada, inclusive fora do JARVIS e após abrir outro app. Silêncio não encerra a sessão; novas tentativas continuam enquanto ativa. Usar uma notificação foreground clara com controle para encerrar, sem ligar secretamente no boot.
