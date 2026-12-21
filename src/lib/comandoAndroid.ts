@@ -2,14 +2,16 @@ import { normalizeText } from './utils';
 
 export type AppAndroidPermitido = 'whatsapp' | 'youtube' | 'youtube-revanced';
 
+export const PRAZO_DE_CONFIRMACAO_DE_APP_MS = 30_000;
+
 function normalizarPedidoDeAbrirAndroid(texto: string): string {
   let comando = normalizeText(texto).replace(/[^a-z0-9\s_-]/g, ' ').trim().replace(/\s+/g, ' ');
   comando = comando.replace(/^(?:(?:ei|oi|jarvis|assistente|chat|por favor)[\s,:-]+)+/, '');
   // O reconhecedor offline às vezes transcreve “Jarvis, abrir” como “já abriu”
   // ou “abri”. Só normalizamos a forma verbal no início; o destino continua
   // limitado à allowlist.
-  comando = comando.replace(/^ja\s+abri(?:u)?\s+/, 'abrir ');
-  comando = comando.replace(/^abri(?:u)?\s+/, 'abrir ');
+  comando = comando.replace(/^ja\s+(?:abri(?:u)?|abrir|abre|abra)\s+/, 'abrir ');
+  comando = comando.replace(/^(?:abri(?:u)?|abre|abra)\s+/, 'abrir ');
   comando = comando.replace(/^(?:eu\s+)?(?:quero|queria|gostaria)(?:\s+(?:que|q)(?:\s+(?:voce|vc))?)?\s+/, '');
   comando = comando.replace(/\s*,?\s*(?:por favor|pfv|pf)$/, '');
   return comando.trim();

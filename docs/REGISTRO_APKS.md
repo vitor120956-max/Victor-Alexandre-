@@ -38,6 +38,12 @@ O workflow Android anexa `APK_CHANGELOG.md` **dentro de cada ZIP de artefatos**.
 - Teste físico negativo em 2026-12-20: após atualizar para 0.105.25, a tela ficou preta com `Servidor iniciando…`; depois o app exibiu `Servidor local não validado` e o aviso “A porta local não confirmou a sessão privada deste JARVIS”. O usuário confirmou Termux instalado, mas não usado. Capturas registradas no Palácio. Fato: `/api/auth/status` não confirmou em 45 s e o app bloqueou a WebView com segurança. Causa exata permanece aberta (backend não iniciou/respondeu, conflito na porta 8000 ou token divergente).
 - Diagnóstico nativo publicado na 0.105.26: expõe somente categoria segura do erro (sem token/corpo), repete a leitura do token enquanto o backend prepara o arquivo e oferece retry. A autenticação obrigatória permanece intacta. Testes direcionados Android/auth/versão/manifesto passaram (19); os 618 testes web passaram após o build embutido; build Android Debug passou no run [50675162574](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50675162574). Ainda falta o teste físico desta versão diagnóstica.
 
+## Release Android 0.105.30 — comandos sequenciais e variantes ReVanced (em validação)
+
+- A gravação `Screen_Recording_20261221_021610_JARVIS.mp4` mostra transcrição em parciais, a pergunta de confirmação “Posso abrir o YouTube ReVanced?” e a expiração do prazo de 10 s. O microfone ainda aparece como CAMCORDER solicitado, sem rota física reportada.
+- A candidata amplia variantes como “abrir ReVanced”, “abrir revanched”, “já abrir ReVanced”, “já abriu”, “abri”, “abre” e “abra”. Para escuta contínua, a tela inicial rearma após comandos comuns; durante confirmação de app, o canal do chat continua responsável pela resposta. Um novo comando que não seja “sim/não” substitui a confirmação pendente e segue como novo pedido. Janela explícita de confirmação passa a 30 s.
+- Permanecem CAMCORDER, reconhecimento offline, allowlist de app e confirmação obrigatória antes de abrir. Não há confirmação física no Galaxy A34; automação de testes e build/release ainda pendentes.
+
 ## Release Android 0.105.29 — recuperação segura do pedido parcial (publicada)
 
 - A gravação `Screen_Recording_20261221_013027_JARVIS.mp4` mostra atividade de áudio e parciais compatíveis com “Jarvis, abrir YouTube ReVanced”, seguidos de falha sem resultado final. A rota física reportada segue indisponível; a gravação não confirma o microfone físico.

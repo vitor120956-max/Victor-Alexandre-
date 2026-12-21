@@ -121,7 +121,7 @@ AMBIENTE_AUTO = "JARVIS_AUTO_ATUALIZAR"
 PASTAS_IGNORADAS = {
     ".git", ".venv", "storage", "node_modules", "__pycache__", "dist",
     ".pytest_cache", ".mypy_cache", ".ruff_cache", "coverage", ".next", "out",
-    "build", ".idea", ".vscode",
+    "build", ".idea", ".vscode", "google_drive",
     # O perfil do Chrome do JARVIS (0.91.33). Milhares de arquivos, centenas de
     # MB e dados de login: jamais no manifesto — e jamais baixado por cima do
     # perfil do dono.

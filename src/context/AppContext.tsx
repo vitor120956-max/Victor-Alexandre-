@@ -13,7 +13,7 @@ import { dividirParaFalar } from '../lib/fala';
 import { juntarPassos, limparMarcacao } from '../lib/vozDiagnostico';
 import { falarCom, mereceLeituraDoAparelho as mereceLeituraDaVoz, relatorioDaVoz, type RelatorioDaVoz } from '../lib/vozSaida';
 import { ponteDeVozAndroid, ouvirEventosDeVozAndroid } from '../lib/vozAndroid';
-import { detectarPedidoAbrirAppAndroid, ehPedidoDeAbrirAppAndroid, nomeDoAppAndroid, type AppAndroidPermitido } from '../lib/comandoAndroid';
+import { detectarPedidoAbrirAppAndroid, ehPedidoDeAbrirAppAndroid, nomeDoAppAndroid, PRAZO_DE_CONFIRMACAO_DE_APP_MS, type AppAndroidPermitido } from '../lib/comandoAndroid';
 import { rotuloDoPedido, type Etapa } from '../lib/progresso';
 import type { AIStatus, JogoLista, PythonSkill, SkillExecution } from '../lib/api';
 import { montarRespostaAgente, respostaVeioDeSkill } from '../lib/agenteResposta';
@@ -383,7 +383,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (evento.permitido) {
         setAccessibilitySettingsVisible(false);
         setPendingAndroidClarification(false);
-        setPendingAndroidExpiresAt(Date.now() + 10_000);
+        setPendingAndroidExpiresAt(Date.now() + PRAZO_DE_CONFIRMACAO_DE_APP_MS);
         setPendingAndroidApp(evento.app);
         appendJarvisMessage(`Posso abrir o ${nomeDoAppAndroid(evento.app)}?`);
       } else {
@@ -803,23 +803,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     appendJarvisMessage(`Entendido. Não abri ${nome}.`);
   }, [appendJarvisMessage, pendingAndroidApp, setMessages]);
 
-  const responderConfirmacaoAppPorVoz = useCallback((texto: string) => {
-    if (!pendingAndroidApp) return;
-    const resposta = respostaConfirmacaoAberturaApp(texto);
-    if (resposta === 'confirmar') {
-      confirmarAppAndroid();
-      return;
-    }
-    if (resposta === 'cancelar') {
-      enviarRecusaDeAppAndroid();
-      return;
-    }
-    setMessages((current) => [...current, {
-      id: createId('message'), role: 'user' as const, content: texto, timestamp: new Date().toISOString(),
-    }].slice(-120));
-    appendJarvisMessage('Não entendi a resposta. Diga “sim”, “pode”, “pd”, “pod”, “ok” ou “isso” para confirmar; diga “não” ou “cancelar” para recusar.');
-  }, [appendJarvisMessage, confirmarAppAndroid, enviarRecusaDeAppAndroid, pendingAndroidApp, setMessages]);
-
   const sendMessage = useCallback((rawText: string) => {
     const text = rawText.trim();
     if (!text) return;
@@ -834,11 +817,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         enviarRecusaDeAppAndroid();
         return;
       }
-      setMessages((current) => [...current, {
-        id: createId('message'), role: 'user' as const, content: text, timestamp: new Date().toISOString(),
-      }].slice(-120));
-      appendJarvisMessage('Há uma confirmação de abertura pendente. Responda “sim”, “pode”, “pd”, “pod”, “ok” ou “isso”; “não” ou “cancelar” recusa.');
-      return;
+      // Um novo enunciado que não é “sim/não” substitui o pedido pendente e
+      // segue como comando novo. Assim não engolimos a segunda ordem do usuário.
+      setPendingAndroidApp(null);
+      setPendingAndroidClarification(false);
+      setPendingAndroidExpiresAt(null);
     }
     // Entrada pelo microfone ou pela palavra de ativação responde em voz alta;
     // texto digitado continua seguindo a preferência "Responder por voz".
@@ -912,7 +895,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setAccessibilitySettingsVisible(false);
       if (!abrirAppAndroid) {
         setPendingAndroidClarification(true);
-        setPendingAndroidExpiresAt(Date.now() + 10_000);
+        setPendingAndroidExpiresAt(Date.now() + PRAZO_DE_CONFIRMACAO_DE_APP_MS);
         setPendingAndroidApp('youtube-revanced');
         appendJarvisMessage('Você quis dizer YouTube ReVanced?');
         return;
@@ -1640,6 +1623,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     appendJarvisMessage(reply);
   }, [addNote, addTask, aiStatus.configured, aiStatus.provider, appendJarvisMessage, automations, backendOnline, buildSummary, cancelarAppAndroid, clearMessages, confirmarAppAndroid, detectarPedidoAbrirAppAndroid, ehPedidoDeAbrirAppAndroid, enviarRecusaDeAppAndroid, executeSkill, exportBackup, focus, hostToken, modoDono, logActivity, messages, notes, pendingAndroidApp, pauseFocus, preferences.aiEnabled, preferences.name, preferences.shareContextWithAI, processing, pushToast, pythonSkills, iniciarPedido, refreshBackend, responderComIA, resumeFocus, setPreferences, setTasks, startFocus, stopFocus, tasks, toggleTask]);
+
+  const responderConfirmacaoAppPorVoz = useCallback((texto: string) => {
+    if (!pendingAndroidApp) return;
+    const resposta = respostaConfirmacaoAberturaApp(texto);
+    if (resposta === 'confirmar') {
+      confirmarAppAndroid();
+      return;
+    }
+    if (resposta === 'cancelar') {
+      enviarRecusaDeAppAndroid();
+      return;
+    }
+    // Não interprete uma nova ordem como uma confirmação inválida. O sendMessage
+    // encerra a confirmação anterior e processa o enunciado normalmente.
+    vozDoProximo.current = true;
+    sendMessage(texto);
+  }, [confirmarAppAndroid, enviarRecusaDeAppAndroid, pendingAndroidApp, sendMessage]);
 
   // O pedido veio de um fluxo de voz (microfone ou palavra de ativação): fale a resposta.
   const enviarPorVoz = useCallback((rawText: string) => {

@@ -10,17 +10,26 @@ import { classNames } from '../lib/utils';
 import { erroReconhecedorEhRecuperavel, temAplicativoAndroidNativo } from '../lib/vozAndroid';
 
 export function CommandCenter() {
-  const { sendMessage, enviarPorVoz, openTaskModal, startFocus, automations, pushToast, pythonSkills, backendOnline } = useApp();
+  const { sendMessage, enviarPorVoz, openTaskModal, startFocus, automations, pushToast, pythonSkills, backendOnline, falando, processing, pendingAndroidApp, androidActionBusy } = useApp();
   const voice = useSpeechInput();
   const navigate = useNavigate();
   const [orbCaptureAtiva, setOrbCaptureAtiva] = useState(false);
+  const [paginaVisivel, setPaginaVisivel] = useState(() => typeof document === 'undefined' || document.visibilityState === 'visible');
   const retriesOcupadoRef = useRef(0);
 
   const enviarComandoReconhecido = useCallback((texto: string) => {
-    setOrbCaptureAtiva(false);
     retriesOcupadoRef.current = 0;
+    // O botão representa a escuta contínua desejada. Cada comando fecha a
+    // tentativa atual; a próxima começa após a resposta do JARVIS.
     enviarPorVoz(texto);
   }, [enviarPorVoz]);
+
+  useEffect(() => {
+    const atualizarVisibilidade = () => setPaginaVisivel(document.visibilityState === 'visible');
+    document.addEventListener('visibilitychange', atualizarVisibilidade);
+    atualizarVisibilidade();
+    return () => document.removeEventListener('visibilitychange', atualizarVisibilidade);
+  }, []);
 
   useEffect(() => {
     if (!voice.error) return;
@@ -46,6 +55,22 @@ export function CommandCenter() {
     return () => window.clearTimeout(retry);
   }, [enviarComandoReconhecido, orbCaptureAtiva, voice.error, voice.listening, voice.nativeStatus, voice.relatorio, voice.start]);
 
+  // Após um comando final, mantenha o modo contínuo vivo e abra uma nova
+  // tentativa depois da resposta falada/processamento. Pedido de confirmação de
+  // app pertence ao ChatPanel; não abrir um segundo reconhecedor concorrente.
+  useEffect(() => {
+    if (!orbCaptureAtiva || !paginaVisivel || !temAplicativoAndroidNativo() || voice.listening || pendingAndroidApp || androidActionBusy || falando || processing) return undefined;
+    if (voice.error || voice.nativeStatus.startsWith('Nenhuma fala') || voice.nativeStatus.startsWith('Reconhecedor ocupado')) return undefined;
+    if (!voice.nativeStatus.startsWith('Fonte ')) return undefined;
+
+    const restart = window.setTimeout(() => {
+      if (orbCaptureAtiva && paginaVisivel && !pendingAndroidApp && !androidActionBusy && !falando && !processing) {
+        voice.start(enviarComandoReconhecido);
+      }
+    }, 900);
+    return () => window.clearTimeout(restart);
+  }, [androidActionBusy, enviarComandoReconhecido, falando, orbCaptureAtiva, paginaVisivel, pendingAndroidApp, processing, voice.error, voice.listening, voice.nativeStatus, voice.start]);
+
   const alternarOrb = () => {
     if (orbCaptureAtiva) {
       setOrbCaptureAtiva(false);
@@ -59,8 +84,12 @@ export function CommandCenter() {
     if (!voice.start(enviarComandoReconhecido)) setOrbCaptureAtiva(false);
   };
 
-  const orbOuvindo = orbCaptureAtiva || voice.listening;
-  const listeningCopy = voice.transcript || 'Pode falar. Estou ouvindo...';
+  const orbOuvindo = (orbCaptureAtiva && !pendingAndroidApp && !androidActionBusy) || voice.listening;
+  const listeningCopy = voice.transcript || (voice.listening
+    ? 'Pode falar. Estou ouvindo...'
+    : falando || processing
+      ? 'Aguarde a resposta; vou continuar ouvindo depois.'
+      : 'Preparando a próxima escuta...');
   const nivelAudio = Math.max(0, Math.min(1, voice.nivelAoVivo));
   const sinalAudioDetectado = nivelAudio >= 0.02;
 

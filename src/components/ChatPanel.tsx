@@ -10,6 +10,7 @@ import { useNow } from '../hooks/useNow';
 import { avisoDaSituacao, formatarDecorrido, situacao } from '../lib/progresso';
 import { classNames } from '../lib/utils';
 import { erroReconhecedorEhRecuperavel, temAplicativoAndroidNativo } from '../lib/vozAndroid';
+import { PRAZO_DE_CONFIRMACAO_DE_APP_MS } from '../lib/comandoAndroid';
 
 let ultimoAvisoEtapaDoisMs = 0;
 
@@ -202,8 +203,8 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
         {pendingAndroidApp && (
           <div className="chat-action-confirmation" role="group" aria-label="Confirmar abertura de aplicativo">
             <span>{pendingAndroidClarification
-              ? 'Você quis dizer YouTube ReVanced? Responda “sim”, “pode”, “pd”, “pod”, “pode sim”, “ok” ou “isso” em até 10 segundos; “não” ou “cancelar” recusa.'
-              : `Posso abrir o ${pendingAndroidApp === 'youtube-revanced' ? 'YouTube ReVanced' : pendingAndroidApp === 'youtube' ? 'YouTube' : 'WhatsApp'}? Responda “sim”, “pode”, “pd”, “pod”, “pode sim”, “ok” ou “isso” em até 10 segundos; “não” ou “cancelar” recusa.`}</span>
+              ? `Você quis dizer YouTube ReVanced? Responda “sim”, “pode”, “pd”, “pod”, “pode sim”, “ok” ou “isso” em até ${PRAZO_DE_CONFIRMACAO_DE_APP_MS / 1000} segundos; “não” ou “cancelar” recusa.`
+              : `Posso abrir o ${pendingAndroidApp === 'youtube-revanced' ? 'YouTube ReVanced' : pendingAndroidApp === 'youtube' ? 'YouTube' : 'WhatsApp'}? Responda “sim”, “pode”, “pd”, “pod”, “pode sim”, “ok” ou “isso” em até ${PRAZO_DE_CONFIRMACAO_DE_APP_MS / 1000} segundos; “não” ou “cancelar” recusa.`}</span>
             <div className="chat-voice-test" role="status" aria-live="polite">
               <strong>{temAplicativoAndroidNativo()
                 ? voice.error

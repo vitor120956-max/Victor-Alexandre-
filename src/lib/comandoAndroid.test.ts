@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectarPedidoAbrirAppAndroid, ehPedidoDeAbrirAppAndroid } from './comandoAndroid';
+import { detectarPedidoAbrirAppAndroid, ehPedidoDeAbrirAppAndroid, PRAZO_DE_CONFIRMACAO_DE_APP_MS } from './comandoAndroid';
 
 describe('detectarPedidoAbrirAppAndroid', () => {
   it.each([
@@ -25,8 +25,15 @@ describe('detectarPedidoAbrirAppAndroid', () => {
     ['abrir ReVanced', 'youtube-revanced'],
     ['Jarvis, abrir YouTube ReVanced', 'youtube-revanced'],
     ['Já abriu YouTube Revanches', 'youtube-revanced'],
+    ['Já abrir YouTube ReVanced', 'youtube-revanced'],
+    ['ja abrir revanced', 'youtube-revanced'],
+    ['já abrir revanched', 'youtube-revanced'],
     ['Abriu YouTube Revanced', 'youtube-revanced'],
     ['Abri YouTube Revanches', 'youtube-revanced'],
+    ['Abre YouTube Revanced', 'youtube-revanced'],
+    ['Abra YouTube ReVanced', 'youtube-revanced'],
+    ['abrir revanched', 'youtube-revanced'],
+    ['abrir revanced', 'youtube-revanced'],
     ['abrir YouTube', 'youtube'],
     ['abrir ReVanced', 'youtube-revanced'],
     ['abrir riva', 'youtube-revanced'],
@@ -51,5 +58,9 @@ describe('detectarPedidoAbrirAppAndroid', () => {
     expect(ehPedidoDeAbrirAppAndroid('ReVanced')).toBe(true);
     expect(ehPedidoDeAbrirAppAndroid('abrir uma nova aba no YouTube')).toBe(true);
     expect(ehPedidoDeAbrirAppAndroid('procure no YouTube por receitas')).toBe(false);
+  });
+
+  it('deixa tempo para o reconhecedor de confirmação iniciar no aparelho', () => {
+    expect(PRAZO_DE_CONFIRMACAO_DE_APP_MS).toBe(30_000);
   });
 });
