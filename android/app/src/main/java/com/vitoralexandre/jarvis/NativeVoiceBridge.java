@@ -30,8 +30,10 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Locale;
+import java.text.Normalizer;
 import java.util.Set;
 
 /**
@@ -54,6 +56,8 @@ public final class NativeVoiceBridge {
     private static final String EXTRA_AUDIO_SOURCE_SAMPLING_RATE = "android.speech.extra.AUDIO_SOURCE_SAMPLING_RATE";
     private static final String EXTRA_PREFER_OFFLINE = "android.speech.extra.PREFER_OFFLINE";
     private static volatile NativeVoiceBridge atual;
+    private static final int MAX_PENDING_SERVICE_EVENTS = 12;
+    private static final ArrayDeque<String> PENDING_SERVICE_EVENTS = new ArrayDeque<>();
 
     private final MainActivity activity;
     private final WebView webView;
@@ -61,6 +65,7 @@ public final class NativeVoiceBridge {
 
     private volatile boolean pumpingAudio;
     private boolean active;
+    private boolean serviceManaged;
     private String pendingLanguage;
     private String language = "pt-BR";
     private AudioRecord recorder;
@@ -91,6 +96,72 @@ public final class NativeVoiceBridge {
             textToSpeechReady = result == TextToSpeech.SUCCESS && configureOfflinePortugueseVoice(engine);
             if (!textToSpeechReady) emitTts("erro", "native-tts-unavailable", "O Android não disponibilizou uma voz offline em português. Confira Texto para voz nas configurações de Acessibilidade.");
         });
+    }
+
+    /** Called by the foreground service; no Activity reference is retained by the capture engine. */
+    static void interruptForWakeCommand(String command, String text) {
+        NativeVoiceBridge bridge = atual;
+        if (bridge != null) {
+            bridge.main.post(() -> {
+                TextToSpeech engine = bridge.textToSpeech;
+                if (engine != null) engine.stop();
+                if ("parar".equals(command)) JarvisAccessibilityService.pararSessao();
+                JSONObject event = new JSONObject();
+                bridge.put(event, "tipo", "wake-command");
+                bridge.put(event, "comando", command);
+                bridge.put(event, "texto", text);
+                bridge.emit(event);
+            });
+            return;
+        }
+        JSONObject event = new JSONObject();
+        try {
+            event.put("tipo", "wake-command");
+            event.put("comando", command);
+            event.put("texto", text);
+        } catch (org.json.JSONException ignored) { }
+        synchronized (PENDING_SERVICE_EVENTS) {
+            if (PENDING_SERVICE_EVENTS.size() >= MAX_PENDING_SERVICE_EVENTS) PENDING_SERVICE_EVENTS.removeFirst();
+            PENDING_SERVICE_EVENTS.addLast(event.toString());
+        }
+    }
+
+    static void deliverServiceEvent(JSONObject event) {
+        if (event == null) return;
+        NativeVoiceBridge bridge = atual;
+        if (bridge != null && !bridge.activity.isFinishing() && !bridge.activity.isDestroyed()) {
+            bridge.onServiceEvent(event);
+            return;
+        }
+        String type = event.optString("tipo", "");
+        if ("nivel".equals(type)) return;
+        synchronized (PENDING_SERVICE_EVENTS) {
+            if (PENDING_SERVICE_EVENTS.size() >= MAX_PENDING_SERVICE_EVENTS) PENDING_SERVICE_EVENTS.removeFirst();
+            PENDING_SERVICE_EVENTS.addLast(event.toString());
+        }
+    }
+
+    private void onServiceEvent(JSONObject event) {
+        String type = event.optString("tipo", "");
+        if ("resultado".equals(type) || "erro".equals(type) || "parado".equals(type)) active = false;
+        serviceManaged = true;
+        emit(event);
+    }
+
+    private boolean drainPendingServiceEvents() {
+        ArrayDeque<String> pending = new ArrayDeque<>();
+        synchronized (PENDING_SERVICE_EVENTS) {
+            while (!PENDING_SERVICE_EVENTS.isEmpty()) pending.addLast(PENDING_SERVICE_EVENTS.removeFirst());
+        }
+        boolean deliveredFinal = false;
+        while (!pending.isEmpty()) {
+            try {
+                JSONObject event = new JSONObject(pending.removeFirst());
+                if ("resultado".equals(event.optString("tipo", ""))) deliveredFinal = true;
+                onServiceEvent(event);
+            } catch (org.json.JSONException ignored) { }
+        }
+        return deliveredFinal;
     }
 
     /** True only after Android TTS has selected an installed offline Portuguese voice. */
@@ -422,14 +493,21 @@ public final class NativeVoiceBridge {
 
     private void cancelarNaUi() {
         pendingLanguage = null;
+        if (serviceManaged) {
+            // Detaching this WebView must not cancel a foreground-owned conversation.
+            JarvisListeningService.cancelRecognition(activity);
+            active = false;
+            return;
+        }
         if (active || recorder != null || recognizer != null || inputPipe != null || outputPipe != null || pipeOutput != null) {
             release(true);
         }
     }
 
     private void iniciarNaUi(String idioma) {
+        if (drainPendingServiceEvents()) return;
         if (active) {
-            emitError("busy", "O microfone nativo do JARVIS já está em uso.");
+            emitError("busy", "O reconhecimento de voz nativo já está ativo.");
             return;
         }
         language = idioma == null || idioma.trim().isEmpty() ? "pt-BR" : idioma.trim();
@@ -450,7 +528,18 @@ public final class NativeVoiceBridge {
             activity.pedirPermissaoDeAudio();
             return;
         }
-        startCapture();
+        iniciarNoServicoForeground(language);
+    }
+
+    private void iniciarNoServicoForeground(String languageToStart) {
+        language = languageToStart;
+        active = true;
+        serviceManaged = true;
+        if (!JarvisListeningService.startRecognition(activity, languageToStart)) {
+            active = false;
+            serviceManaged = false;
+            emitError("foreground-recognizer-start-failed", JarvisListeningService.diagnostics(activity));
+        }
     }
 
     void resultadoDaPermissaoDeAudio(boolean permitido) {
@@ -461,8 +550,7 @@ public final class NativeVoiceBridge {
             emitError("microphone-permission-denied", "A permissão de microfone foi negada; o JARVIS não abriu a captura.");
             return;
         }
-        language = languageToStart;
-        startCapture();
+        iniciarNoServicoForeground(languageToStart);
     }
 
     private void startCapture() {

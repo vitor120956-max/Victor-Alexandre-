@@ -15,6 +15,7 @@ export type EventoDeVozAndroid =
   | { tipo: 'parcial'; texto: string }
   | { tipo: 'resultado'; texto: string }
   | { tipo: 'parado'; texto?: string }
+  | { tipo: 'wake-command'; comando: 'ativar' | 'parar' | 'presente'; texto: string }
   | { tipo: 'estado'; mensagem: string }
   | { tipo: 'nivel'; nivel: number }
   | { tipo: 'fala'; estado: 'iniciada' | 'concluida' | 'erro'; codigo?: string; mensagem?: string }

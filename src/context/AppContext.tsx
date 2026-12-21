@@ -438,6 +438,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [setMessages, speak]);
 
   useEffect(() => ouvirEventosDeVozAndroid((evento) => {
+    if (evento.tipo !== 'wake-command') return;
+    cancelarProcessamento();
+    interromperFala();
+    if (evento.comando === 'presente') {
+      appendJarvisMessage('Estou aqui. Pode falar, estou ouvindo.');
+    } else if (evento.comando === 'parar') {
+      const message: ChatMessage = {
+        id: createId('message'),
+        role: 'jarvis',
+        content: 'Parei a fala. Continuo ouvindo; pode dizer o que precisa.',
+        source: 'local',
+        timestamp: new Date().toISOString(),
+      };
+      setMessages((current) => [...current, message].slice(-120));
+    }
+  }), [appendJarvisMessage, cancelarProcessamento, interromperFala, setMessages]);
+
+  useEffect(() => ouvirEventosDeVozAndroid((evento) => {
     if (evento.tipo === 'verificacao-app') {
       if (evento.requestId !== androidActionRequestRef.current) return;
       androidActionRequestRef.current = null;
@@ -463,28 +481,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const nome = nomeDoAppAndroid(evento.app);
     setAccessibilitySettingsVisible(evento.resultado === 'acessibilidade-desligada');
     if (evento.resultado === 'aberto') {
-      const servicoMicrofoneSolicitado = Boolean(evento.conversaSolicitada);
-      const controleTelaSolicitado = Boolean(evento.controleTelaSolicitado);
       const conversa: ConversaAppAndroid = {
         id: createId('conversa-app'),
         app: evento.app,
         fase: evento.app === 'whatsapp' ? 'destinatario' : 'midia',
-        servicoMicrofoneSolicitado,
+        servicoMicrofoneSolicitado: Boolean(evento.conversaSolicitada),
       };
       definirConversaAppAndroid(conversa);
       const pergunta = evento.app === 'whatsapp'
         ? 'WhatsApp aberto, senhor. Para quem deseja mandar mensagem hoje?'
         : `${nome} aberto, senhor. O que deseja ouvir ou assistir hoje?`;
-      const complemento = [
-        servicoMicrofoneSolicitado
-          ? ' O serviço foreground de microfone foi solicitado; isso ainda não valida a captura CAMCORDER nem o reconhecimento fora do JARVIS.'
-          : ' O Android não confirmou a solicitação do serviço de microfone em segundo plano. A conversa por voz pode não funcionar fora do JARVIS.',
-        controleTelaSolicitado
-          ? ''
-          : ' O controle contextual da tela não conectou; não vou selecionar contato, inserir mensagem nem acionar mídia sem conseguir verificar o alvo.',
-      ].filter(Boolean).join('');
       pedidoPorVoz.current = true;
-      appendJarvisMessage(pergunta + complemento);
+      appendJarvisMessage(pergunta);
       return;
     }
     if (evento.resultado === 'nao-encontrado') {
