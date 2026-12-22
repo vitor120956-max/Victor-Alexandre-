@@ -134,13 +134,17 @@ describe('recuperação da fala parcial do reconhecedor Android', () => {
     expect(parcialPodePedirConfirmacaoDeApp('abrir YouTube Revanced', 'recognizer-8')).toBe(false);
   });
 
-  it('resgata parcial de mídia só após timeout e para comandos explícitos', () => {
-    for (const texto of ['botar música', 'colocar música', 'tocar música', 'tocar samba', 'próxima música', 'pausar', 'Jarvis, botar uma música']) {
-      expect(parcialPodeExecutarComandoMidia(texto, 'recognizer-timeout')).toBe(true);
+  it('resgata comando de mídia explícito se a fala terminou em silêncio/no-match ou timeout', () => {
+    for (const texto of ['abrir música', 'botar música', 'colocar música', 'tocar música', 'tocar samba', 'próxima música', 'pausar', 'Jarvis, botar uma música']) {
+      for (const codigo of ['recognizer-timeout', 'capture-timeout', 'recognizer-6', 'recognizer-7', 'no-match', 'no-speech']) {
+        expect(parcialPodeExecutarComandoMidia(texto, codigo)).toBe(true);
+      }
     }
-    expect(parcialPodeExecutarComandoMidia('colocar música', 'no-match')).toBe(false);
-    expect(parcialPodeExecutarComandoMidia('colocar música', 'recognizer-8')).toBe(false);
-    expect(parcialPodeExecutarComandoMidia('abrir WhatsApp', 'recognizer-timeout')).toBe(false);
+    for (const codigo of ['recognizer-8', 'not-allowed', 'recognizer-5']) {
+      expect(parcialPodeExecutarComandoMidia('abrir música', codigo)).toBe(false);
+    }
+    expect(parcialPodeExecutarComandoMidia('abrir WhatsApp', 'recognizer-7')).toBe(false);
+    expect(parcialPodeExecutarComandoMidia('uma frase qualquer', 'recognizer-7')).toBe(false);
     expect(parcialPodeExecutarComandoMidia('uma frase qualquer', 'capture-timeout')).toBe(false);
   });
 

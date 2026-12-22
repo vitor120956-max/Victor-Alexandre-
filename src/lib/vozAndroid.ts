@@ -149,13 +149,16 @@ export function parcialPodeResponderConfirmacaoApp(texto: string, codigo: string
 }
 
 /**
- * Reaproveita uma frase de mídia apenas quando o reconhecedor encerra por timeout
- * sem emitir resultado final. A chamada só é habilitada no modo de conversa de
- * mídia, nunca durante WhatsApp, confirmação de abertura ou escuta geral.
+ * Reaproveita uma frase de mídia somente quando o reconhecedor terminou sem
+ * resultado final por silêncio/no-match ou timeout, e o parcial corresponde a
+ * um comando explícito da allowlist. Nunca aceita BUSY nem fala genérica. A
+ * chamada só é habilitada no modo de conversa de mídia.
  */
 export function parcialPodeExecutarComandoMidia(texto: string, codigo: string): boolean {
   const erro = (codigo || '').trim().toLowerCase();
-  if (!texto.trim() || !['capture-timeout', 'recognizer-timeout'].includes(erro)) return false;
+  const encerramentoRecuperavel = erroReconhecedorEhSilencio(erro)
+    || ['capture-timeout', 'recognizer-timeout'].includes(erro);
+  if (!texto.trim() || !encerramentoRecuperavel) return false;
 
   const comando = normalizeText(texto)
     .replace(/[^a-z0-9\s]/g, ' ').trim().replace(/\s+/g, ' ')

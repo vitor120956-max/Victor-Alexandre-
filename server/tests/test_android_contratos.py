@@ -227,6 +227,8 @@ def test_variantes_de_app_e_midia_aceitam_frases_do_teste_e_preservam_o_contexto
     assert "entrar|entre" in comandos and "ir|va|vai" in comandos
     assert "acessar|acesse|iniciar|inicie" in comandos
     assert "parcialPodeExecutarComandoMidia" in voz and "capture-timeout" in voz
+    assert "erroReconhecedorEhSilencio(erro)" in voz
+    assert "'recognizer-timeout'" in voz
     assert "aceitarComandoMidiaParcialRef.current" in hook
     assert "conversaAppAndroid.fase === 'midia'" in chat
     assert 'comando.equals("botar musica")' in acessibilidade

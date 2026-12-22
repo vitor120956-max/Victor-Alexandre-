@@ -350,7 +350,7 @@ export function useSpeechInput() {
           if (aceitarComandoMidiaParcialRef.current && onRecoverablePartialRef.current
               && parcialPodeExecutarComandoMidia(texto, codigoDeErro)) {
             setError('');
-            setNativeStatus('Comando de mídia recuperado do parcial após timeout; executando no app em foco.');
+            setNativeStatus('Comando de mídia explícito recuperado do parcial após silêncio/timeout; executando no app em foco.');
             onRecoverablePartialRef.current(texto);
             return;
           }
