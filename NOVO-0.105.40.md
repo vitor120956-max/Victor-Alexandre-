@@ -1,6 +1,6 @@
 # Candidata Android 0.105.40 — manter conversa em foco sobre janelas transitórias
 
-## Evidência do vídeo do Drive
+## Evidência original do vídeo do Drive
 
 Arquivo `Screen_Recording_20261222_014634_JARVIS.mp4` (50,312 s; 79.765.902 bytes), gravado com a interface exibindo JARVIS **0.105.39**.
 
@@ -20,9 +20,19 @@ Arquivo `Screen_Recording_20261222_014634_JARVIS.mp4` (50,312 s; 79.765.902 byte
 - Contratos Android + interfaces embutida/web: 57 testes passaram.
 - `npm run build:embutido`: 169 arquivos, 2,14 MB; maior chunk JS 494.845 bytes (<500.000).
 - `npm audit --omit=dev`: zero vulnerabilidades; `git diff --check` passou.
-- **Pendente:** CI Android, build assinado/publicação e teste físico.
+- CI Android Debug/Release unsigned passou no [run 50978258346](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50978258346); publicação assinada, validação de versão/identidade/certificado e atualização do canal estável passaram no [run 50978650044](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50978650044). Release: [0.105.40](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.40-auto-update).
 
-## Teste físico pedido ao usuário
+## Reteste físico recebido — 0.105.40 ainda não resolveu
 
-Abrir YouTube/ReVanced pelo JARVIS, falar um comando de mídia com o app em primeiro plano; incluir um teste abrindo/fechando a cortina de notificações sem sair do app-alvo. Anotar se o comando aparece/é tratado, se a notificação de escuta continua ativa e se o JARVIS encerra a sessão. Para separar captura e ASR, observar também o status/medidor ao falar perto do microfone.
+Arquivo `Screen_Recording_20261222_112348_JARVIS.mp4` (44,723 s; 56.220.088 bytes). A tela confirma JARVIS **0.105.40**. O cartão de captura mostra atividade reportada e a UI diz que um pedido parcial para abrir YouTube ReVanced foi reconhecido; o YouTube aparece em primeiro plano. No fim, ao voltar à tela inicial do Android, surge “O app em foco mudou; a conversa por voz foi encerrada e nenhum rascunho foi enviado.” Portanto o usuário confirma que a atualização ainda não resolveu o objetivo de voz ao vivo fora do app. O vídeo não mostra uma transcrição/resposta de comando de mídia falado enquanto YouTube estava em foco e não permite inferir precisamente o que foi dito nem a qualidade do sinal.
+
+A leitura do código confirma que `conferirAppAlvo()` ainda encerra a sessão quando o pacote em foco não é o JARVIS nem o app-alvo escolhido; no caso de conversa também pede ao `JarvisListeningService` para parar. A mudança 0.105.40 só ignora janelas transitórias, não altera essa regra de troca de app real. Isso explica o toast ao voltar para a tela inicial; **não prova**, por si só, que essa condição causou a ausência de transcrição enquanto YouTube estava aberto. O teste de usuário é negativo para a meta geral; a causa exata da falha de reconhecimento em YouTube continua sem isolamento.
+
+## Referência externa revisada — OpenUltron
+
+O repositório [OpenUltron](https://github.com/codeWithNitish01/OpenUltron) é primariamente um assistente desktop Windows/PC; seu app Android é declarado experimental e testado somente em emulador Android 14, sem teste em telefone real ([README Android](https://github.com/codeWithNitish01/OpenUltron/blob/main/android/README.md)). O plugin `VoicePlugin.kt` cria `SpeechRecognizer` usando a `Activity` e reconhece uma frase por chamada; não contém captura contínua em serviço foreground nem mantém sessão de microfone em background. Portanto não é uma correção diretamente reaproveitável para a prioridade do JARVIS. Pode servir como referência de interface/integração Tauri, mas não substitui investigar o serviço foreground `CAMCORDER` e a regra de foco do JARVIS.
+
+## Próximo passo de diagnóstico
+
+Não declarar 0.105.40 corrigida nem trocar CAMCORDER por MIC. Separar duas questões no próximo experimento: (1) se o serviço `CAMCORDER` continua ativo e entrega texto enquanto YouTube/ReVanced está em primeiro plano; (2) se sair do app-alvo para Home deve ou não encerrar a conversa (hoje o código encerra intencionalmente). Registrar resultado físico antes de alterar esse contrato; não implementar mudança de foco presumindo causa da falha de reconhecimento.
 - Detalhes e decisão de priorizar o comportamento ao vivo estão no [`Palácio da Memória`](docs/PALACIO_DE_MEMORIA.md).
