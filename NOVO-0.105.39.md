@@ -17,6 +17,8 @@ Arquivo `Screen_Recording_20261222_012702_JARVIS.mp4` (41,928 s; 38.640.297 byte
 - Contratos Android + testes de interface embutida/web: 56 testes passaram.
 - `npm run build:embutido`: 169 arquivos, 2,14 MB; maior chunk JS 494.845 bytes (<500.000).
 - `npm audit`: zero vulnerabilidades; `git diff --check` passou.
-- **Pendente:** build Android CI, publicação assinada e teste em telefone. O patch ainda não está instalado nem provou que a conversa reconhece/encaminha comandos com o YouTube em primeiro plano. Não declarar a falha ao vivo resolvida até esse teste.
+- CI Android: build Full/BankSafe Debug e Release unsigned passou no run [50973588302](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50973588302).
+- Publicação assinada passou no run [50974075363](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50974075363); identidade, versionCode e continuidade do certificado foram validados. Release pública [android-v0.105.39-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.39-auto-update) criada e manifesto do canal `android-latest` atualizado. APK Full: 34.820.979 bytes; BankSafe: 34.820.711 bytes.
+- **Pendente apenas do lado do usuário:** instalar/receber a atualização no telefone e testar comandos ao vivo com outro app em primeiro plano. Não declarar a falha ao vivo resolvida até esse teste físico.
 
 O foco principal permanece a voz ao vivo fora do app; a transcrição Whisper de arquivos é somente recurso auxiliar.
