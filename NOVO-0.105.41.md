@@ -22,6 +22,8 @@ Pelo atualizador estável do JARVIS, instalar 0.105.41 e repetir com YouTube/ReV
 - `.venv/bin/python -m pytest server/tests/test_android_contratos.py -q`: 19 testes.
 - `npm run build:embutido`: 169 arquivos, 2,14 MB; maior chunk JS 494.856 bytes (<500.000).
 - `npm audit --omit=dev`: zero vulnerabilidades; `git diff --check` passou.
-- CI Android e publicação assinada: aguardando execução após commit.
+- CI Android: build de APK debug passou em [run 51088141658](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51088141658), incluindo as variantes debug e release não assinadas.
+- Publicação assinada: passou em [run 51088617716](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51088617716). As duas APKs foram validadas quanto ao pacote/versão e à continuidade do certificado antes da publicação: [versão completa](https://github.com/vitor120956-max/Victor-Alexandre-/releases/download/android-v0.105.41-auto-update/jarvis-android.apk) e [BankSafe](https://github.com/vitor120956-max/Victor-Alexandre-/releases/download/android-v0.105.41-auto-update/jarvis-android-banksafe.apk). Isso valida build e assinatura, não a instalação nem o reconhecimento de voz no aparelho.
+- Instalação e reteste físico do dono: pendentes.
 
 Histórico e evidências: [`docs/PALACIO_DE_MEMORIA.md`](docs/PALACIO_DE_MEMORIA.md), [`docs/REGISTRO_APKS.md`](docs/REGISTRO_APKS.md).

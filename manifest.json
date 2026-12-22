@@ -1,6 +1,6 @@
 {
  "versao": "0.105.41",
- "gerado": "2026-12-22T14:53:48+00:00",
+ "gerado": "2026-12-22T14:59:35+00:00",
  "arquivos": {
   ".devcontainer/Dockerfile": {
    "sha256": "a5b256023457371a5ec139b1e2513c5432f7e2826d33b89b1036723f5fe98908",
@@ -175,8 +175,8 @@
    "bytes": 5918
   },
   "NOVO-0.105.41.md": {
-   "sha256": "d997c425672cc10ed1b3a71a5d3c2990117d459e33a2cad563bce46cc8207b90",
-   "bytes": 3225
+   "sha256": "7b3d7779fe7f72c52554bb15217a69a900cbfaa4aeb7bbeaf6e2f665b224da34",
+   "bytes": 4020
   },
   "NOVO-0.49.0.md": {
    "sha256": "fe82f7d8d25033c8b4e063023807d3b0c0c1e048b13d66687be4fd783708638d",
