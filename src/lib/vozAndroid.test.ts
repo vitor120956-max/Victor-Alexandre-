@@ -8,6 +8,7 @@ import {
   ouvirEventosDeVozAndroid,
   parcialPodePedirConfirmacaoDeApp,
   parcialPodeResponderConfirmacaoApp,
+  parcialPodeExecutarComandoMidia,
   ponteDeVozAndroid,
   reconhecimentoAndroidDisponivel,
   resolverTranscricaoNativa,
@@ -131,6 +132,16 @@ describe('recuperação da fala parcial do reconhecedor Android', () => {
     expect(parcialPodePedirConfirmacaoDeApp('criar uma tarefa', 'recognizer-timeout')).toBe(false);
     expect(parcialPodePedirConfirmacaoDeApp('abrir YouTube Revanced', 'not-allowed')).toBe(false);
     expect(parcialPodePedirConfirmacaoDeApp('abrir YouTube Revanced', 'recognizer-8')).toBe(false);
+  });
+
+  it('resgata parcial de mídia só após timeout e para comandos explícitos', () => {
+    for (const texto of ['botar música', 'colocar música', 'tocar música', 'tocar samba', 'próxima música', 'pausar', 'Jarvis, botar uma música']) {
+      expect(parcialPodeExecutarComandoMidia(texto, 'recognizer-timeout')).toBe(true);
+    }
+    expect(parcialPodeExecutarComandoMidia('colocar música', 'no-match')).toBe(false);
+    expect(parcialPodeExecutarComandoMidia('colocar música', 'recognizer-8')).toBe(false);
+    expect(parcialPodeExecutarComandoMidia('abrir WhatsApp', 'recognizer-timeout')).toBe(false);
+    expect(parcialPodeExecutarComandoMidia('uma frase qualquer', 'capture-timeout')).toBe(false);
   });
 
   it('resgata parcial recuperável somente quando for resposta curta explícita à confirmação de app', () => {

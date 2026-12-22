@@ -887,7 +887,9 @@ public final class JarvisAccessibilityService extends AccessibilityService {
 
     private void interpretarComando(String frase) {
         if (!estaAtiva()) return;
-        String comando = normalizar(frase);
+        String comando = normalizar(frase)
+                .replaceFirst("^(?:(?:ei|oi|jarvis|assistente|chat)\\s+)+", "")
+                .trim();
         definirEstado("Comando ouvido no aparelho: " + limitar(frase.trim(), 100));
 
         if (comando.equals("fique em silencio") || comando.equals("desligar")
@@ -940,6 +942,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         }
         if (contemAlgum(comando, "abrir revanced", "abra revanced", "abre revanced",
                 "abrir o revanced", "abrir youtube revanced", "abrir o youtube revanced",
+                "entrar no youtube revanced", "entrar no revanced", "ir para o youtube revanced",
+                "ir para youtube revanced", "acessar o youtube revanced", "acessar youtube revanced",
                 "abrir youtube music revanced", "iniciar revanced", "inicie revanced")) {
             definirEstado("Para abrir YouTube ReVanced, peça pelo chat JARVIS e confirme a pergunta com um ‘sim’ explícito. Não abri nenhum app.");
             return;
@@ -947,14 +951,16 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         if (contemAlgum(comando, "abrir whatsapp", "abra whatsapp", "abre whatsapp",
                 "abrir o whatsapp", "abra o whatsapp", "abrir app whatsapp", "abrir o app whatsapp",
                 "abrir aplicativo whatsapp", "abrir o aplicativo whatsapp", "iniciar whatsapp",
-                "inicie whatsapp", "entrar no whatsapp", "ir para whatsapp", "acessar whatsapp")) {
+                "inicie whatsapp", "entrar no whatsapp", "entrar no app whatsapp", "ir para whatsapp",
+                "ir para o whatsapp", "ir pro whatsapp", "acessar whatsapp", "acessar o whatsapp")) {
             definirEstado("Para abrir WhatsApp, peça pelo chat JARVIS e confirme a pergunta com um ‘sim’ explícito. Não abri nenhum app.");
             return;
         }
         if (contemAlgum(comando, "abrir youtube", "abra youtube", "abre youtube",
                 "abrir o youtube", "abra o youtube", "abrir app youtube", "abrir o app youtube",
                 "abrir aplicativo youtube", "abrir o aplicativo youtube", "iniciar youtube",
-                "inicie youtube", "entrar no youtube", "ir para youtube", "acessar youtube")) {
+                "inicie youtube", "entrar no youtube", "entrar no app youtube", "ir para youtube",
+                "ir para o youtube", "ir pro youtube", "acessar youtube", "acessar o youtube")) {
             definirEstado("Para abrir YouTube, peça pelo chat JARVIS e confirme a pergunta com um ‘sim’ explícito. Não abri nenhum app.");
             return;
         }
@@ -962,7 +968,17 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             confirmarYouTubeReVanced();
             return;
         }
-        if (contemAlgum(comando, "abrir musica", "ir para musica", "mostrar musica", "categoria musica")) {
+        if (comando.equals("abrir musica") || comando.equals("ir para musica")
+                || comando.equals("mostrar musica") || comando.equals("categoria musica")
+                || comando.equals("botar musica") || comando.equals("bota musica")
+                || comando.equals("botar uma musica") || comando.equals("bota uma musica")
+                || comando.equals("colocar musica") || comando.equals("coloca musica")
+                || comando.equals("colocar uma musica") || comando.equals("coloca uma musica")
+                || comando.equals("por musica") || comando.equals("poe musica")
+                || comando.equals("por uma musica") || comando.equals("poe uma musica")
+                || comando.equals("tocar musica") || comando.equals("tocar uma musica")
+                || comando.equals("toca musica") || comando.equals("toca uma musica")
+                || comando.equals("toque musica")) {
             abrirCategoriaMusica();
             return;
         }
@@ -1336,8 +1352,11 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     }
 
     private String extrairGeneroMusical(String comando, String fraseOriginal) {
-        String[] prefixos = {"tocar musica ", "tocar ", "buscar musica ", "buscar ",
-                "pesquisar musica ", "pesquisar ", "procurar musica ", "procurar "};
+        String[] prefixos = {"tocar uma musica ", "tocar musica ", "tocar ", "toca uma musica ", "toca musica ", "toca ",
+                "botar uma musica ", "bota uma musica ", "botar musica ", "bota musica ",
+                "colocar uma musica ", "coloca uma musica ", "colocar musica ", "coloca musica ",
+                "por uma musica ", "poe uma musica ", "por musica ", "poe musica ",
+                "buscar musica ", "buscar ", "pesquisar musica ", "pesquisar ", "procurar musica ", "procurar "};
         for (String prefixo : prefixos) {
             if (comando.startsWith(prefixo)) {
                 int posicao = normalizar(fraseOriginal).indexOf(prefixo);

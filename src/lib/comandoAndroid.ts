@@ -13,6 +13,11 @@ function normalizarPedidoDeAbrirAndroid(texto: string): string {
   comando = comando.replace(/^ja\s+(?:abri(?:u)?|abrir|abre|abra)\s+/, 'abrir ');
   comando = comando.replace(/^(?:abri(?:u)?|abre|abra)\s+/, 'abrir ');
   comando = comando.replace(/^(?:eu\s+)?(?:quero|queria|gostaria)(?:\s+(?:que|q)(?:\s+(?:voce|vc))?)?\s+/, '');
+  // Formas de navegação ditadas no teste: “entrar no”, “ir para” e “acessar”.
+  // Continuam sujeitas à mesma allowlist e à confirmação explícita do app.
+  comando = comando.replace(/^(?:(?:pode|poderia)\s+)?(?:entrar|entre)\s+(?:no|na|em|ao|a)\s+/, 'abrir ');
+  comando = comando.replace(/^(?:(?:pode|poderia)\s+)?(?:ir|va|vai)\s+(?:para|pra|pro|ao|a|ate)\s+/, 'abrir ');
+  comando = comando.replace(/^(?:(?:pode|poderia)\s+)?(?:acessar|acesse|iniciar|inicie)\s+/, 'abrir ');
   comando = comando.replace(/\s*,?\s*(?:por favor|pfv|pf)$/, '');
   return comando.trim();
 }

@@ -6,6 +6,7 @@ import {
   ouvirEventosDeVozAndroid,
   parcialPodePedirConfirmacaoDeApp,
   parcialPodeResponderConfirmacaoApp,
+  parcialPodeExecutarComandoMidia,
   ponteDeVozAndroid,
   reconhecimentoAndroidDisponivel,
   resolverTranscricaoNativa,
@@ -110,6 +111,7 @@ export function useSpeechInput() {
   const interimRef = useRef('');
   const onFinalRef = useRef<((text: string) => void) | undefined>(undefined);
   const onRecoverablePartialRef = useRef<((text: string) => void) | undefined>(undefined);
+  const aceitarComandoMidiaParcialRef = useRef(false);
   const onSpeechDetectedRef = useRef<(() => void) | undefined>(undefined);
   const speechDetectedForAttemptRef = useRef(false);
   const tentativasRef = useRef(0);
@@ -345,6 +347,13 @@ export function useSpeechInput() {
             onRecoverablePartialRef.current(texto);
             return;
           }
+          if (aceitarComandoMidiaParcialRef.current && onRecoverablePartialRef.current
+              && parcialPodeExecutarComandoMidia(texto, codigoDeErro)) {
+            setError('');
+            setNativeStatus('Comando de mídia recuperado do parcial após timeout; executando no app em foco.');
+            onRecoverablePartialRef.current(texto);
+            return;
+          }
           setError(recuperavel ? '' : mensagemDeErro);
           setNativeStatus(ocupado
             ? 'Reconhecedor ocupado; aguardando para tentar novamente…'
@@ -561,11 +570,12 @@ export function useSpeechInput() {
     if (texto) onFinalRef.current?.(texto);
   }, [abortar, cancelarSessaoNativa, marcarOuvindo, soltar]);
 
-  const start = useCallback((onFinal?: (text: string) => void, onRecoverablePartial?: (text: string) => void, onSpeechDetected?: () => void): boolean => {
+  const start = useCallback((onFinal?: (text: string) => void, onRecoverablePartial?: (text: string) => void, onSpeechDetected?: () => void, aceitarComandoMidiaParcial = false): boolean => {
     // Durante o teste do microfone não dá para abrir o reconhecedor: no Android
     // os dois disputam o mesmo microfone.
     if (ouvindoRef.current || medindoRef.current || nativeActiveRef.current) return false;
     onRecoverablePartialRef.current = onRecoverablePartial;
+    aceitarComandoMidiaParcialRef.current = aceitarComandoMidiaParcial;
     onSpeechDetectedRef.current = onSpeechDetected;
     speechDetectedForAttemptRef.current = false;
     perdidoRef.current = false;
@@ -591,6 +601,7 @@ export function useSpeechInput() {
     interimRef.current = '';
     onFinalRef.current = undefined;
     onRecoverablePartialRef.current = undefined;
+    aceitarComandoMidiaParcialRef.current = false;
     onSpeechDetectedRef.current = undefined;
     speechDetectedForAttemptRef.current = false;
     perdidoRef.current = false;

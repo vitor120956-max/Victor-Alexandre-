@@ -1,5 +1,6 @@
 import { detectarPedidoAbrirAppAndroid } from './comandoAndroid';
 import { respostaConfirmacaoAberturaApp } from './confirmacao';
+import { normalizeText } from './utils';
 
 export const EVENTO_DE_VOZ_ANDROID = 'jarvis-native-voice';
 
@@ -145,6 +146,44 @@ export function parcialPodeResponderConfirmacaoApp(texto: string, codigo: string
     && erroReconhecedorEhRecuperavel(normalizado)
     && !erroReconhecedorEhOcupado(normalizado)
     && respostaConfirmacaoAberturaApp(texto) !== null;
+}
+
+/**
+ * Reaproveita uma frase de mídia apenas quando o reconhecedor encerra por timeout
+ * sem emitir resultado final. A chamada só é habilitada no modo de conversa de
+ * mídia, nunca durante WhatsApp, confirmação de abertura ou escuta geral.
+ */
+export function parcialPodeExecutarComandoMidia(texto: string, codigo: string): boolean {
+  const erro = (codigo || '').trim().toLowerCase();
+  if (!texto.trim() || !['capture-timeout', 'recognizer-timeout'].includes(erro)) return false;
+
+  const comando = normalizeText(texto)
+    .replace(/[^a-z0-9\s]/g, ' ').trim().replace(/\s+/g, ' ')
+    .replace(/^(?:(?:ei|oi|jarvis|assistente|chat)\s+)+/, '')
+    .trim();
+  const comandosSemArgumento = new Set([
+    'abrir musica', 'ir para musica', 'mostrar musica', 'categoria musica', 'acessar musica',
+    'botar musica', 'bota musica', 'botar uma musica', 'bota uma musica',
+    'colocar musica', 'coloca musica', 'colocar uma musica', 'coloca uma musica',
+    'poe musica', 'por musica', 'poe uma musica', 'por uma musica',
+    'tocar musica', 'tocar uma musica', 'toca musica', 'toca uma musica', 'toque musica',
+    'musica anterior', 'faixa anterior', 'voltar musica', 'voltar faixa', 'faixa passada',
+    'proxima musica', 'proxima faixa', 'pular musica', 'pular faixa', 'faixa seguinte',
+    'pausar', 'pause', 'pausar video', 'retomar', 'reproduzir', 'dar play', 'continuar video',
+  ]);
+  if (comandosSemArgumento.has(comando)) return true;
+
+  const prefixosComArgumento = [
+    'tocar ', 'toca ', 'toque ', 'buscar musica ', 'buscar ',
+    'pesquisar musica ', 'pesquisar ', 'procurar musica ', 'procurar ',
+    'botar uma musica ', 'bota uma musica ', 'botar musica ', 'bota musica ',
+    'colocar uma musica ', 'coloca uma musica ', 'colocar musica ', 'coloca musica ',
+    'poe uma musica ', 'por uma musica ', 'poe musica ', 'por musica ',
+  ];
+  return prefixosComArgumento.some((prefixo) => {
+    const argumento = comando.startsWith(prefixo) ? comando.slice(prefixo.length).trim() : '';
+    return argumento.length >= 2;
+  });
 }
 
 export function ouvirEventosDeVozAndroid(aoEvento: (evento: EventoDeVozAndroid) => void): () => void {

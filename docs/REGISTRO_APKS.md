@@ -2,6 +2,12 @@
 
 O workflow Android anexa `APK_CHANGELOG.md` **dentro de cada ZIP de artefatos**. O mapa compara o commit da build com o commit do último APK aprovado, resume os commits e registra as linhas no código-fonte que entrou no pacote. Bundles `web-dist/` são gerados e têm hashes; para localizar a implementação, use as linhas da fonte `src/` indicadas no relatório.
 
+## Candidata Android 0.105.39 — aliases de voz e recuperação de comandos de mídia fora do app
+
+- Evidência recebida do Drive: `Screen_Recording_20261222_012702_JARVIS.mp4`, aparelho com **0.105.37**. A tela transcreve parcialmente “entrar no YouTube revanced”/“ir para o”; só mais tarde mostra solicitação parcial reconhecida e espera de confirmação; após confirmação falada, YouTube abre. No trecho final em YouTube não há resposta visual do JARVIS aos pedidos de música. ASR externo de análise do arquivo foi ruidoso, então não tratar como transcrição exata. O vídeo antecede a candidata 0.105.38 e não testa as alterações atuais.
+- Candidata 0.105.39: “entrar no”, “ir para/pra/pro/ao”, “acessar” e “iniciar” entram no mesmo fluxo de abertura com confirmação; mídia suporta “botar/colocar/pôr/tocar música” e variações conjugadas; em conversa de mídia, comandos reconhecíveis que só vierem como parcial são recuperados apenas em timeout, sem ativar a mesma exceção em WhatsApp/confirmações/escuta geral. CAMCORDER preservado.
+- 661 testes web; 56 testes Python contratos/interface; build embutido 169 arquivos, 2,14 MB, maior JS 494.845 bytes; audit zero. **CI Android, assinatura e aparelho pendentes**; não considerar voz em segundo plano corrigida até teste físico. Detalhe: [`NOVO-0.105.39.md`](../NOVO-0.105.39.md).
+
 ## Candidata Android 0.105.38 — Whisper base local para transcrever MP4
 
 - Substitui o reconhecedor que dependia de modelo do sistema Android por Whisper base int8 ONNX/WASM em Web Worker. O seletor e decode de mídia permanecem nativos; PCM sai do Java apenas para a WebView no próprio aparelho. Nenhum áudio é enviado.

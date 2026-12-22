@@ -218,6 +218,24 @@ def test_falha_do_gate_integrado_exibe_diagnostico_sem_segredo_e_permite_retry()
     assert "Log.w(\"JarvisBackend\", \"Gate integrado recusado; categoria=\" + estadoFinal)" in fonte
 
 
+def test_variantes_de_app_e_midia_aceitam_frases_do_teste_e_preservam_o_contexto():
+    comandos = (ROOT / "src/lib/comandoAndroid.ts").read_text(encoding="utf-8")
+    voz = (ROOT / "src/lib/vozAndroid.ts").read_text(encoding="utf-8")
+    hook = (ROOT / "src/hooks/useSpeechInput.ts").read_text(encoding="utf-8")
+    chat = (ROOT / "src/components/ChatPanel.tsx").read_text(encoding="utf-8")
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    assert "entrar|entre" in comandos and "ir|va|vai" in comandos
+    assert "acessar|acesse|iniciar|inicie" in comandos
+    assert "parcialPodeExecutarComandoMidia" in voz and "capture-timeout" in voz
+    assert "aceitarComandoMidiaParcialRef.current" in hook
+    assert "conversaAppAndroid.fase === 'midia'" in chat
+    assert 'comando.equals("botar musica")' in acessibilidade
+    assert 'comando.equals("colocar musica")' in acessibilidade
+    assert '"tocar uma musica "' in acessibilidade
+    assert '"botar musica "' in acessibilidade
+    assert '"entrar no youtube revanced"' in acessibilidade
+
+
 def test_musica_anterior_usa_acoes_de_interface_sem_forcar_coordenadas():
     fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
     assert '"musica anterior"' in fonte
