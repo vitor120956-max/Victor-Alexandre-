@@ -668,6 +668,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         if (!estaAtiva() || pacoteAlvo == null) return;
         String atual = pacoteEmPrimeiroPlano();
         if (atual == null) return; // teclado ou janela do sistema: não leia nem clique nela.
+        if (pacoteDeJanelaTransitoria(atual)) return; // painel de notificações/IME não é troca real do app-alvo.
         if (!getPackageName().equals(atual) && !pacoteAlvo.equals(atual)) {
             String motivo = "O app em foco mudou; a conversa por voz foi encerrada e nenhum rascunho foi enviado.";
             boolean eraConversa = modoConversa;
@@ -2696,6 +2697,18 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         String resultado = nome == null ? null : nome.toString();
         raiz.recycle();
         return resultado;
+    }
+
+    private boolean pacoteDeJanelaTransitoria(String pacote) {
+        if (pacote == null) return false;
+        String normalizado = pacote.trim().toLowerCase(Locale.ROOT);
+        return "com.android.systemui".equals(normalizado)
+                || "com.google.android.permissioncontroller".equals(normalizado)
+                || "com.android.permissioncontroller".equals(normalizado)
+                || "com.google.android.inputmethod.latin".equals(normalizado)
+                || "com.android.inputmethod.latin".equals(normalizado)
+                || "com.samsung.android.honeyboard".equals(normalizado)
+                || "com.touchtype.swiftkey".equals(normalizado);
     }
 
     private String nomeDoApp(String pacote) {

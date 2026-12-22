@@ -259,3 +259,18 @@ def test_remocao_de_app_exige_revisao_e_confirmacao_separada():
     assert "confirmar desinstalação de [app]" in fonte
     assert "Não há confirmação válida para esse app" in fonte
     assert "Nada foi removido." in fonte
+
+
+def test_painel_de_notificacoes_e_teclados_nao_encerram_conversa_com_app():
+    fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    conferir = fonte[fonte.index("private void conferirAppAlvo()"):fonte.index("private boolean pacoteDeJanelaTransitoria")]
+    janela = fonte[fonte.index("private boolean pacoteDeJanelaTransitoria"):fonte.index("private String nomeDoApp")]
+    assert "if (pacoteDeJanelaTransitoria(atual)) return;" in conferir
+    assert '"com.android.systemui"' in janela
+    assert '"com.google.android.permissioncontroller"' in janela
+    assert '"com.android.permissioncontroller"' in janela
+    assert '"com.google.android.inputmethod.latin"' in janela
+    assert '"com.samsung.android.honeyboard"' in janela
+    # O escopo de segurança continua: um terceiro app real diferente não é ignorado.
+    assert "!pacoteAlvo.equals(atual)" in conferir
+    assert "encerrarSessaoNaUi(motivo)" in conferir

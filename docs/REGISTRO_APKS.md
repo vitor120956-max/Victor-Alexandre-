@@ -2,6 +2,12 @@
 
 O workflow Android anexa `APK_CHANGELOG.md` **dentro de cada ZIP de artefatos**. O mapa compara o commit da build com o commit do último APK aprovado, resume os commits e registra as linhas no código-fonte que entrou no pacote. Bundles `web-dist/` são gerados e têm hashes; para localizar a implementação, use as linhas da fonte `src/` indicadas no relatório.
 
+## Candidata Android 0.105.40 — preservar conversa em janelas transitórias
+
+- Vídeo Drive `Screen_Recording_20261222_014634_JARVIS.mp4` (50,312 s; 79.765.902 bytes) mostra versão 0.105.39: status `CAMCORDER`/ASR offline em YouTube, notificação do serviço foreground ativa, seguida do aviso de conversa encerrada por mudança de foco. O vídeo não comprova fala reconhecida nem determina se a causa foi áudio, ASR ou foco.
+- Ajuste: ignorar pacotes conhecidos de System UI/cortina, diálogos de permissão e teclados ao monitorar foco. Outros apps reais diferentes do destino continuam encerrando a conversa. `CAMCORDER`, ASR e confirmações preservados.
+- **Tentativa candidata, não correção comprovada.** Teste físico com YouTube/ReVanced aberto e com abrir/fechar a cortina de notificações segue obrigatório. Detalhe e plano: [`NOVO-0.105.40.md`](../NOVO-0.105.40.md).
+
 ## Candidata Android 0.105.39 — aliases de voz e recuperação de comandos de mídia fora do app
 
 - Evidência recebida do Drive: `Screen_Recording_20261222_012702_JARVIS.mp4`, aparelho com **0.105.37**. A tela transcreve parcialmente “entrar no YouTube revanced”/“ir para o”; só mais tarde mostra solicitação parcial reconhecida e espera de confirmação; após confirmação falada, YouTube abre. No trecho final em YouTube não há resposta visual do JARVIS aos pedidos de música. ASR externo de análise do arquivo foi ruidoso, então não tratar como transcrição exata. O vídeo antecede a candidata 0.105.38 e não testa as alterações atuais.
