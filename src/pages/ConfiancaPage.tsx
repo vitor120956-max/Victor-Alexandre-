@@ -17,14 +17,16 @@ import type { SkillExecution } from '../lib/api';
 import '../diagramas.css';
 import '../confianca.css';
 
-type ConfiancaTab = 'ficha' | 'risco' | 'permissao' | 'instalacao' | 'indice' | 'duplicata' | 'regras';
-type TextoTab = Exclude<ConfiancaTab, 'regras'>;
+type ConfiancaTab = 'ficha' | 'risco' | 'pacote' | 'permissao' | 'instalacao' | 'indice' | 'duplicata' | 'regras';
+type TextoTab = Exclude<ConfiancaTab, 'regras' | 'pacote'>;
+type AnaliseTab = Exclude<ConfiancaTab, 'regras'>;
 type Row = Record<string, unknown>;
 type Level = 'lite' | 'full' | 'ultra';
 
 const tabs: Array<{ id: ConfiancaTab; label: string; hint: string; icon: typeof ShieldAlert }> = [
   { id: 'ficha', label: 'Ficha', hint: 'O que ela declara', icon: FileText },
   { id: 'risco', label: 'Risco', hint: 'O que o texto manda fazer', icon: ShieldAlert },
+  { id: 'pacote', label: 'Pacote local', hint: 'Varredura textual da pasta', icon: ShieldCheck },
   { id: 'permissao', label: 'Permissão', hint: 'Declarado × usado', icon: KeyRound },
   { id: 'instalacao', label: 'Instalação', hint: 'Como ela chega', icon: Download },
   { id: 'indice', label: 'Índice', hint: 'O catálogo de onde veio', icon: ListChecks },
@@ -199,13 +201,19 @@ function Tabela({ titulo, colunas, linhas }: { titulo: string; colunas: Coluna[]
   );
 }
 
-const colunas: Record<TextoTab, Coluna[]> = {
+const colunas: Record<AnaliseTab, Coluna[]> = {
   ficha: [
     { chave: 'campo', titulo: 'Campo' },
     { chave: 'valor', titulo: 'Valor' },
     { chave: 'situacao', titulo: 'Situação', tipo: 'pill' },
   ],
   risco: [
+    { chave: 'classe', titulo: 'Classe' },
+    { chave: 'linha', titulo: 'Linha' },
+    { chave: 'evidencia', titulo: 'Evidência', tipo: 'code' },
+  ],
+  pacote: [
+    { chave: 'arquivo', titulo: 'Arquivo relativo' },
     { chave: 'classe', titulo: 'Classe' },
     { chave: 'linha', titulo: 'Linha' },
     { chave: 'evidencia', titulo: 'Evidência', tipo: 'code' },
@@ -236,12 +244,12 @@ const colunas: Record<TextoTab, Coluna[]> = {
 };
 
 const titulos: Record<ConfiancaTab, string> = {
-  ficha: 'Ficha da skill', risco: 'Risco da skill', permissao: 'Permissão declarada e usada',
+  ficha: 'Ficha da skill', risco: 'Risco da skill', pacote: 'Arquivos do pacote local', permissao: 'Permissão declarada e usada',
   instalacao: 'Caminho de instalação', indice: 'Índice de skills', duplicata: 'Duplicata e clone',
   regras: 'Padrões e limites',
 };
 
-function Metricas({ tab, result }: { tab: TextoTab; result: Row }) {
+function Metricas({ tab, result }: { tab: AnaliseTab; result: Row }) {
   const metrics = asRow(result.metrics);
   if (tab === 'ficha') {
     return (
@@ -265,6 +273,17 @@ function Metricas({ tab, result }: { tab: TextoTab; result: Row }) {
         </div>
         <div className={`confianca-score is-${nivel || 'baixo'}`}><span style={{ width: `${Math.min(100, count(metrics.score))}%` }} /></div>
       </>
+    );
+  }
+  if (tab === 'pacote') {
+    const nivel = text(metrics.nivel_maximo);
+    return (
+      <div className="diagram-metrics">
+        <Metric label="ARQUIVOS" value={count(metrics.arquivos)} />
+        <Metric label="BYTES LIDOS" value={count(metrics.bytes_lidos).toLocaleString('pt-BR')} />
+        <Metric label="NÍVEL MÁXIMO" value={nivel || '—'} tone={nivel === 'baixo' ? 'ok' : nivel === 'moderado' ? 'warning' : 'danger'} />
+        <Metric label="IGNORADOS" value={count(metrics.arquivos_ignorados)} tone={count(metrics.arquivos_ignorados) ? 'warning' : 'ok'} />
+      </div>
     );
   }
   if (tab === 'permissao') {
@@ -307,11 +326,18 @@ function Metricas({ tab, result }: { tab: TextoTab; result: Row }) {
   );
 }
 
-function Resultado({ tab, result }: { tab: TextoTab; result: Row }) {
+function Resultado({ tab, result }: { tab: AnaliseTab; result: Row }) {
   return (
     <div className="diagram-view">
       <Metricas tab={tab} result={result} />
       <Verdict blocked={blocked(result)}>{text(result.verdict)}</Verdict>
+      {tab === 'pacote' && <Tabela titulo="Arquivos examinados e SHA-256" colunas={[
+        { chave: 'arquivo', titulo: 'Arquivo relativo' },
+        { chave: 'sha256', titulo: 'SHA-256', tipo: 'code' },
+        { chave: 'bytes', titulo: 'Bytes' },
+        { chave: 'nivel', titulo: 'Risco' },
+        { chave: 'achados', titulo: 'Achados' },
+      ]} linhas={asRows(asRow(result.metrics).arquivos_analisados)} />}
       <Tabela titulo="Evidência" colunas={colunas[tab]} linhas={asRows(result.rows)} />
       <Findings items={asRows(result.findings)} />
       <Limitations items={result.limitations} />
@@ -370,6 +396,7 @@ export function ConfiancaPage() {
   const [execution, setExecution] = useState<SkillExecution | null>(null);
   const [regras, setRegras] = useState<Row | null>(null);
   const [textos, setTextos] = useState<Record<TextoTab, string>>(iniciais);
+  const [pastaPacote, setPastaPacote] = useState('');
 
   useEffect(() => {
     if (!backendOnline) return;
@@ -426,13 +453,17 @@ export function ConfiancaPage() {
       setError('O catálogo é lido ao abrir a página.');
       return;
     }
+    if (tab === 'pacote') {
+      void run('confianca.pacote', { pasta: pastaPacote, modo: level });
+      return;
+    }
     const texto = textos[tab];
     void run(`confianca.${tab === 'duplicata' ? 'duplicata' : tab}`, { texto, modo: level });
   };
 
   const activeTab = tabs.find((item) => item.id === tab) ?? tabs[0];
   const buttonLabel: Record<ConfiancaTab, string> = {
-    ficha: 'Ler a ficha', risco: 'Varrer o risco', permissao: 'Comparar permissões',
+    ficha: 'Ler a ficha', risco: 'Varrer o risco', pacote: 'Varrer pacote local', permissao: 'Comparar permissões',
     instalacao: 'Conferir a instalação', indice: 'Auditar o índice', duplicata: 'Procurar duplicata',
     regras: 'Ler regras',
   };
@@ -444,7 +475,7 @@ export function ConfiancaPage() {
         <div>
           <span className="eyebrow">O QUE DÁ PARA CONFERIR ANTES DE INSTALAR</span>
           <h2>Confiança é o que se pode verificar</h2>
-          <p>Esta camada lê o material de uma skill de terceiro antes de ela rodar: a ficha que ela declara, o risco que o texto revela, a permissão que pede contra a que usa, o caminho de instalação, o índice de onde veio e o quanto ela repete outra entrada. Nada é baixado, executado ou julgado por modelo: a leitura é lexical e a conta é explícita.</p>
+          <p>Esta camada lê o material de uma skill de terceiro antes de ela rodar: a ficha que declara, o risco do texto ou dos arquivos locais selecionados, as permissões, o caminho de instalação, o índice e duplicatas. Nada é baixado, executado ou julgado por modelo; a leitura é lexical, limitada e explícita.</p>
         </div>
         <ul className="diagram-laws">
           <li><strong>Presença não é prova</strong><span>A regra pega o que está escrito; ausência de padrão não atesta segurança.</span></li>
@@ -481,7 +512,22 @@ export function ConfiancaPage() {
           </header>
 
           <form className="form-stack" onSubmit={submit}>
-            {tab !== 'regras' && (
+            {tab === 'pacote' && (
+              <>
+                <label className="field">
+                  <span>Caminho exato da pasta da skill neste host</span>
+                  <input
+                    value={pastaPacote}
+                    onChange={(event) => setPastaPacote(event.target.value)}
+                    maxLength={1_024}
+                    placeholder="Ex.: C:\\Users\\Você\\skills\\minha-skill"
+                    required
+                  />
+                </label>
+                <p className="diagram-empty">Lê até 100 arquivos textuais permitidos (máximo 1 MB), ignora pastas de dependências, arquivos de credenciais e links simbólicos. Não executa, altera ou envia arquivos. Use somente a pasta que você quer revisar.</p>
+              </>
+            )}
+            {tab !== 'regras' && tab !== 'pacote' && (
               <label className="field">
                 <span>
                   {tab === 'indice' || tab === 'duplicata' ? 'Índice em Markdown' : tab === 'instalacao' ? 'Receita de instalação' : 'SKILL.md'}
@@ -497,7 +543,7 @@ export function ConfiancaPage() {
             {tab === 'regras' && (
               <p className="diagram-empty"><ShieldCheck size={14} />As regras vêm do servidor: hosts aceitos, vocabulário de ferramentas, quinze padrões de risco, pesos, níveis, afirmações que exigem prova e as dez regras do índice.</p>
             )}
-            {tab !== 'regras' && (
+            {tab !== 'regras' && tab !== 'pacote' && (
               <button type="button" className="button ghost" onClick={() => setTextos((atual) => ({ ...atual, [tab]: iniciais[tab] }))}>
                 Restaurar exemplo
               </button>
@@ -531,7 +577,7 @@ export function ConfiancaPage() {
           {tab !== 'regras' && !result && (
             <p className="diagram-empty">
               {busy ? <LoaderCircle size={14} className="diagram-spin" /> : <ShieldAlert size={14} />}
-              {busy ? 'Rodando a conferência…' : 'Cole o material à esquerda. Cada achado vem com linha e evidência.'}
+              {busy ? 'Rodando a conferência…' : tab === 'pacote' ? 'Informe a pasta local escolhida. O resultado não autoriza instalação ou execução.' : 'Cole o material à esquerda. Cada achado vem com linha e evidência.'}
             </p>
           )}
           {tab !== 'regras' && result && <Resultado tab={tab} result={result} />}

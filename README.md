@@ -50,7 +50,7 @@ O chat tem um interpretador local: se a frase casar com um comando conhecido, el
 
 **Repositórios, sem Git:** o JARVIS copia um repositório público do GitHub como `.zip`, extrai em `storage/repos`, mede o que veio (linguagem, dependências, README, árvore) e diz como rodar — `python -m pacote`, `npm run dev`, `make build`. Nada é instalado nem executado sem um “sim, pode” na conversa, e mesmo depois só roda `python`, `node`, `npm`, `npx` ou `make`, sem shell. Em [`docs/REPOSITORIOS.md`](docs/REPOSITORIOS.md).
 
-**Agente local, sem modelo:** quando a frase não é um comando conhecido — **com ou sem** IA configurada, desde a 0.79.2 — o JARVIS procura a skill certa nas 382, preenche os campos a partir da própria frase e executa. Errou? Diga “não é essa, é a skill X” e ele aprende; “procure na web sobre isso” busca, guarda a resposta e o mesmo pedido passa a responder da memória. A página **Agente** mostra a fila do que não foi resolvido, as skills criadas e o histórico. Se não achar, monta uma **skill local** a partir de 20 receitas (contar palavras, somar, converter unidades, datas) e executa na hora; guarda o que criou em `storage/agente-local/skills.json`. Se nem receita servir, busca na web e devolve fontes + trecho, sem resumo. Nada disso chama provedor de IA. Detalhes e limites em [`docs/AGENTE-LOCAL.md`](docs/AGENTE-LOCAL.md). O [inventário completo das skills](docs/INVENTARIO-SKILLS.md) é gerado do registro ativo e pode ser conferido com `python scripts/gerar-inventario-skills.py --check`.
+**Agente local, sem modelo:** quando a frase não é um comando conhecido — **com ou sem** IA configurada, desde a 0.79.2 — o JARVIS procura a skill certa no registro atual, preenche os campos a partir da própria frase e executa. Errou? Diga “não é essa, é a skill X” e ele aprende; “procure na web sobre isso” busca, guarda a resposta e o mesmo pedido passa a responder da memória. A página **Agente** mostra a fila do que não foi resolvido, as skills criadas e o histórico. Se não achar, monta uma **skill local** a partir de 20 receitas (contar palavras, somar, converter unidades, datas) e executa na hora; guarda o que criou em `storage/agente-local/skills.json`. Se nem receita servir, busca na web e devolve fontes + trecho, sem resumo. Nada disso chama provedor de IA. Detalhes e limites em [`docs/AGENTE-LOCAL.md`](docs/AGENTE-LOCAL.md). O [inventário completo das skills](docs/INVENTARIO-SKILLS.md) é gerado do registro ativo e pode ser conferido com `python scripts/gerar-inventario-skills.py --check`.
 
 **Maestro, sem modelo:** objetivo de vários passos não precisa ser pedido em pedaços. `pesquisa o clima e guarda em clima.txt` vira uma **fila declarada** — `sistema.rede` → `files.write` — com a skill nomeada em cada passo e o motivo de ela estar ali. Planejar não executa nada; `autorizar=true` roda em ordem e para no primeiro passo que falha ou que tem efeito sem permissão, dizendo onde parou e o que já tinha dado certo. Quatro procedimentos de estreia: pesquisar e guardar, baixar repositório e analisar, consertar erro (diagnóstico → dossiê → proposta) e escrever num programa. Nada de IA escolhendo passo: pedido igual dá plano igual. No PC: `py arvore_sonda.py --catalogo`.
 
@@ -493,11 +493,13 @@ Consulte [`docs/CIENCIA.md`](docs/CIENCIA.md) e a licença MIT em [`docs/license
 
 ## Confiança em skill de terceiro
 
-A página **Confiança** (`/confianca`) parte de [`VoltAgent/awesome-openclaw-skills`](https://github.com/VoltAgent/awesome-openclaw-skills) — **MIT**, mais de 5.400 skills indexadas — e fica com a parte que se pode conferir antes de deixar uma skill rodar. Nenhuma das skills do índice foi baixada, importada ou executada: a leitura é lexical sobre o texto que você cola.
+A página **Confiança** (`/confianca`) parte de [`VoltAgent/awesome-openclaw-skills`](https://github.com/VoltAgent/awesome-openclaw-skills) — **MIT**, mais de 5.400 skills indexadas — e fica com a parte que se pode conferir antes de deixar uma skill rodar. Nenhuma skill do índice é baixada, importada ou executada. Além de texto colado, `confianca.pacote` varre somente a pasta local que você indicar, com lista de extensões e limites explícitos.
 
 `server/confianca.py` lê a ficha e cobra o que a faz utilizável: nome em kebab-case, descrição com gatilho, licença, versão, autoria e lista exata de ferramentas. Varre o risco em 15 classes — comando destrutivo, download executado, credencial, exfiltração, injeção, ofuscação, privilégio, persistência, segredo em claro — e nota de 0 a 100, com bloqueio para a combinação de credencial lida e enviada para fora. Compara a permissão declarada com a usada nas oito capacidades e aponta a ferramenta ociosa e a usada sem declaração. Confere a receita de instalação: versão fixa ou flutuante, download canalizado para o shell, `sudo`, escopo global e script de instalação. Audita o índice contra as dez regras do próprio repositório de origem — link para o registro canônico, descrição curta, nome kebab-case, sem duplicata — e caça variações de teste e descrições iguais.
 
-Nada é aberto, baixado ou instalado, e o parecer não usa modelo de linguagem: o veredito sai da soma dos pesos, e a ausência de padrão não é atestado de segurança — é o que o texto colado não tem.
+A análise não abre rede nem usa modelo de linguagem. Na varredura de pacote, o JARVIS lê até 100 arquivos textuais allowlisted (200 KB por arquivo, 1 MB no total), não segue links simbólicos, exclui nomes de credenciais conhecidos, mascara padrões de segredo no relatório e nunca executa ou altera conteúdo. Isso é análise lexical própria inspirada na necessidade de inspeção de pacotes observada em [`NVIDIA/SkillSpector`](https://github.com/NVIDIA/SkillSpector), não é instalação nem reprodução do scanner upstream; não cobre runtime, dependências ou malware e ausência de achados não certifica segurança.
+
+A triagem de repositórios e o que ficou de fora estão em [`docs/PESQUISA-SKILLS-GITHUB.md`](docs/PESQUISA-SKILLS-GITHUB.md).
 
 Consulte [`docs/CONFIANCA.md`](docs/CONFIANCA.md) e a licença MIT em [`docs/licenses/voltagent-awesome-openclaw-skills.txt`](docs/licenses/voltagent-awesome-openclaw-skills.txt).
 
@@ -760,7 +762,7 @@ Mais detalhes em [`docs/CONFIGURAR-IA.md`](docs/CONFIGURAR-IA.md).
 | `legal.article` | Consulta exata de artigo, incluindo milhares e sufixos |
 | `legal.sources` | Catálogo de documentos, origem e fontes oficiais |
 
-São **382 skills Python**. A página **Skills** gera os formulários a partir dos esquemas Pydantic publicados pela API. As skills jurídicas abrem Legislação; leitura e criação de documentos abrem Documentos; workflows de engenharia abrem Engenharia; planejamento persistente abre Planos; análise reversa abre Reversa; engenharia enxuta abre Enxuto; governo de agentes abre Agentes; estúdio de design abre Estúdio; direção de arte abre Direção; diagramas abrem Diagramas; carreira abre Carreira; navegador abre Navegador; escritório abre Escritório; estação abre Estação; marketing abre Marketing; ciência abre Ciência; confiança abre Confiança; contexto abre Contexto; seleção abre Seleção; revisão abre Revisão; memória abre Memória IA; portabilidade abre Portabilidade; continuidade abre Continuidade; sistema abre Sistema; evolução abre Evolução; agenda abre Agenda; backup abre Backup; leitura do Git abre Git; perfil de pessoa abre Pessoa; mesclagem e organização usam o executor genérico com simulação. Os arquivos ficam em `storage/user-files`; a área reversa usa `storage/user-files/reverse`, separada dos documentos. O confinamento não permite `..`, caminhos absolutos, arquivos ocultos ou fuga por symlink.
+São **386 skills Python**. A página **Skills** gera os formulários a partir dos esquemas Pydantic publicados pela API. As skills jurídicas abrem Legislação; leitura e criação de documentos abrem Documentos; workflows de engenharia abrem Engenharia; planejamento persistente abre Planos; análise reversa abre Reversa; engenharia enxuta abre Enxuto; governo de agentes abre Agentes; estúdio de design abre Estúdio; direção de arte abre Direção; diagramas abrem Diagramas; carreira abre Carreira; navegador abre Navegador; escritório abre Escritório; estação abre Estação; marketing abre Marketing; ciência abre Ciência; confiança abre Confiança; contexto abre Contexto; seleção abre Seleção; revisão abre Revisão; memória abre Memória IA; portabilidade abre Portabilidade; continuidade abre Continuidade; sistema abre Sistema; evolução abre Evolução; agenda abre Agenda; backup abre Backup; leitura do Git abre Git; perfil de pessoa abre Pessoa; mesclagem e organização usam o executor genérico com simulação. Os arquivos ficam em `storage/user-files`; a área reversa usa `storage/user-files/reverse`, separada dos documentos. O confinamento não permite `..`, caminhos absolutos, arquivos ocultos ou fuga por symlink.
 
 ## Como a conversa escolhe a origem
 
@@ -797,7 +799,7 @@ As mensagens identificam `SKILL PYTHON` ou `IA EXTERNA` quando essas origens sã
 - página Navegador com snapshot, alvo, roteiro, checagem, recibos, limites e catálogo;
 - página Escritório com comando, receita, páginas, lote, escopos, erros e catálogo;
 - página Ciência com amostra, estatística, desenho, reprodutibilidade, validação, manuscrito e regras;
-- página Confiança com ficha, risco, permissão, instalação, índice, duplicata e regras;
+- página Confiança com ficha, risco de texto, varredura local de pacotes, permissão, instalação, índice, duplicata e regras;
 - página Contexto com orçamento, tokens, corte, higiene, resumo, uso e regras;
 - página Seleção com briefing, busca, stack, plano, cobertura, catálogo e regras;
 - página Revisão com escopo, lotes, achados, posição, duplicatas, cobertura e regras;
@@ -983,7 +985,7 @@ server/
 ├── processos.py             # o que está rodando: veredito, comando e desfazer
 ├── portatil.py              # 18 portáteis para o pendrive e 9 que não são portáteis
 ├── limpeza.py               # debloat: app de loja, tarefa, serviço e cache — só gera plano
-├── skill_registry.py        # allowlist, Pydantic e 382 skills
+├── skill_registry.py        # allowlist, Pydantic e 386 skills
 └── tests/                   # API, documentos, corpus e provedor
 scripts/
 ├── python.mjs           # detecta .venv e executa o Python correto
