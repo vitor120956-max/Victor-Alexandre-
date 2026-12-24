@@ -1,6 +1,6 @@
 {
  "versao": "0.105.43",
- "gerado": "2026-12-24T05:51:03+00:00",
+ "gerado": "2026-12-24T13:16:25+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -1451,8 +1451,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "ada24d806232c3e94c6156f2240cdf3e85b9aac9419aa12ba36e811971e735c3",
-   "bytes": 82499
+   "sha256": "f49cf383e25db967f88c345937ef764320f244e3ee033840bd89832cdaaa233b",
+   "bytes": 82681
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1463,8 +1463,8 @@
    "bytes": 56604
   },
   "docs/PESQUISA-SKILLS-GITHUB.md": {
-   "sha256": "bb9ad98eb54141da66326af74cf25d0a79a3a8b71dbe14025ff5e859fee2b032",
-   "bytes": 5241
+   "sha256": "bdba04b2964e7f3746ec22194c080bc83cd28b989cd73a355b027b00424d4bd3",
+   "bytes": 5278
   },
   "docs/PESQUISA.md": {
    "sha256": "3f49a47d6d242a1b3ad105a2eeca38e9455c0abcd337cec6a6413d8a47ffd979",
