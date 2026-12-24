@@ -1,5 +1,12 @@
 # Registro de implementações dos APKs
 
+## Release estável Android 0.105.43 — publicada
+
+- Nota de versão: [`NOVO-0.105.43.md`](../NOVO-0.105.43.md); memória: [`Palácio de memória`](PALACIO_DE_MEMORIA.md).
+- Build Android Full/BankSafe Debug e Release unsigned passou no CI [run 51514043436](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51514043436). Validações locais: suíte Python completa exit 0, 664 testes web/33 arquivos, build embutido 179 arquivos/2,20 MB, `npm audit --omit=dev` sem vulnerabilidades.
+- Publicação assinada passou no workflow [run 51514336873](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51514336873). Validou pacote/versão e continuidade do certificado contra o canal estável para Full e BankSafe; publicou [android-v0.105.43-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.43-auto-update) e atualizou o manifesto em `android-latest`. APK Full: 34.900.459 bytes; BankSafe: 34.899.167 bytes. Não foi possível ler o asset do manifesto para registrar SHA-256 (resposta EOF); hash não inferido.
+- **Ainda sem validação física:** build/publicação não instala a APK no telefone. Os testes pessoais de música no YouTube ReVanced e mensagem WhatsApp por voz continuam pendentes.
+
 ## Release estável Android 0.105.42 — publicada em 2026-12-24
 
 - Nota de versão e decisões: [`NOVO-0.105.42.md`](../NOVO-0.105.42.md); registro completo no [`Palácio de memória`](PALACIO_DE_MEMORIA.md).

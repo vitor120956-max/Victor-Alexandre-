@@ -26,6 +26,8 @@ A 0.105.43 reúne a primeira tela do Conselho multi-IA e as fichas de pesquisa s
 - `.venv/bin/python -m pytest server/tests -q`: suíte completa terminou com exit 0 (skips previstos; avisos de depreciação Starlette/Pillow).
 - `npm run build:embutido`: passou; 179 arquivos, 2,20 MB; maior JS 495.712 bytes, abaixo do limite de 500.000.
 - `npm audit --omit=dev`: zero vulnerabilidades.
-- Manifesto de atualização: 1.106 arquivos, cerca de 135 KB; `.cache/` é excluído e não deve entrar no manifesto. `scripts/gerar-manifesto.py --conferir`, `scripts/gerar-inventario-skills.py --check` e `git diff --check` passaram.
-- Testes de API/conselho usam fakes; nenhuma chamada remota foi feita.
-- **Publicação assinada/CI Android ainda pendentes** nesta candidata. Preencher os links, identidades e resultado da continuidade do certificado somente depois do workflow concluir com sucesso.
+- Manifesto de atualização: 1.106 arquivos, cerca de 135 KB; `.cache/` é excluído. `scripts/gerar-manifesto.py --conferir`, `scripts/gerar-inventario-skills.py --check` e `git diff --check` passaram.
+- Testes de API/Conselho usam provedores falsos; nenhuma chamada remota foi feita.
+- CI Android Full/BankSafe Debug e Release unsigned passou no run [51514043436](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51514043436).
+- Publicação assinada passou no run [51514336873](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51514336873): versão/pacote foram validados, a continuidade do certificado estável passou para ambas as variantes e os dois manifestos foram publicados. APK Full: 34.900.459 bytes; BankSafe: 34.899.167 bytes. Release: [android-v0.105.43-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.43-auto-update); canal `android-latest` atualizado. Não consegui ler o asset para registrar o SHA-256; não inventar hash.
+- PR [#5](https://github.com/vitor120956-max/Victor-Alexandre-/pull/5) continua aberto, não mesclado. Publicação não instala a atualização no aparelho nem substitui os testes físicos pendentes.
