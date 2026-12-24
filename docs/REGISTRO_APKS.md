@@ -1,11 +1,12 @@
 # Registro de implementações dos APKs
 
-## Candidata 0.105.44 — scanner local de pacotes de skills
+## Release Android 0.105.44 — scanner local de pacotes de skills (publicada)
 
-- Inclui `confianca.pacote` e a aba “Pacote local” em Confiança, implementação já mesclada pelo PR [#6](https://github.com/vitor120956-max/Victor-Alexandre-/pull/6). A função analisa a pasta selecionada em modo somente leitura, com extensões textuais permitidas e limites documentados; não executa, altera nem envia arquivos. Limites e inspiração estão em [`PESQUISA-SKILLS-GITHUB.md`](PESQUISA-SKILLS-GITHUB.md).
-- O versionamento 0.105.44 está sendo preparado para distribuição pela APK assinada. **Status no momento do registro:** validação/version bump/CI de release ainda pendentes; não declarar APK publicada até link de workflow/release confirmado.
-- Teste físico pendente: após receber a versão pelo atualizador, o usuário planeja voltar a testar JARVIS com YouTube ReVanced aberto. Build ou publicação não comprovam funcionamento em aparelho.
-
+- Inclui `confianca.pacote` e a aba “Pacote local” em Confiança, implementação mesclada previamente pelo PR [#6](https://github.com/vitor120956-max/Victor-Alexandre-/pull/6). A função analisa a pasta selecionada em modo somente leitura, com extensões textuais permitidas e limites documentados; não executa, altera nem envia arquivos. Limites e inspiração estão em [`PESQUISA-SKILLS-GITHUB.md`](PESQUISA-SKILLS-GITHUB.md).
+- Versionamento 0.105.44 preparado no commit `5c359f5`; PR [#7](https://github.com/vitor120956-max/Victor-Alexandre-/pull/7) mesclado em `dd1f08b1731fd1fb9947ee039014853c576cc99e`. Build Android Full/BankSafe Debug e Release unsigned passou no [run 51599295024](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51599295024).
+- Publicação assinada passou no [run 51599767532](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51599767532); workflow validou identidade/versão, continuidade do certificado e atualização do canal estável. Release [android-v0.105.44-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.44-auto-update). APK Full 34.908.903 bytes, SHA-256 `c8e303592e290da48f438c2f5af238ee8cc14a931fa8de16b98f8972521b4e12`; BankSafe 34.908.755 bytes, SHA-256 `37612bc5acd31470ce390566e548a40c78402c64e06656d161dfb68c0463458c`. Manifesto 244 bytes, digest `5b15c20b1ef93a393fc7c66aa445c58f31ed1e9f455983ebabd5e0a6f2ddc9a1` conforme API de assets.
+- O download do manifesto retornou EOF; publicação nos dois canais e digests foram confirmados por metadados da API do GitHub, mas seu conteúdo não foi lido nesta sessão.
+- **Teste físico pendente:** usuário deve instalar/receber a 0.105.44 pelo atualizador e voltar a testar JARVIS com YouTube ReVanced aberto. Build e publicação não comprovam funcionamento em aparelho.
 ## Release estável Android 0.105.43 — publicada
 
 - Nota de versão: [`NOVO-0.105.43.md`](../NOVO-0.105.43.md); memória: [`Palácio de memória`](PALACIO_DE_MEMORIA.md).
