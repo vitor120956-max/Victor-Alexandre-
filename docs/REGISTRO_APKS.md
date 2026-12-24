@@ -1,5 +1,12 @@
 # Registro de implementações dos APKs
 
+## Release estável Android 0.105.42 — publicada em 2026-12-24
+
+- Nota de versão e decisões: [`NOVO-0.105.42.md`](../NOVO-0.105.42.md); registro completo no [`Palácio de memória`](PALACIO_DE_MEMORIA.md).
+- Build Android Full/BankSafe Debug e Release unsigned: CI [run 51487849886](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51487849886) passou. Suíte local final: 5.316 testes Python coletados e execução completa com exit code 0; 663 testes web/32 arquivos; build embutido 176 arquivos/2,18 MB; auditoria `npm audit --omit=dev` sem vulnerabilidades.
+- Release assinada: workflow [run 51488259471](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51488259471) passou em compilação, package/versionCode/versionName, continuidade da assinatura contra o canal estável, criação da release e atualização do canal `android-latest`. APK Full: 34.882.755 bytes; BankSafe: 34.882.199 bytes. A API do GitHub confirma `android-update.json` e as duas APKs na [release versionada](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.42-auto-update) e o manifesto atualizado em `android-latest`. Os logs baixáveis não ficaram acessíveis nesta execução; SHA-256 não registrado.
+- **Não é validação física:** não instalar/testar foi realizado no telefone. O dono ainda fará os testes pessoais de música no YouTube ReVanced e envio de mensagem por voz no WhatsApp; não declarar esses fluxos nem voz ao vivo em segundo plano como resolvidos por build ou publicação.
+
 O workflow Android anexa `APK_CHANGELOG.md` **dentro de cada ZIP de artefatos**. O mapa compara o commit da build com o commit do último APK aprovado, resume os commits e registra as linhas no código-fonte que entrou no pacote. Bundles `web-dist/` são gerados e têm hashes; para localizar a implementação, use as linhas da fonte `src/` indicadas no relatório.
 
 ## Candidata Android 0.105.40 — preservar conversa em janelas transitórias

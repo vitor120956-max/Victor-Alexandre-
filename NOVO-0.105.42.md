@@ -39,7 +39,8 @@ Adicionada ponte para compartilhar uma página com o JARVIS tanto no navegador d
 - A suíte ampla revelou e ajudou a corrigir: inventário/manifesto desatualizados e caminhos inexistentes de `web-dist`, selo e CRLF/ASCII do `teclado-pelo-pc.bat`, além de linhas faltantes em `docs/TESTES.md` para versões Android anteriores. A suíte final passou após essas correções.
 - `npm run build:embutido`: passou; 176 arquivos, 2,18 MB; maior chunk JS 495.156 bytes (abaixo do limite de 500.000).
 - `npm audit --omit=dev`: zero vulnerabilidades. Inventário e `manifest.json` foram regenerados e conferidos; `git diff --check` passou.
-- Publicação assinada: preencher aqui o run, a release `android-v0.105.42-auto-update`, a atualização do canal `android-latest` e os resultados de assinatura/metadados somente depois da conclusão real do workflow. Build ou upload não prova teste físico.
+- Build Android Full/BankSafe Debug e Release unsigned passou na CI [run 51487849886](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51487849886). Publicação assinada passou no [run 51488259471](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51488259471): pacote/versão e continuidade da assinatura foram validados; APKs Full (34.882.755 bytes) e BankSafe (34.882.199 bytes) e manifesto foram publicados. Release [android-v0.105.42-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.42-auto-update); manifesto `android-update.json` atualizado em `android-latest`. A API confirma assets nos canais. Os logs baixáveis não ficaram acessíveis para obter hashes; nenhum SHA-256 foi inferido.
+- PR [#5](https://github.com/vitor120956-max/Victor-Alexandre-/pull/5) aberto para `main`; alterações do branch atual ainda não foram mescladas. Publicação assinada/build não é instalação nem teste físico.
 
 ## Notas relacionadas
 
