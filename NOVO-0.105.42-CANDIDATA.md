@@ -1,4 +1,6 @@
-# Candidata 0.105.42 — captions públicos com yt-dlp opcional
+# Candidata original 0.105.42 — captions públicos com yt-dlp opcional (histórico)
+
+> Este arquivo registra o checkpoint candidato anterior ao fechamento da release. Foi supersedido pela nota final [`NOVO-0.105.42.md`](NOVO-0.105.42.md): a versão estável assinada foi publicada e o canal `android-latest` atualizado. Os limites de teste físico descritos abaixo continuam válidos.
 
 > **Complementada por pedido posterior:** o usuário autorizou download de mídia e uso opt-in de cookies locais. Consulte [`docs/VIDEO-BAIXAR.md`](docs/VIDEO-BAIXAR.md); o comportamento novo fica em `video.baixar` e não altera o modo de leitura `/watch`.
 
@@ -20,6 +22,6 @@ O pedido `/watch v0.1.3` foi registrado, mas não há bump de versão oficial ne
 - Inventário verificado e `git diff --check` aprovado.
 - Não foi possível testar acesso real a TikTok: o yt-dlp não está instalado neste sandbox. A instalação na máquina do JARVIS é manual e opcional.
 
-## Bloqueios antes de publicar
+## Estado naquele checkpoint pré-publicação
 
-Esta é uma candidata no branch; **não é um release assinado nem um APK pronto**. Não alterei versão Android nem código de controle por voz. A API de preview precisa reiniciar para carregar o novo catálogo. O usuário ainda fará os testes físicos de abrir música no ReVanced e enviar mensagem por voz no WhatsApp; não publicar como validado antes do resultado desses testes. A suíte Python inteira não terminou em 180 segundos numa tentativa anterior; só os testes direcionados acima foram confirmados nesta candidata.
+Naquele ponto, ainda não havia release assinado, a API de preview precisava reiniciar, e a tentativa ampla de pytest havia excedido 180 segundos; isso era estado histórico, não conclusão da versão final. Depois, a suíte Python completa passou, o produto foi versionado como 0.105.42, o build Android passou e a release assinada foi publicada. Ver testes e links atuais em [`NOVO-0.105.42.md`](NOVO-0.105.42.md). Os testes físicos do usuário para abrir/reproduzir música no ReVanced e enviar mensagem por voz no WhatsApp continuam pendentes e não devem ser tratados como validados.

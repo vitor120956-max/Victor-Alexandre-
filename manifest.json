@@ -1,6 +1,6 @@
 {
  "versao": "0.105.42",
- "gerado": "2026-12-24T02:08:32+00:00",
+ "gerado": "2026-12-24T02:09:11+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -607,8 +607,8 @@
    "bytes": 7470
   },
   "NOVO-0.105.42-CANDIDATA.md": {
-   "sha256": "03761bb58119aff22ccc622ccb1488c6dbda8e634ff8f0a661bf403f2c779653",
-   "bytes": 2940
+   "sha256": "f483447745478be0e768ce14507aab0a86580e852a72a79a7301bc8d5e4105b9",
+   "bytes": 3338
   },
   "NOVO-0.105.42.md": {
    "sha256": "0d54e2128a3962f5fac7ad67e8db7d6ea052fa8470dcca2f99e7055bc2d93fae",
