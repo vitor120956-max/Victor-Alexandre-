@@ -1,6 +1,6 @@
 {
- "versao": "0.105.44",
- "gerado": "2026-12-24T14:02:03+00:00",
+ "versao": "0.105.45",
+ "gerado": "2026-12-24T14:31:57+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -197,6 +197,10 @@
   "NOVO-0.105.44.md": {
    "sha256": "973c1269922fa37d584ab5e9612d882c94f78212c116dc39e8207557a6ecea6e",
    "bytes": 3928
+  },
+  "NOVO-0.105.45.md": {
+   "sha256": "9b724b5e2eafbeb8857264b3a5f3a44bdc34d54361c8f39e433327f26b1db82e",
+   "bytes": 3032
   },
   "NOVO-0.49.0.md": {
    "sha256": "fe82f7d8d25033c8b4e063023807d3b0c0c1e048b13d66687be4fd783708638d",
@@ -1007,8 +1011,8 @@
    "bytes": 3061
   },
   "README.md": {
-   "sha256": "beb3392a3a5949942beffa987d208a7e3b29bb254672c07688b90d1fe555c032",
-   "bytes": 141137
+   "sha256": "045e3781b20d60229b1635a1238c3ea86516be2d8a2053783130d459018fa0a3",
+   "bytes": 141061
   },
   "acesso-celular.bat": {
    "sha256": "7f0d68d1f991def32a8b9e7fa5b96c114b0a1cfc27d65bcd7f2e209e0a5bb848",
@@ -1167,12 +1171,12 @@
    "bytes": 30671
   },
   "atualizar-baixar.ps1": {
-   "sha256": "f3d60602bf7df92a1809c43b9455be59942d7ea70b7d9509d432db264c13c3ec",
-   "bytes": 15076
+   "sha256": "dc2f0f9bfed6ae111a7a30f5c2d77919964f1fee8c18059eb66f544c8c998a92",
+   "bytes": 15029
   },
   "atualizar.bat": {
-   "sha256": "c0ef34d9def7e4a3942cee81d910f6dd263c1e54ce4d6ce50acfb215115e7859",
-   "bytes": 8566
+   "sha256": "b18069d7b7cc3c51f9aeaa74f9cfbbece33f973676b80167179dfdc475bbfa9b",
+   "bytes": 8845
   },
   "chave-no-navegador.py": {
    "sha256": "beb81758318a6da94662f9fffeea1d3cc515fe9ac045285f9681c2014896a874",
@@ -1207,8 +1211,8 @@
    "bytes": 29303
   },
   "consertar-arquivos.bat": {
-   "sha256": "736d152eba3162c34678bf824d3289272c24f78e9dc272ffadaddd087e071703",
-   "bytes": 5033
+   "sha256": "e28ba5388c46c61faf48be7f65503245ef467afd390af81934a7ae1db851410b",
+   "bytes": 4979
   },
   "desfazer-limpeza.bat": {
    "sha256": "9fcd7ed22eb860b5f589c591ac54deb40a1a458d779bca41a64bd6d346fc8a54",
@@ -1267,8 +1271,8 @@
    "bytes": 322261
   },
   "docs/ATUALIZACAO.md": {
-   "sha256": "cd1d97f9fe86f8fcbfbba3c05d8dcf063b918e33363d98e993426b34a797569f",
-   "bytes": 9615
+   "sha256": "aa2d021a04f8263f5f40749e49828f51b65b686f326d80fc252cf9bde84700c1",
+   "bytes": 9787
   },
   "docs/BIBLIOTECA.md": {
    "sha256": "6a4fb67905857e7d980e278930b07ee42a9f3ef9b34c3c9bbd40298bffe3825f",
@@ -1455,16 +1459,16 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "85568b8e424bdbaacda23352b1ad61fbe50cd50946fe7c92412c43c0486d14c3",
-   "bytes": 83997
+   "sha256": "f3b55e71a22e8b60d09c0fcd8e29d716c10cb523072ab84c1f74f89ef53e9841",
+   "bytes": 86615
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
    "bytes": 6051
   },
   "docs/PENDRIVE.md": {
-   "sha256": "0af808a50d27c37ef413d0fae960a65b81d86a17ed9ae01941bb514f9dc310a6",
-   "bytes": 56604
+   "sha256": "d7519215930ad2a31412b0e0425a844787bc2c13de23287f45583bd9d581e27d",
+   "bytes": 57015
   },
   "docs/PESQUISA-SKILLS-GITHUB.md": {
    "sha256": "a053be7420892b6a63a1235b5c18218f18e6c0da9879beb7a6cdfcd8ac86e37d",
@@ -1487,8 +1491,8 @@
    "bytes": 7491
   },
   "docs/REGISTRO_APKS.md": {
-   "sha256": "cab3176b81df576db26630b2085bf3cedb4f3e0cec09b999da1b0dc1fce0e065",
-   "bytes": 43195
+   "sha256": "653a0680c007f5f1adfb5854a6fec92f5a9d2d983ac03919b68a0de2bcec27e3",
+   "bytes": 43860
   },
   "docs/REPOSITORIOS.md": {
    "sha256": "60c34004e7e39e663a8dec168085082dae85848c883290553a4bcbccf3a46f1a",
@@ -1523,8 +1527,8 @@
    "bytes": 13847
   },
   "docs/TESTES.md": {
-   "sha256": "fd5465974854acd6fcd3a2c19ef7a983091b276cfcb30a65f2f2e8d7f56b27a3",
-   "bytes": 134538
+   "sha256": "1636c05652a4a4cecc1aaf8bf906168fa1b37b55f67392ad402303f17196dace",
+   "bytes": 134861
   },
   "docs/VIDEO-BAIXAR.md": {
    "sha256": "6051915a56688bf794e03d8b9e40b3478fecc0d2232537e797e189b70ef76bfe",
@@ -1691,11 +1695,11 @@
    "bytes": 13450
   },
   "package-lock.json": {
-   "sha256": "739a68ef62fa4368426a217d24df65ed84e4908a70d7e42c56048cb5bc2f35f7",
+   "sha256": "379368d685ca8e83bccd88f5c198ba7448b54ac8fc24e9ca22eebd1e70f470bb",
    "bytes": 88915
   },
   "package.json": {
-   "sha256": "eec71772a63b04a95f14efebf015f2ccde48755c9113f71133ea5e43aae808a2",
+   "sha256": "1258024185d63ebf44c8b9878b55fb1d6cee20bd9eb67cb6a53fd7b3923ea088",
    "bytes": 1497
   },
   "parar-jarvis.bat": {
@@ -1855,8 +1859,8 @@
    "bytes": 78891
   },
   "server/atualizacao.py": {
-   "sha256": "884d64384cc5a389eb46ab69673cc4f0a5475caef9735619cfad170446f43c0e",
-   "bytes": 56030
+   "sha256": "fe7dc4e700dbd7293fcee4629a8adedf925faccb16fb77e875ad216bafaeb80a",
+   "bytes": 58892
   },
   "server/autenticacao_instalacao.py": {
    "sha256": "745b3a91f6063a99c9aeef04edf5c73899047505057fd2d230598970cbdeb6e6",
@@ -2375,12 +2379,12 @@
    "bytes": 70497
   },
   "server/tests/test_atualizacao.py": {
-   "sha256": "c282d68ef0218ce585b76459afa16ef5dbfdaabeefcccc2e94b89375dbc2622f",
-   "bytes": 59016
+   "sha256": "57f155976716f424b21fe78a945dc6fe7872e1f11af71022c8362e5558b8d806",
+   "bytes": 61801
   },
   "server/tests/test_atualizador.py": {
-   "sha256": "1db49674fbfa5566bb2ec25728b5a2a69d15db2ef2ceb2d8003e94b498719b7d",
-   "bytes": 5628
+   "sha256": "20ca354235bb63f067c87ec343dd018483daca3b2c3678616833246921cd36b6",
+   "bytes": 6239
   },
   "server/tests/test_auth_instalacao.py": {
    "sha256": "9fb4bde25fed07a8dc7a884c17ed26d15f171e3c5755cb348c32dd4a79170a0f",
@@ -3631,7 +3635,7 @@
    "bytes": 38
   },
   "teclado-pelo-pc.bat": {
-   "sha256": "05b9a6bd39a8530ee75656cccb7c392fc9e1d6333ee39905cf03a04c6b21527b",
+   "sha256": "704b406df746207b32374c6590de7fce95217317e88d761453c43c3510f7d763",
    "bytes": 5844
   },
   "testar-no-iphone.bat": {
@@ -4431,7 +4435,7 @@
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "869b4d7be30fbb1cbbc181b410fe2e610b1f09d74d1bc5442391ff8d7ce97ac9",
+   "sha256": "bdb84354ed1a827ca99fef5a720b085b2168e47c64e3b784f3fcc75fb24a853b",
    "bytes": 69
   }
  }

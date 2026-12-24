@@ -27,7 +27,7 @@
 [CmdletBinding()]
 param(
     [string]$Destino = (Get-Location).Path,
-    [string]$Url = 'https://codeload.github.com/vitor120956-max/Victor-Alexandre-/zip/refs/heads/arena/cb946edc-victor-alexandre'
+    [string]$Url = 'https://codeload.github.com/vitor120956-max/Victor-Alexandre-/zip/refs/heads/main'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -223,7 +223,7 @@ function Copiar {
     # abre o prompt "Deseja finalizar o arquivo em lotes (S/N)?" no meio da
     # barra de progresso -- em 24%, 178 de 739. Qualquer resposta e ruim: "S" mata
     # a atualizacao, "N" deixa o .bat velho e sem ninguem saber.
-    # Eles sao poucos e pequenos, e o proprio .bat ja se atualiza na proxima vez.
+    # Esses scripts sao preservados em toda copia para evitar substituir arquivos em uso.
     # O contrato da copia e "o que esta rodando nao e tocado" -- agora e verdade.
     $porExtensao = @('.bat', '.ps1')
 
@@ -241,7 +241,7 @@ function Copiar {
     Escrever ''
     Escrever ('  Copiando {0} arquivo(s) para {1}' -f $todos.Count, $Para)
     Escrever '  Ficam intocados: .env, storage, .venv, node_modules e .git'
-    Escrever '  Scripts (.bat/.ps1) so na proxima vez: nao se sobrescreve o que esta rodando.'
+    Escrever '  Scripts (.bat/.ps1) nao entram nesta copia; continuam como estavam.'
     Escrever ''
 
     $relogio = [Diagnostics.Stopwatch]::StartNew()
@@ -294,13 +294,13 @@ function Copiar {
         Escrever ''
         Escrever ('  ATENCAO: {0} arquivo(s) nao puderam ser copiados:' -f $falhas.Count)
         foreach ($nome in ($falhas | Select-Object -First 5)) { Escrever "    $nome" }
-        # O proprio .bat em execucao nao pode ser sobrescrito: ele atualiza na
-        # proxima vez, e isso nao e falha da atualizacao.
+        # O proprio .bat em execucao nao pode ser sobrescrito; ele foi preservado.
+        # Nao classificar isso como falha dos arquivos do produto.
         $soOBat = @($falhas | Where-Object { $_ -eq 'atualizar.bat' }).Count -eq $falhas.Count
         if (-not $soOBat) {
             throw ('{0} arquivo(s) ficaram para tras (arquivo em uso ou sem permissao). Feche a API e rode de novo.' -f $falhas.Count)
         }
-        Escrever '  (so o atualizar.bat, que esta rodando agora: ele se atualiza na proxima vez)'
+        Escrever '  (so atualizar.bat ficou fora da copia; nenhum arquivo do produto falhou)'
     }
 
     return $copiados
@@ -358,6 +358,6 @@ catch {
     Escrever ('  NAO consegui atualizar: {0}' -f $_.Exception.Message)
     Escrever '  Nada do que ja estava na pasta foi apagado.'
     Escrever '  Se for internet, tente de novo; se repetir, baixe o zip na mao:'
-    Escrever '    https://codeload.github.com/vitor120956-max/Victor-Alexandre-/zip/refs/heads/arena/cb946edc-victor-alexandre'
+    Escrever '    https://codeload.github.com/vitor120956-max/Victor-Alexandre-/zip/refs/heads/main'
     exit 1
 }

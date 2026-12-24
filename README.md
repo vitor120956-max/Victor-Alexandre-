@@ -133,15 +133,7 @@ fazer qualquer coisa, rode **`consertar-arquivos.bat`**: copiar o `D:\JARVIS>` d
 prompt junto com o comando faz o `>` **zerar** o arquivo. Em
 [`docs/PENDRIVE.md`](docs/PENDRIVE.md) §14 e §15.
 
-**Atualização que baixa só o que mudou (0.75.0).** Em vez de 3,5 MB e 472 arquivos
-a cada versão, o `atualizar.bat` agora começa pelo caminho delta: baixa **apenas o
-`manifest.json`** (~57 KB), compara o `sha256` arquivo por arquivo e puxa só os que
-divergem — numa versão típica, uns poucos arquivos e centenas de KB (**~1% do
-zip**). Cada arquivo baixado é conferido contra o hash antes de entrar no palco em
-`storage/atualizacao/<versão>/`; palco com falha não aplica. Aplicar guarda o que
-saiu em `storage/atualizacao/backup-<data>/` e avisa que o código novo só vale
-depois de reiniciar a API. Se qualquer passo falhar (GitHub fora, arquivo
-estranho), ele cai no zip de sempre — o delta é o atalho, não o único caminho.
+**Atualização que baixa só o que mudou (0.75.0).** O `atualizar.bat` começa pelo caminho delta: baixa o `manifest.json` (cerca de 135 KB no snapshot atual), compara `sha256` arquivo por arquivo e puxa só os que divergem. Cada arquivo baixado é conferido contra o hash antes de entrar no palco em `storage/atualizacao/<versão>/`; palco com falha não aplica. Aplicar guarda o que saiu em `storage/atualizacao/backup-<data>/` e avisa que o código novo só vale depois de reiniciar a API. Falha de rede pode cair no ZIP estável de `main`; se o manifesto indicar versão inferior à instalada, a atualização para sem copiar ZIP, para evitar downgrade.
 
 **E ele avisa sozinho que há versão nova.** `iniciar-jarvis.bat` liga
 `JARVIS_ATUALIZACAO=1`: ao subir, o JARVIS faz uma checagem (só o manifesto) e
@@ -868,33 +860,30 @@ lembra de reiniciar a API — e, se ela ainda pedir token, de rodar
 `ligar-celular.bat` uma vez para ligar o modo dono.
 
 **Primeira vez, se você ainda não tem o `atualizar.bat`:** baixe
-<https://codeload.github.com/vitor120956-max/Victor-Alexandre-/zip/refs/heads/arena/cb946edc-victor-alexandre>,
+<https://codeload.github.com/vitor120956-max/Victor-Alexandre-/zip/refs/heads/main>,
 descompacte **por cima** de `D:\JARVIS` e **preserve** `.env`, `storage\` e
 `.venv\`. A interface já vem compilada em `web-dist\`, então não precisa de Node.
 Depois disso, o `atualizar.bat` já está na pasta.
 
-**Migração única da instalação ZIP antiga:** se o seu `atualizar.bat` ainda aponta para
-`arena/f26cfa7a-victor-alexandre`, ele não conhece este ramo novo. Baixe o ZIP pelo
-link acima e extraia por cima, preservando `.env`, `storage\` e `.venv\`. Depois
-disso, o atualizador da pasta acompanha `arena/cb946edc-victor-alexandre`.
+**Migração de uma instalação ZIP antiga:** versões anteriores do atualizador podem apontar para uma branch temporária arquivada (por exemplo, `arena/f26cfa7a-victor-alexandre` ou `arena/cb946edc-victor-alexandre`). Feche JARVIS/API e o atualizador; baixe o ZIP pelo link acima, extraia para uma pasta temporária e copie por cima da instalação, preservando `.env`, `storage\`, `.venv\`, `node_modules\` e `.git`. Depois, o atualizador usa a branch estável `main`.
 
-**Migração única da instalação Git antiga:** feche a API e confira `git status --short`.
+**Migração de uma instalação Git antiga:** feche a API e confira `git status --short`.
 Se houver alterações locais, faça backup antes; não use `reset` nem descarte arquivos seus.
 No CMD, dentro da pasta do projeto:
 
 ```bat
 cd /d D:\JARVIS
-git fetch origin arena/cb946edc-victor-alexandre
-git checkout arena/cb946edc-victor-alexandre 2>nul || git checkout -b arena/cb946edc-victor-alexandre origin/arena/cb946edc-victor-alexandre
-git pull --ff-only
+git fetch origin main
+git checkout main 2>nul || git checkout -b main origin/main
+git merge --ff-only origin/main
 ```
 
-Depois dessa troca, o `atualizar.bat` passa a buscar o ramo certo sozinho.
+Depois dessa troca, o `atualizar.bat` busca a branch estável `main`.
 
 **Pelo Git, se preferir na mão:** use os mesmos comandos da migração acima.
 
 Depois de qualquer atualização, confira em `http://127.0.0.1:8000/api/health`:
-`{"version": "0.105.4", "skills": 382}`.
+`{"version": "0.105.45", "skills": 386}`.
 
 ## Verificações
 

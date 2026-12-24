@@ -20,7 +20,7 @@ REM ===========================================================================
 where git >nul 2>nul
 if errorlevel 1 goto semgit
 
-set RAMO=arena/cb946edc-victor-alexandre
+set RAMO=main
 set SUJO=
 for /f "delims=" %%i in ('git status --porcelain 2^>nul') do set SUJO=1
 if defined SUJO goto sujo
@@ -70,11 +70,13 @@ echo.
 if not exist ".venv\Scripts\python.exe" goto delta_indisponivel
 echo   [delta] Vendo o que mudou (baixa so o manifesto, uns 56 KB)...
 ".venv\Scripts\python.exe" -m server.atualizacao --verificar
+if errorlevel 5 goto fonte_antiga
 if errorlevel 3 goto ja_atualizado
 if errorlevel 1 goto delta_falhou
 echo.
 echo   [delta] Baixando so os arquivos alterados...
 ".venv\Scripts\python.exe" -m server.atualizacao --preparar
+if errorlevel 5 goto fonte_antiga
 if errorlevel 3 goto ja_atualizado
 if errorlevel 1 goto delta_falhou
 echo.
@@ -88,6 +90,15 @@ goto copiou
 :delta_indisponivel
 echo   [delta] Sem .venv nesta pasta: vou pelo zip inteiro.
 goto zip_inteiro
+
+:fonte_antiga
+echo.
+echo   A fonte de atualizacao esta atrasada em relacao a esta instalacao.
+echo   Parei sem baixar nem copiar arquivos; nao vou usar o ZIP dessa fonte.
+echo   Atualize atualizar.bat e atualizar-baixar.ps1 pela branch main e tente de novo.
+echo.
+pause
+exit /b 1
 
 :ja_atualizado
 echo.
@@ -123,7 +134,7 @@ REM ===========================================================================
 echo   AVISO: atualizar-baixar.ps1 nao esta nesta pasta.
 echo   A barra de progresso aqui e a do Windows, mais lenta.
 echo.
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $z=$env:TEMP+'\jarvis-novo.zip'; $d=$env:TEMP+'\jarvis-novo'; Write-Host '  baixando...' -NoNewline; Invoke-WebRequest -Uri 'https://codeload.github.com/vitor120956-max/Victor-Alexandre-/zip/refs/heads/arena/cb946edc-victor-alexandre' -OutFile $z; if(Test-Path $d){Remove-Item $d -Recurse -Force}; Expand-Archive -LiteralPath $z -DestinationPath $d -Force; $r=(Get-ChildItem -LiteralPath $d -Directory | Select-Object -First 1).FullName; Write-Host '  copiando...' -NoNewline; robocopy $r $env:JARVIS_DESTINO /E /XF .env /XD .venv storage node_modules .git /NFL /NDL /NJH /NJS; if($LASTEXITCODE -ge 8){exit 1}else{exit 0}"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $z=$env:TEMP+'\jarvis-novo.zip'; $d=$env:TEMP+'\jarvis-novo'; Write-Host '  baixando...' -NoNewline; Invoke-WebRequest -Uri 'https://codeload.github.com/vitor120956-max/Victor-Alexandre-/zip/refs/heads/main' -OutFile $z; if(Test-Path $d){Remove-Item $d -Recurse -Force}; Expand-Archive -LiteralPath $z -DestinationPath $d -Force; $r=(Get-ChildItem -LiteralPath $d -Directory | Select-Object -First 1).FullName; Write-Host '  copiando...' -NoNewline; robocopy $r $env:JARVIS_DESTINO /E /XF .env /XD .venv storage node_modules .git /NFL /NDL /NJH /NJS; if($LASTEXITCODE -ge 8){exit 1}else{exit 0}"
 if errorlevel 1 goto zipfalhou
 
 :copiou
@@ -221,7 +232,7 @@ exit /b 1
 echo.
 echo   O download ou a copia falhou. Se a mensagem citar TLS ou conexao,
 echo   tente de novo; se persistir, baixe o zip no navegador:
-echo     https://codeload.github.com/vitor120956-max/Victor-Alexandre-/zip/refs/heads/arena/cb946edc-victor-alexandre
+echo     https://codeload.github.com/vitor120956-max/Victor-Alexandre-/zip/refs/heads/main
 echo   e descompacte por cima desta pasta, mantendo .env, storage e .venv.
 echo.
 pause

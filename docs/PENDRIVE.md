@@ -193,9 +193,9 @@ Start-Process $destino -ArgumentList '/quiet InstallAllUsers=0 PrependPath=1 Inc
 
 O GitHub entrega o repositório em ZIP, sem precisar de Git instalado:
 
-<https://codeload.github.com/vitor120956-max/Victor-Alexandre-/zip/refs/heads/arena/cb946edc-victor-alexandre>
+<https://codeload.github.com/vitor120956-max/Victor-Alexandre-/zip/refs/heads/main>
 
-Esta versão contém **819 arquivos** no ZIP, com pasta de raiz `Victor-Alexandre--arena-cb946edc-victor-alexandre/`. O tamanho depende dos assets compilados. O ZIP **não traz `.git`**, então a camada `evoluir.*` fica indisponível — tudo o mais funciona.
+O ZIP contém o snapshot publicado da branch estável `main`; o tamanho e a quantidade de arquivos variam entre versões. O ZIP **não traz `.git`**, então a camada `evoluir.*` fica indisponível — tudo o mais funciona.
 
 Ao extrair, renomeie a pasta para `JARVIS`: o nome original tem hífen duplo e o nome da branch, o que atrapalha na hora de digitar o caminho.
 
@@ -219,7 +219,7 @@ Numa build 14393, os comandos que funcionam são os de PowerShell abaixo — `wi
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $zip = "$env:TEMP\jarvis.zip"
 $temp = "$env:TEMP\jarvis-extraido"
-Invoke-WebRequest -Uri "https://codeload.github.com/vitor120956-max/Victor-Alexandre-/zip/refs/heads/arena/cb946edc-victor-alexandre" -OutFile $zip
+Invoke-WebRequest -Uri "https://codeload.github.com/vitor120956-max/Victor-Alexandre-/zip/refs/heads/main" -OutFile $zip
 if (Test-Path $temp) { Remove-Item $temp -Recurse -Force }
 Expand-Archive -Path $zip -DestinationPath $temp -Force
 $pasta = Get-ChildItem $temp -Directory | Select-Object -First 1
@@ -389,9 +389,9 @@ git clone <url-do-seu-repositorio> E:\JARVIS
 
 Baixe o ZIP do repositório e extraia no pendrive:
 
-<https://codeload.github.com/vitor120956-max/Victor-Alexandre-/zip/refs/heads/arena/cb946edc-victor-alexandre>
+<https://codeload.github.com/vitor120956-max/Victor-Alexandre-/zip/refs/heads/main>
 
-O ZIP desta versão contém **819 arquivos**; o tamanho varia conforme os assets compilados. Ao extrair, **renomeie a pasta para `JARVIS`** — o nome original vem com o nome da branch. O ZIP não traz `.git`: a camada `evoluir.*` fica indisponível, o resto funciona.
+O ZIP contém o snapshot publicado da branch estável `main`; o tamanho e a quantidade de arquivos variam entre versões. Ao extrair, **renomeie a pasta para `JARVIS`**. O ZIP não traz `.git`: a camada `evoluir.*` fica indisponível, o resto funciona.
 
 ### Opção C — cópia simples a partir de uma pasta já baixada
 
@@ -1011,17 +1011,19 @@ tenta três passos e para no primeiro que falhar:
 .venv\Scripts\python.exe -m server.atualizacao --aplicar --sim
 ```
 
-O primeiro baixa **só o `manifest.json`** (~57 KB) e diz quantos arquivos
+O primeiro baixa **só o `manifest.json`** (~135 KB) e diz quantos arquivos
 mudaram; o segundo baixa **só esses**, conferindo o `sha256` de cada um; o
 terceiro copia por cima guardando o que saiu em
 `storage/atualizacao/backup-<data>/`. Numa versão típica são alguns arquivos e
 centenas de KB — **~1% do zip** — e no pendrive isso pesa o dobro, porque cada
 arquivo reescrito custa mais que o tamanho dele.
 
-Se qualquer passo falhar (sem internet, GitHub fora, `raw.githubusercontent.com`
-bloqueado, arquivo com hash diferente), ele cai no zip inteiro, como antes: o
-delta é o atalho, não o único caminho. Sem `.venv` na pasta, também vai direto
-para o zip.
+Se qualquer passo falhar por rede ou hash, ele pode cair no ZIP oficial de `main`.
+Mas se o manifesto anunciar uma **versão mais antiga que a instalada**, a atualização
+é bloqueada e não usa fallback ZIP: isso evita copiar uma branch desatualizada por
+cima. Instalações antigas cujo próprio atualizador aponta para uma branch temporária
+precisam de uma recuperação única pelo ZIP atual de `main`. Sem `.venv`, vai direto
+para o ZIP.
 
 **O aviso de versão nova é automático.** `iniciar-jarvis.bat` exporta
 `JARVIS_ATUALIZACAO=1`; ao subir, o JARVIS faz uma checagem e escreve no
@@ -1126,10 +1128,14 @@ arquivo principal.
 
 ### 15.3 Se nem o Explorador resolver
 
-Baixe no navegador e descompacte **por cima** da pasta, mantendo `.env`,
-`storage` e `.venv`:
+Baixe no navegador o ZIP da branch estável `main`, extraia primeiro para uma
+pasta temporária e, com JARVIS/API e atualizador fechados, copie a árvore por
+cima da instalação. Preserve `.env`, `storage`, `.venv`, `node_modules` e `.git`;
+não apague esses dados. É o caminho de recuperação se uma instalação ZIP antiga
+continua apontando para uma branch temporária ou se uma atualização foi cancelada
+no meio. O ZIP contém a fonte corrente publicada em `main`:
 
-<https://codeload.github.com/vitor120956-max/Victor-Alexandre-/zip/refs/heads/arena/cb946edc-victor-alexandre>
+<https://codeload.github.com/vitor120956-max/Victor-Alexandre-/zip/refs/heads/main>
 
 ### 15.4 Por que o pacote não consegue se proteger sozinho
 
