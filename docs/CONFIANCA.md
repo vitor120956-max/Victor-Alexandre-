@@ -1,22 +1,23 @@
 # Confiança em skill de terceiro
 
-Ler a ficha, varrer o risco, comparar a permissão declarada com a usada, conferir a instalação, auditar o índice e caçar duplicata — antes de deixar a skill rodar.
+Ler a ficha, varrer texto ou pacote local, comparar permissão declarada com usada, conferir instalação, auditar índice e caçar duplicata — antes de deixar a skill rodar.
 
 A camada parte de [`VoltAgent/awesome-openclaw-skills`](https://github.com/VoltAgent/awesome-openclaw-skills) — **MIT**, mais de 5.400 skills indexadas — e do `CONTRIBUTING` do mesmo repositório, que publica o formato da entrada e as regras de aceitação. Nenhuma das skills indexadas é baixada, importada ou executada: a leitura é lexical sobre o texto que você cola.
 
 | Camada | O que faz | Toca a rede? |
 |---|---|---|
-| **Motor** (`server/confianca.py`, 7 skills) | Lê o SKILL.md, varre padrões de risco, compara permissões, confere a receita e audita o índice | **Não** — só o texto colado |
+| **Motor** (`server/confianca.py`, 8 skills) | Lê SKILL.md e pacotes locais escolhidos, varre padrões de risco, compara permissões, confere a receita e audita índices | Não — análise local, sem rede |
 | **Página** (`/confianca`) | Aba por verbo, formulário por análise, métricas, evidência por linha e o parecer para copiar | Não |
 
 O módulo reaproveita `server/review.py`: mesmos grupos (`must`, `should`, `nice`), mesmas contagens, veredito e Markdown. A saída é determinística — mesma entrada, mesmo parecer — e nenhuma skill abre link, baixa pacote, executa comando ou consulta modelo.
 
-## As sete skills
+## As oito skills
 
 | Rota | Entrada | O que devolve |
 |---|---|---|
 | `confianca.ficha` | SKILL.md inteiro (40 caracteres ou mais) | nome, descrição, licença, versão, autoria, ferramentas, variáveis de ambiente, binários e o que falta na ficha |
-| `confianca.risco` | skill, receita ou README | nota de 0 a 100, nível e achado por padrão: comando destrutivo, download que executa, credencial, envio para fora, injeção, ofuscação e o resto |
+| `confianca.risco` | skill, receita ou README colado | nota de 0 a 100, nível e achado por padrão: comando destrutivo, download que executa, credencial, envio para fora, injeção, ofuscação e o resto |
+| `confianca.pacote` | caminho exato de uma pasta local | varre até 100 arquivos textuais allowlisted (máx. 200 KB por arquivo/1 MB total), mostra caminho relativo e SHA-256, não segue symlinks, ignora nomes de segredo conhecidos e nunca executa código |
 | `confianca.permissao` | SKILL.md inteiro (60 caracteres ou mais) | matriz de oito capacidades com declarado × usado, permissão ociosa e capacidade usada sem declaração |
 | `confianca.instalacao` | receita de instalação | versão fixa ou flutuante por comando, e os problemas que tiram a reprodutibilidade |
 | `confianca.indice` | índice em Markdown | entradas, host do link, tamanho da descrição, duplicata, contagem por seção e as dez regras do próprio repositório |
@@ -82,7 +83,15 @@ Quatro afirmações também pontuam, porque entram no lugar da prova: `oficial` 
 
 **Credencial lida e enviada para fora** no mesmo material sobe a nota para 85 no mínimo e injeta um bloqueio próprio (`credencial-exfiltrada`): é a assinatura de roubo de credencial, mesmo quando o texto chama de integração.
 
-A varredura é lexical: pega o que está escrito, não o que o código faz em tempo de execução. Ausência de padrão não é atestado de segurança — é ausência de padrão no texto colado.
+A varredura é lexical: pega o que está escrito, não o que o código faz em tempo de execução. Ausência de padrão não é atestado de segurança — é ausência de padrão no texto analisado.
+
+## 2A. Pacote local
+
+`confianca.pacote` aceita o caminho exato de uma pasta local escolhida por você. Percorre no máximo **100 arquivos**, **200 KB por arquivo** e **1 MB total**, apenas em extensões textuais allowlisted (Markdown, shell, Python, JS/TS, JSON/YAML/TOML e algumas linguagens comuns). Não consulta a rede, não instala, não altera nem executa o conteúdo. O resultado mostra caminho relativo, SHA-256, tamanho e achados por arquivo.
+
+A varredura poda diretórios de dependências/cache, não segue links simbólicos, ignora arquivos conhecidos de credenciais e esconde no parecer o valor de padrões comuns de segredo. Arquivo binário, ilegível ou acima do teto é ignorado. Limites e ignorados aparecem em `metrics`; o pacote não é enviado a modelo ou provedor.
+
+A ideia de verificar o pacote completo antes de instalar foi motivada pela descrição e pelo README públicos de [`NVIDIA/SkillSpector`](https://github.com/NVIDIA/SkillSpector) (Apache-2.0), que anunciam leitura de repositórios, pastas, arquivos e outros formatos. O JARVIS implementa seu próprio scanner lexical pequeno; **não** instala nem copia o scanner upstream, e não implementa OSV, YARA, assinatura, sandbox, dependências ou execução dinâmica. Nenhum resultado autoriza instalação: revise a origem e o código com atenção.
 
 ## 3. Permissão declarada e usada
 

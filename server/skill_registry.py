@@ -242,6 +242,7 @@ from .confianca import (
     auditar_duplicatas,
     auditar_indice,
     auditar_instalacao,
+    auditar_pacote,
     auditar_risco,
     confianca_catalogo,
     conferir_permissao,
@@ -1807,6 +1808,12 @@ class ConfiancaFichaInput(BaseModel):
 class ConfiancaRiscoInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     texto: str = Field(title="Skill ou receita", min_length=40, max_length=200_000, json_schema_extra={"format": "textarea", "description": "Texto da skill, da receita de instalação ou do README do repositório."})
+    modo: MODOS_CONFIANCA = Field(default="full", title="Nível")
+
+
+class ConfiancaPacoteInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pasta: str = Field(title="Pasta local do pacote", min_length=1, max_length=1_024, description="Caminho exato da pasta da skill. Lê apenas arquivos textuais permitidos; não segue links simbólicos nem abre arquivos de credenciais.")
     modo: MODOS_CONFIANCA = Field(default="full", title="Nível")
 
 
@@ -4264,6 +4271,13 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         assert isinstance(data, ConfiancaRiscoInput)
         try:
             return auditar_risco(texto=data.texto, modo=data.modo)
+        except ConfiancaError as exc:
+            raise SkillError(str(exc)) from exc
+
+    def confianca_pacote_handler(data: BaseModel, _dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, ConfiancaPacoteInput)
+        try:
+            return auditar_pacote(pasta=data.pasta, modo=data.modo)
         except ConfiancaError as exc:
             raise SkillError(str(exc)) from exc
 
@@ -7438,6 +7452,7 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         SkillDefinition("marketing.regras", "Catálogo de marketing", "Publica limites por plataforma, vocabulário de medium, faixas de sanidade, fórmulas do funil, grade de amostra calculada na hora e a rubrica de integridade da recomendação.", "Marketing", EmptyInput, marketing_regras_handler, timeout_seconds=5),
         SkillDefinition("confianca.ficha", "Ficha da skill", "Lê o SKILL.md e devolve a ficha normalizada: nome em kebab-case, descrição com gatilho, licença, versão, autoria, ferramentas, variáveis de ambiente e binários; aponta o que falta para a skill ser instalável e roteável.", "Confiança", ConfiancaFichaInput, confianca_ficha_handler, timeout_seconds=5),
         SkillDefinition("confianca.risco", "Risco da skill", "Varre comando destrutivo, download que executa, leitura de credencial, envio para fora, injeção de instrução, ofuscação, desligamento de proteção, privilégio, persistência e segredo em claro; nota o risco de 0 a 100 e recusa promessa de oficial, auditoria, obrigação e milagre sem prova.", "Confiança", ConfiancaRiscoInput, confianca_risco_handler, timeout_seconds=10),
+        SkillDefinition("confianca.pacote", "Varredura estática de pacote", "Varre recursivamente arquivos textuais de uma pasta local de skill atrás de riscos e mostra hash e caminho de cada arquivo; não executa código, não segue links simbólicos nem abre credenciais.", "Confiança", ConfiancaPacoteInput, confianca_pacote_handler, timeout_seconds=30),
         SkillDefinition("confianca.permissao", "Permissão declarada e usada", "Compara as ferramentas que a ficha concede com as capacidades que o corpo indica usar: execução, leitura, escrita, rede, navegador, mensagem e agendamento; aponta capacidade usada sem declaração, permissão ociosa e escopo total.", "Confiança", ConfiancaPermissaoInput, confianca_permissao_handler, timeout_seconds=10),
         SkillDefinition("confianca.instalacao", "Caminho de instalação", "Lê a receita e aponta versão flutuante, download que executa, sudo, gancho de instalação, clone sem tag, host fora de registro conhecido, instalação global e material depreciado.", "Confiança", ConfiancaInstalacaoInput, confianca_instalacao_handler, timeout_seconds=10),
         SkillDefinition("confianca.indice", "Índice de skills", "Confere um índice em Markdown contra as regras do próprio repositório de origem: host canônico, descrição de até dez palavras, formato da linha, duplicata, nome em kebab-case, link válido, escopo declarado e contagem por categoria.", "Confiança", ConfiancaIndiceInput, confianca_indice_handler, timeout_seconds=15),

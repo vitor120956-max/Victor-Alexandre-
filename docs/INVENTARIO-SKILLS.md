@@ -1,6 +1,6 @@
 # Inventário do catálogo de skills do JARVIS
 
-> Gerado do registro ativo em `server/skill_registry.py` — 385 skills. Atualize com `python scripts/gerar-inventario-skills.py`; confira sem gravar com `python scripts/gerar-inventario-skills.py --check`.
+> Gerado do registro ativo em `server/skill_registry.py` — 386 skills. Atualize com `python scripts/gerar-inventario-skills.py`; confira sem gravar com `python scripts/gerar-inventario-skills.py --check`.
 >
 > Este inventário descreve capacidades declaradas, não garante que integrações externas, permissões do sistema ou hardware estejam disponíveis. `sideEffects`, `requiresConfirmation` e `dryRunSupported` são metadados do catálogo; leia a confirmação e o escopo antes de qualquer ação. Skills que não declaram efeitos colaterais ainda podem consultar rede, SO ou arquivos. Não execute todas indiscriminadamente.
 
@@ -171,7 +171,7 @@
 | `conectores.whatsapp-ler` | Ler conversa exportada | Lê o `.txt` que o próprio WhatsApp exporta (Conversa → ⋮ → Mais → Exportar conversa) e devolve quem falou, quando e o quê. É o único jeito honesto de o JARVIS ler mensagens sem violar os termos do WhatsApp. | Não declarados | Não | Não |
 | `conectores.email-triar` | Triar a caixa ao vivo | Entra na sua caixa por IMAP em modo **somente leitura** (`EXAMINE`, `BODY.PEEK`), lê assunto, remetente e data dos e-mails recentes e aplica as mesmas regras determinísticas do correio: intimação 100, fatura 85, governo 75, segurança 70. Nada é marcado como lido, apagado ou enviado. | Não declarados | Não | Não |
 
-### Confiança (7)
+### Confiança (8)
 
 | ID | Skill | Descrição | Efeitos | Confirmação | Simulação |
 |---|---|---|---|---|---|
@@ -181,6 +181,7 @@
 | `confianca.ficha` | Ficha da skill | Lê o SKILL.md e devolve a ficha normalizada: nome em kebab-case, descrição com gatilho, licença, versão, autoria, ferramentas, variáveis de ambiente e binários; aponta o que falta para a skill ser instalável e roteável. | Não declarados | Não | Não |
 | `confianca.permissao` | Permissão declarada e usada | Compara as ferramentas que a ficha concede com as capacidades que o corpo indica usar: execução, leitura, escrita, rede, navegador, mensagem e agendamento; aponta capacidade usada sem declaração, permissão ociosa e escopo total. | Não declarados | Não | Não |
 | `confianca.risco` | Risco da skill | Varre comando destrutivo, download que executa, leitura de credencial, envio para fora, injeção de instrução, ofuscação, desligamento de proteção, privilégio, persistência e segredo em claro; nota o risco de 0 a 100 e recusa promessa de oficial, auditoria, obrigação e milagre sem prova. | Não declarados | Não | Não |
+| `confianca.pacote` | Varredura estática de pacote | Varre recursivamente arquivos textuais de uma pasta local de skill atrás de riscos e mostra hash e caminho de cada arquivo; não executa código, não segue links simbólicos nem abre credenciais. | Não declarados | Não | Não |
 | `confianca.indice` | Índice de skills | Confere um índice em Markdown contra as regras do próprio repositório de origem: host canônico, descrição de até dez palavras, formato da linha, duplicata, nome em kebab-case, link válido, escopo declarado e contagem por categoria. | Não declarados | Não | Não |
 
 ### Conserto (3)

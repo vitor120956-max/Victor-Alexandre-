@@ -9,13 +9,16 @@ e as contas são feitas em Python. Nenhum modelo de linguagem participa.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
+from pathlib import Path
 from typing import Any
 
 from .review import common, finalize, finding
 
-VERSAO = "0.75.0"
+VERSAO = "0.76.0"
 MAX_TEXTO = 200_000
 MODOS = ("lite", "full", "ultra")
 
@@ -534,10 +537,10 @@ def _nivel(score: int, bloqueios: int) -> str:
     return "baixo"
 
 
-def auditar_risco(*, texto: str, modo: str = "full") -> dict[str, Any]:
-    """Varre o texto da skill atrás de comando destrutivo, credencial, exfiltração e injeção."""
+def _auditar_risco_texto(*, texto: str, modo: str, minimo: int) -> dict[str, Any]:
+    """Implementação comum; o scanner de pacote também precisa cobrir scripts curtos."""
     _modo(modo)
-    if len(texto.strip()) < 40:
+    if len(texto.strip()) < minimo:
         raise ConfiancaError("Cole a skill ou a receita inteira; ela precisa de ao menos 40 caracteres.")
     if len(texto) > MAX_TEXTO:
         raise ConfiancaError("Texto acima do limite de leitura.")
@@ -614,6 +617,178 @@ def auditar_risco(*, texto: str, modo: str = "full") -> dict[str, Any]:
         analysis="confianca.risco", mode=modo, title="Risco da skill",
         summary=resumo, findings=findings, counts=counts, verdict=veredito,
         questions=perguntas, rows=linhas[:40], metrics=metrics, limitations=LIMITES_RISCO,
+    )
+
+
+def auditar_risco(*, texto: str, modo: str = "full") -> dict[str, Any]:
+    """Varre o texto da skill atrás de comando destrutivo, credencial, exfiltração e injeção."""
+    return _auditar_risco_texto(texto=texto, modo=modo, minimo=40)
+
+
+# --------------------------------------------------------- pacote local
+
+PACOTE_MAX_ARQUIVOS = 100
+PACOTE_MAX_ARQUIVO_BYTES = 200_000
+PACOTE_MAX_TOTAL_BYTES = 1_000_000
+PACOTE_EXTENSOES = {
+    ".md", ".markdown", ".txt", ".py", ".sh", ".bash", ".zsh", ".ps1",
+    ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".json", ".yaml",
+    ".yml", ".toml", ".ini", ".cfg", ".properties", ".html", ".xml",
+    ".sql", ".bat", ".cmd", ".go", ".rs", ".java", ".kt", ".swift",
+}
+PACOTE_PASTAS_IGNORADAS = {
+    ".git", ".hg", ".svn", ".venv", "venv", "env", "node_modules",
+    "__pycache__", ".cache", ".tox", ".mypy_cache", ".pytest_cache",
+    "dist", "build", "coverage", "vendor", ".idea", ".vscode",
+    ".ssh", ".aws", ".config", "secrets", "credentials",
+}
+PACOTE_NOMES_IGNORADOS = {
+    ".env", ".env.local", ".env.production", "credentials", "credentials.json",
+    "secrets.json", "id_rsa", "id_ed25519", "known_hosts", "authorized_keys",
+}
+PACOTE_SUFIXOS_IGNORADOS = {".pem", ".key", ".p12", ".pfx", ".jks", ".keystore"}
+
+
+def _arquivo_sensivel(nome: str) -> bool:
+    baixo = nome.lower()
+    return (
+        baixo in PACOTE_NOMES_IGNORADOS
+        or baixo.startswith(".env.")
+        or baixo.endswith(tuple(PACOTE_SUFIXOS_IGNORADOS))
+        or any(marcador in baixo for marcador in ("credential", "secret", "token"))
+    )
+
+
+def auditar_pacote(*, pasta: str, modo: str = "full") -> dict[str, Any]:
+    """Analisa estaticamente um pacote local sem executar nem seguir symlinks.
+
+    Só abre arquivos textuais com extensão allowlisted dentro da pasta indicada.
+    Arquivos de segredo, árvores de dependências e symlinks são excluídos; há
+    limites de arquivo e bytes para que um pacote grande não cause leitura ilimitada.
+    """
+    _modo(modo)
+    valor = (pasta or "").strip()
+    if not valor or len(valor) > 1_024:
+        raise ConfiancaError("Informe o caminho da pasta do pacote (até 1.024 caracteres).")
+    raiz_informada = Path(valor).expanduser()
+    try:
+        if raiz_informada.is_symlink():
+            raise ConfiancaError("A pasta raiz não pode ser um link simbólico.")
+        raiz = raiz_informada.resolve(strict=True)
+    except OSError as exc:
+        raise ConfiancaError(f"Não consegui abrir a pasta indicada: {exc}") from exc
+    if not raiz.is_dir():
+        raise ConfiancaError("O caminho informado precisa ser uma pasta existente.")
+
+    caminhos: list[Path] = []
+    truncado = False
+    for atual, diretorios, arquivos in os.walk(raiz, topdown=True, followlinks=False):
+        atual_path = Path(atual)
+        diretorios[:] = sorted(
+            nome for nome in diretorios
+            if nome.lower() not in PACOTE_PASTAS_IGNORADAS
+            and not (atual_path / nome).is_symlink()
+        )
+        for nome in sorted(arquivos, key=str.casefold):
+            caminho = atual_path / nome
+            if _arquivo_sensivel(nome) or caminho.suffix.lower() not in PACOTE_EXTENSOES:
+                continue
+            if caminho.is_symlink() or not caminho.is_file():
+                continue
+            try:
+                caminho.resolve(strict=True).relative_to(raiz)
+            except (OSError, ValueError):
+                continue
+            if len(caminhos) >= PACOTE_MAX_ARQUIVOS:
+                truncado = True
+                break
+            caminhos.append(caminho)
+        if truncado:
+            break
+
+    achados: list[dict[str, Any]] = []
+    linhas: list[dict[str, Any]] = []
+    arquivos_scan: list[dict[str, Any]] = []
+    bytes_lidos = 0
+    arquivos_ignorados = 0
+    score_maximo = 0
+    for caminho in caminhos:
+        relativo = caminho.relative_to(raiz).as_posix()
+        try:
+            tamanho = caminho.stat().st_size
+            if tamanho > PACOTE_MAX_ARQUIVO_BYTES or bytes_lidos + tamanho > PACOTE_MAX_TOTAL_BYTES:
+                arquivos_ignorados += 1
+                truncado = True
+                continue
+            bruto = caminho.read_bytes()
+        except OSError:
+            arquivos_ignorados += 1
+            continue
+        if len(bruto) > PACOTE_MAX_ARQUIVO_BYTES or b"\0" in bruto:
+            arquivos_ignorados += 1
+            continue
+        try:
+            texto = bruto.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            arquivos_ignorados += 1
+            continue
+        bytes_lidos += len(bruto)
+        resultado = _auditar_risco_texto(texto=texto, modo="full", minimo=1)
+        score = int(resultado["metrics"]["score"])
+        score_maximo = max(score_maximo, score)
+        arquivos_scan.append({
+            "arquivo": relativo,
+            "sha256": hashlib.sha256(bruto).hexdigest(),
+            "bytes": len(bruto),
+            "score": score,
+            "nivel": resultado["metrics"]["nivel"],
+            "achados": len(resultado["findings"]),
+        })
+        for item in resultado["findings"]:
+            copia = dict(item)
+            copia["location"] = f"{relativo} · {item['location']}"
+            if item["kind"] == "segredo-em-claro":
+                copia["what"] = "Indício de segredo detectado; o valor foi ocultado no relatório."
+            achados.append(copia)
+        for linha in resultado["rows"]:
+            copia_linha = dict(linha)
+            copia_linha["arquivo"] = relativo
+            copia_linha["evidencia"] = (
+                "Indício de segredo detectado; valor ocultado."
+                if linha["classe"] == "segredo" else linha["evidencia"]
+            )
+            linhas.append(copia_linha)
+
+    achados, contagens, veredito_padroes, perguntas = finalize(achados, modo, [
+        "O pacote precisa mesmo de shell, rede ou credenciais?",
+        "Revise os arquivos indicados e confirme a origem antes de instalar ou executar qualquer coisa.",
+    ])
+    nivel_maximo = _nivel(score_maximo, contagens["must"])
+    veredito = (
+        f"Risco {nivel_maximo}: {len(achados)} achado(s) em {len(arquivos_scan)} arquivo(s). "
+        f"{veredito_padroes}"
+        if achados else "Nenhum padrão conhecido foi encontrado nos arquivos textuais examinados; isso não certifica o pacote."
+    )
+    resumo = [
+        f"**Pacote local:** {len(arquivos_scan)} arquivo(s) textual(is), {bytes_lidos} bytes lidos.",
+        f"**Risco máximo por arquivo:** {nivel_maximo}, nota {score_maximo} de 100.",
+        "Nenhum arquivo foi executado, alterado, enviado ou baixado pela varredura.",
+    ]
+    limitacoes = [
+        "Análise estática lexical: não descobre comportamento em runtime, payload remoto, dependência maliciosa ou código ofuscado não reconhecido.",
+        "Só extensões textuais allowlisted são abertas; segredos conhecidos, binários, dependências, symlinks e arquivos acima dos limites são ignorados.",
+        "Até 100 arquivos, 200 KB por arquivo e 1 MB no total; truncamento e arquivos ignorados aparecem nas métricas.",
+        "Resultado sem achados não é atestado de segurança nem aprovação para instalar/executar.",
+    ]
+    return common(
+        analysis="confianca.pacote", mode=modo, title="Varredura estática do pacote de skill",
+        summary=resumo, findings=achados, counts=contagens, verdict=veredito,
+        questions=perguntas, rows=linhas[:100], metrics={
+            "arquivos": len(arquivos_scan), "bytes_lidos": bytes_lidos,
+            "arquivos_ignorados": arquivos_ignorados, "truncado": truncado,
+            "score_maximo": score_maximo, "nivel_maximo": nivel_maximo,
+            "arquivos_analisados": arquivos_scan,
+        }, limitations=limitacoes,
     )
 
 
