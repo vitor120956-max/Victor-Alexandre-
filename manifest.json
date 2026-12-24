@@ -1,6 +1,6 @@
 {
  "versao": "0.105.45",
- "gerado": "2026-12-24T14:37:03+00:00",
+ "gerado": "2026-12-24T22:35:07+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -1239,8 +1239,8 @@
    "bytes": 10109
   },
   "docs/AGENTE-LOCAL.md": {
-   "sha256": "e1206a923370ff5ce70b6fecf7b215697573d4c71af2cf69ab588000133da46a",
-   "bytes": 19798
+   "sha256": "87a33541c002a71fd47922e8d316029259992578792b2f4aaebf6f357ee0fec7",
+   "bytes": 19844
   },
   "docs/AGENTES.md": {
    "sha256": "4dda9f2a6640c118d2df1c64c6020810fec38c766b59ce220ce1c7d215d34644",
@@ -1407,8 +1407,8 @@
    "bytes": 5785
   },
   "docs/INVENTARIO-SKILLS.md": {
-   "sha256": "dde687904033e3fb8d2c8b71e76c7aac34ae7da62bb80cbb1ea62839b0f652ae",
-   "bytes": 120302
+   "sha256": "1461de8e1067c2cdb2524a7fe38b6da54a7e4b71b6d362074565b1d7f8e0f29f",
+   "bytes": 120321
   },
   "docs/JOGO-NO-IPHONE.md": {
    "sha256": "bcb57017e1a8492f7a8abe62a77c3ed8a500eda8d243ade07119dc44f410e3f2",
@@ -1438,6 +1438,10 @@
    "sha256": "22107db70961ec4cef4c0bb8572458acb6b7921ba4e6dc4a0e9ddc79fac5433a",
    "bytes": 3012
   },
+  "docs/MAPA_CAPACIDADES_IA_PENTEST.md": {
+   "sha256": "87b3bd8d2cbbc650f8275a8c7f82ff013462ff636210c92c6081586cc16f1e4c",
+   "bytes": 11910
+  },
   "docs/MARKETING.md": {
    "sha256": "3890f906d563a107e41751dd2d5cbe1b52bd0fc9f1d2acec16f74d265a7ad0fb",
    "bytes": 13150
@@ -1459,8 +1463,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "10fd315eea16299519d2a237183420a6d1d532f085b4d79d44a8dc15ba7f134b",
-   "bytes": 87242
+   "sha256": "44620c6c772dd7165d9fc34f12e463ba6d1f8a2fa81fe9d783655fee66aceafa",
+   "bytes": 90169
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -2287,8 +2291,8 @@
    "bytes": 132523
   },
   "server/skill_registry.py": {
-   "sha256": "adb62aad3a5d0c6c6bde9788a47f64853867a4a8dff48bd08e8cc12aa76f1ef8",
-   "bytes": 566349
+   "sha256": "ce4d706c1197e46d0ea322ab187d1271e50db957c17b7402df523b93ef713e53",
+   "bytes": 566368
   },
   "server/studio.py": {
    "sha256": "1c47d5f64e331a0ffc48ac6c4e23056436cad141508ff3454e035355f435bd7e",
@@ -2347,8 +2351,8 @@
    "bytes": 10273
   },
   "server/tests/test_agente_local.py": {
-   "sha256": "0303b951c1c0aa841012c4c5334b58b48cca83b4318516a2f616db67cfd0c4a7",
-   "bytes": 145274
+   "sha256": "26277064fcef1d14faf9ca3b36699bd418dc69b67dd16376794da754e7d591eb",
+   "bytes": 145325
   },
   "server/tests/test_ai_provider.py": {
    "sha256": "c1a17e52536415d78753b40eb43835a8bad19f485d3a4dab1a36213a27e940d9",
