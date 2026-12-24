@@ -9,8 +9,9 @@ import { motivoDoNavegador } from '../lib/vozDiagnostico';
 import { useNow } from '../hooks/useNow';
 import { avisoDaSituacao, formatarDecorrido, situacao } from '../lib/progresso';
 import { classNames } from '../lib/utils';
-import { erroReconhecedorEhRecuperavel, temAplicativoAndroidNativo } from '../lib/vozAndroid';
+import { erroReconhecedorEhRecuperavel, ouvirEventosDeVozAndroid, ponteDeVozAndroid, temAplicativoAndroidNativo } from '../lib/vozAndroid';
 import { PRAZO_DE_CONFIRMACAO_DE_APP_MS } from '../lib/comandoAndroid';
+import { prepararTextoCompartilhado } from '../lib/compartilhamentoPagina';
 
 let ultimoAvisoEtapaDoisMs = 0;
 
@@ -22,10 +23,14 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
   // O relógio só corre enquanto há pedido: parado, não consome render.
   const agora = useNow(processing ? 1000 : 60_000);
   const [input, setInput] = useState('');
+  const [compartilhamentoPendente, setCompartilhamentoPendente] = useState('');
   const messageEndRef = useRef<HTMLDivElement>(null);
   const busyRetriesRef = useRef(0);
   const [confirmationSeconds, setConfirmationSeconds] = useState(10);
   const voice = useSpeechInput();
+  // Captura da conversa contextual é separada da voz manual/da confirmação do
+  // app: cancelamentos de uma trilha não podem derrubar o microfone da outra.
+  const conversationVoice = useSpeechInput();
   // 0.103.0 — chamar o JARVIS pelo nome, como um assistente: a escuta fica
   // ligada, o dono diz "Jarvis" e o pedido vai para a conversa.
   const escuta = useEscutaContinua({
@@ -39,6 +44,26 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
   useEffect(() => {
     messageEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages.length, processing]);
+
+  useEffect(() => {
+    const receber = (conteudo: string) => {
+      const texto = prepararTextoCompartilhado(conteudo);
+      if (!texto) return;
+      setCompartilhamentoPendente(texto);
+      pushToast('Texto recebido do navegador', 'Revise e escolha se deseja colocá-lo no rascunho.', 'info');
+    };
+    const ponte = ponteDeVozAndroid();
+    try {
+      const pendente = ponte?.consumirCompartilhamentoPendente?.();
+      if (pendente) receber(pendente);
+    } catch { /* compartilhamento nativo indisponível nesta sessão */ }
+    const parar = ouvirEventosDeVozAndroid((evento) => {
+      if (evento.tipo !== 'compartilhamento-pagina') return;
+      try { ponte?.consumirCompartilhamentoPendente?.(); } catch { /* o evento ainda traz o texto */ }
+      receber(evento.texto);
+    });
+    return parar;
+  }, [pushToast]);
 
   useEffect(() => {
     if (voice.transcript && (voice.listening || voice.nativeStatus.includes('transcrição parcial preservada'))) {
@@ -127,10 +152,17 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
   // Depois de confirmar a abertura, o modo de conversa fica em turnos naturais:
   // o JARVIS fala, ouve uma fala inteira e só então processa/responde. A sessão
   // não expira por silêncio; o usuário encerra por comando ou pelo controle de mudo.
+  // Esta trilha usa um hook próprio: o hook de confirmação/voz manual não pode
+  // chamar cancel() sobre a captura da conversa (nem ser cancelado por ela).
   useEffect(() => {
-    if (!conversaAppAndroid || conversaAppAndroid.requestId || vozSilenciada
-        || processing || androidActionBusy || pendingAndroidApp || voice.listening || !temAplicativoAndroidNativo()) {
-      voice.cancel();
+    if (!conversaAppAndroid) {
+      conversationVoice.cancel();
+      return undefined;
+    }
+    if (conversationVoice.listening) return undefined;
+    if (conversaAppAndroid.requestId || vozSilenciada
+        || processing || androidActionBusy || pendingAndroidApp || !temAplicativoAndroidNativo()) {
+      conversationVoice.cancel();
       return undefined;
     }
     const iniciar = window.setTimeout(() => {
@@ -139,23 +171,23 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
         setInput('');
         responderConversaAppAndroid(texto);
       };
-      voice.start(responder, responder, interromperFala);
+      conversationVoice.start(responder, responder, interromperFala, conversaAppAndroid.fase === 'midia');
     }, 450);
     return () => window.clearTimeout(iniciar);
-  }, [androidActionBusy, conversaAppAndroid?.fase, conversaAppAndroid?.id, conversaAppAndroid?.requestId, interromperFala, pendingAndroidApp, processing, responderConversaAppAndroid, vozSilenciada, voice.cancel, voice.listening, voice.start]);
+  }, [androidActionBusy, conversaAppAndroid?.fase, conversaAppAndroid?.id, conversaAppAndroid?.requestId, conversationVoice.cancel, conversationVoice.listening, conversationVoice.start, interromperFala, pendingAndroidApp, processing, responderConversaAppAndroid, vozSilenciada]);
 
   // Silêncio e BUSY são estados recuperáveis, não fim da conversa. Reabre a
   // captura indefinidamente enquanto o diálogo continua ativo e não há TTS.
   useEffect(() => {
     if (!conversaAppAndroid || conversaAppAndroid.requestId || vozSilenciada
-        || processing || androidActionBusy || pendingAndroidApp || voice.listening
+        || processing || androidActionBusy || pendingAndroidApp || conversationVoice.listening
         || !temAplicativoAndroidNativo()) return undefined;
-    const silencio = voice.nativeStatus.startsWith('Nenhuma fala');
-    const ocupado = voice.nativeStatus.startsWith('Reconhecedor ocupado');
-    const codigo = voice.nativeStatus.match(/^Erro ([^:]+):/)?.[1] ?? '';
-    const codigoRelatorio = voice.relatorio?.codigo ?? '';
+    const silencio = conversationVoice.nativeStatus.startsWith('Nenhuma fala');
+    const ocupado = conversationVoice.nativeStatus.startsWith('Reconhecedor ocupado');
+    const codigo = conversationVoice.nativeStatus.match(/^Erro ([^:]+):/)?.[1] ?? '';
+    const codigoRelatorio = conversationVoice.relatorio?.codigo ?? '';
     const recuperavel = erroReconhecedorEhRecuperavel(codigo || codigoRelatorio);
-    if (!silencio && !ocupado && (!voice.error || !recuperavel)) return undefined;
+    if (!silencio && !ocupado && (!conversationVoice.error || !recuperavel)) return undefined;
     const atrasoMs = ocupado ? Math.min(4000, 500 * (2 ** Math.min(busyRetriesRef.current++, 3))) : 350;
     const retry = window.setTimeout(() => {
       if (!vozSilenciada && !processing && !androidActionBusy) {
@@ -163,11 +195,11 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
           setInput('');
           responderConversaAppAndroid(texto);
         };
-        voice.start(responder, responder, interromperFala);
+        conversationVoice.start(responder, responder, interromperFala, conversaAppAndroid.fase === 'midia');
       }
     }, atrasoMs);
     return () => window.clearTimeout(retry);
-  }, [androidActionBusy, conversaAppAndroid?.fase, conversaAppAndroid?.id, conversaAppAndroid?.requestId, interromperFala, pendingAndroidApp, processing, responderConversaAppAndroid, vozSilenciada, voice.error, voice.listening, voice.nativeStatus, voice.relatorio, voice.start]);
+  }, [androidActionBusy, conversaAppAndroid?.fase, conversaAppAndroid?.id, conversaAppAndroid?.requestId, conversationVoice.error, conversationVoice.listening, conversationVoice.nativeStatus, conversationVoice.relatorio, conversationVoice.start, interromperFala, pendingAndroidApp, processing, responderConversaAppAndroid, vozSilenciada]);
 
   const submit = () => {
     const value = input.trim();
@@ -329,6 +361,15 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
         <div className="suggestion-row">
           <button onClick={() => sendMessage('Resumo do dia')}>Resumo do dia</button>
           <button onClick={() => sendMessage('O que você pode fazer?')}>Explorar comandos</button>
+          {temAplicativoAndroidNativo() && (
+            <button
+              type="button"
+              title="Na primeira vez, o JARVIS baixa e verifica o modelo Whisper (~76 MiB) e carrega o runtime. O áudio é transcrito no aparelho e não é enviado."
+              onClick={() => ponteDeVozAndroid()?.transcreverMidia?.()}
+            >
+              Transcrever MP4 offline
+            </button>
+          )}
         </div>
         {escuta.ativa && (
           <div className={classNames('escuta-status', escuta.estado === 'ouvindo' && 'ouvindo')} role="status">
@@ -342,6 +383,11 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
         )}
         {voice.nativeStatus && (voice.listening || pendingAndroidApp) && (
           <div className="chat-voice-test" role="status"><strong>Captação nativa:</strong> {voice.nativeStatus}</div>
+        )}
+        {conversaAppAndroid && (conversationVoice.nativeStatus || conversationVoice.error) && (
+          <div className="chat-voice-test" role="status">
+            <strong>Conversa por voz:</strong> {conversationVoice.error || conversationVoice.nativeStatus}
+          </div>
         )}
         {voice.medindo && (
           <div className="chat-voice-test" role="status">Testando o microfone… fale alguma coisa.</div>
@@ -374,7 +420,26 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
           </div>
         )}
         <RelatorioDeVoz classe="chat-voice-report" />
-        <div className={classNames('chat-composer', (voice.listening || escuta.estado === 'ouvindo') && 'is-listening')}>
+        {compartilhamentoPendente && (
+          <section className="chat-page-share" aria-label="Conteúdo compartilhado aguardando revisão">
+            <strong>Texto compartilhado — ainda não enviado</strong>
+            <p>{compartilhamentoPendente}</p>
+            <div>
+              <button type="button" onClick={() => {
+                const atual = input.trim();
+                const separador = atual ? '\n\n' : '';
+                if (atual.length + separador.length + compartilhamentoPendente.length > 1000) {
+                  pushToast('Rascunho cheio', 'Apague ou encurte o texto atual antes de inserir a página.', 'warning');
+                  return;
+                }
+                setInput(`${atual}${separador}${compartilhamentoPendente}`);
+                setCompartilhamentoPendente('');
+              }}>Colocar no rascunho</button>
+              <button type="button" className="secondary" onClick={() => setCompartilhamentoPendente('')}>Descartar</button>
+            </div>
+          </section>
+        )}
+        <div className={classNames('chat-composer', (voice.listening || conversationVoice.listening || escuta.estado === 'ouvindo') && 'is-listening')}>
           <textarea
             value={input}
             onChange={(event) => setInput(event.target.value)}
@@ -384,12 +449,12 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
                 submit();
               }
             }}
-            placeholder={voice.listening ? 'Ouvindo...' : 'Digite um comando ou pergunta...'}
+            placeholder={voice.listening || conversationVoice.listening ? 'Ouvindo...' : 'Digite um comando ou pergunta...'}
             rows={1}
             maxLength={1000}
             aria-label="Mensagem para o JARVIS"
           />
-          <button className={classNames('mic-button', voice.listening && 'active')} onClick={startVoice} disabled={vozSilenciada} aria-label={vozSilenciada ? 'Comandos de voz mutados' : voice.listening ? 'Parar de ouvir' : 'Falar com o JARVIS'} title={vozSilenciada ? 'Reative o JARVIS no botão de mudo para usar a voz' : 'Comando por voz'}>
+          <button className={classNames('mic-button', (voice.listening || conversationVoice.listening) && 'active')} onClick={startVoice} disabled={vozSilenciada || Boolean(conversaAppAndroid)} aria-label={vozSilenciada ? 'Comandos de voz mutados' : conversaAppAndroid ? 'Comandos de voz da conversa ativos' : voice.listening ? 'Parar de ouvir' : 'Falar com o JARVIS'} title={vozSilenciada ? 'Reative o JARVIS no botão de mudo para usar a voz' : conversaAppAndroid ? 'A conversa com o app está ouvindo por voz' : 'Comando por voz'}>
             <Mic size={17} />
           </button>
           <button

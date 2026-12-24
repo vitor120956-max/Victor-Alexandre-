@@ -96,6 +96,86 @@ def test_comando_usa_entrada_camcorder_explicita_com_reconhecimento_offline():
     assert '"recognizer-timeout"' in fonte
 
 
+def test_transcritor_midia_usa_whisper_int8_local_e_nao_envia_audio():
+    atividade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
+    ponte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java").read_text(encoding="utf-8")
+    transcritor = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MediaFileTranscriber.java").read_text(encoding="utf-8")
+    whisper = (ROOT / "src/lib/transcricaoWhisper.ts").read_text(encoding="utf-8")
+    bridge = (ROOT / "src/lib/vozAndroid.ts").read_text(encoding="utf-8")
+    context = (ROOT / "src/context/AppContext.tsx").read_text(encoding="utf-8")
+    chat = (ROOT / "src/components/ChatPanel.tsx").read_text(encoding="utf-8")
+    assert 'seletor.setType("video/mp4")' in atividade
+    assert "ACTION_OPEN_DOCUMENT" in atividade
+    assert "transcreverArquivoSelecionado(data.getData())" in atividade
+    assert "@JavascriptInterface\n    public void transcreverMidia()" in ponte
+    assert "MediaExtractor" in transcritor and "MediaCodec" in transcritor
+    assert "transcricao-midia-pcm-inicio" in transcritor
+    assert "transcricao-midia-pcm-bloco" in transcritor
+    assert "PCM_CHUNK_BYTES = 256 * 1024" in transcritor
+    assert "tempest-whisper-base@1.0.0/model" in whisper
+    assert "dtype: 'int8'" in whisper and "providers: ['wasm']" in whisper
+    assert "language: 'pt'" in whisper
+    assert "crypto.subtle.digest('SHA-256'" in whisper
+    assert "cache.put(url" in whisper
+    assert "transcricao-midia-pcm-fim" in bridge and "dadosBase64" in bridge
+    assert "transcreverPcmWhisper(pcm" in context
+    assert "FileOutputStream" not in transcritor
+    assert "MediaRecorder.AudioSource.MIC" not in transcritor
+    assert "Transcrever MP4 offline" in chat
+
+
+def test_android_serves_wasm_isolado_somente_no_loopback_nativo():
+    fonte = (ROOT / "server/app.py").read_text(encoding="utf-8")
+    vite = (ROOT / "vite.config.ts").read_text(encoding="utf-8")
+    runtime = (ROOT / "src/lib/onnxRuntimeRemoto.ts").read_text(encoding="utf-8")
+    assert "worker: { format: 'es' }" in vite
+    assert "onnxruntime-web@1.31.1/dist/ort.wasm.min.mjs" in runtime
+    assert 'os.getenv("JARVIS_ANDROID_APP", "0") == "1"' in fonte
+    assert 'JARVISAndroidNative/' in fonte
+    assert 'JARVISAndroidNative/1' in (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
+    assert '"Cross-Origin-Opener-Policy"' in fonte
+    assert '"Cross-Origin-Embedder-Policy"' in fonte
+
+
+def test_android_usa_apenas_atualizador_assinado_e_oculta_autoupdater_de_codigo():
+    banner = (ROOT / "src/components/UpdateBanner.tsx").read_text(encoding="utf-8")
+    assert "temAplicativoAndroidNativo" in banner
+    assert "if (!backendOnline || androidNativo) return;" in banner
+    assert "if (androidNativo || fechado) return null;" in banner
+
+
+def test_chat_isola_captura_contextual_da_confirmacao_e_do_microfone_manual():
+    fonte = (ROOT / "src/components/ChatPanel.tsx").read_text(encoding="utf-8")
+    assert "const voice = useSpeechInput();" in fonte
+    assert "const conversationVoice = useSpeechInput();" in fonte
+    inicio = fonte.index("// Depois de confirmar a abertura")
+    fim = fonte.index("\n  const submit =", inicio)
+    conversa = fonte[inicio:fim]
+    assert "conversationVoice.start(" in conversa
+    assert "conversationVoice.cancel()" in conversa
+    assert "voice.start(" not in conversa
+    assert "voice.cancel()" not in conversa
+
+
+def test_eventos_de_voz_sao_bufferizados_durante_pause_e_reentregues_ao_retomar():
+    bridge = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java").read_text(encoding="utf-8")
+    atividade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
+    assert "private volatile boolean activityResumed;" in bridge
+    assert "private volatile boolean webPageReady;" in bridge
+    assert "if (activity.isFinishing() || activity.isDestroyed() || !webPageReady)" in bridge
+    emitir = bridge[bridge.index("private void emit(JSONObject detail)"):bridge.index("private void put(JSONObject object")]
+    assert "if (!activityResumed) enfileirarEventoDeServico(detail);" in emitir
+    assert "dispatchToWebView(detail);" in emitir
+    assert "enfileirarEventoDeServico(detail);" in bridge
+    assert "entregaId" in bridge
+    assert 'if ("nivel".equals(type) || "parcial".equals(type) || "estado".equals(type) || "pronto".equals(type)) return;' in bridge
+    assert "drainPendingServiceEvents();" in bridge
+    assert "ponteDeVoz.setActivityResumed(false)" in atividade
+    assert "ponteDeVoz.setActivityResumed(true)" in atividade
+    assert "ponteDeVoz.setWebPageReady(false)" in atividade
+    assert "ponteDeVoz.setWebPageReady(true)" in atividade
+
+
 def test_prontidao_servidor_integrado_exige_identidade_e_sessao_da_instalacao():
     fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
     trecho = fonte[fonte.index("private String verificarBackendIntegrado"):fonte.index("private void aguardarServidorIntegrado")]
@@ -138,6 +218,39 @@ def test_falha_do_gate_integrado_exibe_diagnostico_sem_segredo_e_permite_retry()
     assert "Log.w(\"JarvisBackend\", \"Gate integrado recusado; categoria=\" + estadoFinal)" in fonte
 
 
+def test_variantes_de_app_e_midia_aceitam_frases_do_teste_e_preservam_o_contexto():
+    comandos = (ROOT / "src/lib/comandoAndroid.ts").read_text(encoding="utf-8")
+    voz = (ROOT / "src/lib/vozAndroid.ts").read_text(encoding="utf-8")
+    hook = (ROOT / "src/hooks/useSpeechInput.ts").read_text(encoding="utf-8")
+    chat = (ROOT / "src/components/ChatPanel.tsx").read_text(encoding="utf-8")
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    assert "entrar|entre" in comandos and "ir|va|vai" in comandos
+    assert "acessar|acesse|iniciar|inicie" in comandos
+    assert "parcialPodeExecutarComandoMidia" in voz and "capture-timeout" in voz
+    assert "erroReconhecedorEhSilencio(erro)" in voz
+    assert "'recognizer-timeout'" in voz
+    assert "aceitarComandoMidiaParcialRef.current" in hook
+    assert "conversaAppAndroid.fase === 'midia'" in chat
+    assert 'comando.equals("botar musica")' in acessibilidade
+    assert 'comando.equals("colocar musica")' in acessibilidade
+    assert '"tocar uma musica "' in acessibilidade
+    assert '"botar musica "' in acessibilidade
+    assert '"entrar no youtube revanced"' in acessibilidade
+
+
+def test_pedido_de_faixa_especifica_pesquisa_seleciona_e_nao_finge_confirmacao():
+    fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    comando = fonte[fonte.index("private void executarComandoMediaNaUi"):fonte.index("private boolean estaAtiva()")]
+    busca = fonte[fonte.index("private void buscarEIniciarMusica"):fonte.index("private void concluirComandoMedia")]
+    assert "buscarEIniciarMusica(termo, requestId, comando)" in comando
+    assert "pesquisarMusica(termo, true, enviado ->" in busca
+    assert "selecionarResultadoDaBusca(termo, comandoOriginal, requestId, 0)" in busca
+    assert "ACTION_CLICK" in busca and "controlePausarVisivel()" in busca
+    assert "!no.isEditable()" in busca and "!candidato.isEditable()" in busca
+    assert "Não tentarei outro resultado automaticamente." in busca
+    assert "emitirInteracao(requestId, \"comando-midia\", sucesso" in fonte
+
+
 def test_musica_anterior_usa_acoes_de_interface_sem_forcar_coordenadas():
     fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
     assert '"musica anterior"' in fonte
@@ -161,3 +274,18 @@ def test_remocao_de_app_exige_revisao_e_confirmacao_separada():
     assert "confirmar desinstalação de [app]" in fonte
     assert "Não há confirmação válida para esse app" in fonte
     assert "Nada foi removido." in fonte
+
+
+def test_painel_de_notificacoes_e_teclados_nao_encerram_conversa_com_app():
+    fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    conferir = fonte[fonte.index("private void conferirAppAlvo()"):fonte.index("private boolean pacoteDeJanelaTransitoria")]
+    janela = fonte[fonte.index("private boolean pacoteDeJanelaTransitoria"):fonte.index("private String nomeDoApp")]
+    assert "if (pacoteDeJanelaTransitoria(atual)) return;" in conferir
+    assert '"com.android.systemui"' in janela
+    assert '"com.google.android.permissioncontroller"' in janela
+    assert '"com.android.permissioncontroller"' in janela
+    assert '"com.google.android.inputmethod.latin"' in janela
+    assert '"com.samsung.android.honeyboard"' in janela
+    # O escopo de segurança continua: um terceiro app real diferente não é ignorado.
+    assert "!pacoteAlvo.equals(atual)" in conferir
+    assert "encerrarSessaoNaUi(motivo)" in conferir

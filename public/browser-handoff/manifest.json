@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "JARVIS · Compartilhar página",
+  "version": "1.0.0",
+  "description": "Copia somente o texto visível da aba atual para revisão no JARVIS; não lê cookies nem envia dados pela rede.",
+  "permissions": ["activeTab", "scripting", "clipboardWrite"],
+  "action": {
+    "default_title": "Compartilhar texto visível com o JARVIS",
+    "default_popup": "popup.html"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "jarvis-page-share@example.invalid",
+      "strict_min_version": "121.0"
+    }
+  }
+}

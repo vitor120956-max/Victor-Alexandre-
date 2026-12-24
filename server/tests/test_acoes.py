@@ -77,6 +77,7 @@ def test_as_acoes_estao_registradas_com_efeito_e_confirmacao(tmp_path: Path) -> 
 
 def test_estado_diz_o_que_falta_em_vez_de_fingir(tmp_path: Path) -> None:
     estado = acoes.estado()
+    assert "yt-dlp" in estado["ferramentas"]
     assert estado["ligado"] is False
     assert estado["trava"] == "JARVIS_ACOES"
     assert "JARVIS_SMTP_HOST" in estado["email"]["falta"]

@@ -620,6 +620,14 @@ export function NavegadorPage() {
               <li key={title}><strong>{title}</strong><span>{body}</span></li>
             ))}
           </ul>
+          <div className="browser-share-handoff">
+            <div>
+              <strong>Compartilhar uma página para revisão</strong>
+              <p>No computador, instale a extensão local, leia uma prévia da aba atual e copie somente o texto visível. No Android, use Compartilhar → JARVIS; o texto fica como rascunho e só vai ao chat quando você confirmar. Nenhum cookie, senha ou histórico é capturado. O JARVIS não lê áudio/vídeo: se o app compartilhar só o link ou não expuser legendas, ele receberá apenas esse conteúdo.</p>
+            </div>
+            <a href="/browser-handoff.zip" download>Baixar extensão (ZIP)</a>
+            <a href="/browser-handoff/README.md" target="_blank" rel="noreferrer">Instruções</a>
+          </div>
         </div>
       </section>
 

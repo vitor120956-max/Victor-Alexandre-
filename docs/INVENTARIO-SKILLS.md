@@ -1,15 +1,15 @@
 # Inventário do catálogo de skills do JARVIS
 
-> Gerado do registro ativo em `server/skill_registry.py` — 382 skills. Atualize com `python scripts/gerar-inventario-skills.py`; confira sem gravar com `python scripts/gerar-inventario-skills.py --check`.
+> Gerado do registro ativo em `server/skill_registry.py` — 385 skills. Atualize com `python scripts/gerar-inventario-skills.py`; confira sem gravar com `python scripts/gerar-inventario-skills.py --check`.
 >
 > Este inventário descreve capacidades declaradas, não garante que integrações externas, permissões do sistema ou hardware estejam disponíveis. `sideEffects`, `requiresConfirmation` e `dryRunSupported` são metadados do catálogo; leia a confirmação e o escopo antes de qualquer ação. Skills que não declaram efeitos colaterais ainda podem consultar rede, SO ou arquivos. Não execute todas indiscriminadamente.
 
 ## Resumo
 
-- Categorias: **62**.
-- Com efeitos colaterais declarados: **92**.
-- Exigem confirmação declarada: **91**.
-- Suportam modo de simulação (`dry_run`): **73**.
+- Categorias: **63**.
+- Com efeitos colaterais declarados: **93**.
+- Exigem confirmação declarada: **92**.
+- Suportam modo de simulação (`dry_run`): **74**.
 - A cobertura automatizada exercita contratos e fluxos selecionados; não significa que cada uma das skills foi executada contra serviços reais, dispositivos ou dados do usuário.
 
 ## Catálogo
@@ -70,7 +70,7 @@
 | `celular.fechar-app` | Fechar um app no celular | Força a parada de um app pelo nome do pacote (`am force-stop`). O aviso é dito antes: fechar descarta o que não estava salvo dentro do app. Exige `JARVIS_ACOES=1`, `JARVIS_HOST_CELULAR=1` e confirmação. | Sim | Sim | Sim |
 | `celular.instalar-apk` | Instalar um APK no celular | Instala por `adb install -r` um `.apk` que já está dentro da área do JARVIS. Só `.apk` (o `.ipa` de iPhone não roda no Android), com confirmação e `JARVIS_ACOES=1`. Se o Android recusar, a resposta diz a causa: “Instalar apps desconhecidos” desligado, arquitetura diferente ou assinatura incompatível. | Sim | Sim | Sim |
 | `google.listar` | Listar Drive ou Gmail | Lista arquivos do Google Drive (ou mensagens do Gmail, com `pasta` igual a `gmail`) pelo token OAuth. Só leitura: nada é baixado, movido ou apagado. | Não declarados | Não | Não |
-| `acoes.estado` | O que o JARVIS pode fazer agora | Diz, sem tocar em nada, o que está ligado e configurado nesta máquina: a trava JARVIS_ACOES, SMTP, token do Google, token do GitHub, embeddings e cada ferramenta externa (pandoc, LibreOffice, ffmpeg, ImageMagick, Graphviz, jadx, apktool, Node). É o primeiro lugar a olhar quando uma ação responde “falta X”. | Não declarados | Não | Não |
+| `acoes.estado` | O que o JARVIS pode fazer agora | Diz, sem tocar em nada, o que está ligado e configurado nesta máquina: a trava JARVIS_ACOES, SMTP, token do Google, token do GitHub, embeddings e cada ferramenta externa (pandoc, LibreOffice, ffmpeg, ImageMagick, Graphviz, jadx, apktool, Node, yt-dlp). É o primeiro lugar a olhar quando uma ação responde “falta X”. | Não declarados | Não | Não |
 
 ### Backup (4)
 
@@ -90,8 +90,8 @@
 | `biblioteca.ocr` | Estado do OCR | Diz se existe motor de OCR instalado (Tesseract, `winocr` ou RapidOCR), com os idiomas e o comando de instalação. Sem motor, a importação de imagem e de PDF escaneado é recusada com esta explicação. | Não declarados | Não | Não |
 | `biblioteca.exportar` | Exportar a fonte em .md | Grava a fonte em `storage/biblioteca/exportadas/<slug>.md` com a ficha (sumário, termos, números, citações) e, opcionalmente, o texto completo com marcação de seção e página. Serve para levar embora ou abrir no Obsidian. | Sim | Sim | Não |
 | `biblioteca.digest` | Ficha da fonte | Monta um `SKILL.md` determinístico com sumário, termos mais frequentes, números citados e passagens para conferir, toda linha referenciada à seção ou página. | Sim | Sim | Não |
+| `biblioteca.video` | Importar legenda de vídeo | Baixa a legenda já publicada do YouTube, preserva timestamps e registra idioma/procedência numa fonte pesquisável da biblioteca. Requer confirmação porque grava; não faz ASR se captions não existirem. | Sim | Sim | Não |
 | `biblioteca.importar` | Importar para a biblioteca | Lê um PDF, EPUB, DOCX, TXT, MD, RST, legenda VTT/SRT ou imagem (foto, print, PNG, JPG, TIF) e grava em seções pesquisáveis em `storage/biblioteca`, com página e título. PDF escaneado ou digitalizado passa pelo OCR quando não sai texto. Não move o original, não usa modelo e não resume. | Sim | Sim | Não |
-| `biblioteca.video` | Legenda de vídeo do YouTube | Baixa a legenda já publicada de um vídeo do YouTube (inclusive a automática), escolhe pt-BR, pt, en ou es e importa o texto como fonte do tipo vídeo. Não transcreve áudio: vídeo sem legenda é recusado com essa explicação. | Sim | Sim | Não |
 | `biblioteca.listar` | Listar a biblioteca | Mostra as fontes importadas com tipo, seções, tamanho e data. | Não declarados | Não | Não |
 | `biblioteca.remover` | Remover da biblioteca | Apaga as seções gravadas da fonte e tira do índice; o arquivo original não é tocado. | Sim | Sim | Não |
 | `biblioteca.sumario` | Índice da fonte | Mostra o índice de uma fonte já importada: cada seção com ordem, página, tamanho, a primeira frase e os cinco termos mais frequentes. É o mapa do livro, sem resumo inventado. | Não declarados | Não | Não |
@@ -682,7 +682,7 @@
 | `sistema.elevar` | Plano de root | Monta o argv exato de uma ação da tabela fechada — instalar/remover .deb ou .rpm da quarentena, reiniciar/parar serviço autorizado — com SHA-256 e token de uso único. Não executa nada. | Não declarados | Não | Não |
 | `ia.porque` | Por que a IA não respondeu | Explica **o caminho que a sua pergunta percorreu** antes de virar resposta — o diagnóstico de "a IA se recusa" e "a resposta não é coerente". O chat tenta a skill **antes** do modelo (0.79.0, para o modelo não inventar que executou algo), e isso cria três destinos: (1) a pergunta **casa com uma skill** e quem responde é a skill, não a IA; (2) cai na **faixa do meio** (score entre 0,25 e 0,50), onde o agente pede um campo em vez de responder e o modelo não é chamado — é a recusa que parece sem motivo; (3) não casa com nada e vai para o modelo, onde a resposta pode falhar por chave no limite. Mostra o score medido, a skill que capturou a pergunta e o que digitar para chegar ao modelo ("pesquise na web sobre…"). Não conserta a arquitetura: mede e mostra a saída honesta. | Não declarados | Não | Não |
 | `sistema.privilegio` | Privilégio da API | Mostra com que usuário a API roda, se o sudo existe e se dispensa senha, a trava de elevação, os serviços autorizados e a linha de sudoers que restringe root à tabela fechada. | Não declarados | Não | Não |
-| `sistema.ferramenta-externa` | Programas de fora (e o que presta para ganhar dinheiro) | Ficha de programas de terceiros que o dono mandou: **Mickey** (teclado e mouse compartilhados entre PCs, Rust, GPL-3.0), **ARTEX**, **ARTEX Global** e a cópia do DevComputaria (plataforma autônoma de pentest, Go, AGPL-3.0). Diz o que é, o que exige, **se roda nesta máquina** e por quê — inclusive quando a resposta é não: o ARTEX precisa de Docker, e o Docker Desktop não instala em Windows anterior ao build 19044. Ferramenta ofensiva: só em alvo próprio ou autorizado. Inclui também a lista de **trading, conteúdo e automação** de 23/10 (Freqtrade, StockSharp, Howtrader, MoneyPrinterTurbo, PeakCut, Postiz, n8n, Riskfolio-Lib, skills de day trade), com o veredito desta máquina e o que fazer primeiro. Com `plano=true`, devolve a ordem em que o esforço paga — começando pelo que já funciona sem instalar nada. Não instala nada. | Não declarados | Não | Não |
+| `sistema.ferramenta-externa` | Programas e projetos externos | Ficha de projetos de terceiros enviados pelo dono. Inclui Mickey e ARTEX; trading, conteúdo e automação (Freqtrade, StockSharp, Howtrader, MoneyPrinterTurbo, PeakCut, Postiz, n8n, Riskfolio-Lib e day-trading skills); e FreeCAD, Kdenlive, PeerTube, Focalboard, Karakeep, OpenCut, Ollama, ComfyUI, CrewAI, Hugging Face Transformers, Blender Anything, Caramel-2, Awesome Free AI APIs e Claude Code. Mostra propósito, licença informada pelo repositório, requisitos, compatibilidade estimada com esta máquina e lacunas do JARVIS. Sinaliza Focalboard não mantido e termos especiais do seu código; free tiers precisam de conferência no provedor e agentes de código podem executar comandos. Não instala nem conecta esses projetos; revisar source, licença, hardware, dados e permissões antes de usar. | Não declarados | Não | Não |
 | `sistema.compatibilidade` | Roda em qual sistema? | Diz, para Lindows, Parrot, TempleOS, Astra Linux, Red Star OS, Whonix, NeoKylin e "Windows Gaming Edition", se o JARVIS instala ali e **o que quebra** — com o passo a passo real (apt/dnf) para os que rodam. Mede a máquina atual — `/etc/os-release`, Python, `pip`, `adb`, `git`, `ffmpeg` — em vez de supor. Para TempleOS, Lindows, Red Star e a "Gaming Edition" a resposta é a recusa com o motivo técnico, nunca um comando inventado. Não instala nada: devolve o plano. | Não declarados | Não | Não |
 | `system.status` | Status do núcleo Python | Consulta versão e horário do ambiente sem expor variáveis ou credenciais. | Não declarados | Não | Não |
 
@@ -705,3 +705,11 @@
 |---|---|---|---|---|---|
 | `text.analyze` | Analisar texto | Conta palavras, caracteres, frases, tempo de leitura e termos frequentes. | Não declarados | Não | Não |
 | `text.transform` | Transformar texto | Converte maiúsculas, minúsculas, formato de título ou slug para URLs. | Não declarados | Não | Não |
+
+### Vídeo (3)
+
+| ID | Skill | Descrição | Efeitos | Confirmação | Simulação |
+|---|---|---|---|---|---|
+| `video.analisar` | Analisar interação e IA pessoal em vídeo | Lê captions públicas de YouTube e plataformas permitidas sem gravar arquivo; usa yt-dlp opcional só para legendas, nunca mídia/cookies/login. Entrega trechos com timestamps para analisar como a pessoa orienta a IA e como o assistente é composto. Informa idioma e limites; sem captions, não inventa transcrição nem roda ASR. | Não declarados | Não | Não |
+| `video.watch` | Assistir vídeo (/watch rápido) | Atalho rápido e captions-first para vídeos públicos de YouTube, TikTok, Vimeo, X, Instagram, Facebook ou Twitch: usa primeiro as captions nativas; se necessário, yt-dlp coleta somente legendas. Não baixa mídia, usa cookies ou login; não inspeciona imagens nem faz ASR. | Não declarados | Não | Não |
+| `video.baixar` | Baixar mídia autorizada | Baixa um único arquivo de vídeo ou áudio de YouTube, TikTok, Vimeo, X, Instagram, Facebook ou Twitch ao qual a conta do usuário tenha direito de acesso, para `videos/` na área do JARVIS (limite 512 MiB), com confirmação obrigatória. Opcionalmente lê cookies da sessão Chrome/Chromium/Edge/Firefox/Brave/Opera/Vivaldi no host, sem pedir ou guardar senha; entre na conta no navegador do host antes. Não contorna DRM, paywall nem bloqueios. Requer rede e yt-dlp instalado (dependência do JARVIS ou `sistema.instalar` com `pip:yt-dlp`, sob as travas do host). | Sim | Sim | Sim |

@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
 
 const apiProxy = {
   '/api': {
@@ -8,6 +9,14 @@ const apiProxy = {
 };
 
 export default defineConfig({
+  worker: { format: 'es' },
+  build: { target: 'esnext' },
+  resolve: {
+    alias: [{
+      find: /^onnxruntime-web$/,
+      replacement: fileURLToPath(new URL('./src/lib/onnxRuntimeRemoto.ts', import.meta.url)),
+    }],
+  },
   plugins: [react()],
   server: {
     host: '0.0.0.0',

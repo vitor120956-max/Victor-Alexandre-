@@ -4,7 +4,7 @@
 # Por isso estes arquivos são gravados com CRLF e o git não deve normalizar.
 
 .env.example        -text
-requirements.txt    -text
+requirements.txt    -text whitespace=cr-at-eol
 requirements-dev.txt -text
 requirements-rapido.txt -text
 *.bat               -text whitespace=cr-at-eol

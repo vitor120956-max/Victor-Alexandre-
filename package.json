@@ -1,7 +1,7 @@
 {
   "name": "jarvis-nucleo-pessoal",
   "private": true,
-  "version": "0.105.34",
+  "version": "0.105.43",
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev.mjs",
@@ -25,9 +25,11 @@
     "lucide-react": "^0.468.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "react-router-dom": "^7.18.7"
+    "react-router-dom": "^7.18.7",
+    "tempest-react-sdk": "0.104.2"
   },
   "devDependencies": {
+    "@types/node": "22.19.2",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",

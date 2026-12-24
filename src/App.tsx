@@ -41,6 +41,7 @@ const EscritorioPage = lazy(() => import('./pages/EscritorioPage').then((module)
 const EstacaoPage = lazy(() => import('./pages/EstacaoPage').then((module) => ({ default: module.EstacaoPage })));
 const SkillsPage = lazy(() => import('./pages/SkillsPage').then((module) => ({ default: module.SkillsPage })));
 const AgentePage = lazy(() => import('./pages/AgentePage').then((module) => ({ default: module.AgentePage })));
+const ConselhoIAPage = lazy(() => import('./pages/ConselhoIAPage').then((module) => ({ default: module.ConselhoIAPage })));
 const GuiaPage = lazy(() => import('./pages/GuiaPage').then((module) => ({ default: module.GuiaPage })));
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((module) => ({ default: module.SettingsPage })));
 const MakerPage = lazy(() => import('./pages/MakerPage').then((module) => ({ default: module.MakerPage })));
@@ -92,6 +93,7 @@ export default function App() {
         <Route path="estacao" element={<EstacaoPage />} />
         <Route path="skills" element={<SkillsPage />} />
         <Route path="agente" element={<AgentePage />} />
+        <Route path="conselho-ia" element={<ConselhoIAPage />} />
         <Route path="guia" element={<GuiaPage />} />
         <Route path="configuracoes" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

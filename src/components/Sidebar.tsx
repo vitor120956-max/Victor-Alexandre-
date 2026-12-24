@@ -88,6 +88,7 @@ const navigation = [
   { to: '/estacao', label: 'Estação', icon: Cpu },
   { to: '/skills', label: 'Skills', icon: Blocks },
   { to: '/agente', label: 'Agente', icon: Bot },
+  { to: '/conselho-ia', label: 'Conselho de IAs', icon: BrainCircuit },
 ];
 
 export function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose: () => void }) {

@@ -161,6 +161,93 @@ def test_as_nove_da_lista_estao_catalogadas():
         assert esperado in ids, f"{esperado} sumiu da lista"
 
 
+def test_repositorios_novos_ficam_no_catalogo_com_licencas_e_decisoes():
+    from server import ferramentas_fora as fora
+
+    esperados = {
+        "freecad": "LGPL-2.1",
+        "kdenlive": "GPL-3.0",
+        "peertube": "AGPL-3.0",
+        "focalboard": "Termos Mattermost",
+        "karakeep": "AGPL-3.0",
+        "opencut": "MIT",
+        "ollama": "MIT",
+        "comfyui": "GPL-3.0",
+        "crewai": "MIT",
+        "transformers": "Apache-2.0",
+        "blender-anything": "MIT",
+        "caramel-2": "Apache-2.0",
+        "awesome-free-ai-apis": "CC0-1.0",
+        "claude-code": "Não declarada",
+    }
+    for nome, licenca in esperados.items():
+        ficha = fora.avaliar(nome)
+        assert ficha["licenca"].startswith(licenca)
+        assert ficha["site"].startswith("https://github.com/")
+        assert ficha["o_que_e"]
+        assert ficha["comecar_por"]
+        assert ficha["observacao"]
+        assert fora.em_texto(nome)
+
+
+def test_aliases_e_areas_dos_repositorios_novos():
+    from server import ferramentas_fora as fora
+
+    assert fora.avaliar("FreeCAD/FreeCAD")["id"] == "freecad"
+    assert fora.avaliar("mattermost-community/focalboard")["id"] == "focalboard"
+    assert fora.avaliar("comfyanonymous/ComfyUI")["id"] == "comfyui"
+    assert fora.avaliar("TiElixir/blender-anything")["id"] == "blender-anything"
+    assert fora.avaliar("naklecha/caramel-2")["id"] == "caramel-2"
+    assert fora.avaliar("anthropics/claude-code")["id"] == "claude-code"
+    for area, identificador in (("design", "freecad"), ("video", "peertube"),
+                                ("produtividade", "focalboard"), ("leitura", "karakeep"),
+                                ("ia", "awesome-free-ai-apis")):
+        assert identificador in {item["id"] for item in fora.por_area(area)}
+
+
+def test_novos_projetos_preservam_limites_de_integracao_e_verificacao():
+    from server import ferramentas_fora as fora
+
+    blender = fora.avaliar("blender anything")
+    assert "não instala" in blender["observacao"].lower()
+    assert "quadros" in blender["observacao"].lower()
+
+    caramel = fora.avaliar("Caramel-2")
+    assert "português" in caramel["observacao"].lower()
+    assert "pesos" in caramel["observacao"].lower()
+
+    apis = fora.avaliar("Awesome Free AI APIs")
+    assert "não" in apis["veredito"].lower()
+    assert "garantia" in apis["veredito"].lower()
+    assert "muda" in apis["veredito"].lower()
+
+    claude = fora.avaliar("anthropics/claude-code")
+    assert "Loop de verificação" in claude["observacao"]
+    assert "humana" in claude["observacao"].lower()
+    assert "Não declarada" in claude["licenca"]
+
+
+def test_focalboard_alerta_repositorio_sem_manutencao_e_licenca():
+    from server import ferramentas_fora as fora
+
+    ficha = fora.avaliar("mattermost/focalboard")
+    texto = (ficha["veredito"] + " " + ficha["licenca"]).lower()
+    assert "não é mantido" in texto
+    assert "agpl" in texto and "comercial" in texto
+
+
+def test_ollama_ja_tem_protocolo_no_jarvis_mas_nao_no_host_antigo(monkeypatch):
+    from server import ferramentas_fora as fora
+
+    monkeypatch.setattr(fora.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(fora.platform, "version", lambda: "10.0.14393")
+    monkeypatch.setattr(fora.shutil, "which", lambda _nome: None)
+    ficha = fora.avaliar("ollama")
+    assert ficha["roda_aqui"] is False
+    assert "já existe" in ficha["observacao"]
+    assert "14393" in ficha["veredito"]
+
+
 def test_a_lista_antiga_nao_foi_quebrada_pela_nova():
     """As fichas do Mickey e do ARTEX não têm os campos novos e não podem quebrar."""
     from server import ferramentas_fora as fora

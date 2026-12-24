@@ -8,6 +8,7 @@ import {
   ouvirEventosDeVozAndroid,
   parcialPodePedirConfirmacaoDeApp,
   parcialPodeResponderConfirmacaoApp,
+  parcialPodeExecutarComandoMidia,
   ponteDeVozAndroid,
   reconhecimentoAndroidDisponivel,
   resolverTranscricaoNativa,
@@ -79,6 +80,17 @@ describe('ponte nativa de voz do JARVIS', () => {
     window.dispatchEvent(new CustomEvent(EVENTO_DE_VOZ_ANDROID, { detail: { tipo: 'parado' } }));
     expect(aoEvento).toHaveBeenCalledTimes(1);
   });
+
+  it('deduplica por listener eventos nativos reentregues após retorno do segundo plano', () => {
+    const aoEvento = vi.fn();
+    const remover = ouvirEventosDeVozAndroid(aoEvento);
+    const detalhe = { tipo: 'resultado', texto: 'Abrir música', entregaId: 71 } as const;
+    window.dispatchEvent(new CustomEvent(EVENTO_DE_VOZ_ANDROID, { detail: detalhe }));
+    window.dispatchEvent(new CustomEvent(EVENTO_DE_VOZ_ANDROID, { detail: detalhe }));
+    expect(aoEvento).toHaveBeenCalledTimes(1);
+    expect(aoEvento).toHaveBeenCalledWith(detalhe);
+    remover();
+  });
 });
 
 describe('recuperação da fala parcial do reconhecedor Android', () => {
@@ -120,6 +132,20 @@ describe('recuperação da fala parcial do reconhecedor Android', () => {
     expect(parcialPodePedirConfirmacaoDeApp('criar uma tarefa', 'recognizer-timeout')).toBe(false);
     expect(parcialPodePedirConfirmacaoDeApp('abrir YouTube Revanced', 'not-allowed')).toBe(false);
     expect(parcialPodePedirConfirmacaoDeApp('abrir YouTube Revanced', 'recognizer-8')).toBe(false);
+  });
+
+  it('resgata comando de mídia explícito se a fala terminou em silêncio/no-match ou timeout', () => {
+    for (const texto of ['abrir música', 'botar música', 'colocar música', 'tocar música', 'tocar samba', 'próxima música', 'pausar', 'Jarvis, botar uma música']) {
+      for (const codigo of ['recognizer-timeout', 'capture-timeout', 'recognizer-6', 'recognizer-7', 'no-match', 'no-speech']) {
+        expect(parcialPodeExecutarComandoMidia(texto, codigo)).toBe(true);
+      }
+    }
+    for (const codigo of ['recognizer-8', 'not-allowed', 'recognizer-5']) {
+      expect(parcialPodeExecutarComandoMidia('abrir música', codigo)).toBe(false);
+    }
+    expect(parcialPodeExecutarComandoMidia('abrir WhatsApp', 'recognizer-7')).toBe(false);
+    expect(parcialPodeExecutarComandoMidia('uma frase qualquer', 'recognizer-7')).toBe(false);
+    expect(parcialPodeExecutarComandoMidia('uma frase qualquer', 'capture-timeout')).toBe(false);
   });
 
   it('resgata parcial recuperável somente quando for resposta curta explícita à confirmação de app', () => {

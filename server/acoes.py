@@ -155,7 +155,7 @@ def estado() -> dict[str, Any]:
             nome: bool(_tem(nome))
             for nome in (
                 "pandoc", "soffice", "libreoffice", "ffmpeg", "convert", "magick",
-                "dot", "jadx", "apktool", "node", "npm",
+                "dot", "jadx", "apktool", "node", "npm", "yt-dlp",
             )
         },
         "embeddings": {

@@ -910,6 +910,8 @@ def test_pedidos_de_ocr_e_video_acham_as_skills_novas(tmp_path: Path):
         "importar o pdf escaneado Downloads/contrato.pdf": "biblioteca.importar",
         "importar o pdf biblioteca/entrada/custos.pdf": "biblioteca.importar",
         "baixar a legenda do video https://youtu.be/dQw4w9WgXcQ": "biblioteca.video",
+        "baixa o video https://youtu.be/dQw4w9WgXcQ": "video.baixar",
+        "analisa a interação entre El Gato e Claude neste vídeo https://youtu.be/dQw4w9WgXcQ": "video.analisar",
         "qual o estado do ocr": "biblioteca.ocr",
     }
     for frase, esperada in casos.items():
@@ -917,6 +919,18 @@ def test_pedidos_de_ocr_e_video_acham_as_skills_novas(tmp_path: Path):
         assert ranking, frase
         assert ranking[0]["entrada"].skill_id == esperada, frase
         assert ranking[0]["score"] >= 0.5, (frase, ranking[0]["score"])
+
+    pedido_completo = "analisa a interação entre El Gato e Claude neste vídeo https://youtu.be/dQw4w9WgXcQ"
+    esquema = next(item["inputSchema"] for item in reg.list() if item["id"] == "video.analisar")
+    parametros, faltando = extrair_parametros(pedido_completo, esquema)
+    assert parametros["url"] == "https://youtu.be/dQw4w9WgXcQ"
+    assert "foco" not in parametros  # mantém ambos, o padrão da skill
+    assert faltando == []
+
+    pedido_focado = "analisa somente a interação entre pessoa e IA em https://youtu.be/dQw4w9WgXcQ"
+    focado, faltando = extrair_parametros(pedido_focado, esquema)
+    assert focado["foco"] == "somente_interacao"
+    assert faltando == []
 
 
 def test_resultado_de_importacao_vira_uma_linha_legivel():
@@ -950,6 +964,24 @@ def test_resultado_de_video_mostra_o_idioma():
     )
     assert "6 seções" in texto
     assert "idioma pt-BR" in texto
+
+
+def test_resultado_de_analise_video_mostra_timestamps_e_parcialidade():
+    texto = formatar_resultado({
+        "fonte": {"titulo": "Demonstração"},
+        "idioma_legenda": "pt-BR",
+        "tipo_legenda": "automatica",
+        "foco": "ambos",
+        "transcricao_com_timestamps": "[00:00:12] A fala observada.",
+        "completa_no_intervalo": False,
+        "proximo_inicio_segundos": 13,
+        "limite_de_atribuicao": "Não atribua falas sem evidência.",
+    })
+    assert "Demonstração" in texto
+    assert "[00:00:12]" in texto
+    assert "Lote parcial" in texto
+    assert "retome a análise em 13s" in texto
+    assert "Não atribua falas" in texto
 
 
 # ------------------------------------------------------- receitas novas

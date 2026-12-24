@@ -9,6 +9,11 @@
 .browser-laws li { min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: rgba(255,255,255,.012); }
 .browser-laws strong { display: block; color: var(--text-soft); font-size: 8.2px; font-weight: 560; }
 .browser-laws span { display: block; margin-top: 3px; color: var(--muted); font-size: 7.2px; line-height: 1.55; }
+.browser-share-handoff { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; width: 100%; margin-top: 10px; padding: 10px 12px; border: 1px solid rgba(var(--accent-rgb), .22); border-radius: 8px; background: rgba(var(--accent-rgb), .035); }
+.browser-share-handoff > div { flex: 1 1 100%; }
+.browser-share-handoff strong { color: var(--text-soft); font-size: 9px; }
+.browser-share-handoff p { margin: 4px 0 0; font-size: 8px; }
+.browser-share-handoff a { color: var(--accent-soft); font-size: 8px; text-decoration: underline; }
 
 .browser-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
 .browser-tabs button { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 7px 11px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255,255,255,.012); color: var(--muted); text-align: left; transition: border-color 150ms, color 150ms, background 150ms; }

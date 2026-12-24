@@ -10,6 +10,7 @@ import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
 import android.media.MicrophoneInfo;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -35,6 +36,7 @@ import java.util.ArrayList;
 import java.util.Locale;
 import java.text.Normalizer;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Native microphone bridge for the JARVIS web interface.
@@ -56,12 +58,14 @@ public final class NativeVoiceBridge {
     private static final String EXTRA_AUDIO_SOURCE_SAMPLING_RATE = "android.speech.extra.AUDIO_SOURCE_SAMPLING_RATE";
     private static final String EXTRA_PREFER_OFFLINE = "android.speech.extra.PREFER_OFFLINE";
     private static volatile NativeVoiceBridge atual;
-    private static final int MAX_PENDING_SERVICE_EVENTS = 12;
+    private static final int MAX_PENDING_SERVICE_EVENTS = 32;
+    private static final AtomicLong NEXT_EVENT_ID = new AtomicLong();
     private static final ArrayDeque<String> PENDING_SERVICE_EVENTS = new ArrayDeque<>();
 
     private final MainActivity activity;
     private final WebView webView;
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final MediaFileTranscriber mediaTranscriber;
 
     private volatile boolean pumpingAudio;
     private boolean active;
@@ -76,6 +80,9 @@ public final class NativeVoiceBridge {
     private Thread captureThread;
     private volatile TextToSpeech textToSpeech;
     private volatile boolean textToSpeechReady;
+    private volatile boolean activityResumed;
+    private volatile boolean webPageReady;
+    private volatile String compartilhamentoPendente;
 
     private final Runnable captureTimeout = () -> {
         if (active) fail("capture-timeout", "A tentativa de reconhecimento local chegou a 30 segundos; a escuta será retomada.");
@@ -90,6 +97,7 @@ public final class NativeVoiceBridge {
     NativeVoiceBridge(MainActivity activity, WebView webView) {
         this.activity = activity;
         this.webView = webView;
+        mediaTranscriber = new MediaFileTranscriber(activity, event -> main.post(() -> emit(event)));
         atual = this;
         textToSpeech = new TextToSpeech(activity, result -> {
             TextToSpeech engine = textToSpeech;
@@ -120,9 +128,20 @@ public final class NativeVoiceBridge {
             event.put("comando", command);
             event.put("texto", text);
         } catch (org.json.JSONException ignored) { }
+        enfileirarEventoDeServico(event);
+    }
+
+    private static void enfileirarEventoDeServico(JSONObject event) {
+        if (event == null) return;
+        String type = event.optString("tipo", "");
+        // Níveis e parciais chegam em alta frequência e nunca são comandos completos.
+        // Não os acumule enquanto o JARVIS está em segundo plano.
+        if ("nivel".equals(type) || "parcial".equals(type) || "estado".equals(type) || "pronto".equals(type)) return;
+        String serialized = event.toString();
         synchronized (PENDING_SERVICE_EVENTS) {
+            if (PENDING_SERVICE_EVENTS.contains(serialized)) return;
             if (PENDING_SERVICE_EVENTS.size() >= MAX_PENDING_SERVICE_EVENTS) PENDING_SERVICE_EVENTS.removeFirst();
-            PENDING_SERVICE_EVENTS.addLast(event.toString());
+            PENDING_SERVICE_EVENTS.addLast(serialized);
         }
     }
 
@@ -133,19 +152,33 @@ public final class NativeVoiceBridge {
             bridge.onServiceEvent(event);
             return;
         }
-        String type = event.optString("tipo", "");
-        if ("nivel".equals(type)) return;
-        synchronized (PENDING_SERVICE_EVENTS) {
-            if (PENDING_SERVICE_EVENTS.size() >= MAX_PENDING_SERVICE_EVENTS) PENDING_SERVICE_EVENTS.removeFirst();
-            PENDING_SERVICE_EVENTS.addLast(event.toString());
-        }
+        enfileirarEventoDeServico(event);
+    }
+
+    void setActivityResumed(boolean resumed) {
+        activityResumed = resumed;
+        if (resumed) main.postDelayed(this::flushPendingServiceEvents, 450L);
+    }
+
+    void setWebPageReady(boolean ready) {
+        webPageReady = ready;
+        if (ready) main.postDelayed(this::flushPendingServiceEvents, 150L);
+    }
+
+    private void flushPendingServiceEvents() {
+        if (!activityResumed || !webPageReady || activity.isFinishing() || activity.isDestroyed()) return;
+        drainPendingServiceEvents();
     }
 
     private void onServiceEvent(JSONObject event) {
+        marcarEventoDeServico(event);
+        emit(event);
+    }
+
+    private void marcarEventoDeServico(JSONObject event) {
         String type = event.optString("tipo", "");
         if ("resultado".equals(type) || "erro".equals(type) || "parado".equals(type)) active = false;
         serviceManaged = true;
-        emit(event);
     }
 
     private boolean drainPendingServiceEvents() {
@@ -199,6 +232,17 @@ public final class NativeVoiceBridge {
             JarvisListeningService.stopFromUser(activity);
             emitTts("concluida", "", "");
         });
+    }
+
+    /** Opens Android's file picker so JARVIS can transcribe a user-selected media file locally. */
+    @JavascriptInterface
+    public void transcreverMidia() {
+        main.post(activity::abrirSeletorDeMidiaParaTranscricao);
+    }
+
+    void transcreverArquivoSelecionado(Uri uri) {
+        if (uri == null) return;
+        mediaTranscriber.transcribe(uri);
     }
 
     /** Opens Android accessibility settings only after an explicit tap in chat. */
@@ -277,6 +321,32 @@ public final class NativeVoiceBridge {
         if (comando.isEmpty() || comando.length() > 500 || !idValido(id)) return;
         if (!JarvisAccessibilityService.executarComandoMedia(comando, id)) {
             emitirInteracao(id, "comando-midia", false, "Não consegui controlar o app de mídia nesta tela; não iniciei nenhum conteúdo.", "", "");
+        }
+    }
+
+    /** Deliver explicitly shared text to the chat as an unsent draft, never as a command. */
+    public void compartilharPagina(String texto) {
+        String conteudo = texto == null ? "" : texto.trim();
+        if (conteudo.isEmpty() || conteudo.length() > 12000) return;
+        main.post(() -> {
+            synchronized (this) { compartilhamentoPendente = conteudo; }
+            // Keep the one-shot RAM fallback until ChatPanel consumes it. Do not
+            // queue a duplicate native event while the WebView is still loading.
+            if (!webPageReady || !activityResumed || webView == null) return;
+            JSONObject event = new JSONObject();
+            put(event, "tipo", "compartilhamento-pagina");
+            put(event, "texto", conteudo);
+            dispatchToWebView(event);
+        });
+    }
+
+    /** One-shot, RAM-only fallback for when the chat component was not mounted yet. */
+    @JavascriptInterface
+    public String consumirCompartilhamentoPendente() {
+        synchronized (this) {
+            String conteudo = compartilhamentoPendente;
+            compartilhamentoPendente = null;
+            return conteudo == null ? "" : conteudo;
         }
     }
 
@@ -892,12 +962,28 @@ public final class NativeVoiceBridge {
     }
 
     private void emit(JSONObject detail) {
-        if (activity.isFinishing() || activity.isDestroyed()) return;
+        if (detail == null) return;
+        if (!detail.has("entregaId")) put(detail, "entregaId", NEXT_EVENT_ID.incrementAndGet());
+        if (activity.isFinishing() || activity.isDestroyed() || !webPageReady) {
+            enfileirarEventoDeServico(detail);
+            return;
+        }
+        // Keep a RAM-only fallback while the external app owns foreground focus.
+        // The WebView still receives the event immediately; deliveryId lets JS
+        // ignore a replay if the first dispatch was already processed.
+        if (!activityResumed) enfileirarEventoDeServico(detail);
+        dispatchToWebView(detail);
+    }
+
+    private void dispatchToWebView(JSONObject detail) {
+        if (activity.isFinishing() || activity.isDestroyed() || webView == null) return;
         String json = detail.toString();
         String script = "window.dispatchEvent(new CustomEvent('jarvis-native-voice',{detail:JSON.parse(" + JSONObject.quote(json) + ")}));";
         activity.runOnUiThread(() -> {
-            if (!activity.isFinishing() && !activity.isDestroyed() && webView != null) {
+            if (webPageReady && !activity.isFinishing() && !activity.isDestroyed() && webView != null) {
                 webView.evaluateJavascript(script, null);
+            } else {
+                enfileirarEventoDeServico(detail);
             }
         });
     }
@@ -937,6 +1023,7 @@ public final class NativeVoiceBridge {
         if (atual == this) atual = null;
         Runnable cleanup = () -> {
             pendingLanguage = null;
+            mediaTranscriber.destroy();
             if (active || recorder != null || recognizer != null || inputPipe != null || outputPipe != null) release(true);
             TextToSpeech engine = textToSpeech;
             textToSpeech = null;

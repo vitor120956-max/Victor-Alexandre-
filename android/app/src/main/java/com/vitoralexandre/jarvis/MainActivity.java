@@ -16,6 +16,7 @@ import android.content.pm.Signature;
 import android.content.res.XmlResourceParser;
 import android.app.usage.UsageStats;
 import android.app.usage.UsageStatsManager;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -67,6 +68,7 @@ public final class MainActivity extends Activity {
     static final int PEDIR_MICROFONE = 7314;
     private static final int PEDIR_ASSISTENTE_DIGITAL = 7317;
     private static final int PEDIR_ARQUIVO_PARA_ANALISE = 7316;
+    private static final int PEDIR_MIDIA_PARA_TRANSCRICAO = 7320;
     private static final int PEDIR_MICROFONE_ESCUTA_CONTINUA = 7318;
     private static final int PEDIR_NOTIFICACOES_ESCUTA_CONTINUA = 7319;
     private static final long LIMITE_ARQUIVO_ANALISE_BYTES = 100L * 1024L * 1024L;
@@ -161,10 +163,40 @@ public final class MainActivity extends Activity {
         } else {
             conectar(salvo);
         }
+        processarCompartilhamentoPagina(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        processarCompartilhamentoPagina(intent);
+    }
+
+    private void processarCompartilhamentoPagina(Intent intent) {
+        if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
+        Object extra = intent.getExtras() == null ? null : intent.getExtras().get(Intent.EXTRA_TEXT);
+        if (!(extra instanceof CharSequence)) {
+            Toast.makeText(this, "O app de origem não compartilhou texto legível.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String texto = extra.toString().replace(String.valueOf((char) 0), "").trim();
+        if (texto.isEmpty()) return;
+        if (texto.length() > 12000) texto = texto.substring(0, 12000);
+        final String compartilhado = texto;
+        new AlertDialog.Builder(this)
+                .setTitle("Revisar conteúdo compartilhado")
+                .setMessage("O JARVIS receberá somente o texto/URL que o app de origem compartilhou. Nada será enviado ao chat até você revisar e tocar em Enviar. Senhas, cookies e histórico não são lidos.")
+                .setNegativeButton("Cancelar", (dialog, which) -> dialog.dismiss())
+                .setPositiveButton("Revisar no JARVIS", (dialog, which) -> {
+                    if (ponteDeVoz != null) ponteDeVoz.compartilharPagina(compartilhado);
+                })
+                .show();
     }
 
     private void configurarWebView(WebView view) {
         WebSettings settings = view.getSettings();
+        settings.setUserAgentString(settings.getUserAgentString() + " JARVISAndroidNative/1");
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
@@ -175,6 +207,16 @@ public final class MainActivity extends Activity {
         settings.setSafeBrowsingEnabled(true);
 
         view.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageStarted(WebView target, String url, Bitmap favicon) {
+                if (ponteDeVoz != null) ponteDeVoz.setWebPageReady(false);
+            }
+
+            @Override
+            public void onPageFinished(WebView target, String url) {
+                if (ponteDeVoz != null) ponteDeVoz.setWebPageReady(true);
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView target, WebResourceRequest request) {
                 Uri url = request.getUrl();
@@ -970,12 +1012,35 @@ public final class MainActivity extends Activity {
         }
         if (requestCode == PEDIR_ARQUIVO_PARA_ANALISE && resultCode == RESULT_OK && data != null && data.getData() != null) {
             analisarArquivoLocal(data.getData());
+            return;
         }
+        if (requestCode == PEDIR_MIDIA_PARA_TRANSCRICAO && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            if (ponteDeVoz != null) ponteDeVoz.transcreverArquivoSelecionado(data.getData());
+        }
+    }
+
+    void abrirSeletorDeMidiaParaTranscricao() {
+        if (isFinishing() || isDestroyed()) return;
+        Intent seletor = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        seletor.addCategory(Intent.CATEGORY_OPENABLE);
+        seletor.setType("video/mp4");
+        try {
+            startActivityForResult(seletor, PEDIR_MIDIA_PARA_TRANSCRICAO);
+        } catch (RuntimeException erro) {
+            Toast.makeText(this, "Não consegui abrir o seletor de arquivos do Android.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        if (ponteDeVoz != null) ponteDeVoz.setActivityResumed(false);
+        super.onPause();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        if (ponteDeVoz != null) ponteDeVoz.setActivityResumed(true);
         if (AppUpdater.retomarInstalacaoSeAutorizada(this)) return;
         if (mostrarAvisoDesativacaoFinanceira()) {
             verificarAtualizacaoUmaVez();

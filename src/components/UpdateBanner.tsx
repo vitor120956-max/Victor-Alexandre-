@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Download, RefreshCw, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { temAplicativoAndroidNativo } from '../lib/vozAndroid';
 
 /**
  * Aviso de versão nova, no topo da tela.
@@ -33,6 +34,7 @@ const UMA_HORA = 60 * 60 * 1000;
 
 export function UpdateBanner() {
   const { backendOnline, executeSkill } = useApp();
+  const androidNativo = temAplicativoAndroidNativo();
   const [checagem, setChecagem] = useState<Checagem | null>(null);
   const [preparo, setPreparo] = useState<Preparo | null>(null);
   const [aplicado, setAplicado] = useState(false);
@@ -40,7 +42,9 @@ export function UpdateBanner() {
   const [fechado, setFechado] = useState(false);
 
   useEffect(() => {
-    if (!backendOnline) return;
+    // Android is updated only through its signed APK channel; the server source
+    // updater targets desktop project files and must not be exposed in the APK.
+    if (!backendOnline || androidNativo) return;
     const ultima = Number(window.sessionStorage.getItem(CHAVE) || 0);
     if (Date.now() - ultima < UMA_HORA) return;
     let vivo = true;
@@ -56,7 +60,7 @@ export function UpdateBanner() {
     return () => {
       vivo = false;
     };
-  }, [backendOnline, executeSkill]);
+  }, [androidNativo, backendOnline, executeSkill]);
 
   const baixar = useCallback(async () => {
     setTrabalhando(true);
@@ -81,7 +85,7 @@ export function UpdateBanner() {
     }
   }, [executeSkill]);
 
-  if (fechado) return null;
+  if (androidNativo || fechado) return null;
   if (aplicado) {
     return (
       <div className="update-banner update-banner-pronto">

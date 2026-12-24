@@ -51,6 +51,7 @@ from .agente_local import (
     remover_local,
 )
 from .ai import AIProvider, AIRequest, AIUnavailable, OpenAICompatibleProvider
+from . import conselho_ia as conselho_ia_mod
 from .estacao_runtime import EstacaoRuntime, EstacaoRuntimeError
 from .pesquisa import responder as pesquisa_responder
 from .reverse import ARTIFACT_EXTENSIONS, MAX_ARTIFACT_BYTES, artifact_file, list_artifacts, reverse_root
@@ -71,7 +72,7 @@ from . import tokens
 from .sistema import SistemaError, token_host as sistema_token_host
 from .skill_registry import SkillError, SkillRegistry, build_registry, precisa_confirmar
 from . import vigia as vigia_local
-from .workspace import MAX_DOCUMENT_BYTES, VISIBLE_EXTENSIONS, download_url, regular_file, safe_path
+from .workspace import DOWNLOAD_EXTENSIONS, MAX_DOCUMENT_BYTES, MAX_MEDIA_BYTES, MEDIA_EXTENSIONS, VISIBLE_EXTENSIONS, download_url, regular_file, safe_path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MAX_BODY_BYTES = 2_000_000
@@ -779,6 +780,17 @@ def create_app(
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "same-origin"
+        agente_nativo = "JARVISAndroidNative/" in request.headers.get("user-agent", "")
+        origem_loopback_android = (
+            os.getenv("JARVIS_ANDROID_APP", "0") == "1"
+            and request.url.hostname in {"127.0.0.1", "localhost", "::1"}
+        )
+        if agente_nativo or origem_loopback_android:
+            # Whisper int8 usa ONNX Runtime WebAssembly no aparelho. Isolar
+            # apenas navegações do app nativo permite o runtime sem mudar
+            # a política para usuários comuns nem enviar áudio para fora.
+            response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+            response.headers["Cross-Origin-Embedder-Policy"] = "credentialless"
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -1506,7 +1518,9 @@ def create_app(
     @application.get("/api/files/download")
     def download_user_file(path: str = Query(min_length=1, max_length=160)) -> FileResponse:
         try:
-            source = regular_file(skill_registry.files_root, path, VISIBLE_EXTENSIONS, MAX_DOCUMENT_BYTES)
+            extensao = Path(path).suffix.lower()
+            limite = MAX_MEDIA_BYTES if extensao in MEDIA_EXTENSIONS else MAX_DOCUMENT_BYTES
+            source = regular_file(skill_registry.files_root, path, DOWNLOAD_EXTENSIONS, limite)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         media_type = mimetypes.guess_type(source.name)[0] or "application/octet-stream"
@@ -2572,6 +2586,24 @@ def create_app(
             "status": provider.status(),
             "estado": modelos_mod.estado(),
         }
+
+    @application.get("/api/ai/conselho/catalogo")
+    def ai_conselho_catalogo() -> dict[str, Any]:
+        """Opções do Conselho sem revelar valores de chaves ou configuração privada."""
+        return {"ok": True, "result": conselho_ia_mod.catalogo()}
+
+    @application.post("/api/ai/conselho")
+    async def ai_conselho(payload: conselho_ia_mod.ConselhoRequest) -> dict[str, Any]:
+        """Executa os modelos escolhidos; o serviço exige confirmação remota por chamada."""
+        try:
+            resultado = await conselho_ia_mod.executar(payload)
+        except conselho_ia_mod.ConselhoError as exc:
+            codigo = 409 if exc.code == "CONFIRMACAO_REMOTA" else 400
+            return JSONResponse(
+                status_code=codigo,
+                content={"ok": False, "error": {"code": exc.code, "message": str(exc)}},
+            )
+        return {"ok": True, "result": resultado}
 
     @application.get("/api/ai/modelos-disponiveis")
     def ai_modelos_disponiveis() -> dict[str, Any]:
