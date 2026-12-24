@@ -1,5 +1,11 @@
 # Registro de implementações dos APKs
 
+## Candidata 0.105.44 — scanner local de pacotes de skills
+
+- Inclui `confianca.pacote` e a aba “Pacote local” em Confiança, implementação já mesclada pelo PR [#6](https://github.com/vitor120956-max/Victor-Alexandre-/pull/6). A função analisa a pasta selecionada em modo somente leitura, com extensões textuais permitidas e limites documentados; não executa, altera nem envia arquivos. Limites e inspiração estão em [`PESQUISA-SKILLS-GITHUB.md`](PESQUISA-SKILLS-GITHUB.md).
+- O versionamento 0.105.44 está sendo preparado para distribuição pela APK assinada. **Status no momento do registro:** validação/version bump/CI de release ainda pendentes; não declarar APK publicada até link de workflow/release confirmado.
+- Teste físico pendente: após receber a versão pelo atualizador, o usuário planeja voltar a testar JARVIS com YouTube ReVanced aberto. Build ou publicação não comprovam funcionamento em aparelho.
+
 ## Release estável Android 0.105.43 — publicada
 
 - Nota de versão: [`NOVO-0.105.43.md`](../NOVO-0.105.43.md); memória: [`Palácio de memória`](PALACIO_DE_MEMORIA.md).
