@@ -39,6 +39,7 @@ A implementação está em `server/confianca.py`, registrada na API allowlisted,
 ## Validação e limites
 
 - `server/tests/test_confianca.py`: testes do scanner, incluindo script curto, symlink, omissão de `.env`, mascaramento de segredo, caminho inválido e endpoint da API.
-- Suíte Python completa `server/tests` passou; `npm run test:web` passou com 664 testes em 33 arquivos; `npm run build:embutido` passou (179 arquivos/2,20 MB; chunk maior 495.712 bytes); manifesto e inventário foram conferidos e `git diff --check` passou. CI Android Debug ainda não foi executado para este patch.
+- Suíte Python completa `server/tests` passou; `npm run test:web` passou com 664 testes em 33 arquivos; `npm run build:embutido` passou (179 arquivos/2,20 MB; chunk maior 495.712 bytes); manifesto e inventário foram conferidos e `git diff --check` passou.
+- Android Debug CI passou no commit da implementação (`5ec8523`): [run 51520747743](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51520747743). A alteração está no [PR #6](https://github.com/vitor120956-max/Victor-Alexandre-/pull/6), ainda aberto e sem merge; a release assinada 0.105.43 permanece a versão publicada.
 - Nenhuma ferramenta ou pacote externo foi instalado; nenhuma pasta do host do usuário foi escaneada; nenhuma skill externa foi executada; nenhuma API de IA foi chamada.
 - A descoberta cobre páginas de busca de repositórios com consultas amplas, mas não é auditoria exaustiva do GitHub nem recomendação de instalar os projetos citados.
