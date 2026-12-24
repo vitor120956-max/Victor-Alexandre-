@@ -1,0 +1,67 @@
+.conselho-ia-page { max-width: 1500px; }
+.conselho-ia-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(340px, .95fr); align-items: start; gap: 18px; }
+.conselho-ia-card { min-width: 0; padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: linear-gradient(155deg, rgba(22, 29, 25, .95), rgba(15, 20, 17, .96)); }
+.conselho-ia-card-title { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 21px; }
+.conselho-ia-card-title > svg { flex: 0 0 auto; margin-top: 2px; color: var(--accent); }
+.conselho-ia-card-title h2 { color: var(--text); font-size: 17px; font-weight: 650; letter-spacing: -.025em; }
+.conselho-ia-card-title p { margin-top: 4px; color: var(--muted); font-size: 11px; line-height: 1.55; }
+.conselho-ia-label, .conselho-ia-modos legend { display: block; color: var(--text-soft); font-size: 11px; font-weight: 650; }
+.conselho-ia-pedido { width: 100%; min-height: 130px; margin-top: 8px; padding: 13px 14px; resize: vertical; border: 1px solid var(--line-strong); border-radius: 10px; color: var(--text); background: rgba(6, 9, 7, .55); font-size: 12px; line-height: 1.65; }
+.conselho-ia-pedido::placeholder { color: var(--muted-2); }
+.conselho-ia-count { margin-top: 6px; color: var(--muted-2); font-size: 9px; text-align: right; }
+.conselho-ia-modos { display: grid; gap: 8px; min-width: 0; margin: 20px 0; padding: 0; border: 0; }
+.conselho-ia-modos legend { margin-bottom: 9px; }
+.conselho-ia-modos label { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; background: rgba(255,255,255,.012); }
+.conselho-ia-modos label.ativo { border-color: rgba(var(--accent-rgb), .38); background: rgba(var(--accent-rgb), .045); }
+.conselho-ia-modos input { width: 14px; height: 14px; margin: 2px 0 0; accent-color: var(--accent); }
+.conselho-ia-modos span { display: grid; gap: 4px; }
+.conselho-ia-modos strong { color: var(--text-soft); font-size: 11px; }
+.conselho-ia-modos small { color: var(--muted); font-size: 10px; line-height: 1.45; }
+.conselho-ia-modelos-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 24px 0 10px; }
+.conselho-ia-modelos-head h3 { color: var(--text-soft); font-size: 12px; font-weight: 650; }
+.conselho-ia-modelos-head p { margin-top: 4px; color: var(--muted); font-size: 10px; line-height: 1.45; }
+.conselho-ia-modelos-head > span { color: var(--accent); font-family: var(--mono); font-size: 10px; }
+.conselho-ia-model-list { display: grid; gap: 6px; max-height: 310px; overflow-y: auto; padding-right: 3px; }
+.conselho-ia-model { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 9px; cursor: pointer; transition: border-color .15s ease, background .15s ease; }
+.conselho-ia-model:hover { border-color: var(--line-strong); background: rgba(255,255,255,.018); }
+.conselho-ia-model.marcado { border-color: rgba(var(--accent-rgb), .34); background: rgba(var(--accent-rgb), .035); }
+.conselho-ia-model.indisponivel { opacity: .47; cursor: not-allowed; }
+.conselho-ia-model > input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.conselho-ia-check { display: grid; place-items: center; width: 16px; height: 16px; flex: 0 0 16px; border: 1px solid var(--line-strong); border-radius: 5px; color: var(--accent-ink); background: transparent; }
+.conselho-ia-model.marcado .conselho-ia-check { border-color: var(--accent); background: var(--accent); }
+.conselho-ia-model-copy { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.conselho-ia-model-copy strong { overflow: hidden; color: var(--text-soft); font-size: 10px; font-weight: 620; text-overflow: ellipsis; white-space: nowrap; }
+.conselho-ia-model-copy small { overflow: hidden; color: var(--muted); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.conselho-ia-badge { padding: 3px 5px; border-radius: 4px; font-family: var(--mono); font-size: 8px; font-style: normal; letter-spacing: .04em; }
+.conselho-ia-order { flex: 0 0 auto; padding: 3px 5px; border: 1px solid rgba(var(--accent-rgb), .2); border-radius: 4px; color: var(--accent); font-family: var(--mono); font-size: 8px; font-style: normal; letter-spacing: .03em; }
+.conselho-ia-badge.local { color: var(--accent); background: rgba(var(--accent-rgb), .09); }
+.conselho-ia-badge.remoto { color: #c1b1ff; background: rgba(160, 132, 255, .09); }
+.conselho-ia-evaluator { margin-top: 18px; }
+.conselho-ia-evaluator select { display: block; width: 100%; margin-top: 7px; padding: 10px 11px; border: 1px solid var(--line-strong); border-radius: 8px; color: var(--text-soft); background: var(--surface); font-size: 10px; }
+.conselho-ia-privacy { display: flex; gap: 9px; margin-top: 16px; padding: 11px 12px; border: 1px solid rgba(193, 177, 255, .16); border-radius: 9px; color: #c5b9e7; background: rgba(143, 112, 255, .045); }
+.conselho-ia-privacy svg { flex: 0 0 auto; margin-top: 1px; }
+.conselho-ia-privacy p { font-size: 9px; line-height: 1.55; }
+.conselho-ia-privacy.local { border-color: rgba(var(--accent-rgb), .17); color: var(--accent-soft); background: rgba(var(--accent-rgb), .035); }
+.conselho-ia-confirm { margin-top: 13px; padding: 13px; border: 1px solid rgba(230, 187, 112, .35); border-radius: 10px; background: rgba(230, 187, 112, .055); }
+.conselho-ia-confirm > div:first-child { display: flex; align-items: center; gap: 8px; color: var(--warning); font-size: 11px; }
+.conselho-ia-confirm > p { margin-top: 8px; color: var(--text-soft); font-size: 10px; line-height: 1.6; }
+.conselho-ia-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.conselho-ia-confirm-actions .button { min-height: 34px; font-size: 10px; }
+.conselho-ia-run { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 43px; margin-top: 15px; font-size: 11px; }
+.conselho-ia-error { display: flex; align-items: flex-start; gap: 8px; margin-top: 13px; color: var(--danger); font-size: 10px; line-height: 1.5; }
+.conselho-ia-error svg { flex: 0 0 auto; }
+.conselho-ia-empty { padding: 18px 12px; color: var(--muted); font-size: 10px; line-height: 1.6; text-align: center; }
+.conselho-ia-empty.large { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 290px; gap: 9px; border: 1px dashed var(--line-strong); border-radius: 11px; }
+.conselho-ia-empty.large svg { color: var(--muted-2); }
+.conselho-ia-empty.large p { color: var(--text-soft); font-size: 11px; }
+.conselho-ia-empty.large small { max-width: 260px; font-size: 9px; }
+.conselho-ia-response { margin-top: 11px; padding: 13px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,.012); }
+.conselho-ia-response > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.conselho-ia-response > div span { color: var(--muted-2); font-family: var(--mono); font-size: 8px; letter-spacing: .06em; }
+.conselho-ia-response > div strong { color: var(--text-soft); font-size: 9px; font-weight: 600; }
+.conselho-ia-response > p, .conselho-ia-synthesis > p { margin-top: 10px; color: var(--text-soft); font-size: 10px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+.conselho-ia-synthesis { margin-top: 13px; padding: 15px; border: 1px solid rgba(var(--accent-rgb), .25); border-radius: 11px; background: rgba(var(--accent-rgb), .035); }
+.conselho-ia-synthesis > div { display: flex; align-items: center; gap: 7px; color: var(--accent); font-size: 11px; }
+.conselho-ia-result-note { margin-top: 10px; color: var(--muted); font-size: 9px; line-height: 1.6; }
+@media (max-width: 940px) { .conselho-ia-grid { grid-template-columns: minmax(0, 1fr); } .conselho-ia-results { min-height: 200px; } }
+@media (max-width: 600px) { .conselho-ia-card { padding: 16px; } .conselho-ia-page .page-heading { flex-direction: column; } .conselho-ia-page .page-heading > button { align-self: stretch; justify-content: center; } .conselho-ia-confirm-actions { justify-content: stretch; } .conselho-ia-confirm-actions .button { flex: 1; } }

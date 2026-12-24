@@ -91,7 +91,7 @@ def test_o_manifesto_ignora_dado_do_usuario_e_o_proprio_manifesto(projeto: Path)
     assert "server/app.py" in arquivos
     assert manifesto["versao"] == "0.75.0"
     assert not any(nome.startswith(".env") for nome in arquivos)
-    assert not [nome for nome in arquivos if nome.startswith(("storage/", ".git/"))]
+    assert not [nome for nome in arquivos if nome.startswith(("storage/", ".git/", ".cache/"))]
     assert atualizacao.NOME_MANIFESTO not in arquivos
     assert manifesto["arquivos"]["server/app.py"]["bytes"] == len("print('app')\n")
 
@@ -109,6 +109,14 @@ def test_cache_de_build_do_typescript_nao_entra(projeto: Path):
     “divergente” por causa de um arquivo que muda a cada `tsc -b`."""
     (projeto / "tsconfig.tsbuildinfo").write_text("{}", encoding="utf-8")
     assert "tsconfig.tsbuildinfo" not in atualizacao.gerar_manifesto(raiz=projeto)["arquivos"]
+
+
+def test_cache_de_revisao_nao_entra_no_manifesto(projeto: Path):
+    cache = projeto / ".cache" / "frames"
+    cache.mkdir(parents=True)
+    (cache / "frame-0.jpg").write_bytes(b"dados de revisao")
+    arquivos = set(atualizacao.gerar_manifesto(raiz=projeto)["arquivos"])
+    assert not any(nome.startswith(".cache/") for nome in arquivos)
 
 
 def test_gerenciado_recusa_caminho_perigoso():

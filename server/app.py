@@ -51,6 +51,7 @@ from .agente_local import (
     remover_local,
 )
 from .ai import AIProvider, AIRequest, AIUnavailable, OpenAICompatibleProvider
+from . import conselho_ia as conselho_ia_mod
 from .estacao_runtime import EstacaoRuntime, EstacaoRuntimeError
 from .pesquisa import responder as pesquisa_responder
 from .reverse import ARTIFACT_EXTENSIONS, MAX_ARTIFACT_BYTES, artifact_file, list_artifacts, reverse_root
@@ -2585,6 +2586,24 @@ def create_app(
             "status": provider.status(),
             "estado": modelos_mod.estado(),
         }
+
+    @application.get("/api/ai/conselho/catalogo")
+    def ai_conselho_catalogo() -> dict[str, Any]:
+        """Opções do Conselho sem revelar valores de chaves ou configuração privada."""
+        return {"ok": True, "result": conselho_ia_mod.catalogo()}
+
+    @application.post("/api/ai/conselho")
+    async def ai_conselho(payload: conselho_ia_mod.ConselhoRequest) -> dict[str, Any]:
+        """Executa os modelos escolhidos; o serviço exige confirmação remota por chamada."""
+        try:
+            resultado = await conselho_ia_mod.executar(payload)
+        except conselho_ia_mod.ConselhoError as exc:
+            codigo = 409 if exc.code == "CONFIRMACAO_REMOTA" else 400
+            return JSONResponse(
+                status_code=codigo,
+                content={"ok": False, "error": {"code": exc.code, "message": str(exc)}},
+            )
+        return {"ok": True, "result": resultado}
 
     @application.get("/api/ai/modelos-disponiveis")
     def ai_modelos_disponiveis() -> dict[str, Any]:

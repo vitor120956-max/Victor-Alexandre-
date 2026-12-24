@@ -1,5 +1,6 @@
 node_modules/
 dist/
+.cache/
 # `web-dist/` NÃO é ignorado: é a interface compilada que permite rodar sem Node.
 # Regenerada por `npm run build:embutido`.
 .vite/

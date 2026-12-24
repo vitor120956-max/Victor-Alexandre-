@@ -175,6 +175,10 @@ def test_repositorios_novos_ficam_no_catalogo_com_licencas_e_decisoes():
         "comfyui": "GPL-3.0",
         "crewai": "MIT",
         "transformers": "Apache-2.0",
+        "blender-anything": "MIT",
+        "caramel-2": "Apache-2.0",
+        "awesome-free-ai-apis": "CC0-1.0",
+        "claude-code": "Não declarada",
     }
     for nome, licenca in esperados.items():
         ficha = fora.avaliar(nome)
@@ -192,9 +196,35 @@ def test_aliases_e_areas_dos_repositorios_novos():
     assert fora.avaliar("FreeCAD/FreeCAD")["id"] == "freecad"
     assert fora.avaliar("mattermost-community/focalboard")["id"] == "focalboard"
     assert fora.avaliar("comfyanonymous/ComfyUI")["id"] == "comfyui"
+    assert fora.avaliar("TiElixir/blender-anything")["id"] == "blender-anything"
+    assert fora.avaliar("naklecha/caramel-2")["id"] == "caramel-2"
+    assert fora.avaliar("anthropics/claude-code")["id"] == "claude-code"
     for area, identificador in (("design", "freecad"), ("video", "peertube"),
-                                ("produtividade", "focalboard"), ("leitura", "karakeep")):
+                                ("produtividade", "focalboard"), ("leitura", "karakeep"),
+                                ("ia", "awesome-free-ai-apis")):
         assert identificador in {item["id"] for item in fora.por_area(area)}
+
+
+def test_novos_projetos_preservam_limites_de_integracao_e_verificacao():
+    from server import ferramentas_fora as fora
+
+    blender = fora.avaliar("blender anything")
+    assert "não instala" in blender["observacao"].lower()
+    assert "quadros" in blender["observacao"].lower()
+
+    caramel = fora.avaliar("Caramel-2")
+    assert "português" in caramel["observacao"].lower()
+    assert "pesos" in caramel["observacao"].lower()
+
+    apis = fora.avaliar("Awesome Free AI APIs")
+    assert "não" in apis["veredito"].lower()
+    assert "garantia" in apis["veredito"].lower()
+    assert "muda" in apis["veredito"].lower()
+
+    claude = fora.avaliar("anthropics/claude-code")
+    assert "Loop de verificação" in claude["observacao"]
+    assert "humana" in claude["observacao"].lower()
+    assert "Não declarada" in claude["licenca"]
 
 
 def test_focalboard_alerta_repositorio_sem_manutencao_e_licenca():

@@ -220,6 +220,40 @@ export interface ModeloIA {
   atual: boolean;
 }
 
+export interface ConselhoModelo {
+  id: string;
+  nome: string;
+}
+
+export interface ConselhoProvedor {
+  id: string;
+  nome: string;
+  local: boolean;
+  pronto: boolean;
+  modelos: ConselhoModelo[];
+  aviso: string;
+}
+
+export interface ConselhoCatalogo {
+  modos: { id: 'paralelo_avaliador' | 'redator_critico'; nome: string; chamadas: string }[];
+  provedores: ConselhoProvedor[];
+}
+
+export interface ConselhoParticipante {
+  provedor: string;
+  modelo: string;
+}
+
+export interface ConselhoResultado {
+  modo: 'paralelo_avaliador' | 'redator_critico';
+  sintese: string;
+  aviso: string;
+  remotos: string[];
+  respostas?: { provedor: string; modelo: string; resposta: string }[];
+  avaliador?: { provedor: string; modelo: string };
+  etapas?: { papel: string; provedor: string; modelo: string; texto: string }[];
+}
+
 /** Um provedor no catálogo: se é grátis e onde pegar a chave. */
 export interface ProvedorIA {
   id: string;
@@ -480,6 +514,25 @@ export async function uploadReverseArtifact(input: {
 
 export async function getAIStatus(): Promise<AIStatus> {
   return apiFetch<AIStatus>('/api/ai/status');
+}
+
+export async function getConselhoCatalogo(): Promise<ConselhoCatalogo> {
+  const resposta = await apiFetch<{ ok: boolean; result: ConselhoCatalogo }>('/api/ai/conselho/catalogo');
+  return resposta.result;
+}
+
+export async function executarConselho(input: {
+  pedido: string;
+  modo: 'paralelo_avaliador' | 'redator_critico';
+  participantes: ConselhoParticipante[];
+  avaliador?: ConselhoParticipante;
+  confirmar_remoto: boolean;
+}): Promise<ConselhoResultado> {
+  const resposta = await apiFetch<{ ok: boolean; result: ConselhoResultado }>('/api/ai/conselho', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return resposta.result;
 }
 
 /** Catálogo de modelos: qual está em uso e o que cada opção custa. */

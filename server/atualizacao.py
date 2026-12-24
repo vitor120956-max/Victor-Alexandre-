@@ -119,6 +119,9 @@ AMBIENTE_AUTO = "JARVIS_AUTO_ATUALIZAR"
 # O que **nunca** entra no manifesto nem na comparação: dado do usuário,
 # ambiente, build local e o próprio manifesto (que não pode se hashear).
 PASTAS_IGNORADAS = {
+    # Dados temporários de revisão podem conter quadros/áudio privado; não os
+    # publique nem os atualize junto com o código do produto.
+    ".cache",
     ".git", ".venv", "storage", "node_modules", "__pycache__", "dist",
     ".pytest_cache", ".mypy_cache", ".ruff_cache", "coverage", ".next", "out",
     "build", ".idea", ".vscode", "google_drive",

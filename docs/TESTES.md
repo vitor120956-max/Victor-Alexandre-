@@ -48,6 +48,7 @@ Quatro regras, e nenhuma delas é sobre estilo:
 
 | versão | teste(s) |
 |---|---|
+| 0.105.43 | `server/tests/test_conselho_ia.py`, `server/tests/test_conselho_api.py`, `server/tests/test_ferramentas_fora.py`, `server/tests/test_atualizacao.py` e `src/pages/ConselhoIAPage.test.tsx`: modos multi-IA e confirmação remota, catálogo de projetos solicitados e exclusão de `.cache/` do manifesto; testes com providers falsos, sem API externa real. |
 | 0.105.42 | `server/tests/test_ferramentas_fora.py`, `server/tests/test_video.py`, `server/tests/test_browser_handoff.py`, `server/tests/test_confirmacao_acessibilidade.py` e `src/lib/compartilhamentoPagina.test.ts`: catálogo de repositórios/licenças, limites de captions e downloads confirmados, ponte de página somente leitura e gates de voz Android. Nenhum teste simula instalação externa, login/cookies reais, download real ou teste físico Android. |
 | 0.105.41 | `src/lib/vozAndroid.test.ts`, `server/tests/test_android_contratos.py` e `src/hooks/useSpeechInput.ts`: recupera parcial apenas para comandos de mídia explícitos permitidos após silêncio/no-match ou timeout na fase de mídia; rejeita comando genérico, BUSY e erros terminais. Não prova que Android entregou um parcial nem substitui reteste físico com áudio, YouTube/ReVanced em primeiro plano. |
 | 0.105.40 | `server/tests/test_android_contratos.py`: ignora janelas transitórias conhecidas ao monitorar o foco Android sem manter sessão após mudança para app real não permitido; não prova captura ou ASR em segundo plano. |

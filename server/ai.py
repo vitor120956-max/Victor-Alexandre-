@@ -283,8 +283,17 @@ def normalizar_mensagens(messages: list[dict[str, str]]) -> list[dict[str, str]]
 
 
 class OpenAICompatibleProvider:
-    def __init__(self) -> None:
-        self.api_keys = separar_chaves(os.getenv("JARVIS_AI_API_KEY", ""))
+    def __init__(
+        self,
+        *,
+        base_url: str | None = None,
+        model: str | None = None,
+        api_keys: list[str] | None = None,
+        provider_name: str | None = None,
+    ) -> None:
+        # Overrides explícitos permitem ao Conselho criar clientes efêmeros para
+        # provedores diferentes sem trocar o `.env` ativo nem expor suas chaves.
+        self.api_keys = separar_chaves(os.getenv("JARVIS_AI_API_KEY", "")) if api_keys is None else list(api_keys)
         # Qual chave respondeu por último. A próxima chamada começa nela, para
         # não gastar um pedido numa chave que já se sabe recusada.
         self._indice = 0
@@ -294,11 +303,11 @@ class OpenAICompatibleProvider:
         self._restante: dict[int, dict[str, Any]] = {}
         self._ultima_ok: str | None = None
         self._ultima_recusa: str | None = None
-        self.base_url = os.getenv("JARVIS_AI_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/")
-        self.model = os.getenv("JARVIS_AI_MODEL", "gpt-4o-mini").strip()
+        self.base_url = (base_url if base_url is not None else os.getenv("JARVIS_AI_BASE_URL", "https://api.openai.com/v1")).strip().rstrip("/")
+        self.model = (model if model is not None else os.getenv("JARVIS_AI_MODEL", "gpt-4o-mini")).strip()
         self.local = e_local(self.base_url)
         padrao = "Modelo local (llama.cpp/Ollama)" if self.local else "OpenAI-compatible"
-        self.provider_name = os.getenv("JARVIS_AI_PROVIDER", padrao).strip() or padrao
+        self.provider_name = (provider_name if provider_name is not None else os.getenv("JARVIS_AI_PROVIDER", padrao)).strip() or padrao
 
     def recarregar(self) -> None:
         """Relê as chaves e o endereço do ambiente, sem reiniciar a API.
