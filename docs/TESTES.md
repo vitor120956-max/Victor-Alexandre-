@@ -48,6 +48,7 @@ Quatro regras, e nenhuma delas é sobre estilo:
 
 | versão | teste(s) |
 |---|---|
+| 0.105.45 | `server/tests/test_atualizacao.py` e `server/tests/test_atualizador.py`: branch estável `main`, migração da URL antiga, bloqueio de manifesto downgrade e retorno CLI que impede fallback ZIP; verificação estática dos scripts Windows. Não executa Windows real nem prova recuperação do PC do usuário. |
 | 0.105.44 | `server/tests/test_confianca.py` e `src/pages/ConfiancaPage.tsx`: limites do scanner local, extensão allowlist, symlink/segredo/path invalid, API e UI da aba pacote; não executa nem valida comportamento runtime. |
 | 0.105.43 | `server/tests/test_conselho_ia.py`, `server/tests/test_conselho_api.py`, `server/tests/test_ferramentas_fora.py`, `server/tests/test_atualizacao.py` e `src/pages/ConselhoIAPage.test.tsx`: modos multi-IA e confirmação remota, catálogo de projetos solicitados e exclusão de `.cache/` do manifesto; testes com providers falsos, sem API externa real. |
 | 0.105.42 | `server/tests/test_ferramentas_fora.py`, `server/tests/test_video.py`, `server/tests/test_browser_handoff.py`, `server/tests/test_confirmacao_acessibilidade.py` e `src/lib/compartilhamentoPagina.test.ts`: catálogo de repositórios/licenças, limites de captions e downloads confirmados, ponte de página somente leitura e gates de voz Android. Nenhum teste simula instalação externa, login/cookies reais, download real ou teste físico Android. |

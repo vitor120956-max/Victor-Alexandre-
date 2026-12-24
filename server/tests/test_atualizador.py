@@ -121,6 +121,24 @@ def test_bat_nao_manda_digitar_ctrl_c():
     assert "Ctrl+C" not in _texto(BAT)
 
 
+def test_atualizadores_de_desktop_apontam_para_main():
+    bat = _texto(BAT)
+    ps1 = _texto(PS1)
+    reparar = _texto(RAIZ / "consertar-arquivos.bat")
+    assert "set RAMO=main" in bat
+    assert "/zip/refs/heads/main" in bat
+    assert "/zip/refs/heads/main" in ps1
+    assert "/zip/refs/heads/main" in reparar
+    assert "arena/cb946edc-victor-alexandre" not in bat + ps1 + reparar
+
+
+def test_fonte_antiga_interrompe_sem_cair_no_zip():
+    texto = _texto(BAT)
+    assert "if errorlevel 5 goto fonte_antiga" in texto
+    assert ":fonte_antiga" in texto
+    assert "nao vou usar o ZIP dessa fonte" in texto
+
+
 # ------------------------- 0.79.1: o .bat diz a versão e aponta o conferidor
 
 CONFERIR = RAIZ / "conferir-versao.bat"

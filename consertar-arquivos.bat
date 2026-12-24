@@ -71,7 +71,7 @@ pause
 echo   baixando e copiando (pode levar alguns minutos)...
 echo.
 
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $z=$env:TEMP+'\jarvis-novo.zip'; $d=$env:TEMP+'\jarvis-novo'; Invoke-WebRequest -Uri 'https://codeload.github.com/vitor120956-max/Victor-Alexandre-/zip/refs/heads/arena/cb946edc-victor-alexandre' -OutFile $z; if(Test-Path $d){Remove-Item $d -Recurse -Force}; Expand-Archive -LiteralPath $z -DestinationPath $d -Force; $r=(Get-ChildItem -LiteralPath $d -Directory | Select-Object -First 1).FullName; robocopy $r '%CD%' /E /XF .env /XD .venv storage node_modules .git /NFL /NDL /NJH /NJS; if($LASTEXITCODE -ge 8){exit 1}else{exit 0}"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $z=$env:TEMP+'\jarvis-novo.zip'; $d=$env:TEMP+'\jarvis-novo'; Invoke-WebRequest -Uri 'https://codeload.github.com/vitor120956-max/Victor-Alexandre-/zip/refs/heads/main' -OutFile $z; if(Test-Path $d){Remove-Item $d -Recurse -Force}; Expand-Archive -LiteralPath $z -DestinationPath $d -Force; $r=(Get-ChildItem -LiteralPath $d -Directory | Select-Object -First 1).FullName; robocopy $r '%CD%' /E /XF .env /XD .venv storage node_modules .git /NFL /NDL /NJH /NJS; if($LASTEXITCODE -ge 8){exit 1}else{exit 0}"
 
 if errorlevel 1 goto baixou_errado
 
@@ -109,7 +109,7 @@ echo   O download falhou. Duas causas comuns:
 echo     - sem internet: conecte e rode de novo;
 echo     - antivirus bloqueando o PowerShell.
 echo   Alternativa: baixe o zip no navegador e descompacte por cima desta pasta:
-echo     https://codeload.github.com/vitor120956-max/Victor-Alexandre-/zip/refs/heads/arena/cb946edc-victor-alexandre
+echo     https://codeload.github.com/vitor120956-max/Victor-Alexandre-/zip/refs/heads/main
 echo   Mantenha .env, storage e .venv.
 echo.
 pause

@@ -991,11 +991,83 @@ def test_com_executor_injetado_a_api_nao_e_chamada_por_engano(dados: Path, proje
     assert resultado["preparado"] is True
 
 
-def test_a_url_da_api_aponta_para_o_arquivo_e_o_ramo():
+def test_a_url_da_api_aponta_para_o_arquivo_e_a_branch_estavel():
     url = atualizacao.API_ARQUIVO.format(caminho="src/pages/ChatPage.tsx")
     assert url.startswith("https://api.github.com/repos/")
     assert "/contents/src/pages/ChatPage.tsx" in url
-    assert "ref=arena/cb946edc-victor-alexandre" in url
+    assert "ref=main" in url
+    assert atualizacao.BASE_PADRAO.endswith("/main")
+    assert atualizacao.BASE_CODELOAD.endswith("/zip/refs/heads/main")
+
+
+def test_url_antiga_gravada_no_env_migra_para_main(monkeypatch):
+    monkeypatch.setenv("JARVIS_ATUALIZACAO_URL", atualizacao.BASE_ANTIGA)
+    assert atualizacao._base() == atualizacao.BASE_PADRAO
+
+
+def test_url_customizada_do_fork_continua_respeitada(monkeypatch):
+    customizada = "https://example.test/meu-fork/branch"
+    monkeypatch.setenv("JARVIS_ATUALIZACAO_URL", customizada)
+    assert atualizacao._base() == customizada
+
+
+def test_verificar_bloqueia_manifesto_de_versao_mais_antiga(tmp_path):
+    projeto = tmp_path / "jarvis"
+    projeto.mkdir()
+    (projeto / "package.json").write_text('{"version":"0.105.44"}', encoding="utf-8")
+    remoto = {
+        "versao": "0.105.16",
+        "gerado": "2026-12-17T16:41:00+00:00",
+        "arquivos": {"package.json": {"sha256": "0" * 64, "bytes": 24}},
+    }
+    chamadas = []
+
+    def baixar(url: str) -> bytes:
+        chamadas.append(url)
+        return json.dumps(remoto).encode("utf-8")
+
+    resultado = atualizacao.verificar(
+        forcar=True, baixar=baixar, projeto=projeto, raiz=tmp_path / "dados"
+    )
+    assert resultado["checou"] is True
+    assert resultado["remota_mais_antiga"] is True
+    assert resultado["disponivel"] is False
+    assert resultado["a_baixar"] == 0
+    assert "0.105.16" in resultado["resumo"] and "0.105.44" in resultado["resumo"]
+    assert "nenhum arquivo foi baixado ou alterado" in resultado["resumo"].lower()
+    assert len(chamadas) == 1, "bloquear antes de baixar arquivos individuais"
+
+
+def test_preparar_nao_tenta_arquivos_quando_manifesto_e_antigo(tmp_path):
+    projeto = tmp_path / "jarvis"
+    projeto.mkdir()
+    (projeto / "package.json").write_text('{"version":"0.105.44"}', encoding="utf-8")
+    remoto = {
+        "versao": "0.105.16",
+        "gerado": "2026-12-17T16:41:00+00:00",
+        "arquivos": {"server/atualizacao.py": {"sha256": "0" * 64, "bytes": 50}},
+    }
+    chamadas = []
+
+    def baixar(url: str) -> bytes:
+        chamadas.append(url)
+        return json.dumps(remoto).encode("utf-8")
+
+    resultado = atualizacao.preparar(
+        baixar=baixar, projeto=projeto, raiz=tmp_path / "dados"
+    )
+    assert resultado["preparado"] is False
+    assert resultado["remota_mais_antiga"] is True
+    assert len(chamadas) == 1, "só manifesto: nenhum arquivo individual do branch velho"
+
+
+def test_cli_devolve_codigo_proprio_para_fonte_mais_antiga(monkeypatch):
+    monkeypatch.setattr(
+        atualizacao,
+        "verificar",
+        lambda **_kwargs: {"checou": True, "remota_mais_antiga": True},
+    )
+    assert atualizacao._cli(["--verificar"]) == 5
 
 
 # ------------------------------------- ordem de definição (0.99.3)
@@ -1304,8 +1376,9 @@ def test_a_copia_do_zip_nao_toca_nos_scripts_que_estao_rodando():
         "no meio da atualização do dono"
     )
     assert ".bat" in script and ".ps1" in script
-    # O aviso tem de estar na tela: senão parece que a cópia falhou.
-    assert "proxima vez" in script
+    # O aviso tem de dizer que os scripts permanecem sem atualização nesta cópia.
+    assert "nao entram nesta copia" in script
+    assert "o proprio .bat ja se atualiza na proxima vez" not in script
 
 
 def test_o_manifesto_e_conferido_antes_de_publicar():

@@ -21,7 +21,7 @@ não existia era o mesmo para quem instalou pelo zip.
 tamanho. No seu computador o JARVIS:
 
 1. calcula o hash dos arquivos locais;
-2. baixa **só o `manifest.json`** (~50 KB) do GitHub;
+2. baixa **só o `manifest.json`** (~135 KB no snapshot atual) do GitHub;
 3. compara e monta a lista do que mudou;
 4. baixa **só esses arquivos** (cada um de ~2–60 KB);
 5. guarda em `storage/atualizacao/<versão>/` — ainda **sem** tocar no que roda;
@@ -29,8 +29,9 @@ tamanho. No seu computador o JARVIS:
    `storage/atualizacao/backup-<data>/`.
 
 Numa versão típica isso é ~1% do zip. E o `atualizar.bat` continua existindo como
-plano B: se qualquer passo falhar (rede, `raw.githubusercontent.com` bloqueado,
-arquivo estranho), ele cai no zip de sempre.
+plano B para falhas de rede/hash, baixando o ZIP da branch estável `main`. Se o
+manifesto oferecer uma versão mais antiga, o fluxo para sem fallback para impedir
+a cópia de uma fonte regressiva.
 
 ## O que este módulo **não** faz
 
@@ -76,7 +77,14 @@ NOME_MANIFESTO = "manifest.json"
 
 # Onde o manifesto e os arquivos moram. Trocável por `JARVIS_ATUALIZACAO_URL`
 # (útil para testar contra um servidor local e para quem fizer fork).
+REF_ATUALIZACAO = "main"
 BASE_PADRAO = (
+    "https://raw.githubusercontent.com/vitor120956-max/Victor-Alexandre-"
+    f"/{REF_ATUALIZACAO}"
+)
+# Migra instalações antigas que gravaram a referência de branch arquivada no
+# .env: a URL era a padrão do JARVIS, não uma escolha de fork do usuário.
+BASE_ANTIGA = (
     "https://raw.githubusercontent.com/vitor120956-max/Victor-Alexandre-"
     "/arena/cb946edc-victor-alexandre"
 )
@@ -103,12 +111,12 @@ BASE_PADRAO = (
 # manifesto, como todas as outras rotas: rota alternativa não afrouxa a régua.
 API_ARQUIVO = (
     "https://api.github.com/repos/vitor120956-max/Victor-Alexandre-"
-    "/contents/{caminho}?ref=arena/cb946edc-victor-alexandre"
+    f"/contents/{{caminho}}?ref={REF_ATUALIZACAO}"
 )
 
 BASE_CODELOAD = (
     "https://codeload.github.com/vitor120956-max/Victor-Alexandre-"
-    "/zip/refs/heads/arena/cb946edc-victor-alexandre"
+    f"/zip/refs/heads/{REF_ATUALIZACAO}"
 )
 
 AMBIENTE = "JARVIS_ATUALIZACAO"
@@ -187,7 +195,18 @@ def auto_ligado(projeto: Path | None = None) -> bool:
 
 
 def _base() -> str:
-    return (os.environ.get("JARVIS_ATUALIZACAO_URL", "") or BASE_PADRAO).rstrip("/")
+    configurada = (os.environ.get("JARVIS_ATUALIZACAO_URL", "") or "").strip().rstrip("/")
+    if not configurada or configurada == BASE_ANTIGA:
+        return BASE_PADRAO
+    return configurada
+
+
+def _tripla_versao(versao: str) -> tuple[int, int, int] | None:
+    """Versão de produto MAJOR.MINOR.PATCH; versões não padronizadas não ordenam."""
+    if not re.fullmatch(r"\d+\.\d+\.\d+", versao or ""):
+        return None
+    partes = tuple(int(parte) for parte in versao.split("."))
+    return partes[0], partes[1], partes[2]
 
 
 # ---------------------------------------------------------------------------
@@ -447,6 +466,7 @@ def estado(raiz: Path | None = None) -> dict[str, Any]:
         "ultima_checagem": salvo.get("ultima_checagem", ""),
         "disponivel": salvo.get("disponivel", False),
         "remota": salvo.get("remota", ""),
+        "remota_mais_antiga": salvo.get("remota_mais_antiga", False),
         "a_baixar": salvo.get("a_baixar", 0),
         "bytes": salvo.get("bytes", 0),
         "palcos_prontos": pronto,
@@ -488,6 +508,44 @@ def verificar(
     inicio = time.perf_counter()
     try:
         remoto = _buscar_manifesto(baixar)
+        versao_remota = str(remoto.get("versao") or "")
+        versao_local = _versao_local(projeto)
+        tripla_remota = _tripla_versao(versao_remota)
+        tripla_local = _tripla_versao(versao_local)
+        if tripla_remota is not None and tripla_local is not None and tripla_remota < tripla_local:
+            # Uma branch/manifesto velho pode ter muitos hashes diferentes e
+            # parecer uma atualização. Nunca deixe o usuário aplicar downgrade.
+            resultado_antigo = {
+                "ligado": True,
+                "checou": True,
+                "local": versao_local,
+                "remota": versao_remota,
+                "remota_mais_antiga": True,
+                "disponivel": False,
+                "a_baixar": 0,
+                "iguais": 0,
+                "total_remoto": len(remoto.get("arquivos") or {}),
+                "bytes": 0,
+                "ms": round((time.perf_counter() - inicio) * 1000, 1),
+                "publicado": str(remoto.get("gerado") or ""),
+                "resumo": (
+                    f"Fonte de atualização atrasada: o manifesto oferece {versao_remota}, "
+                    f"mais antiga que a instalação {versao_local}. Bloqueei a atualização; "
+                    "nenhum arquivo foi baixado ou alterado. Corrija a fonte para a branch main."
+                ),
+                "motivo": "downgrade bloqueado; nenhuma cópia ou fallback deve ser executado",
+            }
+            salvo = dict(estado(raiz))
+            salvo.update({
+                "ultima_checagem": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "disponivel": False,
+                "remota": versao_remota,
+                "a_baixar": 0,
+                "bytes": 0,
+                "remota_mais_antiga": True,
+            })
+            _gravar_estado(salvo, raiz)
+            return resultado_antigo
         local_hashes = hashes_locais(projeto)
         diferenca = comparar(remoto, local_hashes)
     except Exception as exc:  # rede, json, manifesto vazio
@@ -512,8 +570,6 @@ def verificar(
             "plano_b": plano,
         }
 
-    versao_remota = str(remoto.get("versao") or "")
-    versao_local = _versao_local(projeto)
     mudou = bool(diferenca["baixar"])
     resultado = {
         "ligado": True,
@@ -552,6 +608,7 @@ def verificar(
         "ultima_checagem": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "disponivel": mudou,
         "remota": versao_remota,
+        "remota_mais_antiga": False,
         "a_baixar": len(diferenca["baixar"]),
         "bytes": diferenca["bytes"],
     })
@@ -1207,7 +1264,10 @@ def _cli(argv: list[str] | None = None) -> int:
             print(f"  Aplicado, mas o reinicio nao completou: {reinicio.get('motivo')}")
             print("  Rode atualizar.bat de novo ou abra iniciar-jarvis.bat.")
     # Códigos que o `atualizar.bat` lê: 0 seguiu, 1 falhou (cai no zip),
-    # 2 palco com falha (cai no zip), 3 já está na última (não faz nada).
+    # 2 palco com falha (cai no zip), 3 já está na última, 5 fonte mais velha
+    # que a instalação (bloqueia sem fallback para um zip possivelmente antigo).
+    if dados.get("remota_mais_antiga"):
+        return 5
     if dados.get("falhas"):
         return 2
     if dados.get("checou") is False:

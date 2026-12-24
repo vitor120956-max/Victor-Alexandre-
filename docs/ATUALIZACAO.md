@@ -43,7 +43,7 @@ Três travas, porque a minha memória já falhou nisso:
 
 | Pergunta | O que acontece | Custo |
 |---|---|---|
-| **Tem versão nova?** | baixa só o `manifest.json` e compara hash por hash | ~57 KB, nenhuma escrita no projeto |
+| **Tem versão nova?** | baixa só o `manifest.json` e compara hash por hash | ~135 KB, nenhuma escrita no projeto |
 | **Baixar o que mudou** | baixa os arquivos divergentes e confere cada `sha256` | uns poucos arquivos, centenas de KB |
 | **Aplicar** | copia o palco conferido por cima, com backup | exige confirmação e reinício da API |
 
@@ -62,18 +62,14 @@ Windows”* ou *“atualizar o celular”* **não** cai aqui — é outra coisa.
 
 ## Como a comparação funciona
 
-`manifest.json` (na raiz, ~57 KB) tem, para cada arquivo gerenciado:
+`manifest.json` (na raiz, ~135 KB) tem, para cada arquivo gerenciado:
 
 ```json
 {"versao": "0.75.0", "gerado": "2026-11-01T21:00:00+00:00",
  "arquivos": {"server/app.py": {"sha256": "…", "bytes": 12345}}}
 ```
 
-A comparação é **por conteúdo**, não por número de versão: um arquivo que você
-editou para voltar ao conteúdo publicado não é baixado de novo, e um arquivo
-que o GitHub não mudou não ocupa banda nem disco. Sobras (o que existia na sua
-cópia e saiu do projeto) aparecem em `extras` — e **não são apagadas**: apagar
-arquivo seu continua sendo decisão sua.
+A seleção de arquivos é **por conteúdo**, mas a versão também é validada como guarda: se o manifesto da fonte indicar uma versão semver inferior à instalação, o JARVIS bloqueia a atualização antes de comparar/baixar arquivos e não usa o ZIP de fallback. Uma versão igual ou superior segue a comparação por `sha256`; arquivos locais idênticos não são baixados de novo. Sobras (o que existia na sua cópia e saiu do projeto) aparecem em `extras` — e **não são apagadas**: apagar arquivo seu continua sendo decisão sua.
 
 O manifesto nunca inclui `.env`, `storage/`, `.venv/`, `node_modules/`, `.git/`,
 `dist/`, logs, `.pyc` ou ele mesmo. Ou seja: atualizar não pode sobrescrever seus
@@ -181,7 +177,7 @@ O `.bat` lê o código de saída do Python:
 | Caminho | Bytes | Arquivos tocados |
 |---|---|---|
 | zip inteiro (`atualizar.bat` antigo) | ~3,5 MB | 464 |
-| delta (só o manifesto) | ~57 KB | 0 |
+| delta (só o manifesto) | ~135 KB | 0 |
 | delta (versão típica) | ~60–400 KB | 2–15 |
 
 Numa versão típica isso é **~1% do zip**. E, para quem tem `.git`, o delta já era
