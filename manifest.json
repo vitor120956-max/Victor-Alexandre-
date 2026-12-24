@@ -1,6 +1,6 @@
 {
  "versao": "0.105.45",
- "gerado": "2026-12-24T22:35:07+00:00",
+ "gerado": "2026-12-24T22:55:42+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -1439,8 +1439,8 @@
    "bytes": 3012
   },
   "docs/MAPA_CAPACIDADES_IA_PENTEST.md": {
-   "sha256": "87b3bd8d2cbbc650f8275a8c7f82ff013462ff636210c92c6081586cc16f1e4c",
-   "bytes": 11910
+   "sha256": "fd731484b6447c97a5b9b9f0bf5248f21fe24fe6fdf9e0dbe4c9a32481b64315",
+   "bytes": 16786
   },
   "docs/MARKETING.md": {
    "sha256": "3890f906d563a107e41751dd2d5cbe1b52bd0fc9f1d2acec16f74d265a7ad0fb",
@@ -1463,8 +1463,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "44620c6c772dd7165d9fc34f12e463ba6d1f8a2fa81fe9d783655fee66aceafa",
-   "bytes": 90169
+   "sha256": "70445d8a5762e8eea4f1d7fe96757160a125a8d9867a3624f66e6c04c0d53da9",
+   "bytes": 91725
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
