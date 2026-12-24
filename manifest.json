@@ -1,6 +1,6 @@
 {
- "versao": "0.105.43",
- "gerado": "2026-12-24T13:16:25+00:00",
+ "versao": "0.105.44",
+ "gerado": "2026-12-24T13:55:49+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -193,6 +193,10 @@
   "NOVO-0.105.43.md": {
    "sha256": "2566efe03933976bba8b733893e89ca3da0a973215cbd94b21c68aa9d9136797",
    "bytes": 4015
+  },
+  "NOVO-0.105.44.md": {
+   "sha256": "3362f198b5c0b60cb50fcbfb0d11d6b0cca3c50fa4d8d5edaf1d51af76b247de",
+   "bytes": 2665
   },
   "NOVO-0.49.0.md": {
    "sha256": "fe82f7d8d25033c8b4e063023807d3b0c0c1e048b13d66687be4fd783708638d",
@@ -1451,8 +1455,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "f49cf383e25db967f88c345937ef764320f244e3ee033840bd89832cdaaa233b",
-   "bytes": 82681
+   "sha256": "f404da6c56a758d4a2c442144effc7b7a302f17460e653a5cb8d853e89ed750c",
+   "bytes": 83805
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1483,8 +1487,8 @@
    "bytes": 7491
   },
   "docs/REGISTRO_APKS.md": {
-   "sha256": "45e757bdd7654cf15f3fe3bcd56b4f5e51cef82a984144cf45a9b54094ab2a3b",
-   "bytes": 41259
+   "sha256": "e3d0c44d5445b85445dbe815ae3ce374cca34da06b7c820c585c0f1e500ff8c4",
+   "bytes": 42203
   },
   "docs/REPOSITORIOS.md": {
    "sha256": "60c34004e7e39e663a8dec168085082dae85848c883290553a4bcbccf3a46f1a",
@@ -1519,8 +1523,8 @@
    "bytes": 13847
   },
   "docs/TESTES.md": {
-   "sha256": "05db3102536598e9eeb765affb6c34be32eaa890b5dd864e06d9c6039cdb722c",
-   "bytes": 134309
+   "sha256": "fd5465974854acd6fcd3a2c19ef7a983091b276cfcb30a65f2f2e8d7f56b27a3",
+   "bytes": 134538
   },
   "docs/VIDEO-BAIXAR.md": {
    "sha256": "6051915a56688bf794e03d8b9e40b3478fecc0d2232537e797e189b70ef76bfe",
@@ -1687,11 +1691,11 @@
    "bytes": 13450
   },
   "package-lock.json": {
-   "sha256": "57658d20ec12de5434c2b492e55b41ec9660eaf7e175c812e4dda50d9457b47c",
+   "sha256": "739a68ef62fa4368426a217d24df65ed84e4908a70d7e42c56048cb5bc2f35f7",
    "bytes": 88915
   },
   "package.json": {
-   "sha256": "bd35b03e93c346eed50d6ffcdc488582250423d0d2c0e10f7e96ece98602f7af",
+   "sha256": "eec71772a63b04a95f14efebf015f2ccde48755c9113f71133ea5e43aae808a2",
    "bytes": 1497
   },
   "parar-jarvis.bat": {
@@ -3627,7 +3631,7 @@
    "bytes": 38
   },
   "teclado-pelo-pc.bat": {
-   "sha256": "1cfa789ff5a753b6b746707b9b3b8bb2e10b82874e3ec7cb1a24c5cbb076c473",
+   "sha256": "05b9a6bd39a8530ee75656cccb7c392fc9e1d6333ee39905cf03a04c6b21527b",
    "bytes": 5844
   },
   "testar-no-iphone.bat": {
@@ -4427,7 +4431,7 @@
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "c1d1bf5efd348390bb1cc11cf90617dc5bf860b21e31d041c8c4147eb761ce84",
+   "sha256": "869b4d7be30fbb1cbbc181b410fe2e610b1f09d74d1bc5442391ff8d7ce97ac9",
    "bytes": 69
   }
  }
