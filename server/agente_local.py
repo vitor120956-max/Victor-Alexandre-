@@ -3313,6 +3313,37 @@ def _formatar_repositorio(resultado: dict[str, Any]) -> str | None:
     return None
 
 
+def _formatar_video(resultado: dict[str, Any]) -> str | None:
+    """Mostra captions e estado de cobertura sem confundir leitura com análise."""
+    if "transcricao_com_timestamps" not in resultado:
+        return None
+    fonte = resultado.get("fonte") if isinstance(resultado.get("fonte"), dict) else {}
+    linhas = [
+        f"Vídeo: {fonte.get('titulo') or 'sem título'}",
+        f"Legenda: {resultado.get('idioma_legenda', '?')} · {resultado.get('tipo_legenda', 'tipo desconhecido')}",
+        f"Foco solicitado: {resultado.get('foco', 'ambos')}",
+    ]
+    if resultado.get("completa_no_intervalo") is False:
+        proximo = resultado.get("proximo_inicio_segundos")
+        linhas.append(
+            f"Lote parcial — retome a análise em {proximo}s."
+            if proximo is not None else "Lote parcial — o intervalo excedeu o limite de texto."
+        )
+    guia = resultado.get("rubrica_de_analise")
+    if isinstance(guia, str) and guia.strip():
+        linhas.append("Guia: " + guia.strip())
+    linhas.append(str(resultado.get("limite_de_atribuicao") or "Legenda não identifica falantes; não atribua sem evidência."))
+    linhas.append("Diferencie evidência da legenda, inferência e recomendação para o JARVIS.")
+    texto = str(resultado.get("transcricao_com_timestamps") or "").strip()
+    cabecalho = "Transcrição disponível:"
+    linhas.extend((cabecalho, texto or "Nenhum segmento encontrado nesse intervalo."))
+    resposta = "\n\n".join(linhas)
+    if len(resposta) > LIMITE_RESPOSTA:
+        aviso = "\n\n… visualização do chat local cortada pelo limite de resposta."
+        resposta = resposta[:LIMITE_RESPOSTA - len(aviso)] + aviso
+    return resposta
+
+
 def _formatar_fonte_da_biblioteca(resultado: dict[str, Any]) -> str | None:
     """Resultado de `biblioteca.importar`: uma linha em vez de sete campos."""
     if "slug" not in resultado or "secoes" not in resultado or "achados" in resultado:
@@ -3489,6 +3520,10 @@ def formatar_resultado(resultado: Any) -> str:
     especial = _formatar_repositorio(resultado)
     if especial is not None:
         return especial
+
+    video = _formatar_video(resultado)
+    if video is not None:
+        return video
 
     fonte = _formatar_fonte_da_biblioteca(resultado)
     if fonte is not None:

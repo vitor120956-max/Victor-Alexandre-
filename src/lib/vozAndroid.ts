@@ -31,6 +31,7 @@ export type EventoDeVozAndroid =
   | { tipo: 'transcricao-midia-pcm-cancelar'; streamId: string }
   | { tipo: 'transcricao-midia-status'; mensagem: string }
   | { tipo: 'transcricao-midia-erro'; mensagem: string }
+  | { tipo: 'compartilhamento-pagina'; texto: string }
   | { tipo: 'erro'; codigo: string; mensagem: string };
 
 export interface PonteDeVozAndroid {
@@ -57,6 +58,8 @@ export interface PonteDeVozAndroid {
   abrirConfiguracoesAcessibilidade?: () => void;
   /** Opens Android's picker and transcribes a selected MP4 with on-device ASR. */
   transcreverMidia?: () => void;
+  /** One-shot RAM-only text shared through Android's share sheet. */
+  consumirCompartilhamentoPendente?: () => string;
 }
 
 declare global {

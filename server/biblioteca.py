@@ -1,4 +1,4 @@
-"""Biblioteca: aprender com livros, vídeos e pesquisas — sem modelo nenhum.
+"""Biblioteca: aprender com livros, legendas públicas de vídeos e pesquisas — sem modelo.
 
 O JARVIS já lia uma página da web. O que faltava era memória de longo curso: o
 livro que você comprou, a legenda do vídeo que explicou a coisa, a pesquisa que
@@ -500,7 +500,14 @@ def importar(
     )
 
 
-def importar_texto(titulo: str, texto: str, *, tipo: str = "pesquisa", origem: str = "") -> dict[str, Any]:
+def importar_texto(
+    titulo: str,
+    texto: str,
+    *,
+    tipo: str = "pesquisa",
+    origem: str = "",
+    metadados: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Fonte que já é texto: nota de pesquisa, transcrição colada, artigo salvo."""
     limpo = (texto or "").strip()
     if len(limpo) < TAMANHO_MINIMO:
@@ -512,6 +519,7 @@ def importar_texto(titulo: str, texto: str, *, tipo: str = "pesquisa", origem: s
         categoria=tipo or "pesquisa",
         origem=origem or "texto colado",
         caracteres=len(limpo),
+        metadados=metadados,
     )
 
 
@@ -522,6 +530,7 @@ def _registrar(
     categoria: str,
     origem: str,
     caracteres: int,
+    metadados: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     secoes = _secoes_dos_blocos(blocos)
     if not secoes:
@@ -538,10 +547,63 @@ def _registrar(
         "caracteres": caracteres,
         "secoes": len(secoes),
     }
+    if metadados:
+        # Só campos de procedência; nunca copiar arbitrariamente conteúdo ou
+        # parâmetros do provedor para o índice da biblioteca.
+        for chave in ("video_id", "idioma_legenda", "legenda_automatica", "marcadores_tempo"):
+            if chave in metadados:
+                fonte[chave] = metadados[chave]
     _gravar_fonte(slug, fonte, secoes)
     outras = [item for item in _ler_indice() if item.get("slug") != slug]
     _gravar_indice([fonte, *outras])
     return {**fonte, "total_palavras": sum(len(palavras(secao["texto"])) for secao in secoes)}
+
+
+def obter_video(url: str, *, buscar: Any = None) -> dict[str, Any]:
+    """Lê captions publicadas, sem gravar na biblioteca nem transcrever áudio."""
+    if os.environ.get("JARVIS_HOST_REDE", "0") != "1":
+        raise BibliotecaError(
+            "Rede desligada. Abra **iniciar-jarvis.bat** (duplo clique) e feche esta "
+            "janela: ele liga a rede sozinho."
+        )
+    try:
+        return video.legenda(url, buscar=buscar)
+    except video.VideoError as legenda_nativa:
+        if buscar is not None or not video.aceita_url_publica_yt_dlp(url):
+            raise BibliotecaError(str(legenda_nativa)) from legenda_nativa
+        if not video.yt_dlp_disponivel():
+            try:
+                video.id_do_video(url)
+            except video.VideoError as parse_error:
+                raise BibliotecaError(
+                    "Este site exige yt-dlp, que não está instalado. Instale-o manualmente para tentar ler legendas públicas."
+                ) from parse_error
+            raise BibliotecaError(str(legenda_nativa)) from legenda_nativa
+        try:
+            return video.legenda_yt_dlp(url)
+        except video.VideoError as legenda_externa:
+            raise BibliotecaError(str(legenda_externa)) from legenda_externa
+
+
+def baixar_midia_video(
+    url: str,
+    destino: Path,
+    *,
+    tipo: str = "video",
+    navegador_cookies: str = "nenhum",
+    perfil_navegador: str = "",
+) -> dict[str, Any]:
+    """Downloads user-requested platform media after the host network is enabled."""
+    if os.environ.get("JARVIS_HOST_REDE", "0") != "1":
+        raise BibliotecaError("Rede desligada. Ative a rede do JARVIS antes de baixar mídia.")
+    try:
+        return video.baixar_midia_yt_dlp(
+            url, destino, tipo=tipo,
+            navegador_cookies=navegador_cookies,
+            perfil_navegador=perfil_navegador,
+        )
+    except video.VideoError as exc:
+        raise BibliotecaError(str(exc)) from exc
 
 
 def importar_video(
@@ -550,27 +612,37 @@ def importar_video(
     buscar: Any = None,
     titulo: str = "",
 ) -> dict[str, Any]:
-    """Baixa a legenda do YouTube e importa como fonte do tipo "video".
+    """Baixa captions do YouTube e importa a transcrição com timestamps.
 
-    Só funciona com a rede liberada (`JARVIS_HOST_REDE=1`), igual às skills de
-    sistema: nada aqui sai para a internet por acidente.
+    Só funciona com a rede liberada (`JARVIS_HOST_REDE=1`). A fonte conserva
+    idioma, tipo de faixa e o horário de cada linha para citações verificáveis.
     """
-    if os.environ.get("JARVIS_HOST_REDE", "0") != "1":
-        raise BibliotecaError(
-            "Rede desligada. Abra **iniciar-jarvis.bat** (duplo clique) e feche esta "
-            "janela: ele liga a rede sozinho."
-        )
-    try:
-        baixada = video.legenda(url, buscar=buscar)
-    except video.VideoError as exc:
-        raise BibliotecaError(str(exc)) from exc
+    baixada = obter_video(url, buscar=buscar)
+    linhas = [
+        f"[{item['timestamp']}] {item['texto']}"
+        for item in baixada["segmentos"]
+    ]
+    texto_com_tempo = "\n".join(linhas) if linhas else baixada["texto"]
     fonte = importar_texto(
         titulo or baixada["titulo"],
-        baixada["texto"],
+        texto_com_tempo,
         tipo="video",
         origem=baixada["url"],
+        metadados={
+            "video_id": baixada["video_id"],
+            "idioma_legenda": baixada["idioma"],
+            "legenda_automatica": baixada["automatica"],
+            "marcadores_tempo": bool(linhas),
+        },
     )
-    return {**fonte, "video_id": baixada["video_id"], "idioma": baixada["idioma"]}
+    return {
+        **fonte,
+        "video_id": baixada["video_id"],
+        "idioma": baixada["idioma"],
+        "legenda_automatica": baixada["automatica"],
+        "total_segmentos": baixada["total_segmentos"],
+        "marcadores_tempo": bool(linhas),
+    }
 
 
 def remover(slug: str) -> bool:

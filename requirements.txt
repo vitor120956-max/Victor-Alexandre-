@@ -10,6 +10,8 @@ cryptography>=45,<47
 PyNaCl>=1.5,<2.0
 pydantic>=2.10,<3.0
 python-dotenv>=1.0,<2.0
+# yt-dlp fornece fallback captions-first e downloads de mídia com confirmação.
+yt-dlp>=2025.1.15,<2027
 python-docx>=1.1,<2.0
 openpyxl>=3.1,<4.0
 python-pptx>=1.0,<2.0

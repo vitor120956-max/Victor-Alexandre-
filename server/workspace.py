@@ -7,7 +7,10 @@ from urllib.parse import quote
 TEXT_EXTENSIONS = {".txt", ".md", ".json", ".csv", ".log"}
 DOCUMENT_EXTENSIONS = {".docx", ".xlsx", ".pptx", ".pdf"}
 VISIBLE_EXTENSIONS = TEXT_EXTENSIONS | DOCUMENT_EXTENSIONS
+MEDIA_EXTENSIONS = {".mp4", ".mkv", ".webm", ".mov", ".m4v", ".mp3", ".m4a", ".opus", ".ogg", ".wav"}
+DOWNLOAD_EXTENSIONS = VISIBLE_EXTENSIONS | MEDIA_EXTENSIONS
 MAX_DOCUMENT_BYTES = 25_000_000
+MAX_MEDIA_BYTES = 512 * 1024 * 1024
 MAX_DOCUMENT_TEXT = 100_000
 
 

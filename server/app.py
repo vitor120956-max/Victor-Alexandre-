@@ -71,7 +71,7 @@ from . import tokens
 from .sistema import SistemaError, token_host as sistema_token_host
 from .skill_registry import SkillError, SkillRegistry, build_registry, precisa_confirmar
 from . import vigia as vigia_local
-from .workspace import MAX_DOCUMENT_BYTES, VISIBLE_EXTENSIONS, download_url, regular_file, safe_path
+from .workspace import DOWNLOAD_EXTENSIONS, MAX_DOCUMENT_BYTES, MAX_MEDIA_BYTES, MEDIA_EXTENSIONS, VISIBLE_EXTENSIONS, download_url, regular_file, safe_path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MAX_BODY_BYTES = 2_000_000
@@ -1517,7 +1517,9 @@ def create_app(
     @application.get("/api/files/download")
     def download_user_file(path: str = Query(min_length=1, max_length=160)) -> FileResponse:
         try:
-            source = regular_file(skill_registry.files_root, path, VISIBLE_EXTENSIONS, MAX_DOCUMENT_BYTES)
+            extensao = Path(path).suffix.lower()
+            limite = MAX_MEDIA_BYTES if extensao in MEDIA_EXTENSIONS else MAX_DOCUMENT_BYTES
+            source = regular_file(skill_registry.files_root, path, DOWNLOAD_EXTENSIONS, limite)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         media_type = mimetypes.guess_type(source.name)[0] or "application/octet-stream"

@@ -30,6 +30,7 @@ github-app-vault.enc
 # Pacotes e mídias temporárias do workspace legado.
 google_drive/
 *.zip
+!public/browser-handoff.zip
 /tmp-pr/
 
 # Relatório do diagnostico.py (dado da máquina, não do projeto).

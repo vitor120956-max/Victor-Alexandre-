@@ -61,6 +61,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 /**
  * Sessão explícita de leitura e ações acessíveis do JARVIS.
@@ -558,8 +559,9 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         String[] prefixos = {
                 "por favor, toque ", "por favor, toque em ", "por favor toque ", "por favor, ", "por favor ",
                 "quero ouvir ", "quero escutar ", "quero tocar ", "quero assistir ", "quero ver ",
-                "gostaria de ouvir ", "gostaria de assistir ", "toca ", "toque ", "tocar ", "ouvir ",
-                "escutar ", "assistir ", "ver ", "reproduzir ", "buscar ", "pesquisar ", "procure por ", "procura por "
+                "gostaria de ouvir ", "gostaria de assistir ", "colocar ", "coloca ", "coloque ", "botar ", "bota ", "bote ",
+                "toca ", "toque ", "tocar ", "ouvir ", "escutar ", "assistir ", "ver ", "reproduzir ",
+                "buscar ", "pesquisar ", "procure por ", "procura por "
         };
         for (int rodada = 0; rodada < 2; rodada++) {
             boolean removeu = false;
@@ -572,7 +574,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             }
             if (!removeu) break;
         }
-        for (String artigo : new String[]{"a música ", "uma música ", "música ", "o vídeo ", "um vídeo ", "vídeo ", "video ", "a música de ", "a faixa "}) {
+        for (String artigo : new String[]{"a música de ", "a musica de ", "uma música ", "a música ", "uma musica ", "a musica ", "música ", "musica ", "o vídeo ", "um vídeo ", "vídeo ", "video ", "a faixa "}) {
             if (chave.startsWith(artigo)) {
                 original = original.substring(artigo.length()).trim();
                 break;
@@ -594,16 +596,159 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         else if (contemAlgum(chave, "continuar", "retomar", "reproduzir", "play", "tocar", "ouvir", "escutar", "assistir", "ver video")) {
             String termo = extrairConsultaDeMidia(comando);
             if (termo.isEmpty()) controlarReproducao(true);
-            else pesquisarMusica(termo);
+            else {
+                buscarEIniciarMusica(termo, requestId, comando);
+                return;
+            }
         } else if (contemAlgum(chave, "proxima", "próxima", "avancar", "avançar", "next")) avancarFaixaMusical();
         else if (contemAlgum(chave, "anterior", "voltar faixa", "previous")) voltarFaixaMusical();
         else if (contemAlgum(chave, "abrir musica", "categoria musica", "mostrar musica")) abrirCategoriaMusica();
-        else pesquisarMusica(comando);
+        else {
+            String termo = extrairConsultaDeMidia(comando);
+            if (termo.isEmpty()) termo = comando;
+            buscarEIniciarMusica(termo, requestId, comando);
+            return;
+        }
         principal.postDelayed(() -> {
+            if (!requestId.equals(pedidoMediaId)) return;
             String resultado = resultadoMedia == null ? "O comando terminou sem confirmação; confira a tela do app." : resultadoMedia;
             NativeVoiceBridge.emitirInteracao(requestId, "comando-midia", true, resultado, "", comando);
-            if (requestId.equals(pedidoMediaId)) pedidoMediaId = null;
+            pedidoMediaId = null;
         }, 1700L);
+    }
+
+    /** Search the requested title, then tap its uniquely matching visible result. */
+    private void buscarEIniciarMusica(String termo, String requestId, String comandoOriginal) {
+        if (termo == null || termo.trim().isEmpty()) {
+            concluirComandoMedia(requestId, false, "Não identifiquei o nome da música; não pesquisei nem iniciei reprodução.", comandoOriginal);
+            return;
+        }
+        pesquisarMusica(termo, true, enviado -> {
+            if (!requestId.equals(pedidoMediaId)) return;
+            if (!enviado) {
+                concluirComandoMedia(requestId, false, resultadoMedia == null
+                        ? "Não consegui enviar a busca; nenhuma música foi iniciada."
+                        : resultadoMedia, comandoOriginal);
+                return;
+            }
+            principal.postDelayed(() -> selecionarResultadoDaBusca(termo, comandoOriginal, requestId, 0), 750L);
+        });
+    }
+
+    private void selecionarResultadoDaBusca(String termo, String comandoOriginal, String requestId, int tentativa) {
+        if (!requestId.equals(pedidoMediaId)) return;
+        if (!modoConversa || !estaAtiva() || pacoteAlvo == null || !pacoteAlvo.equals(pacoteEmPrimeiroPlano())) {
+            concluirComandoMedia(requestId, false,
+                    "A busca foi enviada, mas o YouTube ReVanced deixou de estar em foco; não selecionei um resultado.", comandoOriginal);
+            return;
+        }
+        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz == null) {
+            concluirComandoMedia(requestId, false, "Enviei a busca, mas não consegui ler os resultados; não iniciei uma faixa.", comandoOriginal);
+            return;
+        }
+        List<AccessibilityNodeInfo> correspondencias = new ArrayList<>();
+        try {
+            coletarResultadosCorrespondentes(raiz, normalizar(termo), correspondencias, new int[]{0}, 0);
+        } finally {
+            raiz.recycle();
+        }
+        if (correspondencias.isEmpty() && tentativa < 5) {
+            principal.postDelayed(() -> selecionarResultadoDaBusca(termo, comandoOriginal, requestId, tentativa + 1), 600L);
+            return;
+        }
+        if (correspondencias.size() != 1) {
+            boolean nenhumResultado = correspondencias.isEmpty();
+            reciclar(correspondencias);
+            concluirComandoMedia(requestId, false, nenhumResultado
+                    ? "Pesquisei ‘" + limitar(termo, 60) + "’, mas não encontrei um resultado acessível que corresponda ao título. Não iniciei música; confira a tela e escolha o resultado."
+                    : "Pesquisei ‘" + limitar(termo, 60) + "’, mas há mais de um resultado correspondente. Não escolhi para evitar tocar a faixa errada.", comandoOriginal);
+            return;
+        }
+        AccessibilityNodeInfo resultado = correspondencias.get(0);
+        boolean tocado = resultado.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        resultado.recycle();
+        if (!tocado) {
+            concluirComandoMedia(requestId, false, "Encontrei o resultado de ‘" + limitar(termo, 60) + "’, mas o app recusou o toque; a música não foi iniciada.", comandoOriginal);
+            return;
+        }
+        principal.postDelayed(() -> {
+            if (!requestId.equals(pedidoMediaId)) return;
+            String mensagem = controlePausarVisivel()
+                    ? "Pesquisei e selecionei ‘" + limitar(termo, 60) + "’. O player exibiu o controle Pausar, indicando que a reprodução foi iniciada."
+                    : "Pesquisei e toquei no resultado correspondente a ‘" + limitar(termo, 60) + "’. Não consegui confirmar o estado do player pela tela; confira se a reprodução começou. Não tentarei outro resultado automaticamente.";
+            concluirComandoMedia(requestId, true, mensagem, comandoOriginal);
+        }, 1100L);
+    }
+
+    private void adicionarResultadoUnico(AccessibilityNodeInfo candidato, List<AccessibilityNodeInfo> encontrados) {
+        Rect limites = new Rect();
+        candidato.getBoundsInScreen(limites);
+        for (AccessibilityNodeInfo existente : encontrados) {
+            Rect limitesExistentes = new Rect();
+            existente.getBoundsInScreen(limitesExistentes);
+            if (!limites.isEmpty() && limites.equals(limitesExistentes)) return;
+        }
+        encontrados.add(AccessibilityNodeInfo.obtain(candidato));
+    }
+
+    private void coletarResultadosCorrespondentes(AccessibilityNodeInfo no, String termo,
+                                                    List<AccessibilityNodeInfo> encontrados,
+                                                    int[] contagem, int profundidade) {
+        if (no == null || contagem[0]++ >= MAX_NOS || profundidade > 40 || encontrados.size() > 3) return;
+        if (no.isVisibleToUser() && !no.isEditable() && !no.isPassword() && !termo.isEmpty()
+                && normalizar(rotuloDoNo(no)).contains(termo)) {
+            AccessibilityNodeInfo candidato = AccessibilityNodeInfo.obtain(no);
+            try {
+                // The title text is often inside a clickable result card whose own
+                // label is empty. Walk only to its nearest clickable ancestor.
+                for (int nivel = 0; candidato != null && nivel <= 8; nivel++) {
+                    if (candidato.isVisibleToUser() && candidato.isEnabled() && candidato.isClickable()
+                            && !candidato.isEditable() && !candidato.isPassword()) {
+                        adicionarResultadoUnico(candidato, encontrados);
+                        break;
+                    }
+                    AccessibilityNodeInfo pai = candidato.getParent();
+                    candidato.recycle();
+                    candidato = pai;
+                }
+            } finally {
+                if (candidato != null) candidato.recycle();
+            }
+        }
+        for (int i = 0; i < no.getChildCount() && encontrados.size() <= 3; i++) {
+            AccessibilityNodeInfo filho = no.getChild(i);
+            if (filho == null) continue;
+            try {
+                coletarResultadosCorrespondentes(filho, termo, encontrados, contagem, profundidade + 1);
+            } finally {
+                filho.recycle();
+            }
+        }
+    }
+
+    private boolean controlePausarVisivel() {
+        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz == null) return false;
+        try {
+            for (String rotulo : new String[]{"Pausar", "Pause", "Pause video", "Pausar vídeo"}) {
+                List<AccessibilityNodeInfo> controles = encontrarBotoesPorRotulo(raiz, rotulo);
+                if (!controles.isEmpty()) {
+                    reciclar(controles);
+                    return true;
+                }
+            }
+            return false;
+        } finally {
+            raiz.recycle();
+        }
+    }
+
+    private void concluirComandoMedia(String requestId, boolean sucesso, String mensagem, String comandoOriginal) {
+        if (!requestId.equals(pedidoMediaId)) return;
+        resultadoMedia = mensagem;
+        NativeVoiceBridge.emitirInteracao(requestId, "comando-midia", sucesso, mensagem, "", comandoOriginal);
+        pedidoMediaId = null;
     }
 
     private boolean estaAtiva() {
@@ -1527,14 +1672,29 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     }
 
     private void pesquisarMusica(String consulta, boolean podeAbrirBusca) {
-        if (!exigirReVancedConfirmado()) return;
+        pesquisarMusica(consulta, podeAbrirBusca, null);
+    }
+
+    private void pesquisarMusica(String consulta, boolean podeAbrirBusca, Consumer<Boolean> aoEnviarBusca) {
+        pesquisarMusica(consulta, podeAbrirBusca, aoEnviarBusca, 0);
+    }
+
+    private void pesquisarMusica(String consulta, boolean podeAbrirBusca, Consumer<Boolean> aoEnviarBusca, int tentativaCampoBusca) {
+        if (!exigirReVancedConfirmado()) {
+            if (aoEnviarBusca != null) aoEnviarBusca.accept(false);
+            return;
+        }
         String termo = consulta == null ? "" : consulta.trim();
         if (termo.isEmpty() || termo.length() > 100) {
             definirEstado("Diga um gênero ou termo curto, por exemplo: ‘tocar sertanejo’. Nada foi pesquisado.");
+            if (aoEnviarBusca != null) aoEnviarBusca.accept(false);
             return;
         }
         AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
-        if (raiz == null) return;
+        if (raiz == null) {
+            if (aoEnviarBusca != null) aoEnviarBusca.accept(false);
+            return;
+        }
         try {
             List<AccessibilityNodeInfo> campos = new ArrayList<>();
             coletarCamposDeBusca(raiz, campos, new int[]{0}, 0);
@@ -1553,16 +1713,21 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                         botao.recycle();
                         if (abriu) {
                             definirEstado("Abri a busca. Vou procurar o campo de texto; ainda não enviei nem iniciei música.");
-                            principal.postDelayed(() -> pesquisarMusica(termo, false), 650L);
+                            principal.postDelayed(() -> pesquisarMusica(termo, false, aoEnviarBusca), 650L);
                             return;
                         }
                     } else {
                         reciclar(botoesBusca);
                     }
                 }
+                if (nenhumCampo && !podeAbrirBusca && tentativaCampoBusca < 3) {
+                    principal.postDelayed(() -> pesquisarMusica(termo, false, aoEnviarBusca, tentativaCampoBusca + 1), 500L);
+                    return;
+                }
                 definirEstado(nenhumCampo
                         ? "Não encontrei um campo de busca acessível. Abra a busca do YouTube e repita o pedido; nada foi digitado."
                         : "Encontrei mais de um campo de busca possível; nada foi digitado.");
+                if (aoEnviarBusca != null) aoEnviarBusca.accept(false);
                 return;
             }
             AccessibilityNodeInfo campo = campos.get(0);
@@ -1573,6 +1738,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 argumentos.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, termo);
                 if (!campo.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, argumentos)) {
                     definirEstado("O campo de busca não aceitou o termo; nada foi enviado.");
+                    if (aoEnviarBusca != null) aoEnviarBusca.accept(false);
                     return;
                 }
                 submetido = acionarBotaoDeBusca(raiz);
@@ -1580,8 +1746,9 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 campo.recycle();
             }
             definirEstado(submetido
-                    ? "Enviei a busca por ‘" + limitar(termo, 60) + "’. Isso não confirma que um resultado foi escolhido ou que a música começou."
+                    ? "Enviei a busca por ‘" + limitar(termo, 60) + "’. Agora vou localizar o resultado correspondente antes de tocar."
                     : "Preenchi a busca com ‘" + limitar(termo, 60) + "’, mas não consegui acionar Buscar. Confira a tela e toque no botão de pesquisa; nenhuma faixa foi confirmada.");
+            if (aoEnviarBusca != null) aoEnviarBusca.accept(submetido);
         } finally {
             raiz.recycle();
         }

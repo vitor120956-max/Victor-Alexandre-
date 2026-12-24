@@ -1,12 +1,12 @@
 """Programas de fora que o dono mandou adicionar — com o veredito desta máquina.
 
-Pedido (0.95.14): *“adicione mickey.hypedeveloper.com, BaaRai/ARTEX,
-DevComputaria/ARTEX e jiwoochris/artex-global”*.
+Este catálogo começou com os repositórios Mickey e ARTEX pedidos na 0.95.14 e
+foi ampliado com ferramentas de trading/conteúdo e agora FreeCAD, Kdenlive,
+PeerTube, Focalboard, Karakeep, OpenCut, Ollama, ComfyUI, CrewAI e Transformers.
 
-Nenhum dos quatro é uma skill do JARVIS, então não entram no catálogo de
-habilidades (`catalogo.py`). São **programas de terceiros** que o dono quer
-conhecer. O que este módulo faz é o que o resto do projeto faz: mede em vez de
-supor.
+Eles não viram skills executáveis só por aparecerem aqui. São **programas de
+terceiros** que o dono quer conhecer; este módulo registra finalidade, licença,
+requisitos e uma avaliação conservadora em vez de instalar ou supor que rodam.
 
 Cada ficha diz:
 
@@ -503,7 +503,160 @@ FERRAMENTAS_DO_DINHEIRO: tuple[dict[str, Any], ...] = (
     },
 )
 
-FERRAMENTAS = FERRAMENTAS + FERRAMENTAS_DO_DINHEIRO
+def _ficha_repositorio(
+    *, id: str, nome: str, repo: str, linguagem: str, licenca: str, area: str,
+    o_que_e: str, exige: tuple[str, ...], peso: str, roda: str, porque: str,
+    comecar_por: str, como_instalar: tuple[str, ...], observacao: str,
+    risco: str = "baixo", alternativas: tuple[str, ...] = (),
+) -> dict[str, Any]:
+    """Ficha normalizada para os repositórios adicionais enviados pelo usuário."""
+    return {
+        "id": id,
+        "nome": nome,
+        "site": f"https://github.com/{repo}",
+        "repo": repo,
+        "linguagem": linguagem,
+        "licenca": licenca,
+        "area": area,
+        "o_que_e": o_que_e,
+        "o_que_faz": (o_que_e,),
+        "exige": exige,
+        "peso": peso,
+        "roda": roda,
+        "porque": porque,
+        "comecar_por": comecar_por,
+        "como_instalar": como_instalar,
+        "observacao": observacao,
+        "alternativas": alternativas,
+        "risco": risco,
+    }
+
+
+FERRAMENTAS_DOS_REPOSITORIOS: tuple[dict[str, Any], ...] = (
+    _ficha_repositorio(
+        id="freecad", nome="FreeCAD", repo="FreeCAD/FreeCAD",
+        linguagem="C++ / Python", licenca="LGPL-2.1", area="design",
+        o_que_e="Modelador CAD 3D paramétrico multiplataforma para peças mecânicas, engenharia e projetos técnicos.",
+        exige=("Windows/macOS/Linux 64-bit; OpenGL/GPU e RAM ajudam nos modelos grandes.",),
+        peso="médio/pesado", roda="difícil",
+        porque="É um aplicativo desktop legítimo, mas CAD 3D exige memória e aceleração gráfica; neste PC antigo só é prudente testar uma peça simples, sem prometer desempenho em montagens grandes.",
+        comecar_por="Baixe a versão estável do site oficial e teste um modelo simples antes de trazer arquivos de projeto.",
+        como_instalar=("Versões estáveis oficiais: https://www.freecad.org/downloads.php",),
+        observacao="O JARVIS não cria nem edita arquivos CAD ainda; registro no catálogo não instala FreeCAD nem executa macro.",
+    ),
+    _ficha_repositorio(
+        id="kdenlive", nome="Kdenlive", repo="KDE/kdenlive",
+        linguagem="C++ / Qt / MLT", licenca="GPL-3.0", area="conteudo",
+        o_que_e="Editor de vídeo não linear para montagem em timeline, títulos, áudio e exportação.",
+        exige=("Windows/macOS/Linux; edição e renderização de vídeo consomem RAM, CPU/GPU e espaço temporário.",),
+        peso="pesado", roda="difícil",
+        porque="Este PC pode abrir um editor, mas o hardware antigo torna timeline e renderização de projetos longos lentos; não confundir com o yt-dlp, que apenas obtém mídia.",
+        comecar_por="Instale uma versão estável oficial e teste um clipe curto; mantenha cópia dos projetos e originais.",
+        como_instalar=("Downloads oficiais: https://kdenlive.org/download/",),
+        observacao="O JARVIS não controla a timeline do Kdenlive nem processa vídeo nele.",
+    ),
+    _ficha_repositorio(
+        id="peertube", nome="PeerTube", repo="Chocobozzz/PeerTube",
+        linguagem="TypeScript / Node.js", licenca="AGPL-3.0", area="video",
+        o_que_e="Plataforma federada de hospedagem e transmissão de vídeo, com ActivityPub e distribuição P2P pelo navegador.",
+        exige=("Servidor Linux ou equivalente sempre ligado; PostgreSQL, Redis, FFmpeg, armazenamento e administração de uma instância pública.",),
+        peso="pesado + armazenamento contínuo", roda="não",
+        porque="Não é um leitor de vídeo isolado: hospedar uma instância exige serviço permanente, manutenção, moderação, rede pública e espaço para os uploads; isso não cabe no JARVIS desktop desligado.",
+        comecar_por="Se quiser publicar, use uma instância existente confiável; self-host só depois de planejar domínio, armazenamento, backup, atualização e moderação.",
+        como_instalar=("Guia oficial de produção: https://docs.joinpeertube.org/install/any-os",),
+        alternativas=("Usar uma instância PeerTube mantida por alguém de confiança.", "Self-host só em servidor separado que fique ligado e tenha espaço, backup, atualização e moderação."),
+        observacao="O /watch do JARVIS não aceita automaticamente qualquer domínio de instância PeerTube; não ampliei a allowlist de rede para hosts arbitrários.",
+        risco="médio",
+    ),
+    _ficha_repositorio(
+        id="focalboard", nome="Focalboard", repo="mattermost/focalboard",
+        linguagem="Go / TypeScript", licenca="Termos Mattermost: fonte AGPL-3.0/comercial; binários oficiais têm termos MIT próprios",
+        area="produtividade",
+        o_que_e="Quadros kanban e gestão de projetos pessoais/equipe; alternativa autohospedada a Trello/Notion.",
+        exige=("A versão de servidor pede administração; desktop e servidor têm caminhos distintos.",),
+        peso="médio", roda="difícil",
+        porque="O README upstream informa que o repositório não é mantido. O LICENSE.txt distingue código-fonte, builds oficiais e licença comercial; não é seguro recomendar uma compilação própria como se fosse MIT simples.",
+        comecar_por="Não iniciar uma instalação nova com este repositório; comparar uma alternativa mantida e revisar a licença antes de migrar dados.",
+        como_instalar=("Repositório para conferência do estado: https://github.com/mattermost/focalboard",),
+        observacao="Não integrado. JARVIS já possui planejamento persistente; não importa cartões nem credenciais.",
+        risco="médio",
+    ),
+    _ficha_repositorio(
+        id="karakeep", nome="Karakeep", repo="karakeep-app/karakeep",
+        linguagem="TypeScript / Next.js", licenca="AGPL-3.0", area="leitura",
+        o_que_e="Gerenciador self-hosted de favoritos, artigos para ler depois, notas e imagens, com busca e etiquetagem assistida por IA.",
+        exige=("Instância self-hosted com serviços de aplicação e armazenamento; implantação oficial documentada via Docker.", "Conta/segredos próprios se habilitar serviços externos de IA."),
+        peso="médio/pesado", roda="não",
+        porque="A implantação completa é outro serviço web, não um plugin. O host antigo do JARVIS não tem a base adequada para manter o stack e o JARVIS já dispõe de ponte explícita de compartilhamento e biblioteca para leituras pontuais.",
+        comecar_por="Para guardar uma página no JARVIS, use a ponte de compartilhamento somente leitura; adote Karakeep só se precisar de um arquivo permanente de muitos links.",
+        como_instalar=("Guia oficial: https://docs.karakeep.com/Installation/docker",),
+        observacao="AGPL-3.0; não importar nem sincronizar links automaticamente. A ponte não transmite cookies/senhas.",
+        alternativas=("Usar a ponte JARVIS para leitura pontual compartilhada, sem arquivar cookies.", "Se precisar de arquivo permanente, hospedar Karakeep em máquina/servidor separado após revisar a licença e o armazenamento."),
+        risco="médio",
+    ),
+    _ficha_repositorio(
+        id="opencut", nome="OpenCut", repo="OpenCut-app/OpenCut",
+        linguagem="TypeScript / web", licenca="MIT", area="conteudo",
+        o_que_e="Editor de vídeo de código aberto para web, desktop e celular, apresentado como alternativa ao CapCut.",
+        exige=("Build local usa ferramentas de desenvolvimento e dependências do projeto; confira instruções e maturidade da release antes de usar material importante.",),
+        peso="em avaliação", roda="difícil",
+        porque="É um editor separado e o JARVIS não tem integração de timeline. Não há ganho claro em embutir um editor novo na skill de vídeo; edição de projeto precisa ser avaliada diretamente no app.",
+        comecar_por="Teste primeiro uma versão estável oficial com cópia de um clipe não importante; não suponha compatibilidade CapCut de projetos.",
+        como_instalar=("Repositório e instruções oficiais: https://github.com/OpenCut-app/OpenCut",),
+        observacao="MIT para o código do repositório; verificar separadamente licenças de codecs, assets e modelos incluídos.",
+    ),
+    _ficha_repositorio(
+        id="ollama", nome="Ollama", repo="ollama/ollama",
+        linguagem="Go", licenca="MIT", area="ia",
+        o_que_e="Servidor local para executar modelos de linguagem abertos e expor uma API local.",
+        exige=("Modelos ocupam disco e RAM; GPU compatível acelera. A versão atual do Ollama não é suportada pelo Windows antigo registrado para este host.",),
+        peso="varia por modelo; vários GB", roda="não",
+        porque="O JARVIS já aceita endpoint local compatível com OpenAI/Ollama; o bloqueio é este host: a documentação local registra Windows build 14393, abaixo do requisito do instalador atual. Em Linux ou Windows compatível, o conector já pode usar o endpoint.",
+        comecar_por="No host atual, use o backend local suportado pelo guia do JARVIS ou atualize o Windows por decisão própria; não baixe modelo sem medir espaço e RAM.",
+        como_instalar=("Downloads e requisitos oficiais: https://ollama.com/download",),
+        observacao="Suporte de protocolo já existe em `server/ai.py`/`configurar-chave.py`; não adicionei modelo nem habilitei serviço automático.",
+        alternativas=("Usar `llama.cpp` ou `KoboldCpp` conforme o guia local do JARVIS, escolhendo modelo quantizado compatível com RAM/disco.", "Usar um endpoint remoto somente após revisar privacidade e custos dos dados enviados."),
+    ),
+    _ficha_repositorio(
+        id="comfyui", nome="ComfyUI", repo="comfyanonymous/ComfyUI",
+        linguagem="Python / PyTorch", licenca="GPL-3.0", area="ia",
+        o_que_e="Interface e API local em grafo para compor workflows de geração de imagem, vídeo e outros conteúdos com modelos de difusão.",
+        exige=("PyTorch e dependências grandes; GPU/VRAM e RAM dependem do modelo e workflow; custom nodes são código de terceiros.",),
+        peso="muito pesado; modelos somam GB", roda="não",
+        porque="Workflows de difusão e modelos não cabem de forma prática no host JARVIS antigo de pouca RAM. Instalar nodes de terceiros também amplia código executável e superfície de ataque.",
+        comecar_por="Use apenas em uma máquina com hardware compatível; comece com build oficial e workflow verificado, sem instalar nodes aleatórios.",
+        como_instalar=("Instalação oficial: https://docs.comfy.org/installation",),
+        observacao="Não integrado ao Maker; não instalar modelos, checkpoints ou custom nodes automaticamente.",
+        alternativas=("Usar ComfyUI em outra máquina com GPU/RAM adequadas e manter o serviço em rede privada.", "Não baixar custom nodes ou checkpoints sem revisar código, procedência e licença dos pesos."),
+        risco="médio",
+    ),
+    _ficha_repositorio(
+        id="crewai", nome="CrewAI", repo="crewAIInc/crewAI",
+        linguagem="Python", licenca="MIT", area="ia",
+        o_que_e="Framework Python para definir agentes, tarefas e fluxos coordenados.",
+        exige=("Ambiente Python isolado, modelo/provedor e ferramentas explicitamente configuradas.",),
+        peso="médio; depende das ferramentas e modelos", roda="difícil",
+        porque="JARVIS já implementa `agencia.*` e `maestro.*` com permissões, confirmação e limites próprios. Trazer outro runtime de agentes sobrepõe capacidades e amplia execução externa sem necessidade demonstrada.",
+        comecar_por="Descrever primeiro o fluxo que falta e comparar com `agencia.*`; não executar repositórios de agentes sem revisão de ferramentas/permissões.",
+        como_instalar=("Documentação oficial: https://docs.crewai.com/",),
+        observacao="MIT no repositório; conectores, modelos e ferramentas que uma Crew carrega têm licenças e riscos separados.",
+        risco="médio",
+    ),
+    _ficha_repositorio(
+        id="transformers", nome="Hugging Face Transformers", repo="huggingface/transformers",
+        linguagem="Python", licenca="Apache-2.0", area="ia",
+        o_que_e="Biblioteca para inferência e treinamento de modelos de texto, visão, áudio e multimodais via PyTorch/Flax/JAX.",
+        exige=("Framework backend, pesos de modelo e espaço/RAM/GPU proporcionais ao modelo.",),
+        peso="muito variável; pesos podem ter vários GB", roda="difícil",
+        porque="O JARVIS conversa hoje com provedores HTTP compatíveis e runtimes locais, sem importar Transformers como backend direto. Instalar Torch e um modelo grande no ambiente principal aumentaria muito o pacote sem benefício definido para este host.",
+        comecar_por="Só criar um ambiente opcional isolado quando um modelo/tarefa concreto exigir Transformers; auditar licença do código e licença própria dos pesos/dataset.",
+        como_instalar=("Guia oficial: https://huggingface.co/docs/transformers/installation",),
+        observacao="Apache-2.0 do código não transfere automaticamente a licença dos pesos baixados do Hub.",
+        risco="baixo",
+    ),
+)
+
+FERRAMENTAS = FERRAMENTAS + FERRAMENTAS_DO_DINHEIRO + FERRAMENTAS_DOS_REPOSITORIOS
 
 
 def _achar(nome: str) -> dict[str, Any]:
@@ -532,6 +685,27 @@ def _achar(nome: str) -> dict[str, Any]:
         "peakcut": "peakcut",
         "postiz": "postiz",
         "n8n": "n8n",
+        "ollama": "ollama",
+        "freecad": "freecad",
+        "freecad/freecad": "freecad",
+        "kdenlive": "kdenlive",
+        "kde/kdenlive": "kdenlive",
+        "peertube": "peertube",
+        "chocobozzz/peertube": "peertube",
+        "focalboard": "focalboard",
+        "mattermost/focalboard": "focalboard",
+        "mattermost-community/focalboard": "focalboard",
+        "karakeep": "karakeep",
+        "karakeep-app/karakeep": "karakeep",
+        "opencut": "opencut",
+        "opencut-app/opencut": "opencut",
+        "comfyui": "comfyui",
+        "comfyanonymous/comfyui": "comfyui",
+        "comfy-org/comfyui": "comfyui",
+        "crewai": "crewai",
+        "crewaiinc/crewai": "crewai",
+        "transformers": "transformers",
+        "huggingface/transformers": "transformers",
         "riskfolio": "riskfolio",
         "riskfolio-lib": "riskfolio",
         "trader-skill": "traderskill",
@@ -669,6 +843,19 @@ def avaliar(nome: str) -> dict[str, Any]:
         "arquitetura": aqui["arquitetura"],
     }
 
+    if ferramenta["id"] == "ollama":
+        resposta["roda_aqui"] = bool(aqui.get("ollama"))
+        if aqui.get("ollama"):
+            resposta["veredito"] = "Executável Ollama encontrado; confira se o serviço local está ativo e aponte o JARVIS para o endpoint configurado."
+            resposta["comecar_por"] = "Confira `ollama list`, espaço de disco e RAM antes de baixar um modelo."
+        elif aqui["sistema"] == "Windows" and (aqui.get("build") or 0) < 19045:
+            resposta["veredito"] = f"O executável não foi encontrado e este Windows é build {aqui.get('build')}; o instalador atual exige Windows 10 22H2/build 19045 ou mais novo."
+            resposta["alternativas"] = list(ferramenta.get("alternativas") or ())
+        else:
+            resposta["veredito"] = "Ollama não está instalado neste host; ele pode ser instalado em um sistema suportado, medindo antes RAM, GPU e espaço para os modelos."
+            resposta["alternativas"] = list(ferramenta.get("alternativas") or ())
+        return resposta
+
     if "roda" in ferramenta:
         # Fichas da lista de 23/10: o veredito foi escrito **para esta máquina**,
         # medindo o que cada uma exige. Aqui só se acrescenta o que é medido agora.
@@ -687,10 +874,10 @@ def avaliar(nome: str) -> dict[str, Any]:
                     "ffmpeg **não está instalado** neste PC — sem ele, nenhum vídeo é renderizado."
                 )
         if ferramenta.get("roda") == "não":
-            resposta["alternativas"] = [
+            resposta["alternativas"] = list(ferramenta.get("alternativas") or (
                 "Rodar num VPS Linux (gasto mensal) — é o que essas ferramentas assumem.",
                 "Usar a versão sem servidor: publicar pelo navegador com o texto que o JARVIS escreve.",
-            ]
+            ))
         return resposta
 
     if ferramenta["id"] == "mickey":

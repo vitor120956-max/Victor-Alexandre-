@@ -31,9 +31,11 @@ class FakeProvider:
 @pytest.fixture()
 def client(tmp_path: Path):
     provider = FakeProvider()
-    app = create_app(ai_provider=provider, registry=build_registry(tmp_path / "files"))
+    registry = build_registry(tmp_path / "files")
+    app = create_app(ai_provider=provider, registry=registry)
     with TestClient(app) as test_client:
         test_client.provider = provider  # type: ignore[attr-defined]
+        test_client.files_root = registry.files_root  # type: ignore[attr-defined]
         yield test_client
 
 
@@ -41,7 +43,7 @@ def test_health_and_catalog(client: TestClient):
     health = client.get("/api/health")
     assert health.status_code == 200
     assert health.json()["version"] == VERSAO
-    assert health.json()["skills"] == 382
+    assert health.json()["skills"] == 385
     catalog = client.get("/api/skills").json()["skills"]
     assert {skill["id"] for skill in catalog} >= {
         "text.analyze", "files.write", "system.status", "legal.search", "legal.article", "legal.sources",
@@ -113,6 +115,38 @@ def test_upload_is_confirmed_constrained_and_downloadable(client: TestClient):
     assert invalid.status_code == 400
     traversal = client.get("/api/files/download?path=../../.env")
     assert traversal.status_code == 400
+
+
+def test_video_baixar_requires_confirmation_and_returns_downloadable_media(client: TestClient, monkeypatch):
+    from server import biblioteca
+
+    parametros = {
+        "url": "https://www.youtube.com/watch?v=abcdefghijk",
+        "tipo": "video",
+        "navegador_cookies": "edge",
+    }
+    refused = client.post("/api/skills/video.baixar/execute", json={"parameters": parametros}).json()
+    assert refused["error"]["code"] == "CONFIRMATION_REQUIRED"
+    dry = client.post("/api/skills/video.baixar/execute", json={"parameters": parametros, "dryRun": True}).json()
+    assert dry["ok"] is True and dry["result"]["dryRun"] is True
+    assert dry["result"]["cookies"] == "sessão local do edge"
+
+    arquivo = client.files_root / "videos" / "video-test.mp4"
+    arquivo.parent.mkdir(parents=True)
+    arquivo.write_bytes(b"media bytes")
+    monkeypatch.setattr(biblioteca, "baixar_midia_video", lambda *args, **kwargs: {
+        "arquivo": str(arquivo), "nome": arquivo.name, "extensao": ".mp4",
+        "bytes": arquivo.stat().st_size, "sha256": "a" * 64, "tipo": "video",
+        "cookies_usados": True, "navegador_cookies": "edge",
+    })
+    result = client.post(
+        "/api/skills/video.baixar/execute",
+        json={"parameters": parametros, "confirmed": True},
+    ).json()
+    assert result["ok"] is True
+    assert result["result"]["downloadUrl"].startswith("/api/files/download?")
+    downloaded = client.get(result["result"]["downloadUrl"])
+    assert downloaded.status_code == 200 and downloaded.content == b"media bytes"
 
 
 def test_engineering_skills_return_local_evidence_without_external_actions(client: TestClient):

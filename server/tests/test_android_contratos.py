@@ -238,6 +238,19 @@ def test_variantes_de_app_e_midia_aceitam_frases_do_teste_e_preservam_o_contexto
     assert '"entrar no youtube revanced"' in acessibilidade
 
 
+def test_pedido_de_faixa_especifica_pesquisa_seleciona_e_nao_finge_confirmacao():
+    fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    comando = fonte[fonte.index("private void executarComandoMediaNaUi"):fonte.index("private boolean estaAtiva()")]
+    busca = fonte[fonte.index("private void buscarEIniciarMusica"):fonte.index("private void concluirComandoMedia")]
+    assert "buscarEIniciarMusica(termo, requestId, comando)" in comando
+    assert "pesquisarMusica(termo, true, enviado ->" in busca
+    assert "selecionarResultadoDaBusca(termo, comandoOriginal, requestId, 0)" in busca
+    assert "ACTION_CLICK" in busca and "controlePausarVisivel()" in busca
+    assert "!no.isEditable()" in busca and "!candidato.isEditable()" in busca
+    assert "Não tentarei outro resultado automaticamente." in busca
+    assert "emitirInteracao(requestId, \"comando-midia\", sucesso" in fonte
+
+
 def test_musica_anterior_usa_acoes_de_interface_sem_forcar_coordenadas():
     fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
     assert '"musica anterior"' in fonte

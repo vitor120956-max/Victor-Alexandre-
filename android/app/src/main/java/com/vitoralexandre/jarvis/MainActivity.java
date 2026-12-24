@@ -163,6 +163,35 @@ public final class MainActivity extends Activity {
         } else {
             conectar(salvo);
         }
+        processarCompartilhamentoPagina(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        processarCompartilhamentoPagina(intent);
+    }
+
+    private void processarCompartilhamentoPagina(Intent intent) {
+        if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
+        Object extra = intent.getExtras() == null ? null : intent.getExtras().get(Intent.EXTRA_TEXT);
+        if (!(extra instanceof CharSequence)) {
+            Toast.makeText(this, "O app de origem não compartilhou texto legível.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String texto = extra.toString().replace(String.valueOf((char) 0), "").trim();
+        if (texto.isEmpty()) return;
+        if (texto.length() > 12000) texto = texto.substring(0, 12000);
+        final String compartilhado = texto;
+        new AlertDialog.Builder(this)
+                .setTitle("Revisar conteúdo compartilhado")
+                .setMessage("O JARVIS receberá somente o texto/URL que o app de origem compartilhou. Nada será enviado ao chat até você revisar e tocar em Enviar. Senhas, cookies e histórico não são lidos.")
+                .setNegativeButton("Cancelar", (dialog, which) -> dialog.dismiss())
+                .setPositiveButton("Revisar no JARVIS", (dialog, which) -> {
+                    if (ponteDeVoz != null) ponteDeVoz.compartilharPagina(compartilhado);
+                })
+                .show();
     }
 
     private void configurarWebView(WebView view) {

@@ -82,6 +82,7 @@ public final class NativeVoiceBridge {
     private volatile boolean textToSpeechReady;
     private volatile boolean activityResumed;
     private volatile boolean webPageReady;
+    private volatile String compartilhamentoPendente;
 
     private final Runnable captureTimeout = () -> {
         if (active) fail("capture-timeout", "A tentativa de reconhecimento local chegou a 30 segundos; a escuta será retomada.");
@@ -320,6 +321,32 @@ public final class NativeVoiceBridge {
         if (comando.isEmpty() || comando.length() > 500 || !idValido(id)) return;
         if (!JarvisAccessibilityService.executarComandoMedia(comando, id)) {
             emitirInteracao(id, "comando-midia", false, "Não consegui controlar o app de mídia nesta tela; não iniciei nenhum conteúdo.", "", "");
+        }
+    }
+
+    /** Deliver explicitly shared text to the chat as an unsent draft, never as a command. */
+    public void compartilharPagina(String texto) {
+        String conteudo = texto == null ? "" : texto.trim();
+        if (conteudo.isEmpty() || conteudo.length() > 12000) return;
+        main.post(() -> {
+            synchronized (this) { compartilhamentoPendente = conteudo; }
+            // Keep the one-shot RAM fallback until ChatPanel consumes it. Do not
+            // queue a duplicate native event while the WebView is still loading.
+            if (!webPageReady || !activityResumed || webView == null) return;
+            JSONObject event = new JSONObject();
+            put(event, "tipo", "compartilhamento-pagina");
+            put(event, "texto", conteudo);
+            dispatchToWebView(event);
+        });
+    }
+
+    /** One-shot, RAM-only fallback for when the chat component was not mounted yet. */
+    @JavascriptInterface
+    public String consumirCompartilhamentoPendente() {
+        synchronized (this) {
+            String conteudo = compartilhamentoPendente;
+            compartilhamentoPendente = null;
+            return conteudo == null ? "" : conteudo;
         }
     }
 

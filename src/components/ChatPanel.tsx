@@ -9,8 +9,9 @@ import { motivoDoNavegador } from '../lib/vozDiagnostico';
 import { useNow } from '../hooks/useNow';
 import { avisoDaSituacao, formatarDecorrido, situacao } from '../lib/progresso';
 import { classNames } from '../lib/utils';
-import { erroReconhecedorEhRecuperavel, ponteDeVozAndroid, temAplicativoAndroidNativo } from '../lib/vozAndroid';
+import { erroReconhecedorEhRecuperavel, ouvirEventosDeVozAndroid, ponteDeVozAndroid, temAplicativoAndroidNativo } from '../lib/vozAndroid';
 import { PRAZO_DE_CONFIRMACAO_DE_APP_MS } from '../lib/comandoAndroid';
+import { prepararTextoCompartilhado } from '../lib/compartilhamentoPagina';
 
 let ultimoAvisoEtapaDoisMs = 0;
 
@@ -22,6 +23,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
   // O relógio só corre enquanto há pedido: parado, não consome render.
   const agora = useNow(processing ? 1000 : 60_000);
   const [input, setInput] = useState('');
+  const [compartilhamentoPendente, setCompartilhamentoPendente] = useState('');
   const messageEndRef = useRef<HTMLDivElement>(null);
   const busyRetriesRef = useRef(0);
   const [confirmationSeconds, setConfirmationSeconds] = useState(10);
@@ -42,6 +44,26 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
   useEffect(() => {
     messageEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages.length, processing]);
+
+  useEffect(() => {
+    const receber = (conteudo: string) => {
+      const texto = prepararTextoCompartilhado(conteudo);
+      if (!texto) return;
+      setCompartilhamentoPendente(texto);
+      pushToast('Texto recebido do navegador', 'Revise e escolha se deseja colocá-lo no rascunho.', 'info');
+    };
+    const ponte = ponteDeVozAndroid();
+    try {
+      const pendente = ponte?.consumirCompartilhamentoPendente?.();
+      if (pendente) receber(pendente);
+    } catch { /* compartilhamento nativo indisponível nesta sessão */ }
+    const parar = ouvirEventosDeVozAndroid((evento) => {
+      if (evento.tipo !== 'compartilhamento-pagina') return;
+      try { ponte?.consumirCompartilhamentoPendente?.(); } catch { /* o evento ainda traz o texto */ }
+      receber(evento.texto);
+    });
+    return parar;
+  }, [pushToast]);
 
   useEffect(() => {
     if (voice.transcript && (voice.listening || voice.nativeStatus.includes('transcrição parcial preservada'))) {
@@ -398,6 +420,25 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
           </div>
         )}
         <RelatorioDeVoz classe="chat-voice-report" />
+        {compartilhamentoPendente && (
+          <section className="chat-page-share" aria-label="Conteúdo compartilhado aguardando revisão">
+            <strong>Texto compartilhado — ainda não enviado</strong>
+            <p>{compartilhamentoPendente}</p>
+            <div>
+              <button type="button" onClick={() => {
+                const atual = input.trim();
+                const separador = atual ? '\n\n' : '';
+                if (atual.length + separador.length + compartilhamentoPendente.length > 1000) {
+                  pushToast('Rascunho cheio', 'Apague ou encurte o texto atual antes de inserir a página.', 'warning');
+                  return;
+                }
+                setInput(`${atual}${separador}${compartilhamentoPendente}`);
+                setCompartilhamentoPendente('');
+              }}>Colocar no rascunho</button>
+              <button type="button" className="secondary" onClick={() => setCompartilhamentoPendente('')}>Descartar</button>
+            </div>
+          </section>
+        )}
         <div className={classNames('chat-composer', (voice.listening || conversationVoice.listening || escuta.estado === 'ouvindo') && 'is-listening')}>
           <textarea
             value={input}

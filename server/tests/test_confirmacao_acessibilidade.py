@@ -11,6 +11,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 JAVA = ROOT / "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java"
 APP = ROOT / "server/app.py"
+BRIDGE = ROOT / "android/app/src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java"
+CONTEXTO = ROOT / "src/context/AppContext.tsx"
+MAIN_ACTIVITY = ROOT / "android/app/src/main/java/com/vitoralexandre/jarvis/MainActivity.java"
 
 
 def _corpo_metodo_java(fonte: str, assinatura: str) -> str:
@@ -45,10 +48,24 @@ def test_envio_exige_toque_no_botao_nativo_e_revalida_acao_antes_do_clique():
 def test_nenhuma_rota_backend_ou_ponte_web_aprova_o_pending_send():
     java = JAVA.read_text(encoding="utf-8")
     app = APP.read_text(encoding="utf-8")
-    # O callback não é API pública, endpoint, bridge JavaScript nem ação invocável
-    # por argumento. A única referência externa ao método é o botão de confirmação.
-    assert java.count("executarEnvioConfirmado") == 2  # declaração + callback do botão
+    bridge = BRIDGE.read_text(encoding="utf-8")
+    contexto = CONTEXTO.read_text(encoding="utf-8")
+    activity = MAIN_ACTIVITY.read_text(encoding="utf-8")
+    # Há dois caminhos intencionais, ambos partindo do app JARVIS confiável:
+    # botão nativo e resposta de voz afirmativa na fase confirmacao-envio.
+    assert java.count("executarEnvioConfirmado") == 3
     assert "@JavascriptInterface" not in java
+    confirmacao_nativa = _corpo_metodo_java(bridge, "public void confirmarEnvioWhatsApp(")
+    assert "idValido(id)" in confirmacao_nativa
+    assert "JarvisAccessibilityService.confirmarEnvioWhatsApp(id)" in confirmacao_nativa
+    confirmacao_servico = _corpo_metodo_java(java, "public static boolean confirmarEnvioWhatsApp(")
+    assert "!atual.modoConversa" in confirmacao_servico
+    assert "atual.envioPendente = null" not in confirmacao_servico
+    assert "if (conversa.fase === 'confirmacao-envio')" in contexto
+    assert "respostaConfirmacaoEnvioWhatsApp(texto)" in contexto
+    assert contexto.index("if (!confirmaEnvio)") < contexto.index("bridge.confirmarEnvioWhatsApp?.(requestId)")
+    assert "mesmaOrigem(url, origemConfiavel)" in activity
+    assert "if (!request.isForMainFrame()) return true;" in activity
     assert "JarvisAccessibilityService" not in app
     assert "executarEnvioConfirmado" not in app
     assert "PendingSend" not in app
