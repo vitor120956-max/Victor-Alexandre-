@@ -124,6 +124,20 @@ def test_transcritor_midia_usa_whisper_int8_local_e_nao_envia_audio():
     assert "Transcrever MP4 offline" in chat
 
 
+def test_ordem_de_midia_falada_no_youtube_em_background_vai_direto_a_acessibilidade():
+    listener = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java").read_text(encoding="utf-8")
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    assert "isYouTubeMediaConversation() && isMediaRequest(normalized)" in listener
+    assert "JarvisAccessibilityService.executarComandoMedia(text, requestId)" in listener
+    assert "if (JarvisAccessibilityService.executarComandoMedia(text, requestId)) return;" in listener
+    assert 'return target.contains("youtube");' in listener
+    assert "JarvisListeningService.reportMediaResult(sucesso);" in acessibilidade
+    assert "JarvisListeningService.reportMediaResult(false);" in acessibilidade
+    assert "mediaCommandInProgress = true;" in listener
+    assert "|| mediaCommandInProgress" in listener
+    assert "main.removeCallbacks(service.mediaCommandTimeout);" in listener
+
+
 def test_editor_video_android_usa_mediaextractor_e_media_muxer_sem_ffmpeg_desktop():
     splitter = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/NativeVideoSplitter.java").read_text(encoding="utf-8")
     acoes = (ROOT / "server/acoes.py").read_text(encoding="utf-8")
@@ -193,7 +207,7 @@ def test_conversa_android_pausa_captura_durante_tts_e_ignora_callbacks_antigos()
     chat = (ROOT / "src/components/ChatPanel.tsx").read_text(encoding="utf-8")
     assert "ACTION_ASSISTANT_SPEECH_START" in servico and "ACTION_ASSISTANT_SPEECH_END" in servico
     assert "assistantSpeaking = true;" in servico and "capture.cancel();" in servico
-    assert "|| assistantSpeaking) return;" in servico
+    assert "|| assistantSpeaking || mediaCommandInProgress) return;" in servico
     assert "pauseForAssistantSpeech(activity)" in ponte
     assert "resumeAfterAssistantSpeech(activity)" in ponte
     assert "generation == ttsGeneration" in ponte and "generation != ttsGeneration" in ponte

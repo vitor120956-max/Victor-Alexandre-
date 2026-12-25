@@ -246,3 +246,4 @@ não existem fora do ambiente de desenvolvimento.
 
 | 0.105.48 | `server/tests/test_acoes.py`: editor local `video.dividir` planeja duas partes iguais, exige confirmação e trava, preserva o original; o processo FFmpeg é simulado. Validar com arquivo real no host. |
 | 0.105.49 | `server/tests/test_acoes.py` e `server/tests/test_android_contratos.py`: Android usa `MediaExtractor`/`MediaMuxer` sem FFmpeg de desktop, escolhe quadro-chave próximo ao meio e preserva a fonte; teste Python simulado e contrato estático. Build Android e teste real de codecs/aparelho ainda necessários. |
+| 0.105.50 | `server/tests/test_android_contratos.py`: resultado final de voz em conversa externa no YouTube é encaminhado diretamente do serviço foreground à automação de mídia por Acessibilidade, em vez de depender da WebView suspensa; notificação recebe retorno do resultado. Build Android e ensaio no ReVanced são necessários. |

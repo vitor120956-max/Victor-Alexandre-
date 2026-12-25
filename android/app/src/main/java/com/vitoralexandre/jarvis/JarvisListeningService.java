@@ -20,6 +20,7 @@ import org.json.JSONObject;
 import java.text.Normalizer;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 /**
  * User-started foreground owner of CAMCORDER capture and on-device speech recognition.
@@ -46,6 +47,7 @@ public final class JarvisListeningService extends Service implements CamcorderSp
     private static final String KEY_UPDATED_AT = "escuta_fgs_updated_at";
     private static final long RESTART_DELAY_MS = 350L;
     private static final long INITIAL_CONVERSATION_DELAY_MS = 6500L;
+    private static volatile JarvisListeningService activeService;
 
     private final Handler main = new Handler(android.os.Looper.getMainLooper());
     private volatile String failureDiagnostic;
@@ -53,12 +55,22 @@ public final class JarvisListeningService extends Service implements CamcorderSp
     private volatile boolean conversationMode;
     private volatile boolean recognitionRequested;
     private volatile boolean assistantSpeaking;
+    private volatile boolean mediaCommandInProgress;
     private volatile boolean foregroundStarted;
+    private final Runnable mediaCommandTimeout = () -> {
+        if (!mediaCommandInProgress) return;
+        mediaCommandInProgress = false;
+        String message = "O comando de mídia demorou demais; confira o app antes de tentar novamente.";
+        recordScreenDiagnostic(this, "Mídia demorou", message);
+        updateNotification(message);
+        scheduleRestart();
+    };
     private String appName = "JARVIS";
     private String language = "pt-BR";
     private CamcorderSpeechCapture capture;
     private final Runnable restartCapture = () -> {
-        if (!assistantSpeaking && recognitionRequested && (conversationMode || !stopRequestedByUser)) startCaptureSession();
+        if (!assistantSpeaking && !mediaCommandInProgress && recognitionRequested
+                && (conversationMode || !stopRequestedByUser)) startCaptureSession();
     };
 
     /** Start a visible foreground conversation before opening an external app. */
@@ -174,8 +186,37 @@ public final class JarvisListeningService extends Service implements CamcorderSp
         return context.getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE).getString(KEY_STATE, "Desligada");
     }
 
+    /** Keep media-action feedback visible even while the WebView is behind another app. */
+    static void reportMediaResult(boolean success) {
+        JarvisListeningService service = activeService;
+        if (service == null) return;
+        service.main.post(() -> {
+            if (!service.conversationMode) return;
+            service.main.removeCallbacks(service.mediaCommandTimeout);
+            service.mediaCommandInProgress = false;
+            String message = success
+                    ? "Pedido de mídia processado; confira se a reprodução começou."
+                    : "O pedido de mídia não foi executado; volte ao JARVIS para ver o motivo.";
+            recordScreenDiagnostic(service, success ? "Mídia processada" : "Mídia não executada", message);
+            service.updateNotification(message);
+            service.scheduleRestart();
+        });
+    }
+
+    private void reportMediaRequestReceived() {
+        mediaCommandInProgress = true;
+        main.removeCallbacks(restartCapture);
+        main.removeCallbacks(mediaCommandTimeout);
+        main.postDelayed(mediaCommandTimeout, 20_000L);
+        if (capture != null && capture.isActive()) capture.cancel();
+        String message = "Pedido de mídia reconhecido; verificando o app aberto…";
+        recordScreenDiagnostic(this, "Executando mídia", message);
+        updateNotification(message);
+    }
+
     @Override public void onCreate() {
         super.onCreate();
+        activeService = this;
         createNotificationChannel();
         capture = new CamcorderSpeechCapture(this, this);
     }
@@ -206,7 +247,9 @@ public final class JarvisListeningService extends Service implements CamcorderSp
             recognitionRequested = false;
             conversationMode = false;
             assistantSpeaking = false;
+            mediaCommandInProgress = false;
             main.removeCallbacks(restartCapture);
+            main.removeCallbacks(mediaCommandTimeout);
             if (capture != null) capture.cancel();
             JarvisAccessibilityService.pararSessao();
             recordScreenDiagnostic(this, "Desligada", "Escuta e conversa encerradas explicitamente pelo usuário.");
@@ -250,6 +293,8 @@ public final class JarvisListeningService extends Service implements CamcorderSp
         if (newConversation) {
             conversationMode = true;
             assistantSpeaking = false;
+            mediaCommandInProgress = false;
+            main.removeCallbacks(mediaCommandTimeout);
             recognitionRequested = true; // service fallback starts even if the Activity is later destroyed
             appName = safeAppName(intent == null ? null : intent.getStringExtra("app_name"));
             language = "pt-BR";
@@ -307,7 +352,7 @@ public final class JarvisListeningService extends Service implements CamcorderSp
 
     private void startCaptureSession() {
         main.removeCallbacks(restartCapture);
-        if (capture == null || capture.isActive() || !recognitionRequested || assistantSpeaking) return;
+        if (capture == null || capture.isActive() || !recognitionRequested || assistantSpeaking || mediaCommandInProgress) return;
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             failureDiagnostic = "Permissão RECORD_AUDIO revogada durante a sessão.";
             recordScreenDiagnostic(this, "Bloqueada", failureDiagnostic);
@@ -320,9 +365,28 @@ public final class JarvisListeningService extends Service implements CamcorderSp
     }
 
     private void scheduleRestart() {
-        if (!conversationMode || !recognitionRequested || stopRequestedByUser || assistantSpeaking) return;
+        if (!conversationMode || !recognitionRequested || stopRequestedByUser || assistantSpeaking || mediaCommandInProgress) return;
         main.removeCallbacks(restartCapture);
         main.postDelayed(restartCapture, RESTART_DELAY_MS);
+    }
+
+    private boolean isYouTubeMediaConversation() {
+        if (!conversationMode || appName == null) return false;
+        String target = Normalizer.normalize(appName.toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "");
+        return target.contains("youtube");
+    }
+
+    private boolean isMediaRequest(String normalized) {
+        String command = normalized == null ? "" : normalized.trim().replaceFirst("^jarvis\\s+", "");
+        String[] prefixes = {
+                "toca ", "toque ", "tocar ", "coloca ", "coloque ", "colocar ", "botar ", "bota ",
+                "reproduzir ", "reproduza ", "quero ouvir ", "quero escutar ", "queria ouvir ", "queria escutar ",
+                "quero musica ", "quero uma musica ", "gostaria de ouvir ", "gostaria de escutar ", "por musica ", "uma musica ",
+                "musica ", "buscar musica ", "pesquisar musica ", "procure musica ", "procura musica "
+        };
+        for (String prefix : prefixes) if (command.startsWith(prefix)) return command.length() > prefix.length();
+        return command.matches("^(pausar|pausa|pause|play|continuar|retomar|proxima|anterior)( musica)?$");
     }
 
     @Override public void onVoiceEvent(JSONObject event) {
@@ -344,6 +408,15 @@ public final class JarvisListeningService extends Service implements CamcorderSp
                     }
                     if (normalized.matches("(jarvis )?voce esta ai( jarvis)?") || "jarvis".equals(normalized)) {
                         NativeVoiceBridge.interruptForWakeCommand("presente", text);
+                        return;
+                    }
+                    if (isYouTubeMediaConversation() && isMediaRequest(normalized)) {
+                        String requestId = UUID.randomUUID().toString();
+                        reportMediaRequestReceived();
+                        if (JarvisAccessibilityService.executarComandoMedia(text, requestId)) return;
+                        reportMediaResult(false);
+                        NativeVoiceBridge.emitirInteracao(requestId, "comando-midia", false,
+                                "Não consegui encaminhar o pedido ao controle de mídia. Confira se a Acessibilidade do JARVIS está ativa; não iniciei música.", "", text);
                         return;
                     }
                 }
@@ -443,7 +516,9 @@ public final class JarvisListeningService extends Service implements CamcorderSp
         recognitionRequested = false;
         conversationMode = false;
         assistantSpeaking = false;
+        mediaCommandInProgress = false;
         main.removeCallbacks(restartCapture);
+        main.removeCallbacks(mediaCommandTimeout);
         if (capture != null) capture.cancel();
         JarvisAccessibilityService.pararSessao();
         recordScreenDiagnostic(this, "Desligada", "Tarefa do JARVIS removida; captura e conversa encerradas.");
@@ -452,7 +527,9 @@ public final class JarvisListeningService extends Service implements CamcorderSp
     }
 
     @Override public void onDestroy() {
+        if (activeService == this) activeService = null;
         main.removeCallbacks(restartCapture);
+        main.removeCallbacks(mediaCommandTimeout);
         boolean stoppedByUser = stopRequestedByUser;
         boolean wasConversation = conversationMode;
         conversationMode = false;

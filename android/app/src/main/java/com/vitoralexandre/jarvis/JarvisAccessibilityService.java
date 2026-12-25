@@ -557,8 +557,9 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         String original = frase == null ? "" : frase.trim();
         String chave = original.toLowerCase(Locale.ROOT);
         String[] prefixos = {
-                "por favor, toque ", "por favor, toque em ", "por favor toque ", "por favor, ", "por favor ",
+                "jarvis, ", "jarvis ", "por favor, toque ", "por favor, toque em ", "por favor toque ", "por favor, ", "por favor ",
                 "quero ouvir ", "quero escutar ", "quero tocar ", "quero assistir ", "quero ver ",
+                "queria ouvir ", "queria escutar ", "quero uma música ", "quero uma musica ", "quero música ", "quero musica ",
                 "gostaria de ouvir ", "gostaria de assistir ", "colocar ", "coloca ", "coloque ", "botar ", "bota ", "bote ",
                 "toca ", "toque ", "tocar ", "ouvir ", "escutar ", "assistir ", "ver ", "reproduzir ",
                 "buscar ", "pesquisar ", "procure por ", "procura por "
@@ -585,6 +586,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
 
     private void executarComandoMediaNaUi(String comando, String requestId) {
         if (!modoConversa || !estaAtiva() || !pacoteAlvo.equals(pacoteEmPrimeiroPlano())) {
+            JarvisListeningService.reportMediaResult(false);
             NativeVoiceBridge.emitirInteracao(requestId, "comando-midia", false,
                     "O app de mídia não está em foco; não executei o pedido.", "", "");
             return;
@@ -612,6 +614,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         principal.postDelayed(() -> {
             if (!requestId.equals(pedidoMediaId)) return;
             String resultado = resultadoMedia == null ? "O comando terminou sem confirmação; confira a tela do app." : resultadoMedia;
+            JarvisListeningService.reportMediaResult(true);
             NativeVoiceBridge.emitirInteracao(requestId, "comando-midia", true, resultado, "", comando);
             pedidoMediaId = null;
         }, 1700L);
@@ -747,6 +750,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private void concluirComandoMedia(String requestId, boolean sucesso, String mensagem, String comandoOriginal) {
         if (!requestId.equals(pedidoMediaId)) return;
         resultadoMedia = mensagem;
+        JarvisListeningService.reportMediaResult(sucesso);
         NativeVoiceBridge.emitirInteracao(requestId, "comando-midia", sucesso, mensagem, "", comandoOriginal);
         pedidoMediaId = null;
     }
