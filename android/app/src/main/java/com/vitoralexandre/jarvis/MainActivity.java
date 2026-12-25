@@ -1125,6 +1125,9 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        // If the user exits JARVIS (Back/close), stop its foreground microphone
+        // session. Merely switching to an approved external app does not finish this Activity.
+        if (isFinishing() && JarvisListeningService.isRunning(this)) JarvisListeningService.stopFromUser(this);
         if (ponteDeVoz != null) ponteDeVoz.destruir();
         if (webView != null) {
             webView.stopLoading();

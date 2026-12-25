@@ -1,6 +1,22 @@
 # Registro de implementações dos APKs
 
-## Candidata 0.105.45 — atualizador do PC aponta para branch estável
+## Candidata 0.105.47 — encerra captura se a tarefa JARVIS for removida
+
+- **Relato físico:** em 2026-12-25, o usuário informou que o indicador de microfone seguia aceso após fechar JARVIS. A captura de tela de Quick Settings mostra o indicador Android verde de microfone ativo; isoladamente, não identifica qual app o está usando. O código anterior mantinha deliberadamente a sessão foreground depois que a tarefa JARVIS era removida dos Recentes (`onTaskRemoved`), deixando microfone ativo sem a tela principal.
+- **Correção preparada:** sair pelo botão Voltar na tela principal quando Activity termina com serviço ativo, ou remover JARVIS dos Recentes, agora cancela captura, para a sessão de Acessibilidade, invalida reinícios e encerra o serviço foreground; callback de cancelamento atrasado não deve sobrescrever o estado “Desligada”. Apenas alternar para o app-alvo aprovado/Home não remove a tarefa do JARVIS, então a conversa contextual continua nesse fluxo. O botão da notificação **Encerrar conversa** permanece a forma explícita normal de parar.
+- **Validação local:** `npm run test:web` 664/33, contratos Android 22, `npm run build:embutido` 179 arquivos/2,20 MB (maior JS 495.712 bytes), inventário conferido, manifesto 1.112 arquivos e diff-check passaram. Os contratos são estáticos; não provam que o indicador verde desaparece.
+- **Build Android CI:** Full/BankSafe Debug e Release unsigned passaram no run [51795649692](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51795649692). Artifact `jarvis-android-apk-variants`, ID `17852830766`, 46.892.421 bytes, expira em 2027-01-24; não baixado aqui, SHA não registrado. PR #14 aberto; teste físico Galaxy A34 ainda pendente.
+
+## Candidata 0.105.46 — pausa de captura CAMCORDER durante a fala do JARVIS
+
+- Motivo: a conversa no app externo podia manter/reiniciar captura durante o TTS; havia risco de ASR ouvir a própria resposta. `JarvisListeningService` agora pausa captura/restarts no início de fala e retoma ao concluir/interromper; callbacks antigos do TTS são invalidados por geração; `ChatPanel` aguarda TTS antes de começar nova tentativa.
+- Teste de contrato em `server/tests/test_android_contratos.py` cobre a coordenação no código, não microfone/ASR de aparelho. README dá roteiro para abrir YouTube ReVanced, confirmar, aguardar notificação e dar ordem curta em primeiro plano.
+- **Status:** implementação local; testes/build/CI e PR serão atualizados após execução. Reteste físico no Galaxy A34 continua necessário; não declarar a voz ao vivo corrigida com base apenas no build.
+
+## Release Android 0.105.45 — fonte de atualização do PC corrigida
+
+- Incidente relatado pelo usuário: ZIP do Windows viu remoto 0.105.16 em branch antiga, teve 64/83 arquivos 404 e começou fallback/cópia de ZIP; o usuário cancelou em 4/854. Não sabemos que arquivos chegaram a ser substituídos. Registro do sintoma e correção em [`NOVO-0.105.45.md`](../NOVO-0.105.45.md) e no Palácio.
+- Correção: fontes delta/API/zip e atalhos Windows alinham `main`; URL velha é migrada; manifesto de versão inferior é bloqueado e impede fallback regressivo. Release assinada publicada; teste no PC permanece pendente.
 
 - Incidente relatado pelo usuário: ZIP do Windows viu remoto 0.105.16 em branch antiga, teve 64/83 arquivos 404 e começou fallback/cópia de ZIP; o usuário cancelou em 4/854. Não sabemos que arquivos chegaram a ser substituídos. Registro do sintoma e correção em [`NOVO-0.105.45.md`](../NOVO-0.105.45.md) e no Palácio.
 - Correção: fontes delta/API/zip e atalhos Windows alinham `main`; URL velha é migrada; manifesto de versão inferior é bloqueado e impede fallback regressivo. Publicação e CI desta candidata serão anexados após execução; teste no PC permanece pendente.
@@ -177,6 +193,12 @@ O workflow Android anexa `APK_CHANGELOG.md` **dentro de cada ZIP de artefatos**.
 - Patch candidato preparado na branch em `android/app/src/main/java/com/vitoralexandre/jarvis/MainActivity.java`: validar `/api/auth/status` com header nativo `X-Jarvis-Installation-Token`, só então identificar/abrir o backend integrado; confirmar que o cookie HttpOnly apareceu no `CookieManager`; bloquear a WebView se a sessão segura não puder ser instalada, para não induzir o dono a digitar segredo Termux no contexto integrado. Secret/token não é exibido nem registrado.
 - Testes locais: a suíte completa `server/tests` passou após corrigir o selo do `.bat` e regenerar o manifesto; `npm run test:web` também passou com 618 testes. Persistem apenas avisos de depreciação de Starlette/Pillow.
 - `package.json`, `package-lock.json`, `web-dist/versao.json` e `teclado-pelo-pc.bat` foram atualizados para 0.105.25/code 105025. O build Android Debug passou em [50665636510](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50665636510); a release assinada estável foi publicada no run [50668507445](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50668507445). Ainda falta teste real no aparelho.
+
+## Candidata 0.105.46 — pausa de captura durante TTS (2026-12-25)
+
+- Commit `bd3b541` na branch `arena/2d0bf311-victor-alexandre`; não publicada como release estável.
+- Build CI [51792433146](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51792433146) passou para as quatro variantes: Full/BankSafe Debug e Full/BankSafe unsigned Release. O artifact `jarvis-android-apk-variants` inclui os APKs e `APK_CHANGELOG.md`; baixar pela seção Artifacts na página do run (retenção por 30 dias). Tentativa de download pelo sandbox falhou no redirect de armazenamento externo, então não registramos tamanho/SHA do APK aqui.
+- Testes de app externo continuam pendentes no Galaxy A34. Esta candidata não é uma release publicada e não se deve inferir correção funcional a partir da compilação.
 
 ## Próximas builds
 

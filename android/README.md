@@ -31,6 +31,15 @@ O backend e a interface web são empacotados no APK; o diretório gravável de d
 - não solicita permissão de câmera, não grava vídeo/arquivo de áudio e não envia áudio a um endpoint de rede;
 - não recorre ao reconhecedor web/nuvem se o serviço local não estiver disponível.
 
+### Conversa de voz enquanto outro app está aberto — candidata 0.105.47
+
+Depois de confirmar a abertura de YouTube/ReVanced ou WhatsApp, a conversa fica limitada ao app aprovado. O microfone continua em serviço foreground explícito e usa CAMCORDER + reconhecimento offline. **Enquanto o TTS do JARVIS fala, o serviço pausa a captura e a retoma ao terminar/interromper a fala**, para não interpretar a resposta do próprio JARVIS como nova ordem. O painel do JARVIS também aguarda a fala terminar antes de iniciar uma nova tentativa. A notificação mostra “JARVIS falando · microfone pausado” e depois “Retomando a escuta”; isso informa estado do serviço, não prova que a frase foi reconhecida.
+
+O indicador verde de microfone no Android significa que algum app está usando o microfone naquele instante; toque nele para ver qual app. O serviço do JARVIS pode permanecer ativo quando a tela dele fica em segundo plano para conversar dentro do app aprovado. **Encerrar conversa** na notificação desliga a sessão. A partir da 0.105.47, sair do JARVIS pelo botão Voltar na tela principal ou remover JARVIS da tela de Recentes encerra a captura e a sessão contextual; apenas mudar para o app aprovado/Home não remove a tarefa e mantém a conversa disponível. Se o indicador verde persistir após o encerramento, toque nele para identificar qual app ainda usa o microfone.
+
+**Teste físico sugerido (Galaxy A34):** no chat do JARVIS, diga “abrir YouTube ReVanced”, confirme com “sim, pode” e espere o app abrir e a pergunta do JARVIS terminar. Confira a notificação mudando de microfone pausado para escuta CAMCORDER; com ReVanced ainda em primeiro plano, diga a pergunta curta e sem efeito “Jarvis, você está aí?”. A resposta esperada é “Estou aqui. Pode falar, estou ouvindo.” sem trazer a tela do JARVIS para frente. Se esse primeiro teste funcionar, faça uma segunda ordem de mídia, como “pausar” se houver reprodução. Observe a notificação durante a resposta: o microfone deve pausar enquanto o JARVIS fala e retomar depois. Para encerrar a sessão, use o botão **Encerrar conversa** na notificação; “Jarvis pare” apenas interrompe a fala e mantém a escuta ativa. Registre frases, status/texto exibidos e se o JARVIS respondeu. Não conte “app abriu” nem o medidor de áudio como evidência de reconhecimento; se não responder, preserve o status de erro e relate o que a notificação mostrou. Esta candidata ainda precisa ser validada fisicamente.
+
+
 ### Leitura, interação e transcrição para Drive (prévia 0.105.5)
 
 O botão **Tela** abre a explicação da permissão especial do Android. Se você habilitar o Serviço de Acessibilidade nas Configurações, o JARVIS oferece uma sessão manual de até cinco minutos, com um painel flutuante. Depois que você usa um controle pela primeira vez, ela fica vinculada a um único app; mudar de app ou voltar ao JARVIS encerra a sessão e apaga o texto temporário.

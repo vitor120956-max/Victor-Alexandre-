@@ -80,6 +80,7 @@ public final class NativeVoiceBridge {
     private Thread captureThread;
     private volatile TextToSpeech textToSpeech;
     private volatile boolean textToSpeechReady;
+    private volatile long ttsGeneration;
     private volatile boolean activityResumed;
     private volatile boolean webPageReady;
     private volatile String compartilhamentoPendente;
@@ -111,8 +112,10 @@ public final class NativeVoiceBridge {
         NativeVoiceBridge bridge = atual;
         if (bridge != null) {
             bridge.main.post(() -> {
+                bridge.ttsGeneration++;
                 TextToSpeech engine = bridge.textToSpeech;
                 if (engine != null) engine.stop();
+                JarvisListeningService.resumeAfterAssistantSpeech(bridge.activity);
                 if ("parar".equals(command)) JarvisAccessibilityService.pararSessao();
                 JSONObject event = new JSONObject();
                 bridge.put(event, "tipo", "wake-command");
@@ -215,8 +218,10 @@ public final class NativeVoiceBridge {
     @JavascriptInterface
     public void pararFala() {
         main.post(() -> {
+            ttsGeneration++;
             TextToSpeech engine = textToSpeech;
             if (engine != null) engine.stop();
+            JarvisListeningService.resumeAfterAssistantSpeech(activity);
             emitTts("concluida", "", "");
         });
     }
@@ -226,6 +231,7 @@ public final class NativeVoiceBridge {
     public void silenciarTudo() {
         main.post(() -> {
             cancelarNaUi();
+            ttsGeneration++;
             TextToSpeech engine = textToSpeech;
             if (engine != null) engine.stop();
             JarvisAccessibilityService.pararSessao();
@@ -486,17 +492,30 @@ public final class NativeVoiceBridge {
     private void speakOnMainThread(String text, float rate) {
         TextToSpeech engine = textToSpeech;
         if (engine == null || !textToSpeechReady) {
+            JarvisListeningService.resumeAfterAssistantSpeech(activity);
             emitTts("erro", "native-tts-unavailable", "A voz nativa offline não está pronta; nenhuma fala foi enviada.");
             return;
         }
+        long generation = ++ttsGeneration;
         engine.stop();
+        JarvisListeningService.pauseForAssistantSpeech(activity);
         engine.setSpeechRate(rate);
         engine.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-            @Override public void onStart(String utteranceId) { emitTts("iniciada", "", ""); }
-            @Override public void onDone(String utteranceId) {
-                if (utteranceId.endsWith("-last")) emitTts("concluida", "", "");
+            @Override public void onStart(String utteranceId) {
+                if (generation == ttsGeneration) emitTts("iniciada", "", "");
             }
-            @Override public void onError(String utteranceId) { emitTts("erro", "native-tts-failed", "O mecanismo de voz do Android encerrou a fala com erro."); }
+            @Override public void onDone(String utteranceId) {
+                if (generation != ttsGeneration) return;
+                if (utteranceId.endsWith("-last")) {
+                    JarvisListeningService.resumeAfterAssistantSpeech(activity);
+                    emitTts("concluida", "", "");
+                }
+            }
+            @Override public void onError(String utteranceId) {
+                if (generation != ttsGeneration) return;
+                JarvisListeningService.resumeAfterAssistantSpeech(activity);
+                emitTts("erro", "native-tts-failed", "O mecanismo de voz do Android encerrou a fala com erro.");
+            }
         });
         ArrayList<String> chunks = splitForTts(text, 3000);
         for (int i = 0; i < chunks.size(); i++) {
@@ -504,6 +523,7 @@ public final class NativeVoiceBridge {
             int result = engine.speak(chunks.get(i), i == 0 ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD,
                     null, "jarvis-native-tts" + suffix);
             if (result != TextToSpeech.SUCCESS) {
+                JarvisListeningService.resumeAfterAssistantSpeech(activity);
                 emitTts("erro", "native-tts-failed", "O Android recusou a solicitação de fala.");
                 return;
             }
@@ -1022,6 +1042,8 @@ public final class NativeVoiceBridge {
     void destruir() {
         if (atual == this) atual = null;
         Runnable cleanup = () -> {
+            ttsGeneration++;
+            JarvisListeningService.resumeAfterAssistantSpeech(activity);
             pendingLanguage = null;
             mediaTranscriber.destroy();
             if (active || recorder != null || recognizer != null || inputPipe != null || outputPipe != null) release(true);

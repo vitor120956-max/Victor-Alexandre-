@@ -159,7 +159,9 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
       conversationVoice.cancel();
       return undefined;
     }
-    if (conversationVoice.listening) return undefined;
+    // Do not start a fresh recognition attempt while the assistant is speaking.
+    // Native TTS also pauses the foreground capture service, including restarts.
+    if (falando || conversationVoice.listening) return undefined;
     if (conversaAppAndroid.requestId || vozSilenciada
         || processing || androidActionBusy || pendingAndroidApp || !temAplicativoAndroidNativo()) {
       conversationVoice.cancel();
@@ -174,12 +176,12 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
       conversationVoice.start(responder, responder, interromperFala, conversaAppAndroid.fase === 'midia');
     }, 450);
     return () => window.clearTimeout(iniciar);
-  }, [androidActionBusy, conversaAppAndroid?.fase, conversaAppAndroid?.id, conversaAppAndroid?.requestId, conversationVoice.cancel, conversationVoice.listening, conversationVoice.start, interromperFala, pendingAndroidApp, processing, responderConversaAppAndroid, vozSilenciada]);
+  }, [androidActionBusy, conversaAppAndroid?.fase, conversaAppAndroid?.id, conversaAppAndroid?.requestId, conversationVoice.cancel, conversationVoice.listening, conversationVoice.start, falando, interromperFala, pendingAndroidApp, processing, responderConversaAppAndroid, vozSilenciada]);
 
   // Silêncio e BUSY são estados recuperáveis, não fim da conversa. Reabre a
   // captura indefinidamente enquanto o diálogo continua ativo e não há TTS.
   useEffect(() => {
-    if (!conversaAppAndroid || conversaAppAndroid.requestId || vozSilenciada
+    if (!conversaAppAndroid || conversaAppAndroid.requestId || vozSilenciada || falando
         || processing || androidActionBusy || pendingAndroidApp || conversationVoice.listening
         || !temAplicativoAndroidNativo()) return undefined;
     const silencio = conversationVoice.nativeStatus.startsWith('Nenhuma fala');
@@ -190,7 +192,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
     if (!silencio && !ocupado && (!conversationVoice.error || !recuperavel)) return undefined;
     const atrasoMs = ocupado ? Math.min(4000, 500 * (2 ** Math.min(busyRetriesRef.current++, 3))) : 350;
     const retry = window.setTimeout(() => {
-      if (!vozSilenciada && !processing && !androidActionBusy) {
+      if (!vozSilenciada && !falando && !processing && !androidActionBusy) {
         const responder = (texto: string) => {
           setInput('');
           responderConversaAppAndroid(texto);
@@ -199,7 +201,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
       }
     }, atrasoMs);
     return () => window.clearTimeout(retry);
-  }, [androidActionBusy, conversaAppAndroid?.fase, conversaAppAndroid?.id, conversaAppAndroid?.requestId, conversationVoice.error, conversationVoice.listening, conversationVoice.nativeStatus, conversationVoice.relatorio, conversationVoice.start, interromperFala, pendingAndroidApp, processing, responderConversaAppAndroid, vozSilenciada]);
+  }, [androidActionBusy, conversaAppAndroid?.fase, conversaAppAndroid?.id, conversaAppAndroid?.requestId, conversationVoice.error, conversationVoice.listening, conversationVoice.nativeStatus, conversationVoice.relatorio, conversationVoice.start, falando, interromperFala, pendingAndroidApp, processing, responderConversaAppAndroid, vozSilenciada]);
 
   const submit = () => {
     const value = input.trim();

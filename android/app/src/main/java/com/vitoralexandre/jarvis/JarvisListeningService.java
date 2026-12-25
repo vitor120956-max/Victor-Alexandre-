@@ -23,7 +23,8 @@ import java.util.Locale;
 
 /**
  * User-started foreground owner of CAMCORDER capture and on-device speech recognition.
- * The Activity/WebView may be stopped or destroyed without releasing an active capture.
+ * The Activity/WebView may go to the background while an approved external-app conversation remains active.
+ * Removing the JARVIS task from recents is treated as an explicit stop and releases the capture.
  * Audio exists only in a short-lived RAM pipe; it is not stored or sent to a network.
  */
 public final class JarvisListeningService extends Service implements CamcorderSpeechCapture.Listener {
@@ -34,6 +35,8 @@ public final class JarvisListeningService extends Service implements CamcorderSp
     private static final String ACTION_RECOGNITION_START = "com.vitoralexandre.jarvis.RECOGNITION_START";
     private static final String ACTION_RECOGNITION_STOP = "com.vitoralexandre.jarvis.RECOGNITION_STOP";
     private static final String ACTION_RECOGNITION_CANCEL = "com.vitoralexandre.jarvis.RECOGNITION_CANCEL";
+    private static final String ACTION_ASSISTANT_SPEECH_START = "com.vitoralexandre.jarvis.ASSISTANT_SPEECH_START";
+    private static final String ACTION_ASSISTANT_SPEECH_END = "com.vitoralexandre.jarvis.ASSISTANT_SPEECH_END";
     private static final String ACTION_STOP = "com.vitoralexandre.jarvis.ESCUTA_STOP";
     private static final String KEY_STATE = "escuta_fgs_state";
     private static final String KEY_DIAGNOSTIC = "escuta_fgs_diagnostic";
@@ -49,12 +52,13 @@ public final class JarvisListeningService extends Service implements CamcorderSp
     private volatile boolean stopRequestedByUser;
     private volatile boolean conversationMode;
     private volatile boolean recognitionRequested;
+    private volatile boolean assistantSpeaking;
     private volatile boolean foregroundStarted;
     private String appName = "JARVIS";
     private String language = "pt-BR";
     private CamcorderSpeechCapture capture;
     private final Runnable restartCapture = () -> {
-        if (recognitionRequested && (conversationMode || !stopRequestedByUser)) startCaptureSession();
+        if (!assistantSpeaking && recognitionRequested && (conversationMode || !stopRequestedByUser)) startCaptureSession();
     };
 
     /** Start a visible foreground conversation before opening an external app. */
@@ -110,6 +114,16 @@ public final class JarvisListeningService extends Service implements CamcorderSp
     /** Cancels the foreground-owned attempt; persistent sessions immediately recover. */
     static void cancelRecognition(Context context) {
         sendServiceCommand(context, ACTION_RECOGNITION_CANCEL);
+    }
+
+    /** Pause capture while Android TTS speaks, so the recognizer cannot treat JARVIS's reply as a user order. */
+    static void pauseForAssistantSpeech(Context context) {
+        if (isRunning(context)) sendServiceCommand(context, ACTION_ASSISTANT_SPEECH_START);
+    }
+
+    /** Resume the user-started conversation after the last TTS chunk has finished or was interrupted. */
+    static void resumeAfterAssistantSpeech(Context context) {
+        if (isRunning(context)) sendServiceCommand(context, ACTION_ASSISTANT_SPEECH_END);
     }
 
     /** Notification and in-app stop both turn off capture and remove the foreground service. */
@@ -168,10 +182,30 @@ public final class JarvisListeningService extends Service implements CamcorderSp
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? null : intent.getAction();
+        if (ACTION_ASSISTANT_SPEECH_START.equals(action)) {
+            if (conversationMode) {
+                assistantSpeaking = true;
+                main.removeCallbacks(restartCapture);
+                if (capture != null && capture.isActive()) capture.cancel();
+                recordScreenDiagnostic(this, "Falando", "Microfone em pausa enquanto o JARVIS fala; nenhuma fala do assistente será interpretada como ordem.");
+                updateNotification("JARVIS falando · microfone pausado até a resposta terminar.");
+            }
+            return conversationMode ? START_STICKY : START_NOT_STICKY;
+        }
+        if (ACTION_ASSISTANT_SPEECH_END.equals(action)) {
+            if (conversationMode && assistantSpeaking) {
+                assistantSpeaking = false;
+                recordScreenDiagnostic(this, "Retomando", "Resposta do JARVIS terminou; retomando a escuta CAMCORDER.");
+                updateNotification("Retomando a escuta CAMCORDER local…");
+                scheduleRestart();
+            }
+            return conversationMode ? START_STICKY : START_NOT_STICKY;
+        }
         if (ACTION_STOP.equals(action)) {
             stopRequestedByUser = true;
             recognitionRequested = false;
             conversationMode = false;
+            assistantSpeaking = false;
             main.removeCallbacks(restartCapture);
             if (capture != null) capture.cancel();
             JarvisAccessibilityService.pararSessao();
@@ -215,6 +249,7 @@ public final class JarvisListeningService extends Service implements CamcorderSp
 
         if (newConversation) {
             conversationMode = true;
+            assistantSpeaking = false;
             recognitionRequested = true; // service fallback starts even if the Activity is later destroyed
             appName = safeAppName(intent == null ? null : intent.getStringExtra("app_name"));
             language = "pt-BR";
@@ -272,7 +307,7 @@ public final class JarvisListeningService extends Service implements CamcorderSp
 
     private void startCaptureSession() {
         main.removeCallbacks(restartCapture);
-        if (capture == null || capture.isActive() || !recognitionRequested) return;
+        if (capture == null || capture.isActive() || !recognitionRequested || assistantSpeaking) return;
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             failureDiagnostic = "Permissão RECORD_AUDIO revogada durante a sessão.";
             recordScreenDiagnostic(this, "Bloqueada", failureDiagnostic);
@@ -285,7 +320,7 @@ public final class JarvisListeningService extends Service implements CamcorderSp
     }
 
     private void scheduleRestart() {
-        if (!conversationMode || !recognitionRequested || stopRequestedByUser) return;
+        if (!conversationMode || !recognitionRequested || stopRequestedByUser || assistantSpeaking) return;
         main.removeCallbacks(restartCapture);
         main.postDelayed(restartCapture, RESTART_DELAY_MS);
     }
@@ -335,6 +370,9 @@ public final class JarvisListeningService extends Service implements CamcorderSp
 
     @Override public void onCaptureEnded(boolean finalResult) {
         main.post(() -> {
+            // cancel() also reports an ended capture; do not let that queued callback
+            // overwrite the explicit stop state or schedule any post-close work.
+            if (stopRequestedByUser) return;
             if (conversationMode && recognitionRequested && !stopRequestedByUser) {
                 scheduleRestart();
             } else if (!conversationMode) {
@@ -398,8 +436,18 @@ public final class JarvisListeningService extends Service implements CamcorderSp
     }
 
     @Override public void onTaskRemoved(Intent rootIntent) {
-        recordScreenDiagnostic(this, conversationMode ? "Conversando" : capture != null && capture.isActive() ? "Reconhecendo" : screenStatus(this),
-                "Tarefa removida; a captura e o reconhecimento permanecem no serviço foreground enquanto o usuário não encerrar a sessão.");
+        // Swiping JARVIS away from Recents is an explicit close, not permission to
+        // leave the microphone running invisibly. Switching to an approved target app
+        // does not remove this task, so contextual voice remains active in that flow.
+        stopRequestedByUser = true;
+        recognitionRequested = false;
+        conversationMode = false;
+        assistantSpeaking = false;
+        main.removeCallbacks(restartCapture);
+        if (capture != null) capture.cancel();
+        JarvisAccessibilityService.pararSessao();
+        recordScreenDiagnostic(this, "Desligada", "Tarefa do JARVIS removida; captura e conversa encerradas.");
+        stopSelf();
         super.onTaskRemoved(rootIntent);
     }
 
