@@ -243,3 +243,6 @@ não existem fora do ambiente de desenvolvimento.
   perceber).
 
 É de propósito que ele seja chato: a regra só vale se for cobrada por máquina.
+
+| 0.105.48 | `server/tests/test_acoes.py`: editor local `video.dividir` planeja duas partes iguais, exige confirmação e trava, preserva o original; o processo FFmpeg é simulado. Validar com arquivo real no host. |
+| 0.105.49 | `server/tests/test_acoes.py` e `server/tests/test_android_contratos.py`: Android usa `MediaExtractor`/`MediaMuxer` sem FFmpeg de desktop, escolhe quadro-chave próximo ao meio e preserva a fonte; teste Python simulado e contrato estático. Build Android e teste real de codecs/aparelho ainda necessários. |

@@ -1,15 +1,15 @@
 # Inventário do catálogo de skills do JARVIS
 
-> Gerado do registro ativo em `server/skill_registry.py` — 386 skills. Atualize com `python scripts/gerar-inventario-skills.py`; confira sem gravar com `python scripts/gerar-inventario-skills.py --check`.
+> Gerado do registro ativo em `server/skill_registry.py` — 388 skills. Atualize com `python scripts/gerar-inventario-skills.py`; confira sem gravar com `python scripts/gerar-inventario-skills.py --check`.
 >
 > Este inventário descreve capacidades declaradas, não garante que integrações externas, permissões do sistema ou hardware estejam disponíveis. `sideEffects`, `requiresConfirmation` e `dryRunSupported` são metadados do catálogo; leia a confirmação e o escopo antes de qualquer ação. Skills que não declaram efeitos colaterais ainda podem consultar rede, SO ou arquivos. Não execute todas indiscriminadamente.
 
 ## Resumo
 
 - Categorias: **63**.
-- Com efeitos colaterais declarados: **93**.
-- Exigem confirmação declarada: **92**.
-- Suportam modo de simulação (`dry_run`): **74**.
+- Com efeitos colaterais declarados: **95**.
+- Exigem confirmação declarada: **94**.
+- Suportam modo de simulação (`dry_run`): **76**.
 - A cobertura automatizada exercita contratos e fluxos selecionados; não significa que cada uma das skills foi executada contra serviços reais, dispositivos ou dados do usuário.
 
 ## Catálogo
@@ -707,10 +707,12 @@
 | `text.analyze` | Analisar texto | Conta palavras, caracteres, frases, tempo de leitura e termos frequentes. | Não declarados | Não | Não |
 | `text.transform` | Transformar texto | Converte maiúsculas, minúsculas, formato de título ou slug para URLs. | Não declarados | Não | Não |
 
-### Vídeo (3)
+### Vídeo (5)
 
 | ID | Skill | Descrição | Efeitos | Confirmação | Simulação |
 |---|---|---|---|---|---|
 | `video.analisar` | Analisar interação e IA pessoal em vídeo | Lê captions públicas de YouTube e plataformas permitidas sem gravar arquivo; usa yt-dlp opcional só para legendas, nunca mídia/cookies/login. Entrega trechos com timestamps para analisar como a pessoa orienta a IA e como o assistente é composto. Informa idioma e limites; sem captions, não inventa transcrição nem roda ASR. | Não declarados | Não | Não |
 | `video.watch` | Assistir vídeo (/watch rápido) | Atalho rápido e captions-first para vídeos públicos de YouTube, TikTok, Vimeo, X, Instagram, Facebook ou Twitch: usa primeiro as captions nativas; se necessário, yt-dlp coleta somente legendas. Não baixa mídia, usa cookies ou login; não inspeciona imagens nem faz ASR. | Não declarados | Não | Não |
+| `video.drive_dividir` | Baixar do Drive e dividir vídeo | Recebe o ID ou o nome exato de um vídeo do Google Drive, localiza apenas uma correspondência, baixa esse arquivo autorizado e divide em duas partes MP4. Requer OAuth de leitura do Drive, JARVIS_ACOES=1 e confirmação. Limite 512 MiB; preserva o vídeo baixado e não sobrescreve arquivos. Desktop: corte exato com FFmpeg; Android: remux nativo em quadro-chave próximo ao meio, limitado aos codecs compatíveis com MediaMuxer. | Sim | Sim | Sim |
 | `video.baixar` | Baixar mídia autorizada | Baixa um único arquivo de vídeo ou áudio de YouTube, TikTok, Vimeo, X, Instagram, Facebook ou Twitch ao qual a conta do usuário tenha direito de acesso, para `videos/` na área do JARVIS (limite 512 MiB), com confirmação obrigatória. Opcionalmente lê cookies da sessão Chrome/Chromium/Edge/Firefox/Brave/Opera/Vivaldi no host, sem pedir ou guardar senha; entre na conta no navegador do host antes. Não contorna DRM, paywall nem bloqueios. Requer rede e yt-dlp instalado (dependência do JARVIS ou `sistema.instalar` com `pip:yt-dlp`, sob as travas do host). | Sim | Sim | Sim |
+| `video.dividir` | Dividir vídeo em duas partes | Editor local: divide um vídeo da área do JARVIS em duas partes MP4 ao lado do original, que nunca é sobrescrito. Desktop: FFmpeg reencoda no meio exato. Android integrado: APIs MediaExtractor/MediaMuxer cortam no quadro-chave mais próximo do meio, sem binário FFmpeg; pode haver diferença de duração e somente codecs compatíveis com o muxer Android são aceitos. Pré-visualiza duração e nomes; exige confirmação e JARVIS_ACOES=1. Limite 512 MiB. | Sim | Sim | Sim |

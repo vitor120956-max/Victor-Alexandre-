@@ -2191,6 +2191,18 @@ class VideoDownloadInput(BaseModel):
     )
 
 
+class VideoSplitInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    arquivo: str = Field(title="Vídeo dentro dos arquivos do JARVIS", min_length=1, max_length=500, json_schema_extra={"description": "Use o caminho relativo em storage, por exemplo videos/gravação.mp4. O JARVIS criará duas partes iguais em MP4 e manterá o original."})
+    confirmado: bool = Field(default=False, alias="confirmed", title="Confirmar criar as duas partes")
+
+
+class VideoDriveSplitInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    arquivo: str = Field(title="ID ou nome exato do vídeo no Google Drive", min_length=1, max_length=200, json_schema_extra={"description": "Use o ID de google.listar ou o nome exato do arquivo. O JARVIS baixa o vídeo autorizado, divide em duas partes iguais e preserva o download original."})
+    confirmado: bool = Field(default=False, alias="confirmed", title="Confirmar baixar e dividir")
+
+
 class VideoAnalyzeInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     url: str = Field(min_length=3, max_length=4_000, title="Link do vídeo")
@@ -4918,6 +4930,34 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
             ],
         }
 
+    def video_dividir_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, VideoSplitInput)
+        resultado = _do_acoes(
+            acoes_mod.dividir_video,
+            origem=data.arquivo,
+            raiz=files_root,
+            confirmado=bool(data.confirmado) and not dry_run,
+        )
+        for parte in resultado.get("partes", []):
+            if parte.get("arquivo"):
+                relativo = (Path(data.arquivo).parent / parte["arquivo"]).as_posix()
+                parte["downloadUrl"] = download_url(relativo)
+        return resultado
+
+    def video_drive_dividir_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, VideoDriveSplitInput)
+        resultado = _do_acoes(
+            acoes_mod.dividir_video_do_drive,
+            arquivo=data.arquivo,
+            raiz=files_root,
+            confirmado=bool(data.confirmado) and not dry_run,
+        )
+        for parte in resultado.get("partes", []):
+            if parte.get("arquivo"):
+                relativo = (Path("videos") / parte["arquivo"]).as_posix()
+                parte["downloadUrl"] = download_url(relativo)
+        return resultado
+
     def video_baixar_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
         assert isinstance(data, VideoDownloadInput)
         if data.perfil_navegador and data.navegador_cookies == "nenhum":
@@ -7593,6 +7633,8 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         SkillDefinition("biblioteca.importar", "Importar para a biblioteca", "Lê um PDF, EPUB, DOCX, TXT, MD, RST, legenda VTT/SRT ou imagem (foto, print, PNG, JPG, TIF) e grava em seções pesquisáveis em `storage/biblioteca`, com página e título. PDF escaneado ou digitalizado passa pelo OCR quando não sai texto. Não move o original, não usa modelo e não resume.", "Biblioteca", BibliotecaImportarInput, biblioteca_importar_handler, side_effects=True, requires_confirmation=True, timeout_seconds=180),
         SkillDefinition("biblioteca.video", "Importar legenda de vídeo", "Baixa a legenda já publicada do YouTube, preserva timestamps e registra idioma/procedência numa fonte pesquisável da biblioteca. Requer confirmação porque grava; não faz ASR se captions não existirem.", "Biblioteca", BibliotecaVideoInput, biblioteca_video_handler, side_effects=True, requires_confirmation=True, timeout_seconds=120, keywords=("importar legenda do youtube", "salvar transcricao de video", "guardar legenda do video", "baixar legenda do video", "baixar legenda do vídeo")),
         SkillDefinition("video.watch", "Assistir vídeo (/watch rápido)", "Atalho rápido e captions-first para vídeos públicos de YouTube, TikTok, Vimeo, X, Instagram, Facebook ou Twitch: usa primeiro as captions nativas; se necessário, yt-dlp coleta somente legendas. Não baixa mídia, usa cookies ou login; não inspeciona imagens nem faz ASR.", "Vídeo", VideoWatchInput, video_watch_handler, timeout_seconds=120, keywords=("/watch", "watch video", "assistir video", "assistir vídeo", "resumir video rapido", "ver o que falam no video")),
+        SkillDefinition("video.drive_dividir", "Baixar do Drive e dividir vídeo", "Recebe o ID ou o nome exato de um vídeo do Google Drive, localiza apenas uma correspondência, baixa esse arquivo autorizado e divide em duas partes MP4. Requer OAuth de leitura do Drive, JARVIS_ACOES=1 e confirmação. Limite 512 MiB; preserva o vídeo baixado e não sobrescreve arquivos. Desktop: corte exato com FFmpeg; Android: remux nativo em quadro-chave próximo ao meio, limitado aos codecs compatíveis com MediaMuxer.", "Vídeo", VideoDriveSplitInput, video_drive_dividir_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=1800, keywords=("baixar video do drive e dividir", "baixar vídeo do drive e dividir", "dividir video do drive", "dividir vídeo do drive", "cortar video do drive", "cortar vídeo do drive")),
+        SkillDefinition("video.dividir", "Dividir vídeo em duas partes", "Editor local: divide um vídeo da área do JARVIS em duas partes MP4 ao lado do original, que nunca é sobrescrito. Desktop: FFmpeg reencoda no meio exato. Android integrado: APIs MediaExtractor/MediaMuxer cortam no quadro-chave mais próximo do meio, sem binário FFmpeg; pode haver diferença de duração e somente codecs compatíveis com o muxer Android são aceitos. Pré-visualiza duração e nomes; exige confirmação e JARVIS_ACOES=1. Limite 512 MiB.", "Vídeo", VideoSplitInput, video_dividir_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=1200, keywords=("dividir video", "dividir vídeo", "cortar video em duas partes", "cortar vídeo em dois", "separar video em dois", "separar vídeo em duas partes", "editor de video", "editor de vídeo")),
         SkillDefinition("video.baixar", "Baixar mídia autorizada", "Baixa um único arquivo de vídeo ou áudio de YouTube, TikTok, Vimeo, X, Instagram, Facebook ou Twitch ao qual a conta do usuário tenha direito de acesso, para `videos/` na área do JARVIS (limite 512 MiB), com confirmação obrigatória. Opcionalmente lê cookies da sessão Chrome/Chromium/Edge/Firefox/Brave/Opera/Vivaldi no host, sem pedir ou guardar senha; entre na conta no navegador do host antes. Não contorna DRM, paywall nem bloqueios. Requer rede e yt-dlp instalado (dependência do JARVIS ou `sistema.instalar` com `pip:yt-dlp`, sob as travas do host).", "Vídeo", VideoDownloadInput, video_baixar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=1200, keywords=("baixar video", "baixar vídeo", "baixar audio do video", "baixar mídia", "download youtube", "salvar video do youtube", "baixa o video", "baixe o video", "baixar o video")),
         SkillDefinition("video.analisar", "Analisar interação e IA pessoal em vídeo", "Lê captions públicas de YouTube e plataformas permitidas sem gravar arquivo; usa yt-dlp opcional só para legendas, nunca mídia/cookies/login. Entrega trechos com timestamps para analisar como a pessoa orienta a IA e como o assistente é composto. Informa idioma e limites; sem captions, não inventa transcrição nem roda ASR.", "Vídeo", VideoAnalyzeInput, video_analisar_handler, timeout_seconds=120, keywords=("analisar video", "analisar vídeo", "analisar interacao com ia", "como conversa com claude", "como fez a ia pessoal", "assistente pessoal do video", "interação pessoa ia", "analisar interacao entre pessoa e ia")),
         SkillDefinition("biblioteca.sumario", "Índice da fonte", "Mostra o índice de uma fonte já importada: cada seção com ordem, página, tamanho, a primeira frase e os cinco termos mais frequentes. É o mapa do livro, sem resumo inventado.", "Biblioteca", BibliotecaSumarioInput, biblioteca_sumario_handler, timeout_seconds=30),

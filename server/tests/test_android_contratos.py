@@ -124,6 +124,17 @@ def test_transcritor_midia_usa_whisper_int8_local_e_nao_envia_audio():
     assert "Transcrever MP4 offline" in chat
 
 
+def test_editor_video_android_usa_mediaextractor_e_media_muxer_sem_ffmpeg_desktop():
+    splitter = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/NativeVideoSplitter.java").read_text(encoding="utf-8")
+    acoes = (ROOT / "server/acoes.py").read_text(encoding="utf-8")
+    assert "MediaExtractor" in splitter and "MediaMuxer" in splitter
+    assert "SAMPLE_FLAG_SYNC" in splitter
+    assert "MAX_SAMPLE_BYTES" in splitter
+    assert "android_splitter.inspectVideo" in acoes
+    assert "android_splitter.splitVideo" in acoes
+    assert 'os.environ.get("JARVIS_ANDROID_APP", "0").strip() == "1"' in acoes
+
+
 def test_android_serves_wasm_isolado_somente_no_loopback_nativo():
     fonte = (ROOT / "server/app.py").read_text(encoding="utf-8")
     vite = (ROOT / "vite.config.ts").read_text(encoding="utf-8")
