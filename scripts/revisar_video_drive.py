@@ -187,18 +187,35 @@ def encrypt_report(report_dir: Path, destination: Path) -> None:
 def main() -> None:
     destination = Path(os.environ["ENCRYPTED_REPORT_PATH"])
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="jarvis-drive-video-") as temp:
-        work = Path(temp)
-        source, parts, method = fetch_and_split(work)
-        report = inspect_video(source, parts, method, work)
-        encrypt_report(report, destination)
+    stage = "Drive download and JARVIS split"
+    try:
+        with tempfile.TemporaryDirectory(prefix="jarvis-drive-video-") as temp:
+            work = Path(temp)
+            source, parts, method = fetch_and_split(work)
+            stage = "audio transcription and screen OCR"
+            report = inspect_video(source, parts, method, work)
+            stage = "encrypting private report"
+            encrypt_report(report, destination)
+    except Exception as exc:
+        summary = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary:
+            with open(summary, "a", encoding="utf-8") as output:
+                output.write("### Private video analysis status\n")
+                output.write(f"- Pipeline stage: {stage}\n")
+                output.write(f"- JARVIS Drive OAuth secret present: {'yes' if os.environ.get('JARVIS_GOOGLE_TOKEN') else 'no'}\n")
+                output.write(f"- Failure type: {type(exc).__name__}\n")
+                output.write("- No video, transcript, OCR text, or frame content is included here.\n")
+        print(f"Private video processing failed during {stage} ({type(exc).__name__}).", file=sys.stderr)
+        raise SystemExit(1)
     # Only generic status is safe for public CI logs.
     print(f"Encrypted private video analysis ready ({destination.stat().st_size} bytes).")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as output:
+            output.write("### Private video analysis status\n")
+            output.write("- JARVIS split, audio transcription, and per-second screen OCR completed.\n")
+            output.write("- Only the encrypted report is returned to the session branch.\n")
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except Exception as exc:
-        print(f"Private video processing failed: {type(exc).__name__}.", file=sys.stderr)
-        raise SystemExit(1)
+    main()
