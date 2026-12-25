@@ -12,7 +12,7 @@ As páginas se sobrepõem. Isso é amostragem de repositórios e metadados/descr
 
 ## O que já estava coberto no JARVIS
 
-A triagem encontrou vários candidatos conhecidos que já têm adaptações locais documentadas no README e no código: `anthropics/skills`, `addyosmani/agent-skills`, `DietrichGebert/ponytail`, `morluto/rea`, `Leonxlnx/taste-skill`, `paperclipai/paperclip`, `tt-a1i/archify`, `nexu-io/open-design` e `cathrynlavery/diagram-design`. Por isso não repliquei os mesmos fluxos nem importei grandes coleções de skills cegamente. O inventário local contém **386 skills Python** após esta melhoria; esse número descreve o registro ativo, não 386 integrações externas testadas.
+A triagem encontrou vários candidatos conhecidos que já têm adaptações locais documentadas no README e no código: `anthropics/skills`, `addyosmani/agent-skills`, `DietrichGebert/ponytail`, `morluto/rea`, `Leonxlnx/taste-skill`, `paperclipai/paperclip`, `tt-a1i/archify`, `nexu-io/open-design` e `cathrynlavery/diagram-design`. Por isso não repliquei os mesmos fluxos nem importei grandes coleções de skills cegamente. O inventário local contém **388 skills Python** após esta melhoria; esse número descreve o registro ativo, não 387 integrações externas testadas.
 
 ## Lacuna escolhida e implementação
 

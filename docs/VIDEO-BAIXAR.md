@@ -16,3 +16,16 @@ O usuário pediu que o JARVIS possa baixar mídia, usar cookies/fazer login e in
 ## Validação necessária
 
 Os testes automatizados simulam o processo do `yt-dlp`; eles não fazem login nem acessam plataformas reais. O ambiente de teste não usa cookies pessoais e não testa a execução autenticada. O usuário deve confirmar que o `yt-dlp` está instalado na máquina do backend, entrar no navegador local escolhido e experimentar um vídeo ao qual sua conta tenha acesso. A disponibilidade depende do site e das limitações do próprio `yt-dlp`.
+
+
+## Editor local: dividir um vídeo
+
+As skills `video.dividir` e `video.drive_dividir` dividem um arquivo local ou um vídeo escolhido no Google Drive em duas partes de igual duração. `video.drive_dividir` usa o `id` que `google.listar` mostra na lista do Drive e faz download do arquivo selecionado com o OAuth já configurado no JARVIS; não precisa copiar o arquivo manualmente. `video.dividir` primeiro mostra a duração, o ponto médio e os dois nomes de saída; `video.drive_dividir` informa qual nome/ID selecionará. Ambas só gravam depois de confirmação explícita e com `JARVIS_ACOES=1`. O arquivo original não é alterado, e saídas já existentes nunca são sobrescritas.
+
+- Exemplos: **“Divida `videos/gravacao.mp4` em duas partes iguais.”** ou **“Baixe e divida `gravacao.mp4` do Google Drive.”** O JARVIS localiza por nome exato (ou pode receber o ID da lista `google.listar`).
+- Saídas: `videos/gravacao_parte_1.mp4` e `videos/gravacao_parte_2.mp4`, com links de download na resposta.
+- Formatos de entrada: MP4, MOV, MKV, WebM, AVI, M4V, 3GP, MPEG e TS; limite de 512 MiB; mínimo de 2 segundos.
+- O JARVIS reencoda as partes em MP4 para que o corte aconteça no ponto médio, preservando o original. O binário FFmpeg portátil vem pela dependência `imageio-ffmpeg`; FFmpeg do sistema tem preferência quando instalado.
+- O editor atua em arquivos dentro da área do JARVIS. O fluxo existente `video.baixar` atende plataformas públicas permitidas; a nova `video.drive_dividir` baixa um arquivo selecionado do Google Drive e já o divide, com o token OAuth de leitura do Drive.
+
+As duas skills exigem confirmação e `JARVIS_ACOES=1`; a operação do Drive também precisa de `JARVIS_GOOGLE_TOKEN` com escopo de leitura. A confirmação impede gravação acidental; o limite e a execução por argumentos fixos impedem o uso de shell arbitrário. O teste automatizado simula o processo FFmpeg; uma validação com arquivo real ainda deve ser feita no ambiente instalado.

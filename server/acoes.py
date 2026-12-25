@@ -53,13 +53,14 @@ import re
 import shutil
 import smtplib
 import subprocess
+import tempfile
 import webbrowser
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlparse
+from urllib.parse import quote, urlencode, urlparse
 from urllib.request import Request, urlopen
 
 FLAG = "JARVIS_ACOES"
@@ -464,6 +465,267 @@ CONVERSOES: dict[tuple[str, str], tuple[str, tuple[str, ...]]] = {
     ("mp4", "mp3"): ("ffmpeg", ("-y", "-i", "{entrada}", "-vn", "{saida}")),
     ("mov", "mp4"): ("ffmpeg", ("-y", "-i", "{entrada}", "{saida}")),
 }
+
+
+def dividir_video_do_drive(
+    *,
+    arquivo: str,
+    raiz: Path,
+    confirmado: bool = False,
+) -> dict[str, Any]:
+    """Baixa um vídeo próprio do Drive e divide em duas partes iguais.
+
+    Usa o OAuth já configurado no JARVIS; não recebe senha nem publica o arquivo.
+    A gravação local acontece somente após confirmação explícita.
+    """
+    referencia = (arquivo or "").strip()
+    if not referencia or len(referencia) > 200:
+        raise AcoesError("Informe o ID ou o nome exato do vídeo no Google Drive.")
+    por_id = bool(re.fullmatch(r"[A-Za-z0-9_-]{10,200}", referencia))
+    plano = {
+        "executado": False,
+        "arquivo_id": referencia if por_id else None,
+        "arquivo_nome": None if por_id else referencia,
+        "destino": "videos/ na área do JARVIS",
+        "limite_bytes": 512 * 1024 * 1024,
+        "acao": "Baixar do Drive e criar duas partes MP4 iguais; preservar original baixado.",
+    }
+    if not confirmado:
+        plano["o_que_fazer"] = "Confirme para ler o arquivo do seu Drive, baixar o vídeo e dividi-lo ao meio."
+        return plano
+    exigir_ligado("baixar e dividir vídeo do Google Drive")
+
+    token = (os.getenv("JARVIS_GOOGLE_TOKEN") or "").strip()
+    if not token:
+        raise AcoesError("Falta JARVIS_GOOGLE_TOKEN com permissão de leitura do Drive. Configure OAuth no `.env` e reinicie o JARVIS.")
+    if por_id:
+        identificador = referencia
+        api = "https://www.googleapis.com/drive/v3/files/" + quote(identificador, safe="")
+        metadados = _google(Request(api + "?fields=id%2Cname%2CmimeType%2Csize", method="GET"), o_que="os dados do vídeo")
+    else:
+        nome = referencia.replace("\\", "\\\\").replace("'", "\\'")
+        consulta = f"name = '{nome}' and mimeType contains 'video/' and trashed = false"
+        parametros = urlencode({"q": consulta, "pageSize": "10", "fields": "files(id,name,mimeType,size)"})
+        resposta = _google(Request("https://www.googleapis.com/drive/v3/files?" + parametros, method="GET"), o_que="a busca do vídeo")
+        encontrados = resposta.get("files") or []
+        if not encontrados:
+            raise AcoesError(f"Não encontrei `{referencia}` no Drive. Confira o nome exato e se está na sua conta.")
+        if len(encontrados) != 1:
+            opcoes = ", ".join(f"{item.get('name','vídeo')} (ID {item.get('id','')})" for item in encontrados[:5])
+            raise AcoesError("Achei mais de um vídeo com esse nome; escolha pelo ID: " + opcoes)
+        metadados = encontrados[0]
+        identificador = str(metadados.get("id") or "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{10,200}", identificador):
+            raise AcoesError("O Google Drive devolveu um ID inválido para o arquivo.")
+        api = "https://www.googleapis.com/drive/v3/files/" + quote(identificador, safe="")
+    nome_original = str(metadados.get("name") or "").strip()
+    mime = str(metadados.get("mimeType") or "").lower()
+    extensao = Path(nome_original).suffix.lower()
+    extensoes = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".3gp", ".mpeg", ".mpg", ".ts"}
+    if not mime.startswith("video/") or extensao not in extensoes:
+        raise AcoesError("O arquivo do Drive não é um vídeo compatível. Selecione MP4, MOV, MKV, WebM, AVI, M4V, 3GP, MPEG ou TS.")
+    try:
+        tamanho_declarado = int(metadados.get("size") or 0)
+    except (TypeError, ValueError) as exc:
+        raise AcoesError("O Drive não informou um tamanho válido para o vídeo.") from exc
+    limite = 512 * 1024 * 1024
+    if tamanho_declarado <= 0 or tamanho_declarado > limite:
+        raise AcoesError("O vídeo precisa ter entre 1 byte e 512 MiB para o editor local.")
+
+    pasta = (raiz / "videos").resolve()
+    raiz_resolvida = raiz.resolve()
+    if raiz_resolvida not in pasta.parents and pasta != raiz_resolvida:
+        raise AcoesError("A pasta de destino do vídeo precisa ficar dentro da área do JARVIS.")
+    pasta.mkdir(parents=True, exist_ok=True)
+    base = Path(nome_original).stem
+    nome_seguro = re.sub(r"[^A-Za-z0-9._ -]", "_", base).strip(" .")[:80] or "video_drive"
+    destino = pasta / f"{nome_seguro}{extensao}"
+    if destino.exists():
+        raise AcoesError(f"Não vou sobrescrever `videos/{destino.name}`; renomeie o arquivo existente e tente de novo.")
+
+    pedido = Request(api + "?alt=media", method="GET")
+    pedido.add_header("Authorization", f"Bearer {token}")
+    temporario: Path | None = None
+    instalado = False
+    try:
+        with tempfile.NamedTemporaryFile(prefix=".jarvis-drive-", suffix=extensao, dir=pasta, delete=False) as saida_temp:
+            temporario = Path(saida_temp.name)
+            try:
+                with urlopen(pedido, timeout=90) as resposta:  # noqa: S310 - URL fixa da API Drive
+                    host_final = (urlparse(resposta.geturl()).hostname or "").lower()
+                    confiavel = (host_final == "googleapis.com" or host_final.endswith(".googleapis.com")
+                                 or host_final == "googleusercontent.com" or host_final.endswith(".googleusercontent.com")
+                                 or host_final == "drive.google.com" or host_final.endswith(".drive.google.com"))
+                    if not confiavel:
+                        raise AcoesError("O Google redirecionou o download para um host fora da lista permitida.")
+                    lido = 0
+                    while bloco := resposta.read(1024 * 1024):
+                        lido += len(bloco)
+                        if lido > limite:
+                            raise AcoesError("O download passou do teto local de 512 MiB e foi interrompido.")
+                        saida_temp.write(bloco)
+            except HTTPError as exc:
+                raise AcoesError(f"O Google recusou o download (HTTP {exc.code}). Confira escopo OAuth e acesso ao arquivo.") from exc
+            except URLError as exc:
+                raise AcoesError("Não consegui baixar o vídeo do Google Drive; confira a conexão e a sessão OAuth.") from exc
+            if lido != tamanho_declarado:
+                raise AcoesError("O download do Drive veio incompleto; o arquivo foi descartado e nada foi dividido.")
+        try:
+            with temporario.open("rb") as fonte, destino.open("xb") as saida:
+                instalado = True
+                shutil.copyfileobj(fonte, saida, length=1024 * 1024)
+        except FileExistsError as exc:
+            raise AcoesError(f"Não vou sobrescrever `videos/{destino.name}`; o arquivo apareceu durante o download.") from exc
+
+        resultado = dividir_video(
+            origem=f"videos/{destino.name}", raiz=raiz, confirmado=True
+        )
+    except Exception:
+        if instalado:
+            destino.unlink(missing_ok=True)
+        raise
+    finally:
+        if temporario is not None:
+            temporario.unlink(missing_ok=True)
+
+    return {
+        "executado": True,
+        "arquivo_drive": nome_original,
+        "arquivo_id": identificador,
+        "arquivo_local": f"videos/{destino.name}",
+        "bytes_baixados": tamanho_declarado,
+        "original_preservado": True,
+        "partes": resultado["partes"],
+        "mensagem": "Vídeo baixado do Drive e dividido em duas partes MP4. O download original foi preservado.",
+    }
+
+
+def _ffmpeg_video() -> str:
+    """FFmpeg do sistema ou o binário portátil instalado com o JARVIS."""
+    executavel = _tem("ffmpeg")
+    if executavel:
+        return executavel
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except (ImportError, RuntimeError, OSError) as exc:
+        raise AcoesError("O editor precisa do FFmpeg. Instale as dependências do JARVIS (imageio-ffmpeg) e tente de novo.") from exc
+
+
+def dividir_video(
+    *,
+    origem: str,
+    raiz: Path,
+    confirmado: bool = False,
+) -> dict[str, Any]:
+    """Divide um vídeo local em duas partes iguais, preservando o original.
+
+    A entrada e as saídas ficam dentro da área de arquivos do JARVIS. Os nomes
+    das partes são derivados do original e nunca sobrescrevem arquivos.
+    """
+    alvo = _arquivo_local(origem, raiz, campo="vídeo")
+    extensoes = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".3gp", ".mpeg", ".mpg", ".ts"}
+    if alvo.suffix.lower() not in extensoes:
+        raise AcoesError("Formato não reconhecido como vídeo. Use MP4, MOV, MKV, WebM, AVI, M4V, 3GP, MPEG ou TS.")
+    if alvo.stat().st_size > 512 * 1024 * 1024:
+        raise AcoesError("O vídeo passa do limite de 512 MiB para edição local.")
+
+    ffmpeg = _ffmpeg_video()
+
+    # `ffmpeg -i` imprime a duração do contêiner sem decodificar o vídeo; ele
+    # retorna código 1 por não receber uma saída, então usamos o metadado.
+    try:
+        probe = subprocess.run(
+            [ffmpeg, "-hide_banner", "-i", str(alvo)],
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise AcoesError(f"Não consegui ler a duração do vídeo ({type(exc).__name__}).") from exc
+    metadados = probe.stderr or probe.stdout or ""
+    encontrado = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", metadados)
+    if not encontrado:
+        raise AcoesError("O FFmpeg não conseguiu ler a duração. Confira se o arquivo está íntegro e tem faixa de vídeo.")
+    horas, minutos, segundos = encontrado.groups()
+    duracao = int(horas) * 3600 + int(minutos) * 60 + float(segundos)
+    if not math.isfinite(duracao) or duracao < 2:
+        raise AcoesError("O vídeo precisa ter ao menos 2 segundos para ser dividido em duas partes úteis.")
+
+    raiz_resolvida = raiz.resolve()
+    nomes = [f"{alvo.stem}_parte_1.mp4", f"{alvo.stem}_parte_2.mp4"]
+    destinos = [(alvo.parent / nome).resolve() for nome in nomes]
+    if any(raiz_resolvida not in destino.parents for destino in destinos):
+        raise AcoesError("As partes precisam ficar dentro da área de arquivos do JARVIS.")
+    existentes = [destino.name for destino in destinos if destino.exists()]
+    if existentes:
+        raise AcoesError("Não vou sobrescrever: já existe " + ", ".join(existentes) + ". Mova ou renomeie essas partes e tente novamente.")
+
+    metade = duracao / 2
+    plano = {
+        "executado": False,
+        "origem": alvo.name,
+        "duracao_segundos": round(duracao, 3),
+        "ponto_de_corte_segundos": round(metade, 3),
+        "partes": [
+            {"arquivo": nomes[0], "inicio_segundos": 0, "fim_segundos": round(metade, 3)},
+            {"arquivo": nomes[1], "inicio_segundos": round(metade, 3), "fim_segundos": round(duracao, 3)},
+        ],
+        "original_preservado": True,
+        "ferramentas": ["FFmpeg"],
+    }
+    if not confirmado:
+        plano["o_que_fazer"] = "Confirme para criar duas cópias MP4 de duração igual, sem alterar o original."
+        return plano
+    exigir_ligado("dividir vídeo")
+
+    criados: list[Path] = []
+    try:
+        with tempfile.TemporaryDirectory(prefix=".jarvis-video-", dir=alvo.parent) as temporario:
+            pasta_temp = Path(temporario)
+            temporarios = [pasta_temp / nome for nome in nomes]
+            intervalos = [(0.0, metade), (metade, metade)]
+            for destino_temp, (inicio, trecho) in zip(temporarios, intervalos):
+                argv = [
+                    ffmpeg, "-hide_banner", "-loglevel", "error", "-n",
+                    "-ss", f"{inicio:.6f}", "-i", str(alvo), "-t", f"{trecho:.6f}",
+                    "-map", "0:v:0", "-map", "0:a?", "-sn", "-dn",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                    "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(destino_temp),
+                ]
+                try:
+                    resultado = subprocess.run(
+                        argv, capture_output=True, text=True, timeout=TIMEOUT_FERRAMENTA, check=False
+                    )
+                except (OSError, subprocess.TimeoutExpired) as exc:
+                    raise AcoesError(f"O FFmpeg não terminou a divisão ({type(exc).__name__}).") from exc
+                if resultado.returncode != 0 or not destino_temp.is_file() or destino_temp.stat().st_size == 0:
+                    raise AcoesError(
+                        "O FFmpeg não conseguiu gerar as duas partes. "
+                        + (resultado.stderr or resultado.stdout or "Confira o formato e a integridade do vídeo.")[:300]
+                    )
+
+            # Cria cada destino com exclusividade: nenhuma saída existente é
+            # sobrescrita, nem mesmo se aparecer entre o planejamento e a cópia.
+            for origem_temp, destino in zip(temporarios, destinos):
+                try:
+                    with origem_temp.open("rb") as fonte, destino.open("xb") as saida:
+                        criados.append(destino)
+                        shutil.copyfileobj(fonte, saida, length=1024 * 1024)
+                except FileExistsError as exc:
+                    raise AcoesError(f"Não vou sobrescrever {destino.name}; o arquivo apareceu durante a operação.") from exc
+    except Exception:
+        for caminho in criados:
+            caminho.unlink(missing_ok=True)
+        raise
+
+    return {
+        **plano,
+        "executado": True,
+        "partes": [
+            {"arquivo": nome, "bytes": destino.stat().st_size}
+            for nome, destino in zip(nomes, destinos)
+        ],
+        "mensagem": "Vídeo dividido em duas partes MP4. O arquivo original foi preservado.",
+    }
 
 
 def conversoes_possiveis() -> list[dict[str, Any]]:

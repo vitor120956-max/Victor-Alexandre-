@@ -243,3 +243,5 @@ não existem fora do ambiente de desenvolvimento.
   perceber).
 
 É de propósito que ele seja chato: a regra só vale se for cobrada por máquina.
+
+| 0.105.48 | `server/tests/test_acoes.py`: editor local `video.dividir` planeja duas partes iguais, exige confirmação e trava, preserva o original; o processo FFmpeg é simulado. Validar com arquivo real no host. |

@@ -43,6 +43,9 @@ AÇÕES_DA_092 = (
 )
 
 
+VIDEO_SKILLS = ("video.dividir", "video.drive_dividir")
+
+
 @pytest.fixture(autouse=True)
 def _sem_ambiente(monkeypatch: pytest.MonkeyPatch) -> None:
     """Nenhuma variável da máquina do dono pode vazar para o teste."""
@@ -65,7 +68,7 @@ LEITURA = ("google.listar", "memoria.embedding", "memoria.similaridade", "acoes.
 def test_as_acoes_estao_registradas_com_efeito_e_confirmacao(tmp_path: Path) -> None:
     registro = build_registry(tmp_path / "files")
     ids = {skill["id"] for skill in registro.list()}
-    for acao in AÇÕES_DA_092 + ("acoes.estado",):
+    for acao in AÇÕES_DA_092 + VIDEO_SKILLS + ("acoes.estado",):
         assert acao in ids, f"a ação {acao} sumiu do registro"
         definicao = registro.get(acao)
         if acao in LEITURA:
@@ -285,3 +288,125 @@ def test_rota_de_email_sem_confirmacao_devolve_plano(tmp_path: Path) -> None:
     resposta = cliente.post("/api/acoes/email", json={"para": "a@b.com", "assunto": "oi", "corpo": "teste"})
     assert resposta.status_code == 200
     assert resposta.json()["result"]["executado"] is False
+
+
+def test_dividir_video_planeja_partes_iguais_sem_tocar_no_original(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    arquivo = tmp_path / "files" / "videos" / "gravacao.mp4"
+    arquivo.parent.mkdir(parents=True)
+    arquivo.write_bytes(b"video original")
+    monkeypatch.setattr(acoes, "_ffmpeg_video", lambda: "/usr/bin/ffmpeg")
+
+    def fake_run(argv, **_kwargs):
+        assert argv[0].endswith("ffmpeg")
+        return type("Result", (), {"returncode": 1, "stdout": "", "stderr": "Duration: 00:00:47.600, start: 0.0"})()
+
+    monkeypatch.setattr(acoes.subprocess, "run", fake_run)
+    plano = acoes.dividir_video(origem="videos/gravacao.mp4", raiz=arquivo.parents[1])
+    assert plano["executado"] is False
+    assert plano["ponto_de_corte_segundos"] == 23.8
+    assert [parte["arquivo"] for parte in plano["partes"]] == ["gravacao_parte_1.mp4", "gravacao_parte_2.mp4"]
+    assert arquivo.read_bytes() == b"video original"
+    assert not (arquivo.parent / "gravacao_parte_1.mp4").exists()
+
+
+def test_dividir_video_com_confirmacao_grava_duas_partes_e_preserva_original(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    arquivo = tmp_path / "files" / "videos" / "gravacao.mp4"
+    arquivo.parent.mkdir(parents=True)
+    arquivo.write_bytes(b"video original")
+    monkeypatch.setenv("JARVIS_ACOES", "1")
+    monkeypatch.setattr(acoes, "_ffmpeg_video", lambda: "/usr/bin/ffmpeg")
+    chamadas = []
+
+    def fake_run(argv, **_kwargs):
+        chamadas.append(argv)
+        if argv[-1] == str(arquivo):
+            return type("Result", (), {"returncode": 1, "stdout": "", "stderr": "Duration: 00:00:08.000, start: 0.0"})()
+        Path(argv[-1]).write_bytes(b"encoded clip")
+        return type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(acoes.subprocess, "run", fake_run)
+    resultado = acoes.dividir_video(origem="videos/gravacao.mp4", raiz=arquivo.parents[1], confirmado=True)
+    assert resultado["executado"] is True
+    assert resultado["original_preservado"] is True
+    assert len(chamadas) == 3  # leitura de metadados + FFmpeg para cada parte
+    assert [Path(item["arquivo"]).name for item in resultado["partes"]] == ["gravacao_parte_1.mp4", "gravacao_parte_2.mp4"]
+    assert all((arquivo.parent / parte["arquivo"]).read_bytes() == b"encoded clip" for parte in resultado["partes"])
+    assert arquivo.read_bytes() == b"video original"
+
+
+def test_dividir_video_sem_trava_nao_chama_ffmpeg(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    arquivo = tmp_path / "files" / "teste.mp4"
+    arquivo.parent.mkdir(parents=True)
+    arquivo.write_bytes(b"video")
+    monkeypatch.setattr(acoes, "_ffmpeg_video", lambda: "/usr/bin/ffmpeg")
+
+    def fake_run(argv, **_kwargs):
+        if argv[-1] == str(arquivo):
+            return type("Result", (), {"returncode": 1, "stdout": "", "stderr": "Duration: 00:00:04.000"})()
+        pytest.fail("ffmpeg foi executado sem JARVIS_ACOES=1")
+
+    monkeypatch.setattr(acoes.subprocess, "run", fake_run)
+    with pytest.raises(acoes.AcoesError, match="JARVIS_ACOES"):
+        acoes.dividir_video(origem="teste.mp4", raiz=arquivo.parent, confirmado=True)
+
+
+def test_drive_baixa_video_selecionado_e_entrega_ao_divisor(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import io
+
+    monkeypatch.setenv("JARVIS_ACOES", "1")
+    monkeypatch.setenv("JARVIS_GOOGLE_TOKEN", "fake-token")
+    monkeypatch.setattr(acoes, "_google", lambda *_args, **_kwargs: {
+        "id": "AbCdEfGhIjKlMnOpQrStUv", "name": "gravacao.mp4", "mimeType": "video/mp4", "size": "11"
+    })
+    class Response:
+        def __init__(self): self.stream = io.BytesIO(b"video bytes")
+        def __enter__(self): return self
+        def __exit__(self, *_args): return None
+        def geturl(self): return "https://www.googleapis.com/drive/v3/files/AbCdEfGhIjKlMnOpQrStUv?alt=media"
+        def read(self, size=-1): return self.stream.read(size)
+    monkeypatch.setattr(acoes, "urlopen", lambda *_args, **_kwargs: Response())
+    def fake_splitter(*, origem, raiz, confirmado):
+        assert origem == "videos/gravacao.mp4" and confirmado is True
+        assert (raiz / origem).read_bytes() == b"video bytes"
+        return {"partes": [{"arquivo": "gravacao_parte_1.mp4"}, {"arquivo": "gravacao_parte_2.mp4"}]}
+    monkeypatch.setattr(acoes, "dividir_video", fake_splitter)
+
+    resultado = acoes.dividir_video_do_drive(
+        arquivo="AbCdEfGhIjKlMnOpQrStUv", raiz=tmp_path / "files", confirmado=True
+    )
+    assert resultado["executado"] is True
+    assert resultado["arquivo_drive"] == "gravacao.mp4"
+    assert resultado["bytes_baixados"] == 11
+    assert len(resultado["partes"]) == 2
+    assert (tmp_path / "files" / "videos" / "gravacao.mp4").read_bytes() == b"video bytes"
+
+
+def test_drive_preview_nao_le_o_drive_antes_da_confirmacao(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(acoes, "_google", lambda *_args, **_kwargs: pytest.fail("Drive acessado sem confirmação"))
+    resultado = acoes.dividir_video_do_drive(arquivo="AbCdEfGhIjKlMnOpQrStUv", raiz=tmp_path, confirmado=False)
+    assert resultado["executado"] is False
+    assert "Confirme" in resultado["o_que_fazer"]
+
+
+def test_drive_dividir_encontra_pelo_nome_exato(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import io
+    from urllib.parse import parse_qs, urlparse
+
+    monkeypatch.setenv("JARVIS_ACOES", "1")
+    monkeypatch.setenv("JARVIS_GOOGLE_TOKEN", "fake-token")
+    def fake_google(request, *, o_que):
+        query = parse_qs(urlparse(request.full_url).query)
+        assert "name = 'gravacao.mp4'" in query["q"][0]
+        return {"files": [{"id": "AbCdEfGhIjKlMnOpQrStUv", "name": "gravacao.mp4", "mimeType": "video/mp4", "size": "11"}]}
+    monkeypatch.setattr(acoes, "_google", fake_google)
+    class Response:
+        def __init__(self): self.stream = io.BytesIO(b"video bytes")
+        def __enter__(self): return self
+        def __exit__(self, *_args): return None
+        def geturl(self): return "https://www.googleapis.com/drive/v3/files/AbCdEfGhIjKlMnOpQrStUv?alt=media"
+        def read(self, size=-1): return self.stream.read(size)
+    monkeypatch.setattr(acoes, "urlopen", lambda *_args, **_kwargs: Response())
+    monkeypatch.setattr(acoes, "dividir_video", lambda **_kwargs: {"partes": [{"arquivo": "gravacao_parte_1.mp4"}, {"arquivo": "gravacao_parte_2.mp4"}]})
+    resultado = acoes.dividir_video_do_drive(arquivo="gravacao.mp4", raiz=tmp_path / "files", confirmado=True)
+    assert resultado["executado"] is True
+    assert resultado["arquivo_id"] == "AbCdEfGhIjKlMnOpQrStUv"
