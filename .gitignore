@@ -18,6 +18,7 @@ storage/
 .env
 .env.*
 !.env.example
+/.private/
 cofre/
 uploads/
 *.key
