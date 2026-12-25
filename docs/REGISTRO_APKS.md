@@ -187,6 +187,12 @@ O workflow Android anexa `APK_CHANGELOG.md` **dentro de cada ZIP de artefatos**.
 - Testes locais: a suíte completa `server/tests` passou após corrigir o selo do `.bat` e regenerar o manifesto; `npm run test:web` também passou com 618 testes. Persistem apenas avisos de depreciação de Starlette/Pillow.
 - `package.json`, `package-lock.json`, `web-dist/versao.json` e `teclado-pelo-pc.bat` foram atualizados para 0.105.25/code 105025. O build Android Debug passou em [50665636510](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50665636510); a release assinada estável foi publicada no run [50668507445](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/50668507445). Ainda falta teste real no aparelho.
 
+## Candidata 0.105.46 — pausa de captura durante TTS (2026-12-25)
+
+- Commit `bd3b541` na branch `arena/2d0bf311-victor-alexandre`; não publicada como release estável.
+- Build CI [51792433146](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51792433146) passou para as quatro variantes: Full/BankSafe Debug e Full/BankSafe unsigned Release. O artifact `jarvis-android-apk-variants` inclui os APKs e `APK_CHANGELOG.md`; baixar pela seção Artifacts na página do run (retenção por 30 dias). Tentativa de download pelo sandbox falhou no redirect de armazenamento externo, então não registramos tamanho/SHA do APK aqui.
+- Testes de app externo continuam pendentes no Galaxy A34. Esta candidata não é uma release publicada e não se deve inferir correção funcional a partir da compilação.
+
 ## Próximas builds
 
 O artefato contém `APK_CHANGELOG.md`, que registra SHA do APK, SHA base, commits, arquivos e faixas de linhas do código-alvo. Se a build apenas refizer o mesmo SHA, o relatório dirá isso. O mapa não inclui segredos e não faz commit de logs privados.
