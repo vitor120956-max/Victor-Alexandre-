@@ -48,6 +48,7 @@ Quatro regras, e nenhuma delas é sobre estilo:
 
 | versão | teste(s) |
 |---|---|
+| 0.105.47 | `server/tests/test_android_contratos.py`: sair da Activity raiz com serviço ativo ou remover JARVIS dos Recentes cancela a captura foreground e sessão contextual; callback de cancelamento não sobrescreve o estado desligado. Contrato estático, não mede indicador de privacidade real nem microfone. Trocar para app-alvo sem remover tarefa continua permitido; validar os dois casos no Galaxy A34. |
 | 0.105.46 | `server/tests/test_android_contratos.py`: o TTS pausa captura/restarts do serviço foreground, callbacks antigos não retomam captura, e a UI não inicia nova tentativa enquanto o JARVIS fala. Contrato estático, não simula microfone/ASR real; reteste físico no Galaxy A34 pendente. |
 | 0.105.45 | `server/tests/test_atualizacao.py` e `server/tests/test_atualizador.py`: branch estável `main`, migração da URL antiga, bloqueio de manifesto downgrade e retorno CLI que impede fallback ZIP; verificação estática dos scripts Windows. Não executa Windows real nem prova recuperação do PC do usuário. |
 | 0.105.44 | `server/tests/test_confianca.py` e `src/pages/ConfiancaPage.tsx`: limites do scanner local, extensão allowlist, symlink/segredo/path invalid, API e UI da aba pacote; não executa nem valida comportamento runtime. |

@@ -1,5 +1,11 @@
 # Registro de implementações dos APKs
 
+## Candidata 0.105.47 — encerra captura se a tarefa JARVIS for removida
+
+- **Relato físico:** em 2026-12-25, o usuário informou que o indicador de microfone seguia aceso após fechar JARVIS. A captura de tela de Quick Settings mostra o indicador Android verde de microfone ativo; isoladamente, não identifica qual app o está usando. O código anterior mantinha deliberadamente a sessão foreground depois que a tarefa JARVIS era removida dos Recentes (`onTaskRemoved`), deixando microfone ativo sem a tela principal.
+- **Correção preparada:** sair pelo botão Voltar na tela principal quando Activity termina com serviço ativo, ou remover JARVIS dos Recentes, agora cancela captura, para a sessão de Acessibilidade, invalida reinícios e encerra o serviço foreground; callback de cancelamento atrasado não deve sobrescrever o estado “Desligada”. Apenas alternar para o app-alvo aprovado/Home não remove a tarefa do JARVIS, então a conversa contextual continua nesse fluxo. O botão da notificação **Encerrar conversa** permanece a forma explícita normal de parar.
+- **Validação local:** `npm run test:web` 664/33, contratos Android 22, `npm run build:embutido` 179 arquivos/2,20 MB (maior JS 495.712 bytes), inventário conferido, manifesto 1.112 arquivos e diff-check passaram. Os contratos são estáticos; não provam que o indicador verde desaparece. Build Android CI e teste físico Galaxy A34 pendentes.
+
 ## Candidata 0.105.46 — pausa de captura CAMCORDER durante a fala do JARVIS
 
 - Motivo: a conversa no app externo podia manter/reiniciar captura durante o TTS; havia risco de ASR ouvir a própria resposta. `JarvisListeningService` agora pausa captura/restarts no início de fala e retoma ao concluir/interromper; callbacks antigos do TTS são invalidados por geração; `ChatPanel` aguarda TTS antes de começar nova tentativa.

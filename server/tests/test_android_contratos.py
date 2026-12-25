@@ -194,6 +194,26 @@ def test_conversa_android_pausa_captura_durante_tts_e_ignora_callbacks_antigos()
     assert "|| falando" in conversa
 
 
+def test_remover_jarvis_dos_recents_encerra_microfone_e_ignora_callback_cancelado():
+    servico = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java").read_text(encoding="utf-8")
+    removida = servico[servico.index("@Override public void onTaskRemoved"):servico.index("@Override public void onDestroy")]
+    assert "stopRequestedByUser = true;" in removida
+    assert "recognitionRequested = false;" in removida
+    assert "conversationMode = false;" in removida
+    assert "main.removeCallbacks(restartCapture);" in removida
+    assert "capture.cancel();" in removida
+    assert "JarvisAccessibilityService.pararSessao();" in removida
+    assert 'recordScreenDiagnostic(this, "Desligada"' in removida
+    assert "stopSelf();" in removida
+    terminou = servico[servico.index("@Override public void onCaptureEnded"):servico.index("private String safeAppName")]
+    assert "if (stopRequestedByUser) return;" in terminou
+    # A troca normal para o app-alvo não remove a tarefa; só fechar JARVIS pelos recents para.
+    assert "Switching to an approved target app" in removida
+    atividade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
+    destruir = atividade[atividade.index("protected void onDestroy()"):atividade.index("private int dp(")]
+    assert "if (isFinishing() && JarvisListeningService.isRunning(this)) JarvisListeningService.stopFromUser(this);" in destruir
+
+
 def test_prontidao_servidor_integrado_exige_identidade_e_sessao_da_instalacao():
     fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
     trecho = fonte[fonte.index("private String verificarBackendIntegrado"):fonte.index("private void aguardarServidorIntegrado")]
