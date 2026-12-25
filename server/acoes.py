@@ -630,25 +630,40 @@ def dividir_video(
     if alvo.stat().st_size > 512 * 1024 * 1024:
         raise AcoesError("O vídeo passa do limite de 512 MiB para edição local.")
 
-    ffmpeg = _ffmpeg_video()
-
-    # `ffmpeg -i` imprime a duração do contêiner sem decodificar o vídeo; ele
-    # retorna código 1 por não receber uma saída, então usamos o metadado.
-    try:
-        probe = subprocess.run(
-            [ffmpeg, "-hide_banner", "-i", str(alvo)],
-            capture_output=True, text=True, timeout=30, check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise AcoesError(f"Não consegui ler a duração do vídeo ({type(exc).__name__}).") from exc
-    metadados = probe.stderr or probe.stdout or ""
-    encontrado = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", metadados)
-    if not encontrado:
-        raise AcoesError("O FFmpeg não conseguiu ler a duração. Confira se o arquivo está íntegro e tem faixa de vídeo.")
-    horas, minutos, segundos = encontrado.groups()
-    duracao = int(horas) * 3600 + int(minutos) * 60 + float(segundos)
-    if not math.isfinite(duracao) or duracao < 2:
-        raise AcoesError("O vídeo precisa ter ao menos 2 segundos para ser dividido em duas partes úteis.")
+    android_nativo = os.environ.get("JARVIS_ANDROID_APP", "0").strip() == "1"
+    android_splitter = None
+    android_info: dict[str, Any] | None = None
+    if android_nativo:
+        try:
+            from java import jclass
+            android_splitter = jclass("com.vitoralexandre.jarvis.NativeVideoSplitter")
+            android_info = json.loads(str(android_splitter.inspectVideo(str(alvo))))
+            duracao = float(android_info["duration_seconds"])
+        except Exception as exc:
+            raise AcoesError(
+                "O editor Android não conseguiu analisar este vídeo. Ele precisa conter faixa de vídeo e usar codecs que o Android consiga ler. "
+                f"Detalhe: {str(exc)[:240]}"
+            ) from exc
+        if not math.isfinite(duracao) or duracao < 2:
+            raise AcoesError("O vídeo precisa ter ao menos 2 segundos para ser dividido em duas partes úteis.")
+    else:
+        ffmpeg = _ffmpeg_video()
+        # `ffmpeg -i` imprime a duração do contêiner sem decodificar o vídeo.
+        try:
+            probe = subprocess.run(
+                [ffmpeg, "-hide_banner", "-i", str(alvo)],
+                capture_output=True, text=True, timeout=30, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise AcoesError(f"Não consegui ler a duração do vídeo ({type(exc).__name__}).") from exc
+        metadados = probe.stderr or probe.stdout or ""
+        encontrado = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", metadados)
+        if not encontrado:
+            raise AcoesError("O FFmpeg não conseguiu ler a duração. Confira se o arquivo está íntegro e tem faixa de vídeo.")
+        horas, minutos, segundos = encontrado.groups()
+        duracao = int(horas) * 3600 + int(minutos) * 60 + float(segundos)
+        if not math.isfinite(duracao) or duracao < 2:
+            raise AcoesError("O vídeo precisa ter ao menos 2 segundos para ser dividido em duas partes úteis.")
 
     raiz_resolvida = raiz.resolve()
     nomes = [f"{alvo.stem}_parte_1.mp4", f"{alvo.stem}_parte_2.mp4"]
@@ -659,7 +674,7 @@ def dividir_video(
     if existentes:
         raise AcoesError("Não vou sobrescrever: já existe " + ", ".join(existentes) + ". Mova ou renomeie essas partes e tente novamente.")
 
-    metade = duracao / 2
+    metade = float(android_info["cut_seconds"]) if android_info else duracao / 2
     plano = {
         "executado": False,
         "origem": alvo.name,
@@ -670,10 +685,19 @@ def dividir_video(
             {"arquivo": nomes[1], "inicio_segundos": round(metade, 3), "fim_segundos": round(duracao, 3)},
         ],
         "original_preservado": True,
-        "ferramentas": ["FFmpeg"],
+        "ferramentas": ["MediaExtractor/MediaMuxer nativos do Android" if android_nativo else "FFmpeg"],
     }
+    if android_nativo:
+        plano["observacao_android"] = (
+            "O corte fica no quadro-chave mais próximo do meio para manter a segunda parte reproduzível sem reencodar. "
+            "O tempo pode variar alguns segundos conforme os quadros-chave do vídeo e os codecs precisam ser compatíveis com MP4 no Android."
+        )
     if not confirmado:
-        plano["o_que_fazer"] = "Confirme para criar duas cópias MP4 de duração igual, sem alterar o original."
+        plano["o_que_fazer"] = (
+            "Confirme para criar duas partes MP4 sem alterar o original; no Android o ponto de corte segue o quadro-chave mais próximo do meio."
+            if android_nativo else
+            "Confirme para criar duas cópias MP4 de duração igual, sem alterar o original."
+        )
         return plano
     exigir_ligado("dividir vídeo")
 
@@ -682,26 +706,37 @@ def dividir_video(
         with tempfile.TemporaryDirectory(prefix=".jarvis-video-", dir=alvo.parent) as temporario:
             pasta_temp = Path(temporario)
             temporarios = [pasta_temp / nome for nome in nomes]
-            intervalos = [(0.0, metade), (metade, metade)]
-            for destino_temp, (inicio, trecho) in zip(temporarios, intervalos):
-                argv = [
-                    ffmpeg, "-hide_banner", "-loglevel", "error", "-n",
-                    "-ss", f"{inicio:.6f}", "-i", str(alvo), "-t", f"{trecho:.6f}",
-                    "-map", "0:v:0", "-map", "0:a?", "-sn", "-dn",
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-                    "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(destino_temp),
-                ]
+            if android_nativo:
                 try:
-                    resultado = subprocess.run(
-                        argv, capture_output=True, text=True, timeout=TIMEOUT_FERRAMENTA, check=False
-                    )
-                except (OSError, subprocess.TimeoutExpired) as exc:
-                    raise AcoesError(f"O FFmpeg não terminou a divisão ({type(exc).__name__}).") from exc
-                if resultado.returncode != 0 or not destino_temp.is_file() or destino_temp.stat().st_size == 0:
+                    android_splitter.splitVideo(str(alvo), str(temporarios[0]), str(temporarios[1]))
+                except Exception as exc:
                     raise AcoesError(
-                        "O FFmpeg não conseguiu gerar as duas partes. "
-                        + (resultado.stderr or resultado.stdout or "Confira o formato e a integridade do vídeo.")[:300]
-                    )
+                        "O Android não conseguiu remuxar este vídeo para MP4. Confira se o contêiner e os codecs são compatíveis; "
+                        f"o original foi preservado. Detalhe: {str(exc)[:240]}"
+                    ) from exc
+                if any(not destino.is_file() or destino.stat().st_size == 0 for destino in temporarios):
+                    raise AcoesError("O Android não concluiu as duas partes; nenhum arquivo parcial será mantido.")
+            else:
+                intervalos = [(0.0, metade), (metade, metade)]
+                for destino_temp, (inicio, trecho) in zip(temporarios, intervalos):
+                    argv = [
+                        ffmpeg, "-hide_banner", "-loglevel", "error", "-n",
+                        "-ss", f"{inicio:.6f}", "-i", str(alvo), "-t", f"{trecho:.6f}",
+                        "-map", "0:v:0", "-map", "0:a?", "-sn", "-dn",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                        "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(destino_temp),
+                    ]
+                    try:
+                        resultado = subprocess.run(
+                            argv, capture_output=True, text=True, timeout=TIMEOUT_FERRAMENTA, check=False
+                        )
+                    except (OSError, subprocess.TimeoutExpired) as exc:
+                        raise AcoesError(f"O FFmpeg não terminou a divisão ({type(exc).__name__}).") from exc
+                    if resultado.returncode != 0 or not destino_temp.is_file() or destino_temp.stat().st_size == 0:
+                        raise AcoesError(
+                            "O FFmpeg não conseguiu gerar as duas partes. "
+                            + (resultado.stderr or resultado.stdout or "Confira o formato e a integridade do vídeo.")[:300]
+                        )
 
             # Cria cada destino com exclusividade: nenhuma saída existente é
             # sobrescrita, nem mesmo se aparecer entre o planejamento e a cópia.

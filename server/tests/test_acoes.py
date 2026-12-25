@@ -334,6 +334,40 @@ def test_dividir_video_com_confirmacao_grava_duas_partes_e_preserva_original(mon
     assert arquivo.read_bytes() == b"video original"
 
 
+def test_dividir_video_no_android_usa_mediaextractor_sem_exigir_ffmpeg(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import sys
+    from types import SimpleNamespace
+
+    arquivo = tmp_path / "files" / "videos" / "gravacao.mp4"
+    arquivo.parent.mkdir(parents=True)
+    arquivo.write_bytes(b"video original")
+    monkeypatch.setenv("JARVIS_ANDROID_APP", "1")
+    monkeypatch.setenv("JARVIS_ACOES", "1")
+
+    class FakeNativeSplitter:
+        @staticmethod
+        def inspectVideo(path):
+            assert path == str(arquivo)
+            return json.dumps({"duration_seconds": 9.0, "cut_seconds": 4.5})
+
+        @staticmethod
+        def splitVideo(_input, first, second):
+            Path(first).write_bytes(b"first mp4")
+            Path(second).write_bytes(b"second mp4")
+            return "{}"
+
+    monkeypatch.setitem(sys.modules, "java", SimpleNamespace(jclass=lambda name: FakeNativeSplitter))
+    monkeypatch.setattr(acoes, "_ffmpeg_video", lambda: pytest.fail("Android não deve procurar FFmpeg desktop"))
+    resultado = acoes.dividir_video(origem="videos/gravacao.mp4", raiz=arquivo.parents[1], confirmado=True)
+    assert resultado["executado"] is True
+    assert resultado["ponto_de_corte_segundos"] == 4.5
+    assert resultado["ferramentas"] == ["MediaExtractor/MediaMuxer nativos do Android"]
+    assert "quadro-chave" in resultado["observacao_android"]
+    assert arquivo.read_bytes() == b"video original"
+    assert (arquivo.parent / "gravacao_parte_1.mp4").read_bytes() == b"first mp4"
+    assert (arquivo.parent / "gravacao_parte_2.mp4").read_bytes() == b"second mp4"
+
+
 def test_dividir_video_sem_trava_nao_chama_ffmpeg(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     arquivo = tmp_path / "files" / "teste.mp4"
     arquivo.parent.mkdir(parents=True)
