@@ -176,6 +176,24 @@ def test_eventos_de_voz_sao_bufferizados_durante_pause_e_reentregues_ao_retomar(
     assert "ponteDeVoz.setWebPageReady(true)" in atividade
 
 
+def test_conversa_android_pausa_captura_durante_tts_e_ignora_callbacks_antigos():
+    servico = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java").read_text(encoding="utf-8")
+    ponte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java").read_text(encoding="utf-8")
+    chat = (ROOT / "src/components/ChatPanel.tsx").read_text(encoding="utf-8")
+    assert "ACTION_ASSISTANT_SPEECH_START" in servico and "ACTION_ASSISTANT_SPEECH_END" in servico
+    assert "assistantSpeaking = true;" in servico and "capture.cancel();" in servico
+    assert "|| assistantSpeaking) return;" in servico
+    assert "pauseForAssistantSpeech(activity)" in ponte
+    assert "resumeAfterAssistantSpeech(activity)" in ponte
+    assert "generation == ttsGeneration" in ponte and "generation != ttsGeneration" in ponte
+    # A nova captura não começa durante a fala; ao terminar, a sessão retoma.
+    inicio = chat.index("// Depois de confirmar a abertura")
+    fim = chat.index("\n  const submit =", inicio)
+    conversa = chat[inicio:fim]
+    assert "if (falando || conversationVoice.listening) return undefined;" in conversa
+    assert "|| falando" in conversa
+
+
 def test_prontidao_servidor_integrado_exige_identidade_e_sessao_da_instalacao():
     fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
     trecho = fonte[fonte.index("private String verificarBackendIntegrado"):fonte.index("private void aguardarServidorIntegrado")]

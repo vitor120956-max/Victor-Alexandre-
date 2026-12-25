@@ -48,6 +48,7 @@ Quatro regras, e nenhuma delas é sobre estilo:
 
 | versão | teste(s) |
 |---|---|
+| 0.105.46 | `server/tests/test_android_contratos.py`: o TTS pausa captura/restarts do serviço foreground, callbacks antigos não retomam captura, e a UI não inicia nova tentativa enquanto o JARVIS fala. Contrato estático, não simula microfone/ASR real; reteste físico no Galaxy A34 pendente. |
 | 0.105.45 | `server/tests/test_atualizacao.py` e `server/tests/test_atualizador.py`: branch estável `main`, migração da URL antiga, bloqueio de manifesto downgrade e retorno CLI que impede fallback ZIP; verificação estática dos scripts Windows. Não executa Windows real nem prova recuperação do PC do usuário. |
 | 0.105.44 | `server/tests/test_confianca.py` e `src/pages/ConfiancaPage.tsx`: limites do scanner local, extensão allowlist, symlink/segredo/path invalid, API e UI da aba pacote; não executa nem valida comportamento runtime. |
 | 0.105.43 | `server/tests/test_conselho_ia.py`, `server/tests/test_conselho_api.py`, `server/tests/test_ferramentas_fora.py`, `server/tests/test_atualizacao.py` e `src/pages/ConselhoIAPage.test.tsx`: modos multi-IA e confirmação remota, catálogo de projetos solicitados e exclusão de `.cache/` do manifesto; testes com providers falsos, sem API externa real. |

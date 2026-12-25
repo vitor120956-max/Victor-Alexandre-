@@ -1,6 +1,15 @@
 # Registro de implementações dos APKs
 
-## Candidata 0.105.45 — atualizador do PC aponta para branch estável
+## Candidata 0.105.46 — pausa de captura CAMCORDER durante a fala do JARVIS
+
+- Motivo: a conversa no app externo podia manter/reiniciar captura durante o TTS; havia risco de ASR ouvir a própria resposta. `JarvisListeningService` agora pausa captura/restarts no início de fala e retoma ao concluir/interromper; callbacks antigos do TTS são invalidados por geração; `ChatPanel` aguarda TTS antes de começar nova tentativa.
+- Teste de contrato em `server/tests/test_android_contratos.py` cobre a coordenação no código, não microfone/ASR de aparelho. README dá roteiro para abrir YouTube ReVanced, confirmar, aguardar notificação e dar ordem curta em primeiro plano.
+- **Status:** implementação local; testes/build/CI e PR serão atualizados após execução. Reteste físico no Galaxy A34 continua necessário; não declarar a voz ao vivo corrigida com base apenas no build.
+
+## Release Android 0.105.45 — fonte de atualização do PC corrigida
+
+- Incidente relatado pelo usuário: ZIP do Windows viu remoto 0.105.16 em branch antiga, teve 64/83 arquivos 404 e começou fallback/cópia de ZIP; o usuário cancelou em 4/854. Não sabemos que arquivos chegaram a ser substituídos. Registro do sintoma e correção em [`NOVO-0.105.45.md`](../NOVO-0.105.45.md) e no Palácio.
+- Correção: fontes delta/API/zip e atalhos Windows alinham `main`; URL velha é migrada; manifesto de versão inferior é bloqueado e impede fallback regressivo. Release assinada publicada; teste no PC permanece pendente.
 
 - Incidente relatado pelo usuário: ZIP do Windows viu remoto 0.105.16 em branch antiga, teve 64/83 arquivos 404 e começou fallback/cópia de ZIP; o usuário cancelou em 4/854. Não sabemos que arquivos chegaram a ser substituídos. Registro do sintoma e correção em [`NOVO-0.105.45.md`](../NOVO-0.105.45.md) e no Palácio.
 - Correção: fontes delta/API/zip e atalhos Windows alinham `main`; URL velha é migrada; manifesto de versão inferior é bloqueado e impede fallback regressivo. Publicação e CI desta candidata serão anexados após execução; teste no PC permanece pendente.
