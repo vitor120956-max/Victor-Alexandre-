@@ -163,4 +163,11 @@ tasks.named('preBuild').configure {
 
 dependencies {
     implementation 'androidx.core:core:1.15.0'
+    // Bundled ML Kit Latin OCR: local only, no screenshot upload or disk cache.
+    implementation('com.google.mlkit:text-recognition:16.0.1') {
+        // Modern stdlib already contains these JDK extensions; ML Kit's older
+        // transitive split artifacts otherwise duplicate classes on Android.
+        exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk7'
+        exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk8'
+    }
 }

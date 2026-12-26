@@ -14,8 +14,11 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.ColorSpace;
 import android.graphics.Path;
 import android.graphics.Rect;
+import android.hardware.HardwareBuffer;
 import android.os.BatteryManager;
 import android.os.Bundle;
 import android.os.Environment;
@@ -65,11 +68,18 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.Text;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
+
 /**
  * Sessão explícita de leitura e ações acessíveis do JARVIS.
  *
- * A árvore só é consultada por solicitação do usuário. Não há captura de
- * pixels/vídeo nem leitura em segundo plano. O histórico fica temporário no
+ * A árvore só é consultada por solicitação do usuário. A automação Google pode
+ * capturar uma tela pontual em memória para OCR local; a imagem nunca é gravada
+ * nem enviada à rede. Não há captura contínua nem leitura em segundo plano. O histórico fica temporário no
  * aparelho; somente uma gravação confirmada é enviada ao servidor JARVIS local
  * para a pasta sincronizada do Drive. O texto nunca é enviado a uma IA.
  */
@@ -94,6 +104,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private static final int GOOGLE_MAX_NOS_AUTOMACAO = 3000;
     private static final int GOOGLE_MAX_TENTATIVAS_CAMPO = 10;
     private static final int GOOGLE_MAX_TENTATIVAS_BOTAO = 15;
+    private static final Pattern GOOGLE_NOME_PADRAO_OCR = Pattern.compile(
+            "^(?:my project|meu projeto)\\s+\\d+$");
 
     private static volatile JarvisAccessibilityService instancia;
 
@@ -108,6 +120,12 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private volatile boolean googleProjectCancelRequested;
     private int googleProjectCampoTentativas;
     private int googleProjectBotaoTentativas;
+    private boolean googleProjectOcrAttempted;
+    private boolean googleProjectOcrInFlight;
+    private boolean googleProjectOcrTappedField;
+    private boolean googleProjectOcrSawField;
+    private Rect googleProjectOcrFieldBounds;
+    private TextRecognizer googleProjectTextRecognizer;
     private final Runnable acompanharCriacaoProjetoGoogle = this::acompanharCriacaoProjetoGoogleNaUi;
     private boolean reconhecendo;
     private final Runnable encerrarPorTempo = () -> encerrarSessaoNaUi("Sessão encerrada após cinco minutos.");
@@ -311,6 +329,10 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             leitor.shutdown();
             leitor = null;
         }
+        if (googleProjectTextRecognizer != null) {
+            googleProjectTextRecognizer.close();
+            googleProjectTextRecognizer = null;
+        }
         executorMemoria.shutdownNow();
         if (instancia == this) instancia = null;
         super.onDestroy();
@@ -422,6 +444,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         return "waiting_browser".equals(googleProjectStatus)
                 || "waiting_for_signin".equals(googleProjectStatus)
                 || "waiting_for_console".equals(googleProjectStatus)
+                || "locating_project_field".equals(googleProjectStatus)
                 || "filling_project_name".equals(googleProjectStatus)
                 || "creating_project".equals(googleProjectStatus)
                 || "waiting_for_project_id".equals(googleProjectStatus);
@@ -437,6 +460,11 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         googleProjectCancelRequested = false;
         googleProjectCampoTentativas = 0;
         googleProjectBotaoTentativas = 0;
+        googleProjectOcrAttempted = false;
+        googleProjectOcrInFlight = false;
+        googleProjectOcrTappedField = false;
+        googleProjectOcrSawField = false;
+        googleProjectOcrFieldBounds = null;
         googleProjectDeadline = SystemClock.elapsedRealtime() + 8 * 60 * 1000L;
         googleProjectStatus = "waiting_browser";
         googleProjectMessage = "Aguardando o Cloud Console aberto pelo JARVIS. Login e MFA ficam com o usuário.";
@@ -505,13 +533,32 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                         raiz, tela.contains("nome do projeto") || tela.contains("project name"));
                 if (campo == null) {
                     googleProjectCampoTentativas++;
+                    if (!googleProjectOcrAttempted && googleProjectCampoTentativas >= 2) {
+                        googleProjectOcrAttempted = true;
+                        iniciarLocalizarCampoGooglePorOcr();
+                        return;
+                    }
+                    if (googleProjectOcrInFlight) {
+                        googleProjectStatus = "locating_project_field";
+                        googleProjectMessage = "Analisando a tela em memória com OCR local; a imagem não é salva nem enviada.";
+                        principal.postDelayed(acompanharCriacaoProjetoGoogle, 700L);
+                        return;
+                    }
                     if (googleProjectCampoTentativas >= GOOGLE_MAX_TENTATIVAS_CAMPO) {
                         googleProjectStatus = "error";
-                        googleProjectMessage = "O Chrome não expôs um campo Nome do projeto que o Android permita editar. Parei sem digitar nem clicar; confirme se a Acessibilidade está ativa e informe esta mensagem ao JARVIS.";
+                        googleProjectMessage = googleProjectOcrTappedField
+                                ? "Reconheci e toquei no campo visualmente, mas o Chrome não expôs um controle de texto editável. Parei sem digitar nem clicar em Criar."
+                                : googleProjectOcrSawField
+                                        ? "O OCR local viu o formulário, mas não identificou com segurança o valor do campo Nome do projeto. Parei sem digitar nem clicar."
+                                        : "Nem a árvore de Acessibilidade nem o OCR local localizaram um campo Nome do projeto seguro. Parei sem digitar nem clicar.";
                         return;
                     }
                     googleProjectStatus = "filling_project_name";
-                    googleProjectMessage = "O Chrome ainda não expôs o campo Nome do projeto à Acessibilidade; vou tentar novamente sem clicar.";
+                    googleProjectMessage = googleProjectOcrTappedField
+                            ? "Toque visual feito só no campo de nome; aguardando o Chrome expor o campo editável. Ainda não digitei nem cliquei em Criar."
+                            : googleProjectOcrSawField
+                                    ? "O OCR local reconheceu o rótulo, mas não confirmou o valor do campo; não vou tocar em nenhum controle."
+                                    : "O Chrome ainda não expôs o campo à Acessibilidade; vou tentar OCR local em memória, sem salvar nem enviar a imagem.";
                     principal.postDelayed(acompanharCriacaoProjetoGoogle, 1600L);
                     return;
                 }
@@ -522,6 +569,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                         return;
                     }
                     if (!googleProjectNameFilled) {
+                        campo.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
                         Bundle args = new Bundle();
                         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, googleProjectName);
                         if (!campo.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
@@ -663,11 +711,206 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             return escolhido;
         }
         reciclar(rotulados);
+        if (googleProjectOcrTappedField && googleProjectOcrFieldBounds != null) {
+            int centroX = googleProjectOcrFieldBounds.centerX();
+            int centroY = googleProjectOcrFieldBounds.centerY();
+            List<AccessibilityNodeInfo> porPosicao = new ArrayList<>();
+            for (AccessibilityNodeInfo candidato : editaveisVisiveis) {
+                Rect limites = new Rect();
+                candidato.getBoundsInScreen(limites);
+                if (limites.contains(centroX, centroY)) porPosicao.add(candidato);
+            }
+            for (AccessibilityNodeInfo candidato : editaveisVisiveis) {
+                if (!porPosicao.contains(candidato)) candidato.recycle();
+            }
+            if (porPosicao.size() == 1) return porPosicao.get(0);
+            reciclar(porPosicao);
+            return null;
+        }
         if (rotuloVisivel && editaveisVisiveis.size() == 1) {
             return editaveisVisiveis.remove(0);
         }
         reciclar(editaveisVisiveis);
         return null;
+    }
+
+    /**
+     * Fallback visual estritamente local para o formulário do Cloud Console.
+     * Captura um único frame em RAM, executa OCR bundled do ML Kit e descarta
+     * todos os buffers. Nunca grava arquivo nem envia pixels pela rede. OCR só
+     * pode tocar no valor ao lado do rótulo do nome; não toca no botão Criar.
+     */
+    private void iniciarLocalizarCampoGooglePorOcr() {
+        if (googleProjectCancelRequested || !googleProjectAutomationActive()) return;
+        googleProjectOcrInFlight = true;
+        googleProjectStatus = "locating_project_field";
+        googleProjectMessage = "Analisando uma captura temporária em memória com OCR local; sem salvar ou enviar a imagem.";
+        try {
+            takeScreenshot(Display.DEFAULT_DISPLAY, comando -> principal.post(comando), new TakeScreenshotCallback() {
+                @Override
+                public void onSuccess(ScreenshotResult resultado) {
+                    Bitmap bitmapHardware = null;
+                    Bitmap bitmapSoftware = null;
+                    HardwareBuffer buffer = resultado.getHardwareBuffer();
+                    if (googleProjectCancelRequested || !googleProjectAutomationActive()) {
+                        if (buffer != null) buffer.close();
+                        return;
+                    }
+                    try {
+                        if (buffer == null) {
+                            finalizarOcrGoogleSemAlvo("O Android retornou uma captura vazia; não toquei em nenhum controle.");
+                            return;
+                        }
+                        ColorSpace colorSpace = resultado.getColorSpace();
+                        bitmapHardware = Bitmap.wrapHardwareBuffer(buffer,
+                                colorSpace == null ? ColorSpace.get(ColorSpace.Named.SRGB) : colorSpace);
+                        if (bitmapHardware == null) {
+                            finalizarOcrGoogleSemAlvo("A captura local não pôde ser convertida; não toquei em nenhum controle.");
+                            return;
+                        }
+                        bitmapSoftware = bitmapHardware.copy(Bitmap.Config.ARGB_8888, false);
+                        if (bitmapSoftware == null) {
+                            finalizarOcrGoogleSemAlvo("Não consegui preparar a captura em memória para OCR; nenhum controle foi tocado.");
+                            return;
+                        }
+                    } catch (RuntimeException erro) {
+                        finalizarOcrGoogleSemAlvo("A captura local falhou; a imagem não foi salva nem enviada.");
+                        return;
+                    } finally {
+                        if (buffer != null) buffer.close();
+                        if (bitmapHardware != null) bitmapHardware.recycle();
+                    }
+                    executarOcrGoogleEmMemoria(bitmapSoftware);
+                }
+
+                @Override
+                public void onFailure(int errorCode) {
+                    finalizarOcrGoogleSemAlvo("O Android não permitiu capturar a tela para OCR local; não salvei nem enviei imagem.");
+                }
+            });
+        } catch (RuntimeException erro) {
+            finalizarOcrGoogleSemAlvo("O OCR visual local não ficou disponível; a imagem não foi salva nem enviada.");
+        }
+    }
+
+    private void executarOcrGoogleEmMemoria(Bitmap bitmap) {
+        if (bitmap == null) {
+            finalizarOcrGoogleSemAlvo("A captura ficou vazia; nenhum controle foi tocado.");
+            return;
+        }
+        if (googleProjectCancelRequested || !googleProjectAutomationActive()) {
+            bitmap.recycle();
+            googleProjectOcrInFlight = false;
+            return;
+        }
+        try {
+            if (googleProjectTextRecognizer == null) {
+                googleProjectTextRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+            }
+            googleProjectTextRecognizer.process(InputImage.fromBitmap(bitmap, 0))
+                    .addOnSuccessListener(comando -> principal.post(comando), texto -> {
+                        try {
+                            if (googleProjectCancelRequested || !googleProjectAutomationActive()) return;
+                            Rect alvoCampo = localizarValorNomeProjetoNoOcr(texto);
+                            if (alvoCampo == null) {
+                                finalizarOcrGoogleSemAlvo(googleProjectOcrSawField
+                                        ? "O OCR local viu o rótulo, mas não confirmou o valor do campo; não toquei em nada."
+                                        : "O OCR local não encontrou o rótulo Nome do projeto; não toquei em nada.");
+                                return;
+                            }
+                            googleProjectOcrSawField = true;
+                            googleProjectOcrFieldBounds = new Rect(alvoCampo);
+                            tocarCampoProjetoPorOcr(alvoCampo);
+                        } finally {
+                            bitmap.recycle();
+                        }
+                    })
+                    .addOnFailureListener(comando -> principal.post(comando), erro -> {
+                        bitmap.recycle();
+                        finalizarOcrGoogleSemAlvo("O OCR local não conseguiu ler a tela; não salvei nem enviei a imagem.");
+                    });
+        } catch (RuntimeException erro) {
+            bitmap.recycle();
+            finalizarOcrGoogleSemAlvo("O OCR local falhou; não salvei nem enviei a imagem.");
+        }
+    }
+
+    private Rect localizarValorNomeProjetoNoOcr(Text textoReconhecido) {
+        Rect rotulo = null;
+        List<Text.Line> linhas = new ArrayList<>();
+        for (Text.TextBlock bloco : textoReconhecido.getTextBlocks()) {
+            linhas.addAll(bloco.getLines());
+        }
+        for (Text.Line linha : linhas) {
+            String texto = normalizar(linha.getText());
+            if (texto.contains("nome do projeto") || texto.contains("project name")) {
+                if (rotulo != null) return null;
+                Rect caixaRotulo = linha.getBoundingBox();
+                if (caixaRotulo == null) return null;
+                rotulo = new Rect(caixaRotulo);
+            }
+        }
+        if (rotulo == null) return null;
+        googleProjectOcrSawField = true;
+
+        String nomeEsperado = normalizar(googleProjectName);
+        List<Rect> candidatos = new ArrayList<>();
+        for (Text.Line linha : linhas) {
+            Rect caixa = linha.getBoundingBox();
+            if (caixa == null || caixa.centerY() <= rotulo.centerY()) continue;
+            if (caixa.top < rotulo.bottom - Math.max(2, rotulo.height() / 3)) continue;
+            if (caixa.top > rotulo.bottom + Math.max(90, rotulo.height() * 6)) continue;
+            if (caixa.left > rotulo.right + Math.max(90, rotulo.width() / 2)
+                    || caixa.right < rotulo.left - Math.max(30, rotulo.width() / 4)) continue;
+            String valor = normalizar(linha.getText());
+            if (valor.isEmpty() || valor.contains("id do projeto") || valor.contains("project id")) continue;
+            if (valor.equals(nomeEsperado) || GOOGLE_NOME_PADRAO_OCR.matcher(valor).matches()) {
+                candidatos.add(caixa);
+            }
+        }
+        return candidatos.size() == 1 ? new Rect(candidatos.get(0)) : null;
+    }
+
+    private void tocarCampoProjetoPorOcr(Rect caixa) {
+        if (googleProjectCancelRequested || !googleProjectAutomationActive()) {
+            finalizarOcrGoogleSemAlvo("A automação foi cancelada antes do toque; nenhum controle foi acionado.");
+            return;
+        }
+        int x = caixa.centerX();
+        int y = caixa.centerY();
+        Path toque = new Path();
+        toque.moveTo(x, y);
+        GestureDescription gesto = new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(toque, 0, 90))
+                .build();
+        boolean enviado = dispatchGesture(gesto, new GestureResultCallback() {
+            @Override
+            public void onCompleted(GestureDescription description) {
+                if (googleProjectCancelRequested) {
+                    cancelarCriacaoProjetoGoogleNaUi();
+                    return;
+                }
+                googleProjectOcrTappedField = true;
+                googleProjectOcrInFlight = false;
+                googleProjectStatus = "filling_project_name";
+                googleProjectMessage = "O OCR local tocou somente no valor do campo Nome do projeto; vou procurar o controle editável para preencher. Ainda não cliquei em Criar.";
+                principal.postDelayed(acompanharCriacaoProjetoGoogle, 650L);
+            }
+
+            @Override
+            public void onCancelled(GestureDescription description) {
+                finalizarOcrGoogleSemAlvo("O Android cancelou o toque no campo; não tentei outro controle.");
+            }
+        }, principal);
+        if (!enviado) finalizarOcrGoogleSemAlvo("O Android recusou o toque visual; nenhum botão foi acionado.");
+    }
+
+    private void finalizarOcrGoogleSemAlvo(String mensagem) {
+        googleProjectOcrInFlight = false;
+        if (googleProjectCancelRequested || !googleProjectAutomationActive()) return;
+        googleProjectStatus = "filling_project_name";
+        googleProjectMessage = mensagem;
+        principal.postDelayed(acompanharCriacaoProjetoGoogle, 500L);
     }
 
     private void coletarCamposProjeto(AccessibilityNodeInfo no,

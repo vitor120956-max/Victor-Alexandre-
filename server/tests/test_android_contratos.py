@@ -93,6 +93,7 @@ def test_criacao_project_id_android_usa_apenas_fluxo_explicitamente_confirmado()
     assert "encontrarCampoNomeProjeto" in metodo
     assert "encontrarBotaoCriarProjeto" in metodo
     assert "ACTION_SET_TEXT" in metodo
+    assert "ACTION_FOCUS" in metodo
     assert "ACTION_CLICK" in metodo
     assert "Acessibilidade do JARVIS foi desconectada" in acessibilidade
     assert "if (!no.isEditable() && !campoPodeReceberTexto(no))" in acessibilidade
@@ -104,9 +105,38 @@ def test_criacao_project_id_android_usa_apenas_fluxo_explicitamente_confirmado()
     assert "String.valueOf(no.getText())" not in acessibilidade[acessibilidade.index("private void coletarCamposProjeto"):acessibilidade.index("private AccessibilityNodeInfo encontrarBotaoCriarProjeto")]
     assert "GOOGLE_MAX_TENTATIVAS_CAMPO = 10" in acessibilidade
     assert "GOOGLE_MAX_TENTATIVAS_BOTAO = 15" in acessibilidade
-    assert "não expôs um campo Nome do projeto" in acessibilidade
+    assert "Nem a árvore de Acessibilidade nem o OCR local" in acessibilidade
+    assert "Reconheci e toquei no campo visualmente" in acessibilidade
     assert "googleProjectName.contentEquals(valorProjeto.toString().trim())" in metodo
     assert metodo.index("googleProjectName.contentEquals(valorProjeto.toString().trim())") < metodo.index("encontrarBotaoCriarProjeto")
+
+
+def test_ocr_google_android_e_local_em_memoria_e_so_toca_no_campo_de_nome():
+    """O fallback visual não persiste nem transmite tela e nunca toca em Criar."""
+    java = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    gradle = (ANDROID / "build.gradle").read_text(encoding="utf-8")
+    inicio = java.index("private void iniciarLocalizarCampoGooglePorOcr")
+    fim = java.index("private void coletarCamposProjeto", inicio)
+    ocr = java[inicio:fim]
+    inicio_toque = ocr.index("private void tocarCampoProjetoPorOcr")
+    fim_toque = ocr.index("private void finalizarOcrGoogleSemAlvo", inicio_toque)
+    toque_campo = ocr[inicio_toque:fim_toque]
+    assert "com.google.mlkit:text-recognition:16.0.1" in gradle
+    assert "takeScreenshot(Display.DEFAULT_DISPLAY" in ocr
+    assert "TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)" in ocr
+    assert "InputImage.fromBitmap(bitmap, 0)" in ocr
+    assert "HardwareBuffer" in ocr and "buffer.close()" in ocr
+    assert "bitmap.recycle()" in ocr
+    assert "FileOutputStream" not in ocr and "HttpURLConnection" not in ocr
+    assert "dispatchGesture(gesto" in toque_campo
+    assert "encontrarBotaoCriarProjeto" not in toque_campo
+    assert "performAction(AccessibilityNodeInfo.ACTION_CLICK)" not in toque_campo
+    assert "GOOGLE_NOME_PADRAO_OCR.matcher(valor).matches()" in ocr
+    assert "candidatos.size() == 1" in ocr
+    assert "googleProjectOcrFieldBounds" in java
+    assert '"locating_project_field".equals(googleProjectStatus)' in java
+    assert "limites.contains(centroX, centroY)" in java
+    assert "ColorSpace.get(ColorSpace.Named.SRGB)" in ocr
 
 
 def test_cancelar_oauth_android_interrompe_a_automacao_nativa_antes_de_abortar_a_ui():
