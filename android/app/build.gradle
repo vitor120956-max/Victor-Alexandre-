@@ -163,4 +163,6 @@ tasks.named('preBuild').configure {
 
 dependencies {
     implementation 'androidx.core:core:1.15.0'
+    // Bundled ML Kit Latin OCR: local only, no screenshot upload or disk cache.
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
 }

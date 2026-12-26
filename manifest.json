@@ -1,6 +1,6 @@
 {
- "versao": "0.105.56",
- "gerado": "2026-12-26T15:35:04+00:00",
+ "versao": "0.105.57",
+ "gerado": "2026-12-11T00:00:00+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -251,8 +251,12 @@
    "bytes": 4008
   },
   "NOVO-0.105.56.md": {
-   "sha256": "c621e35a007b92c3572843dd05dd2f23bbb6361190a01a59729ae783a81f0e50",
-   "bytes": 2671
+   "sha256": "3b497dfbf80bdc0ce823aa98449874a3b52542416e72ccb2f2fd051c23540f84",
+   "bytes": 4789
+  },
+  "NOVO-0.105.57.md": {
+   "sha256": "cb16bc6ca09b0ce650e1ce7d71de676b0540b55ec5fc08ea730e7c7ae558cd1e",
+   "bytes": 2561
   },
   "NOVO-0.49.0.md": {
    "sha256": "fe82f7d8d25033c8b4e063023807d3b0c0c1e048b13d66687be4fd783708638d",
@@ -1087,8 +1091,8 @@
    "bytes": 23831
   },
   "android/app/build.gradle": {
-   "sha256": "c675c3b93cc7df8d8315ba1e59874c2dc5cc9c3ccfcf7a40c402e01f29d03b90",
-   "bytes": 5329
+   "sha256": "5a4c155ec6d2bc809c8749e41e717e534141bac6d9f515a7668c783cdf78c9aa",
+   "bytes": 5472
   },
   "android/app/src/bankSafe/AndroidManifest.xml": {
    "sha256": "1984d47069df663e7c845037e995a9edc013b7a55ca14327a4a72a77ed9d9363",
@@ -1107,8 +1111,8 @@
    "bytes": 17271
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java": {
-   "sha256": "59b96a01220e743400529bc5c198a9d9a1e25f7c21489c4d1914db3032bcbaca",
-   "bytes": 168915
+   "sha256": "ce4565bc7742e621470e70f09e375a58804ce4518e59580a9060dc0c904a7beb",
+   "bytes": 182188
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisBackendService.java": {
    "sha256": "45c3f30823818c0131923fb55daf5a702fb57cf822ef5048213f60d1df352d8e",
@@ -1519,8 +1523,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "5555726e8ad4da497a12004ef3fa55efd2545fc5d8f75bdd2abbb02f15c1be9f",
-   "bytes": 134169
+   "sha256": "ea9acf7779c32a37e38582fde610855d7c3de3f21c5eac54f751a788ca946030",
+   "bytes": 136458
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1551,8 +1555,8 @@
    "bytes": 7491
   },
   "docs/REGISTRO_APKS.md": {
-   "sha256": "71fab6a19c9cb133b15bc9c2d3170d2d520b2de9b5c3d10b1d4b5a94dd0f1b51",
-   "bytes": 58460
+   "sha256": "1c3d51164b9d9b9eaf6092bb673454eac035ba45035e82f63f4733772e6657ba",
+   "bytes": 61673
   },
   "docs/REPOSITORIOS.md": {
    "sha256": "60c34004e7e39e663a8dec168085082dae85848c883290553a4bcbccf3a46f1a",
@@ -1587,8 +1591,8 @@
    "bytes": 13847
   },
   "docs/TESTES.md": {
-   "sha256": "5f9c4bb6e1e8045d49d0c11a3ab68d92575442fcc39560a2977f4d861de3a348",
-   "bytes": 139135
+   "sha256": "951b6bb108c8bb247900066c9139415175825e84b451e0375bd1d42e62cce8da",
+   "bytes": 139697
   },
   "docs/VIDEO-BAIXAR.md": {
    "sha256": "8f34fc057c40655a1559d2656c6672bee3041a79dde75de297daa40048ea0550",
@@ -1755,11 +1759,11 @@
    "bytes": 13450
   },
   "package-lock.json": {
-   "sha256": "b4303f448f88ff44049fa1a568ac920faf35e38b7f6944afccb3bc1d09098945",
+   "sha256": "f783bc27b5d84ba09e9123be069d39b2d69fed513a43083bdd64a745fe970376",
    "bytes": 88915
   },
   "package.json": {
-   "sha256": "7ca70382ede54cde38c02e4dd023763a711a51d22f9d7908cbf551a1dd65ee4e",
+   "sha256": "736744fad9ef73c547d29e67b0032e11f003ff2f90ed4cf1199d5027962d9a63",
    "bytes": 1497
   },
   "parar-jarvis.bat": {
@@ -2431,8 +2435,8 @@
    "bytes": 21181
   },
   "server/tests/test_android_contratos.py": {
-   "sha256": "0991e3e96a2130611034969b5ddee1897d5d10ccb5bd6b0728472e3960026601",
-   "bytes": 24362
+   "sha256": "85690a266d8ecfc6d1bdd88d631502338d8f1d9b70192f25569d21152d84384c",
+   "bytes": 26176
   },
   "server/tests/test_api.py": {
    "sha256": "223adfbaf9215b023f8068c617ab11879969da75730ba8232320faa83a090922",
@@ -3715,7 +3719,7 @@
    "bytes": 38
   },
   "teclado-pelo-pc.bat": {
-   "sha256": "0a43c0483f30d44d55f66bbbd51dad586bb25822b691d6bfbe8230d01db6739e",
+   "sha256": "08eb7cc0074954c1512294c3ca30ef51566624ffbf2ebbf6ca664ce5f94955b7",
    "bytes": 5844
   },
   "testar-no-iphone.bat": {
@@ -4515,7 +4519,7 @@
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "7a1ad8efc9ce6f82e675715c24f0c3578bc277ce228320371601c664e19aae90",
+   "sha256": "eff30c396c94a55d7ed20f1c125e2c48ffc8c5ebebdaf428866297fee4bc9f6d",
    "bytes": 69
   }
  }
