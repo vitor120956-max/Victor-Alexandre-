@@ -1,10 +1,12 @@
 # Registro de implementações dos APKs
 
-## Candidata Android 0.105.52 — criação de projeto Google Cloud no fluxo OAuth
+## Release assinada Android 0.105.52 — criação assistida de projeto Google Cloud
 
-- A versão-fonte foi incrementada para 0.105.52 depois da mesclagem do PR [#21](https://github.com/vitor120956-max/Victor-Alexandre-/pull/21) (merge `53311f83d06ced54511720a29ebdcb656f30afa3`). O APK 0.105.51 não contém a automação.
-- A release será publicada pelo workflow assinado somente após confirmar build Release, metadados e continuidade do certificado contra `android-latest`. Artefatos/tamanhos/manifesto serão registrados após o workflow; nenhum valor é presumido.
-- A alteração foi compilada em Debug e Release unsigned pelo CI [run 51895860381](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51895860381); testes locais e limites estão em [`NOVO-0.105.52.md`](../NOVO-0.105.52.md). Não houve conta Google real, criação de projeto ou validação física.
+- Implementação mesclada pelo PR [#21](https://github.com/vitor120956-max/Victor-Alexandre-/pull/21), merge `53311f83d06ced54511720a29ebdcb656f30afa3`; versionamento 0.105.52 mesclado pelo PR [#22](https://github.com/vitor120956-max/Victor-Alexandre-/pull/22), merge `8d9415bd37aa2f04465f74620527f1a474360f26`.
+- Build Debug/Release unsigned passou no [run 51895860381](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51895860381). Publicação assinada passou no workflow [run 51939248011](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51939248011), que confirmou segredos de assinatura disponíveis, build Release das duas variantes, applicationId/versionCode/versionName e continuidade do certificado com o canal estável.
+- Release [`android-v0.105.52-auto-update`](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.52-auto-update) publicada; canal [`android-latest`](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-latest) atualizado. Full: 34.973.907 bytes, SHA-256 `8d8bf848833aa832a6840f309ca6c51fb079dd8454a6300236cf23b48e5682ec`; BankSafe: 34.972.095 bytes, SHA-256 `d308cf540d605036b7cd9a9f68789d4b4f7c2d89d518b48b05a8991da9715c6f`. `android-update.json` (244 bytes): SHA-256 `0ae4171bde4eeb2e99eba5c4cea317f9c722394676e01095b20a5aa1eabdb95f`. Release/canal/asset digests confirmados pela API do GitHub.
+- O fluxo cria projeto no Cloud Console apenas no APK integrado, após confirmação e com labels acessíveis identificados; login/MFA/consentimento continuam manuais. Habilitar APIs e criar OAuth Desktop Client continuam manuais no Android. Os limites e roteiro estão em [`NOVO-0.105.52.md`](../NOVO-0.105.52.md).
+- **Pendente:** o APK foi publicado, mas não instalado nem testado fisicamente; não houve conta Google real, criação de projeto ou consentimento. A publicação não comprova que a UI do Console continuará compatível.
 
 ## Release assinada Android 0.105.51 — OAuth no servidor integrado
 
