@@ -1,5 +1,11 @@
 # Registro de implementações dos APKs
 
+## Release assinada Android 0.105.54 — correção da trava OAuth no APK (em preparação)
+
+- Motivo: auditoria pós-release do 0.105.53 mostrou que o bootstrap padrão do APK integrado não define `JARVIS_ACOES=1`; assim o OAuth continuaria bloqueado após a confirmação, salvo configuração externa. A edição 0.105.54 aplica uma exceção estreita à skill OAuth integrada com confirmação da própria skill, sem ligar ações globais. PC/Termux mantêm a trava atual.
+- `versionCode` esperado: `105054`. A validação local passou: suíte Python completa, 664 testes web/33 arquivos, build embutido (179 arquivos/118 chunks), inventário e manifesto verificados. Depois do merge, o workflow assinado ainda precisa passar build Full/BankSafe, metadata e continuidade do certificado antes de substituir o manifesto `android-latest`.
+- O usuário fará login/MFA/consentimento e testes físicos. Não afirmar conexão até receber confirmação dele.
+
 ## Release assinada Android 0.105.53 — publicada
 
 - Versionamento `0.105.53`, `versionCode=105053`, preparado no commit `72bb239`, PR [#25](https://github.com/vitor120956-max/Victor-Alexandre-/pull/25) mesclado pelo merge `be1d5aab8cc76297799a468e51bdcdc6bfd33e32`. CI Android Debug passou no run [51954123921](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51954123921).

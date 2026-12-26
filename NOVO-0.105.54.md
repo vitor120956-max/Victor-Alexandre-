@@ -1,0 +1,8 @@
+# JARVIS Android 0.105.54 — liberar OAuth integrado com confirmação específica
+
+- **Follow-up necessário para o 0.105.53:** revisão pós-publicação confirmou que o bootstrap Android define `JARVIS_ANDROID_APP=1`, mas não define `JARVIS_ACOES=1` e o APK não oferece ajuste de `.env`. Em uma instalação padrão, o roteamento correto chegaria à skill OAuth, porém a etapa após “Sim, pode” seria bloqueada pela trava global.
+- **Correção 0.105.54:** no APK integrado, conectar/revogar OAuth pode prosseguir somente após a confirmação explícita da própria skill. Não liga a trava global nem habilita outras ações. PC/Termux continuam exigindo `JARVIS_ACOES=1` e confirmação. Login, senha, MFA e consentimento seguem humanos.
+- **Testes adicionados:** APK integrado permite conectar/desconectar com confirmação e sem a flag global; sem confirmação só mostra preview; PC/Termux sem flag continuam bloqueados. São testes com `SkillRegistry`/OAuth falsos, sem conta real.
+- **Validação local:** `.venv/bin/python -m pytest -q server/tests` passou integralmente após regenerar o inventário de skills; o teste novo `test_google_oauth_gate.py` cobre a exceção scoped. `npm run test:web`: 664 testes/33 arquivos passaram. `npm run build:embutido` passou, 1.753 módulos, 118 chunks, 179 arquivos/2,20 MB (bundle maior 495.712 bytes). Manifesto, inventário e diff check passaram.
+- **Validação/publicação ainda pendente:** CI Android Debug, workflow assinada, verificação de package/versionCode/continuidade do certificado e publicação de release/channel. Não dizer que está publicado até concluir workflow.
+- **Teste físico/OAuth real:** fica com o usuário após atualização. Não afirmar conexão, login ou consentimento.
