@@ -16,5 +16,7 @@ No reteste real da 0.105.56, a captura do usuário mostrava o formulário “Nov
 ## Validação
 
 - Contrato novo em `server/tests/test_android_contratos.py` cobre modelo local bundled, captura em memória, liberação de buffers, ausência de escrita/rede e limite de ação ao campo identificado.
-- Testes Android, build Debug/Full/BankSafe, release assinada e teste físico ficam pendentes nesta candidata. Não declarar projeto criado nem OAuth conectado até confirmação visível no Console.
+- `.venv/bin/python -m pytest -q server/tests`: suíte completa passou (warnings deprecados existentes). Os testes de contrato Android/OAuth e versão/manifesto passaram. `npm run test:web`: 665 testes/33 arquivos; `npm run build:embutido`: passou (1.753 módulos, 118 chunks, 179 arquivos/2,20 MB). Manifesto e inventário passaram.
+- Primeira build Android Debug CI detectou classes Kotlin duplicadas (`kotlin-stdlib` com os artefatos antigos `jdk7/jdk8`) trazidas pela dependência bundled do ML Kit. A candidata exclui esses artefatos split redundantes; nova build CI pendente.
+- Build Android final, release assinada e teste físico ficam pendentes. Não declarar projeto criado nem OAuth conectado até confirmação visível no Console.
 - Patch não rastreado `review-8780f80-fe995d5.patch` deve continuar preservado.
