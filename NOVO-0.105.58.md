@@ -13,9 +13,9 @@ O reteste físico da 0.105.57 confirmou falha segura: a Acessibilidade e o OCR l
 
 ## Validação e limites
 
-- A versão 0.105.58 é candidata; ainda não foi publicada como release assinada nem testada no aparelho.
+- A versão 0.105.58 é candidata; CI Android [51994054161](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51994054161) passou nas variantes Debug e unsigned Release. Ainda não foi publicada como release assinada nem testada no aparelho.
 - Os testes focados Android, manifesto/atualização e versão única/verificação passaram; manifesto em dia e `git diff --check` passaram. `npm run build:embutido` passou (1.753 módulos, 118 chunks, 179 arquivos, 2,20 MB).
-- A tentativa da suíte Python completa excedeu o limite de execução do ambiente; uma execução parcial mostrou uma falha que ainda não foi localizada. Isso não foi contado como suíte completa aprovada. A CI Android no PR é necessária para validar a compilação Java/API do ML Kit.
-- Build Android/CI é necessária para validar a API ML Kit no compilador. Só um novo reteste assistido no aparelho dirá se a localização funciona no Chrome desse dispositivo; nenhuma criação ou OAuth é assumida.
+- A suíte Python completa excedeu o limite de execução do ambiente e não foi contada como aprovada. Durante a tentativa, uma versão antiga no selo do `.bat` foi encontrada e corrigida; `server/tests/test_celular.py` passou depois da correção.
+- A CI Android [51994054161](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51994054161) valida a compilação Java/API do ML Kit nas variantes Debug e unsigned Release. Só um novo reteste assistido no aparelho dirá se a localização funciona no Chrome desse dispositivo; nenhuma criação ou OAuth é assumida.
 - Não repetir a 0.105.57. Login, MFA, consentimento e etapas de criação/autorizações do Google continuam sob controle humano. Acessibilidade deve ficar desligada durante instalação e ser reativada apenas para reteste assistido.
 - Patch preservado: `review-8780f80-fe995d5.patch`.

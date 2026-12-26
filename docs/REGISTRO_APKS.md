@@ -4,7 +4,7 @@
 
 - Corrige o fallback que falhou com parada segura no reteste físico 0.105.57: combina elementos OCR e linhas adjacentes, aceita pequenas variantes normalizadas do rótulo, exige exatamente um rótulo e um valor esperado/padrão próximo, e limita a duas capturas locais espaçadas para aguardar a tela estabilizar.
 - Frames continuam transitórios em RAM; nada de arquivo, upload ou Lens. OCR não toca em Criar; gesto só no valor reconhecido, e a continuação exige campo editável único e validação do nome.
-- `NOVO-0.105.58.md` registra limites e plano de validação. Ainda candidata: CI Android/compilação e reteste físico após release continuam pendentes. Não instalar como publicada nem inferir sucesso de projeto/OAuth.
+- CI Android [51994054161](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51994054161) compilou Debug e unsigned Release. Testes focados Android/atualização/versão e de celular passaram; build embutido e 665 testes web passaram. Suíte Python completa não foi concluída no limite do ambiente. `NOVO-0.105.58.md` registra limites. Ainda candidata: release assinada e reteste físico pendentes; não inferir sucesso de projeto/OAuth.
 
 ## Release assinada Android 0.105.57 — OCR local em memória no formulário Google Cloud (reteste físico falhou com parada segura)
 
