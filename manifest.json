@@ -1,6 +1,6 @@
 {
  "versao": "0.105.51",
- "gerado": "2026-12-26T02:57:58+00:00",
+ "gerado": "2026-12-26T03:14:59+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -1499,8 +1499,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "ae791443cb309925346de6e34f57185e717f2a64aed1aa729043719a48bdece3",
-   "bytes": 115201
+   "sha256": "55720edd4c55a329fc98ec2140d37641ec6e9b59f2a7edc4a0b58ce8b8c85d25",
+   "bytes": 115631
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1531,8 +1531,8 @@
    "bytes": 7491
   },
   "docs/REGISTRO_APKS.md": {
-   "sha256": "29734408e1b51a3406ec0f2070cbcddf60cb83161cd7d49009c5df4a6b0a9157",
-   "bytes": 47865
+   "sha256": "b8c0e25f7a3cb51495cae4c4c29505c37d58277f8b11714cdee44d84ebe48e62",
+   "bytes": 49371
   },
   "docs/REPOSITORIOS.md": {
    "sha256": "60c34004e7e39e663a8dec168085082dae85848c883290553a4bcbccf3a46f1a",
