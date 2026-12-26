@@ -1,5 +1,11 @@
 # Registro de implementações dos APKs
 
+## Release assinada Android 0.105.53 — roteamento Google Workspace OAuth (em preparação)
+
+- Versionamento preparado para `0.105.53` (`versionCode` esperado: `105053`); commit/PR, checks e publicação ainda serão registrados após cada etapa. Release workflow deve assinar Full e BankSafe com a mesma chave estável e recusar publicação se o certificado não continuar o da release atual.
+- Correção: pedido explícito de conectar o Google Workspace ao JARVIS roteia à skill OAuth, com confirmação humana; não aciona depuração Wi‑Fi/ADB. O usuário fará login/MFA/consentimento e teste físico após receber a atualização.
+- Validação local: suíte completa Python passou; 664 testes web/33 arquivos passaram; build embutido passou com 179 arquivos e 118 chunks; manifesto verificado. Build Android Debug e release assinada ainda serão realizados no CI para esta versão. Não registrar APK como publicada nem atualizar `android-latest` até o workflow de assinatura concluir.
+
 ## Release assinada Android 0.105.52 — criação assistida de projeto Google Cloud
 
 - Implementação mesclada pelo PR [#21](https://github.com/vitor120956-max/Victor-Alexandre-/pull/21), merge `53311f83d06ced54511720a29ebdcb656f30afa3`; versionamento 0.105.52 mesclado pelo PR [#22](https://github.com/vitor120956-max/Victor-Alexandre-/pull/22), merge `8d9415bd37aa2f04465f74620527f1a474360f26`.
