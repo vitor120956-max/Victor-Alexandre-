@@ -1,8 +1,9 @@
 """Provision a Desktop OAuth client through the owner's Google Cloud Console.
 
 Desktop provisioning uses the dedicated JARVIS Chrome profile via local CDP.
-Android runtimes hand Google URLs to the native browser and leave Console setup
-manual. No browser cookies are read/exported; sign-in/MFA and consent stay visible.
+Android runtimes can create a project through a narrowly scoped Accessibility
+flow, then hand OAuth client setup to the native browser. No browser cookies are
+read/exported; sign-in/MFA and consent stay visible.
 """
 from __future__ import annotations
 
@@ -89,6 +90,53 @@ def abrir_url_android(url: str) -> bool:
     if em_android_integrado():
         return android_integrado_open_url(url)
     return False
+
+
+def android_integrado_criar_projeto(nome_projeto: str, *, timeout_seconds: int = 480) -> str:
+    """Create a Google Cloud project via the foreground APK's scoped Accessibility flow.
+
+    The user must already have confirmed `google.oauth_conectar`. Google sign-in
+    and MFA are never filled by JARVIS; only the project-name field and the
+    uniquely labeled Create button on the Cloud Console project form are touched.
+    Google generates the unique Project ID, which is read back from visible UI.
+    """
+    nome = (nome_projeto or "").strip()
+    if not 4 <= len(nome) <= 30 or "\n" in nome or "\r" in nome:
+        raise GoogleCloudSetupError("O nome do novo projeto precisa ter de 4 a 30 caracteres.")
+    if not 60 <= timeout_seconds <= 900:
+        raise GoogleCloudSetupError("O limite de espera para criação do projeto precisa ficar entre 60 e 900 segundos.")
+    try:
+        from java import jclass  # type: ignore[import-not-found]
+        accessibility = jclass("com.vitoralexandre.jarvis.JarvisAccessibilityService")
+    except Exception as exc:
+        raise GoogleCloudSetupError("A ponte de Acessibilidade/Android não está disponível neste runtime.") from exc
+    if not bool(accessibility.iniciarCriacaoProjetoGoogle(nome)):
+        raise GoogleCloudSetupError("Ative o Serviço de Acessibilidade do JARVIS; ele é necessário para criar o projeto no Console. O JARVIS não tentou digitar nem clicar.")
+    if not android_integrado_open_url(f"https://{CONSOLE_HOST}/projectcreate"):
+        accessibility.cancelarCriacaoProjetoGoogle()
+        raise GoogleCloudSetupError("Não consegui abrir a página de criação do Google Cloud no navegador Android.")
+
+    deadline = time.monotonic() + timeout_seconds
+    try:
+        while time.monotonic() < deadline:
+            try:
+                status = json.loads(str(accessibility.estadoCriacaoProjetoGoogle()))
+            except (TypeError, ValueError, json.JSONDecodeError):
+                status = {}
+            state = str(status.get("status") or "")
+            message = str(status.get("message") or "")
+            if state == "complete":
+                return validar_project_id(str(status.get("project_id") or ""))
+            if state in {"error", "timeout", "unavailable", "cancelled"}:
+                raise GoogleCloudSetupError(message or "A automação assistida do Cloud Console foi interrompida sem confirmar a criação.")
+            time.sleep(0.8)
+        latest = json.loads(str(accessibility.estadoCriacaoProjetoGoogle()))
+        raise GoogleCloudSetupError(str(latest.get("message") or "A criação do projeto excedeu o tempo de espera; confira o Cloud Console antes de tentar novamente."))
+    finally:
+        try:
+            accessibility.cancelarCriacaoProjetoGoogle()
+        except Exception:
+            pass
 
 
 def validar_project_id(project_id: str) -> str:

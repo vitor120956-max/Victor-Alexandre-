@@ -83,7 +83,25 @@ def test_oauth_android_embutido_abre_somente_google_por_atividade_nativa():
     assert "@JavascriptInterface" not in metodo
 
 
+def test_criacao_project_id_android_usa_apenas_fluxo_explicitamente_confirmado():
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    inicio = acessibilidade.index("private void acompanharCriacaoProjetoGoogleNaUi")
+    fim = acessibilidade.index("private boolean pacoteNavegadorGoogle", inicio)
+    metodo = acessibilidade[inicio:fim]
+    assert "getRootInActiveWindow()" in metodo
+    assert "pacoteNavegadorGoogle(pacote)" in metodo
+    assert "encontrarCampoNomeProjeto" in metodo
+    assert "encontrarBotaoCriarProjeto" in metodo
+    assert "ACTION_SET_TEXT" in metodo
+    assert "ACTION_CLICK" in metodo
+    assert "Acessibilidade do JARVIS foi desconectada" in acessibilidade
+    assert "if (!no.isEditable())" in acessibilidade
+    assert "Do not collect values from editable inputs" in acessibilidade
+    assert "password" not in metodo.lower() and "cookie" not in metodo.lower()
+
+
 def test_release_tag_aponta_para_o_mesmo_commit_que_foi_buildado():
+
     workflow = (ROOT / ".github/workflows/release-android-apk.yml").read_text(encoding="utf-8")
     inicio = workflow.index('gh release create "$RELEASE_TAG"')
     fim = workflow.index("\n      - name: Update the stable channel manifest", inicio)

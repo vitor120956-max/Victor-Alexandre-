@@ -308,6 +308,60 @@ def test_android_integrado_bridge_calls_main_activity_only_for_allowlisted_urls(
     assert not google_cloud_oauth_setup.android_integrado_open_url("https://evil.example/steal")
 
 
+def test_android_integrado_cria_projeto_e_recebe_id_gerado_pelo_google(monkeypatch):
+    import sys
+    import types
+
+    calls = []
+    class FakeAccessibility:
+        @staticmethod
+        def iniciarCriacaoProjetoGoogle(name):
+            calls.append(("start", name))
+            return True
+
+        @staticmethod
+        def estadoCriacaoProjetoGoogle():
+            return '{"status":"complete","message":"created","project_id":"jarvis-workspace-123"}'
+
+        @staticmethod
+        def cancelarCriacaoProjetoGoogle():
+            calls.append(("cancel",))
+
+    class FakeActivity:
+        @staticmethod
+        def abrirUrlGoogle(url):
+            calls.append(("open", url))
+            return True
+
+    fake_java = types.ModuleType("java")
+    fake_java.jclass = lambda name: FakeAccessibility if name.endswith("JarvisAccessibilityService") else FakeActivity
+    monkeypatch.setitem(sys.modules, "java", fake_java)
+
+    project_id = google_cloud_oauth_setup.android_integrado_criar_projeto("JARVIS Workspace", timeout_seconds=60)
+    assert project_id == "jarvis-workspace-123"
+    assert ("start", "JARVIS Workspace") in calls
+    assert ("open", "https://console.cloud.google.com/projectcreate") in calls
+    assert ("cancel",) in calls
+
+
+def test_android_integrado_nao_cria_projeto_sem_acessibilidade(monkeypatch):
+    import sys
+    import types
+    import pytest
+
+    class FakeAccessibility:
+        @staticmethod
+        def iniciarCriacaoProjetoGoogle(_name):
+            return False
+
+    fake_java = types.ModuleType("java")
+    fake_java.jclass = lambda _name: FakeAccessibility
+    monkeypatch.setitem(sys.modules, "java", fake_java)
+
+    with pytest.raises(google_cloud_oauth_setup.GoogleCloudSetupError, match="Ative o Serviço de Acessibilidade"):
+        google_cloud_oauth_setup.android_integrado_criar_projeto("JARVIS Workspace", timeout_seconds=60)
+
+
 def test_android_integrado_uses_native_bridge_for_oauth_callback(tmp_path, monkeypatch):
     import threading
 

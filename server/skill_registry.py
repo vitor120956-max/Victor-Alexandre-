@@ -3099,8 +3099,9 @@ class GoogleEmailInput(BaseModel):
 
 class GoogleOAuthConnectInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    projeto_id: str = Field(default="", max_length=30, title="Project ID do Google Cloud (opcional se já selecionado no Chrome)", description="Se estiver vazio, JARVIS detecta o projeto ativo no Chrome Cloud Console controlado; em Termux, informe o ID se precisar abrir o Console.")
-    client_id: str = Field(default="", max_length=500, title="Client ID OAuth Desktop existente (opcional)", description="Use se o Desktop Client já foi criado no Google Cloud. É público; o JARVIS salva no .env. Não cole Client Secret nem access/refresh token.")
+    projeto_id: str = Field(default="", max_length=30, title="Project ID existente (opcional)", description="Use somente se já houver um projeto Google Cloud; no APK integrado, deixe vazio para o JARVIS criar um projeto chamado projeto_nome e ler o ID gerado pelo Google.")
+    projeto_nome: str = Field(default="JARVIS Workspace", min_length=4, max_length=30, title="Nome do novo projeto Cloud", description="Nome de exibição usado quando o APK integrado cria um projeto novo após confirmação. O Google gera o Project ID único automaticamente.")
+    client_id: str = Field(default="", max_length=500, title="Client ID OAuth Desktop existente (opcional)", description="Use se o Desktop Client já foi criado no Google Cloud. É público; o JARVIS salva no armazenamento local. Não cole Client Secret nem access/refresh token.")
     confirmado: bool = Field(default=False, alias="confirmed", title="Configurar e abrir consentimento Google")
 
 
@@ -7158,11 +7159,12 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         if not data.confirmado or dry_run:
             return {
                 "executado": False,
-                "acao": "No PC, usar Chrome controlado para provisionar o cliente; no Termux ou no APK integrado, abrir páginas Google na ponte nativa Android. Salvar Client ID Desktop público e iniciar consentimento.",
-                "projeto_id_necessario_se_sem_client_id_e_sem_projeto_ativo_no_Chrome": True,
-                "android": "Termux separado e APK integrado abrem Console/consentimento em navegador Android; criação OAuth no Console é manual e o ID público deve ser informado.",
-                "termux": "Aceita Client ID existente e abre o consentimento via termux-open-url.",
-                "apk_integrado": "Usa MainActivity ativa e ACTION_VIEW, em 127.0.0.1:8000; sem Chrome CDP.",
+                "acao": "No PC, usar Chrome controlado para provisionar o cliente; no APK integrado, criar projeto Google Cloud pelo Console com Acessibilidade JARVIS e deixar o Google gerar o Project ID. No Termux, usar Console assistido.",
+                "projeto_id": "Opcional; no APK integrado, sem ID existente, criar projeto novo com projeto_nome e obter ID visível da interface.",
+                "android": "Termux e APK integrado abrem páginas Google no navegador Android; login/MFA são manuais. O APK pode automatizar a criação do projeto após confirmação.",
+                "termux": "Aceita Client ID existente e abre o consentimento via termux-open-url; criação do projeto segue manual.",
+                "apk_integrado": "Usa MainActivity e Acessibilidade JARVIS para criar projeto e capturar ID; APIs e cliente OAuth Desktop ainda exigem configuração manual no Console.",
+                "confirmacao": "No APK integrado, a confirmação autoriza criar um novo recurso de projeto Cloud com o nome escolhido; login/MFA continuam exclusivamente com o usuário. O Google gera o Project ID.",
                 "consentimento": "O usuário entra no Cloud Console se necessário e revisa/aprova os escopos amplos na página oficial. O JARVIS não lê cookies nem reaproveita OAuth do Arena.",
             }
         if not acoes_mod.ligado():
@@ -7173,7 +7175,10 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
                 google_oauth_mod.configure_client_id(data.client_id)
             if not google_oauth_mod.has_client_id():
                 from . import google_cloud_oauth_setup
-                google_cloud_oauth_setup.create_desktop_client(data.projeto_id)
+                project_id = data.projeto_id.strip()
+                if not project_id and google_cloud_oauth_setup.em_android_integrado():
+                    project_id = google_cloud_oauth_setup.android_integrado_criar_projeto(data.projeto_nome)
+                google_cloud_oauth_setup.create_desktop_client(project_id)
             return google_oauth_mod.connect()
         except SkillError:
             raise
@@ -8211,7 +8216,7 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         SkillDefinition("celular.instalar-apk", "Instalar um APK no celular", "Instala por `adb install -r` um `.apk` que já está dentro da área do JARVIS. Só `.apk` (o `.ipa` de iPhone não roda no Android), com confirmação e `JARVIS_ACOES=1`. Se o Android recusar, a resposta diz a causa: “Instalar apps desconhecidos” desligado, arquitetura diferente ou assinatura incompatível.", "Ações", CelularInstalarApkInput, celular_instalar_apk_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=660),
         SkillDefinition("email.enviar", "Enviar e-mail de verdade", "Manda o e-mail pelo SMTP configurado no `.env` (Gmail: senha de app). Sem `confirmed`, devolve o plano com destinatários, assunto e anexos — e nada sai. Com confirmação e `JARVIS_ACOES=1`, envia com TLS e devolve o resultado. A senha nunca aparece na resposta nem no erro. Anexo só de dentro da área do JARVIS, até 25 MB cada.", "Ações", EmailEnviarInput, email_enviar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=90, keywords=("enviar email", "manda email", "envie um email", "mandar por email")),
         SkillDefinition("google.email", "Enviar pelo Gmail", "Usa a API do Gmail com o token OAuth de `JARVIS_GOOGLE_TOKEN` para mandar a mensagem. Sem o token, diz onde gerar e com quais escopos. Confirmação obrigatória; o ID da mensagem volta no resultado.", "Ações", GoogleEmailInput, google_email_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=60, keywords=("gmail", "enviar pelo gmail", "mandar pelo google")),
-        SkillDefinition("google.oauth_conectar", "Configurar e conectar Google Workspace", "Se faltar Client ID, no PC usa Chrome controlado para preparar o projeto, habilitar APIs e criar OAuth Desktop; em Android Termux ou APK integrado abre as páginas Google no navegador nativo e exige criação manual no Console. Aceita e salva Client ID público, abre consentimento com PKCE e aguarda callback loopback. Solicita acesso amplo a Drive, Gmail, Calendar, Docs, Sheets e Slides, inclusive escrita e exclusão. Exige `JARVIS_ACOES=1`, confirmação explícita e aprovação no Google. Não lê/exporta cookies nem OAuth do Arena.", "Ações", GoogleOAuthConnectInput, google_oauth_conectar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=1200, keywords=("conectar google workspace do jarvis", "conectar google drive do jarvis", "autorizar google no jarvis", "criar oauth client google", "oauth google", "consentimento google")),
+        SkillDefinition("google.oauth_conectar", "Configurar e conectar Google Workspace", "Se faltar Client ID, no PC usa Chrome controlado para preparar o projeto e cliente OAuth. No APK integrado, sem projeto_id, cria um projeto com projeto_nome pelo Console após confirmação e deixa o Google gerar o ID; login/MFA ficam manuais. No Termux, usa o Console assistido. Habilitar APIs Workspace e criar OAuth Desktop Client permanecem manuais no Android; o Client ID público é salvo, depois o JARVIS abre consentimento PKCE e callback loopback. Solicita acesso amplo a Drive, Gmail, Calendar, Docs, Sheets e Slides, inclusive escrita e exclusão. Exige `JARVIS_ACOES=1`, confirmação explícita e aprovação no Google. Não lê/exporta cookies nem OAuth do Arena.", "Ações", GoogleOAuthConnectInput, google_oauth_conectar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=1200, keywords=("conectar google workspace do jarvis", "conecte google workspace", "conectar google drive do jarvis", "autorizar google no jarvis", "criar projeto google cloud para o jarvis", "criar project id google", "criar oauth client google", "oauth google", "consentimento google")),
         SkillDefinition("google.oauth_desconectar", "Revogar Google Drive do JARVIS", "Revoga no endpoint oficial do Google e apaga o refresh token local. Mantém apenas o Client ID público; exige confirmação e `JARVIS_ACOES=1`.", "Ações", GoogleOAuthDisconnectInput, google_oauth_desconectar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=60, keywords=("desconectar google do jarvis", "revogar oauth google", "revogar drive jarvis")),
         SkillDefinition("google.listar",   "Listar Drive ou Gmail", "Lista arquivos do Google Drive (ou mensagens do Gmail, com `pasta` igual a `gmail`) pelo token OAuth. Só leitura: nada é baixado, movido ou apagado.", "Ações", GoogleListarInput, google_listar_handler, timeout_seconds=60, keywords=("google drive", "meus arquivos do drive", "listar o drive", "mensagens do gmail")),
         SkillDefinition("google.evento", "Criar evento no Google Agenda", "Cria o evento no calendário principal com título, início e fim em ISO 8601. Confirmação obrigatória e token OAuth. Devolve o link do evento.", "Ações", GoogleEventoInput, google_evento_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=60, keywords=("google agenda", "criar evento", "marcar no calendario do google")),
