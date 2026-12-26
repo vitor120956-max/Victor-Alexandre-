@@ -15,11 +15,13 @@ As capturas do Galaxy mostraram o formulário “Novo projeto” ainda sem alter
 
 Não houve automação contra a conta Google real nem teste físico deste código no Galaxy. As capturas enviadas mostravam o formulário ainda aberto e sem projeto criado naquele momento; a publicação não será tratada como prova de que o projeto foi criado. Login/MFA e consentimento continuam manuais. No Android, habilitar APIs Workspace e criar o OAuth Desktop Client permanecem passos do usuário, conforme o Console permitir.
 
-## Validação local
+## Validação e publicação
 
 - `.venv/bin/python -m pytest -q server/tests`: suíte completa passou; somente skipped/deprecation warnings existentes.
 - `npm run test:web`: 665 testes em 33 arquivos passaram.
 - `npm run build:embutido`: 1.753 módulos, 118 chunks, maior bundle 496.329 bytes (abaixo do limite 500.000), 179 arquivos/2,20 MB; versão 0.105.55.
-- `scripts/gerar-manifesto.py --conferir`, `scripts/gerar-inventario-skills.py --check`, `py_compile` dos módulos alterados e `git diff --check` passaram.
-- O sandbox não tem Java/JDK; build Android Debug/Release e assinatura dependem do CI GitHub e ainda aguardam execução.
-- PR e workflow de publicação assinada ainda aguardam conclusão. O patch preexistente `review-8780f80-fe995d5.patch` foi preservado.
+- Manifesto, inventário, `py_compile` dos módulos Python alterados e `git diff --check` passaram.
+- Build Android Debug passou em [51963615618](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51963615618). Primeira execução falhou por typo `rotulosVisivel` versus `rotuloVisivel`, corrigido no commit `6c8fded`; build repetido passou.
+- PR [#29](https://github.com/vitor120956-max/Victor-Alexandre-/pull/29) mesclado em `15f2c0e26998ec450bf05272ebf0c7d1050d4321`. Workflow assinado [51963922262](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51963922262) passou e publicou [android-v0.105.55-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.55-auto-update); `android-latest` foi atualizado e seu digest confere.
+- APK Full: 34.981.083 bytes, SHA-256 `5f59540bbd2ed2e3c455577fddbba7cf2e4aa41e398f9d4361f34767622a240d`; BankSafe: 34.980.283 bytes, SHA-256 `e7605c363b95be9168e0a8239685715825c9622990353a006498e3539c0f463e`; manifesto 244 bytes, SHA-256 `fcb563b5df42e92c6117a157fd147d614c1fb74634347339506200ba97ecba2b`.
+- O patch preexistente `review-8780f80-fe995d5.patch` foi preservado. Não houve login/MFA/consentimento Google nem teste físico; o usuário precisa atualizar e testar.
