@@ -1,10 +1,10 @@
-# JARVIS Android 0.105.57 — OCR local em memória para o formulário Google Cloud
+# JARVIS Android 0.105.57 — release com OCR local em memória para o formulário Google Cloud
 
 ## Evidência que motivou a correção
 
 No reteste real da 0.105.56, a captura do usuário mostrava o formulário “Novo projeto” e o campo “Nome do projeto”, mas a árvore de Acessibilidade do Chrome não expunha um campo editável que o seletor pudesse usar. O JARVIS parou sem digitar nem clicar. Nenhuma criação de projeto foi comprovada.
 
-## Correção candidata
+## Correção implementada
 
 - Adicionado fallback pontual de visão local com o modelo bundled do Google ML Kit Text Recognition (Latin), sem chamar Google Lens, modelo remoto ou outro serviço de rede.
 - O Android `AccessibilityService.takeScreenshot` fornece um frame temporário em memória somente depois da confirmação explícita da skill e quando a automação já reconheceu a página de criação do Cloud Console. O hardware buffer é fechado; os bitmaps temporários são reciclados. O código não grava imagem, não cria arquivo/cache da tela e não envia pixels pela rede.
@@ -17,6 +17,7 @@ No reteste real da 0.105.56, a captura do usuário mostrava o formulário “Nov
 
 - Contrato novo em `server/tests/test_android_contratos.py` cobre modelo local bundled, captura em memória, liberação de buffers, ausência de escrita/rede e limite de ação ao campo identificado.
 - `.venv/bin/python -m pytest -q server/tests`: suíte completa passou (warnings deprecados existentes). Os testes de contrato Android/OAuth e versão/manifesto passaram. `npm run test:web`: 665 testes/33 arquivos; `npm run build:embutido`: passou (1.753 módulos, 118 chunks, 179 arquivos/2,20 MB). Manifesto e inventário passaram.
-- Primeira build Android Debug CI detectou classes Kotlin duplicadas (`kotlin-stdlib` com os artefatos antigos `jdk7/jdk8`) trazidas pela dependência bundled do ML Kit. A candidata exclui esses artefatos split redundantes; nova build [51978780059](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51978780059) passou `assembleFullDebug`, `assembleBankSafeDebug`, `assembleFullRelease` e `assembleBankSafeRelease`.
-- PR [#32](https://github.com/vitor120956-max/Victor-Alexandre-/pull/32) está aberto. APK assinado/publicação e teste físico ainda pendem; o workflow exige confirmação `PUBLICAR` para publicar. Não declarar projeto criado nem OAuth conectado até confirmação visível no Console.
-- Patch não rastreado `review-8780f80-fe995d5.patch` deve continuar preservado.
+- Primeira build Android Debug CI detectou classes Kotlin duplicadas (`kotlin-stdlib` com os artefatos antigos `jdk7/jdk8`) trazidas pela dependência bundled do ML Kit. Excluídos os dois artefatos redundantes; CI [51978780059](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51978780059) e CI do head final [51979181460](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51979181460) passaram as variantes Full/BankSafe Debug/Release unsigned.
+- PR [#32](https://github.com/vitor120956-max/Victor-Alexandre-/pull/32) mesclado no commit `d7d4e6f8af341303ece1532ebde50fd8e63c779`.
+- Publicação assinada [51979662971](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51979662971) passou identidade `com.vitoralexandre.jarvis`, `versionCode=105057`, continuidade do certificado Full/BankSafe e atualização do canal. Release [android-v0.105.57-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.57-auto-update). APK Full: 51.375.015 bytes, SHA-256 `6ef8953511fdd345393147cc4f83907cbb7867237e203f735043e749b17ccd74`; BankSafe: 51.373.951 bytes, SHA-256 `d97311daa77aa7755501498af0e2ade7cfaa456ec6cfa33e9cc352d552b64baf`; `android-update.json` 244 bytes, SHA-256 `04fb3e0db733fd79351d0dd964f2f740ae3fae0f479ef566b88728eec8b02240`, idêntico ao canal `android-latest` verificado pela API GitHub.
+- Reteste físico da 0.105.57 ainda pendente. Até então, não afirmar que o campo foi reconhecido/criado nem OAuth conectado. Login, MFA, consentimento e habilitação das APIs continuam humanos. O patch `review-8780f80-fe995d5.patch` permanece preservado.

@@ -31,8 +31,8 @@
    "bytes": 5060
   },
   ".github/workflows/release-android-apk.yml": {
-   "sha256": "007a4786ff0b179213209875f132ea1b5e79d0c88edc72185cab29f7cf3efeea",
-   "bytes": 13725
+   "sha256": "95616ac16b4f3b6e57adc25e50c250d301aa91a00e39c26bb4bc1ed1d369d525",
+   "bytes": 13990
   },
   ".github/workflows/revisar-video-drive.yml": {
    "sha256": "7022232e92fcf7d853ad1b23306147d20742679c7416a386fa6b752231fd7d0b",
@@ -255,8 +255,8 @@
    "bytes": 4789
   },
   "NOVO-0.105.57.md": {
-   "sha256": "1423ef50b832a61c11ac9bf19541782ccf92e906ec5d9b127ba200b5f91e0734",
-   "bytes": 3416
+   "sha256": "1d94b364b9d48e589a0d2c5d2417475fa71bf491ab1c3bfd395eb7c841a08e17",
+   "bytes": 4276
   },
   "NOVO-0.49.0.md": {
    "sha256": "fe82f7d8d25033c8b4e063023807d3b0c0c1e048b13d66687be4fd783708638d",
@@ -1087,8 +1087,8 @@
    "bytes": 6858
   },
   "android/README.md": {
-   "sha256": "5a0900250b056819e73d5a05cbc17101c19a9b6349478dd4df24749ac23f27a9",
-   "bytes": 23831
+   "sha256": "1dfb90ccf8b2a96166024819b882a37a8aa3036a1e7a67447ccfe9c51ca0a9dc",
+   "bytes": 24066
   },
   "android/app/build.gradle": {
    "sha256": "0e80fad8ba70eb3aa7079b5b38c94e1c5a863587099186eb33f91c3f7c6f1147",
@@ -1523,8 +1523,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "8befccaf54e685c429f6ef1fdb3d9483c2880a05d114bc192965e8ef32267583",
-   "bytes": 136854
+   "sha256": "fb348f6e0e76a6b05f352d2673744b7dbe05fb3bb998777fde17a3c79f60455c",
+   "bytes": 137147
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1555,8 +1555,8 @@
    "bytes": 7491
   },
   "docs/REGISTRO_APKS.md": {
-   "sha256": "8ae2e88b6828a27d3799ffac3da6154c1f915c4adea223c1db92c6c0227ebd12",
-   "bytes": 62125
+   "sha256": "1bdab65637f0aca0a6a6188aeac71a8ca8f1471001ebc99205a11aebfb7a2f53",
+   "bytes": 62908
   },
   "docs/REPOSITORIOS.md": {
    "sha256": "60c34004e7e39e663a8dec168085082dae85848c883290553a4bcbccf3a46f1a",
@@ -1591,8 +1591,8 @@
    "bytes": 13847
   },
   "docs/TESTES.md": {
-   "sha256": "3723e3ad0e0740b010a401029ba1fc8e2ffd9cdd39bc24af09eef2b93f9b69be",
-   "bytes": 140024
+   "sha256": "d9613fb957fb34f74f4a6ce8ec4da76460d27cab80dac47d36df1ecb82a724be",
+   "bytes": 140014
   },
   "docs/VIDEO-BAIXAR.md": {
    "sha256": "8f34fc057c40655a1559d2656c6672bee3041a79dde75de297daa40048ea0550",
