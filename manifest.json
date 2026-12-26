@@ -1,6 +1,6 @@
 {
- "versao": "0.105.51",
- "gerado": "2026-12-26T04:19:44+00:00",
+ "versao": "0.105.52",
+ "gerado": "2026-12-26T11:07:55+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -233,6 +233,10 @@
   "NOVO-0.105.51.md": {
    "sha256": "be977b285fc70719baa1d0aafee99e1d4b34c2657ee004a15007a30480c2d6cf",
    "bytes": 2204
+  },
+  "NOVO-0.105.52.md": {
+   "sha256": "cef227bba799b74e437c25340f287e3a4d623f961c8bd96db68dcb5e45688f85",
+   "bytes": 2145
   },
   "NOVO-0.49.0.md": {
    "sha256": "fe82f7d8d25033c8b4e063023807d3b0c0c1e048b13d66687be4fd783708638d",
@@ -1499,8 +1503,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "f56fe0a2605e1e91fa99a4adc7656fb3bf56495c0592bfbf8f403531c81ca7ce",
-   "bytes": 119818
+   "sha256": "8d1fff3a85367e3a17b81d14561f7396097a3ea18735236ce0695e1803500b84",
+   "bytes": 119723
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1531,8 +1535,8 @@
    "bytes": 7491
   },
   "docs/REGISTRO_APKS.md": {
-   "sha256": "b8c0e25f7a3cb51495cae4c4c29505c37d58277f8b11714cdee44d84ebe48e62",
-   "bytes": 49371
+   "sha256": "5961c8ca28381c1da6551dd8547d11857da66effa1d0ed454c0a9064fb0a87c1",
+   "bytes": 50258
   },
   "docs/REPOSITORIOS.md": {
    "sha256": "60c34004e7e39e663a8dec168085082dae85848c883290553a4bcbccf3a46f1a",
@@ -1735,11 +1739,11 @@
    "bytes": 13450
   },
   "package-lock.json": {
-   "sha256": "457fe82ce1397959120178bbc4081f4a9a519395db3acd076c045b187932a635",
+   "sha256": "672e70510e2e829dd075a1db51336f4c87f071a4b8c6808a2c153bb79ba6beac",
    "bytes": 88915
   },
   "package.json": {
-   "sha256": "857f50776465deaf1511007ae389c7c8faafbf8f619bdce2b028df9cbd5399ca",
+   "sha256": "614e4ffb6bdd3e31f1d4b0b78daeaab2f71f630e57f40530b742b4699f05ca72",
    "bytes": 1497
   },
   "parar-jarvis.bat": {
@@ -4491,7 +4495,7 @@
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "60ad12f67ffe2836840db1ef0f95ec8baaefc981ea743101e8a174015a33dbbb",
+   "sha256": "eac933a175c441667090870b9bd71dc31ea12077e5c105e77a6cf517cc1f8503",
    "bytes": 69
   }
  }
