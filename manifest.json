@@ -1,6 +1,6 @@
 {
  "versao": "0.105.55",
- "gerado": "2026-12-26T14:47:07+00:00",
+ "gerado": "2026-12-26T14:49:05+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -1103,8 +1103,8 @@
    "bytes": 17271
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java": {
-   "sha256": "c5ab1c9dc1266c520b8f76ba025ba40d3126d87780c72fd1220fc4b8b7d9923e",
-   "bytes": 165874
+   "sha256": "fd4db788015a3f44cedaac72354197f19dbd6116a6d33753134ca607c023cc01",
+   "bytes": 165873
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisBackendService.java": {
    "sha256": "45c3f30823818c0131923fb55daf5a702fb57cf822ef5048213f60d1df352d8e",
@@ -2427,8 +2427,8 @@
    "bytes": 21181
   },
   "server/tests/test_android_contratos.py": {
-   "sha256": "7483397b0397df1245a3b660b0f4d46680742a1831f90d188126cefe4c9529a8",
-   "bytes": 23724
+   "sha256": "f2ef314ae1c28fd6c2944ba50bde54412d923ad582769c637baf6312ffb152e1",
+   "bytes": 23723
   },
   "server/tests/test_api.py": {
    "sha256": "223adfbaf9215b023f8068c617ab11879969da75730ba8232320faa83a090922",

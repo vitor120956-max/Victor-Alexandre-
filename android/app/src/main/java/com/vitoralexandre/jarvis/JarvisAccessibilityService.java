@@ -615,7 +615,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             return escolhido;
         }
         reciclar(rotulados);
-        if (rotulosVisivel && editaveisVisiveis.size() == 1) {
+        if (rotuloVisivel && editaveisVisiveis.size() == 1) {
             return editaveisVisiveis.remove(0);
         }
         reciclar(editaveisVisiveis);

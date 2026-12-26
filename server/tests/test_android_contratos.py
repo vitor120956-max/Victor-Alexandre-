@@ -99,7 +99,7 @@ def test_criacao_project_id_android_usa_apenas_fluxo_explicitamente_confirmado()
     assert "Do not collect values from editable inputs" in acessibilidade
     assert "password" not in metodo.lower() and "cookie" not in metodo.lower()
     assert "getLabeledBy()" in acessibilidade
-    assert "rotulosVisivel && editaveisVisiveis.size() == 1" in acessibilidade
+    assert "rotuloVisivel && editaveisVisiveis.size() == 1" in acessibilidade
     assert "String.valueOf(no.getText())" not in acessibilidade[acessibilidade.index("private void coletarCamposProjeto"):acessibilidade.index("private AccessibilityNodeInfo encontrarBotaoCriarProjeto")]
 
 
