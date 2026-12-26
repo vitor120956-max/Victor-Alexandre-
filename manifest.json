@@ -1,6 +1,6 @@
 {
  "versao": "0.105.51",
- "gerado": "2026-12-25T22:37:29+00:00",
+ "gerado": "2026-12-26T02:02:11+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -231,8 +231,8 @@
    "bytes": 1265
   },
   "NOVO-0.105.51.md": {
-   "sha256": "90728034fabd53046036f1b5e456824d297a841e2c5189925b8d6179fa3d9c55",
-   "bytes": 2001
+   "sha256": "b14e062f9d5340bbf458f9eaeef08b7a6a74f18f4b0a1a18fd7ae8d94f0e4847",
+   "bytes": 2017
   },
   "NOVO-0.49.0.md": {
    "sha256": "fe82f7d8d25033c8b4e063023807d3b0c0c1e048b13d66687be4fd783708638d",
@@ -1267,8 +1267,8 @@
    "bytes": 17948
   },
   "docs/ACOES.md": {
-   "sha256": "c8f37fcc7dea18ea5290398c3c4c14b8e5fb9d25da4c0dc96b16f193e1381910",
-   "bytes": 8058
+   "sha256": "4c582805f75e78004cfe5e77bf737ab16f9f7d5d0742bcd1d16ce241c2688f14",
+   "bytes": 7988
   },
   "docs/AGENDA-BACKUP-GIT.md": {
    "sha256": "4ec6e0c141af6ffb6928b756317d934700245bb2bc07daf13bc61c61276b7b62",
@@ -1295,8 +1295,8 @@
    "bytes": 2537
   },
   "docs/ANDROID-TERMUX.md": {
-   "sha256": "49d754f526ec71fd429848d187e4059a203ee68497480fb0b4744d8a5025dcfe",
-   "bytes": 7581
+   "sha256": "2d41334d5987cb7aedba5ebc50496f691aec9f7fafe85fcfd9c60ca9fb01816c",
+   "bytes": 8940
   },
   "docs/ARQUITETURA.md": {
    "sha256": "cd694f86bb6047068136813d88ac9377966ee57f3aa2313dad1aff7ac2b73286",
@@ -1443,8 +1443,8 @@
    "bytes": 5785
   },
   "docs/INVENTARIO-SKILLS.md": {
-   "sha256": "7693c82d1a6790f8c1b179721e0e37709c835c64edbe14a7b378d2f48c35403b",
-   "bytes": 122170
+   "sha256": "f7ede83bc820b334952039ca56c6be704a57356efc761f967d588ff90c88defe",
+   "bytes": 122206
   },
   "docs/JOGO-NO-IPHONE.md": {
    "sha256": "bcb57017e1a8492f7a8abe62a77c3ed8a500eda8d243ade07119dc44f410e3f2",
@@ -1499,8 +1499,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "d5c3b616d4cb089994f7d6e4b4f1637d941dfbaddcebe6f3ae3245d3ad0cf8a8",
-   "bytes": 110121
+   "sha256": "be5f210dcb7c10e00d27c415a6e0567ef0e756571b518de2c3fb8cf8df55e9fd",
+   "bytes": 113106
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1835,8 +1835,8 @@
    "bytes": 1542
   },
   "scripts/termux-start.sh": {
-   "sha256": "6f309d1c8e5eb47c4e1b578514a11598c3da6ee701cd66c277cae3fc448005eb",
-   "bytes": 1012
+   "sha256": "398d3b5b8a2b8af4d9f833bf15726be4daf7406c38b3bc2741a8ee46da02b7fa",
+   "bytes": 1146
   },
   "scripts/termux-update.sh": {
    "sha256": "3a9bcd0c71aee44f38f6e56bf255db8ecc7132dcfc7fff5252276b59c377d903",
@@ -2111,12 +2111,12 @@
    "bytes": 11360
   },
   "server/google_cloud_oauth_setup.py": {
-   "sha256": "dc585b522832f23ba651a0b15710aa25aeda4c7a301d9417ff9552c3b6f21e54",
-   "bytes": 18446
+   "sha256": "e205a1704c4a0e1b69638e2025f840390f7b3453b346e22847ea20c7ee21b098",
+   "bytes": 20448
   },
   "server/google_oauth.py": {
-   "sha256": "b486086cdf78d17f93d1cdec8592202269e13d188b069f25455c9280c40dbc8e",
-   "bytes": 11861
+   "sha256": "5ba06eb4510dd1e965350d66f7cc4d7f696a802221adf7c62493ac44c657057a",
+   "bytes": 12073
   },
   "server/habilidades.py": {
    "sha256": "b38128da1079ee35abc296b9ac72494f8f3610bef7be5891d01af24159ee41ce",
@@ -2339,8 +2339,8 @@
    "bytes": 132523
   },
   "server/skill_registry.py": {
-   "sha256": "276eff7dcd7b0043dac1a7099df6bedf4eaddce1f320c36126635b86dcb4def0",
-   "bytes": 574601
+   "sha256": "2b625b1bd2a65db367591fc660112c67c0a44bbf68020360aaf7562584a3ab53",
+   "bytes": 575146
   },
   "server/studio.py": {
    "sha256": "1c47d5f64e331a0ffc48ac6c4e23056436cad141508ff3454e035355f435bd7e",
@@ -2439,8 +2439,8 @@
    "bytes": 6239
   },
   "server/tests/test_auth_instalacao.py": {
-   "sha256": "9fb4bde25fed07a8dc7a884c17ed26d15f171e3c5755cb348c32dd4a79170a0f",
-   "bytes": 4826
+   "sha256": "c8867ddd7d236d180d0934d456d48407586fdb220706abbd35444074cf7966a6",
+   "bytes": 4911
   },
   "server/tests/test_backup.py": {
    "sha256": "a38e6bd2a6751803c52f97ab1733a2e0ef883487fb81f8a526405b3316a541df",
@@ -2699,8 +2699,8 @@
    "bytes": 15792
   },
   "server/tests/test_google_oauth.py": {
-   "sha256": "6b7a04b882791ee63c4a3dee9be5497b32a24909d52ad71d091b956b0ec2843b",
-   "bytes": 11910
+   "sha256": "e985195af31fc1ab72c0e837ebefd04ba908a2d3b909c4d3a0d5f6c719328425",
+   "bytes": 14512
   },
   "server/tests/test_habilidades.py": {
    "sha256": "2d44a7fffce57c79fd92b88ce21c05a16adbaa33fa7d38edecabe52c15f3c519",

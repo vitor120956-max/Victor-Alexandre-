@@ -82,6 +82,8 @@ def test_launchers_moveis_exigem_segredo_e_nao_autocompletam_token_de_host():
     for launcher in (termux, android):
         assert 'JARVIS_REQUIRE_INSTALL_TOKEN"] = "1"' in launcher or "JARVIS_REQUIRE_INSTALL_TOKEN=1" in launcher
         assert 'JARVIS_HOST_EXIGIR_TOKEN_LOCAL"] = "1"' in launcher or "JARVIS_HOST_EXIGIR_TOKEN_LOCAL=1" in launcher
+    assert "JARVIS_TERMUX=1" in termux
+    assert "JARVIS_TERMUX_OPEN_URL" in termux
 
 
 def test_segundo_lancamento_reusa_segredo_e_dev_nao_exige_token(tmp_path, monkeypatch):

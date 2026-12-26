@@ -166,12 +166,17 @@ def connect(timeout_seconds: int = 300) -> dict[str, Any]:
     redirect_uri = f"http://127.0.0.1:{server.server_port}/oauth2callback"
     url = authorization_url(client_id, redirect_uri, state, verifier)
     try:
+        termux = False
         try:
-            from .google_cloud_oauth_setup import open_in_controlled_chrome
-            opened = open_in_controlled_chrome(url)
+            from . import google_cloud_oauth_setup
+            termux = google_cloud_oauth_setup.em_termux()
+            if termux:
+                opened = google_cloud_oauth_setup.termux_open_url(url)
+            else:
+                opened = google_cloud_oauth_setup.open_in_controlled_chrome(url)
         except Exception:
             opened = False
-        if not opened:
+        if not opened and not termux:
             opened = webbrowser.open(url, new=1, autoraise=True)
         if not opened:
             raise GoogleOAuthError("Não consegui abrir o navegador padrão para o consentimento Google.")

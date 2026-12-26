@@ -23,4 +23,6 @@ fi
 # não permite completar silenciosamente o token de host só por ser loopback.
 export JARVIS_REQUIRE_INSTALL_TOKEN=1
 export JARVIS_HOST_EXIGIR_TOKEN_LOCAL=1
+export JARVIS_TERMUX=1
+export JARVIS_TERMUX_OPEN_URL="${JARVIS_TERMUX_OPEN_URL:-/data/data/com.termux/files/usr/bin/termux-open-url}"
 exec "$ROOT/.venv/bin/python" "$ROOT/iniciar.py" --host 127.0.0.1 --porta 8001

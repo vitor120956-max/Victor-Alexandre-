@@ -29,6 +29,30 @@ class GoogleCloudSetupError(RuntimeError):
     """Safe description of a provisioning step that needs attention."""
 
 
+def em_termux() -> bool:
+    """Runtime hint set by scripts/termux-start.sh; PREFIX is a fallback."""
+    prefix = (os.getenv("PREFIX") or "").lower()
+    return os.getenv("JARVIS_TERMUX") == "1" or "com.termux" in prefix
+
+
+def termux_open_url(url: str) -> bool:
+    """Use Termux's Android intent bridge for an allowlisted Google URL."""
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(url)
+    if parts.scheme != "https" or parts.hostname not in {CONSOLE_HOST, "accounts.google.com"}:
+        return False
+    candidates = [os.getenv("JARVIS_TERMUX_OPEN_URL"), shutil.which("termux-open-url"), "/data/data/com.termux/files/usr/bin/termux-open-url"]
+    command = next((item for item in candidates if item and Path(item).is_file()), None)
+    if not command:
+        return False
+    try:
+        completed = subprocess.run([command, url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20, check=False)
+        return completed.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def validar_project_id(project_id: str) -> str:
     project_id = (project_id or "").strip()
     if not PROJECT_ID_RE.fullmatch(project_id):
@@ -265,6 +289,15 @@ def create_desktop_client(project_id: str, *, timeout_seconds: int = 600) -> dic
     Chrome profile; OAuth data consent remains a separate approval step.
     """
     project_id = (project_id or "").strip()
+    if em_termux():
+        if not project_id:
+            raise GoogleCloudSetupError("No Termux, informe `projeto_id`; não há Chrome CDP para detectar o projeto ativo.")
+        project_id = validar_project_id(project_id)
+        target = f"https://{CONSOLE_HOST}/auth/clients/create?{urlencode({'project': project_id})}"
+        opened = termux_open_url(target)
+        if opened:
+            raise GoogleCloudSetupError("Abri o Cloud Console no navegador Android. Termux não automatiza essa interface: habilite as APIs Workspace solicitadas, crie um OAuth Desktop Client, copie o Client ID público e execute `google.oauth_conectar` informando `client_id`; o JARVIS salva o ID e continua o consentimento.")
+        raise GoogleCloudSetupError("Termux não conseguiu abrir o navegador Android (`termux-open-url` ausente/falhou). Instale o componente Termux:API/termux-tools ou execute o provisionamento no Chrome de um PC.")
     if not project_id and chrome_cdp.porta_aberta(PORT):
         project_id = _selected_project_id()
     if not project_id:

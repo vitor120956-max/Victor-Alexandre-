@@ -227,3 +227,53 @@ def test_disconnect_revokes_and_removes_refresh_token(tmp_path, monkeypatch):
     assert "JARVIS_GOOGLE_CLIENT_ID=client-test" in env_path.read_text(encoding="utf-8")
     assert not os.environ.get("JARVIS_GOOGLE_REFRESH_TOKEN")
     assert not os.environ.get("JARVIS_GOOGLE_TOKEN")
+
+
+def test_termux_uses_android_url_bridge_for_oauth_callback(tmp_path, monkeypatch):
+    import threading
+
+    env_path = tmp_path / ".env"
+    env_path.write_text("", encoding="utf-8")
+    monkeypatch.setattr(chaves, "ENV_CAMINHO", env_path)
+    monkeypatch.setenv("JARVIS_GOOGLE_CLIENT_ID", "123456789012-abcDEF.apps.googleusercontent.com")
+    monkeypatch.setenv("JARVIS_TERMUX", "1")
+    monkeypatch.delenv("JARVIS_GOOGLE_REFRESH_TOKEN", raising=False)
+    monkeypatch.setattr(google_oauth, "_cached_access", "")
+    monkeypatch.setattr(google_oauth, "_cached_until", 0.0)
+    opened = []
+
+    def open_android(url):
+        opened.append(url)
+        params = parse_qs(urlsplit(url).query)
+        redirect = params["redirect_uri"][0]
+        state = params["state"][0]
+        def send_callback():
+            import urllib.request
+            with urllib.request.urlopen(f"{redirect}?code=android-auth-code&state={state}", timeout=5):
+                pass
+        threading.Thread(target=send_callback, daemon=True).start()
+        return True
+
+    monkeypatch.setattr(google_cloud_oauth_setup, "termux_open_url", open_android)
+    monkeypatch.setattr(google_cloud_oauth_setup, "open_in_controlled_chrome", lambda _url: False)
+    monkeypatch.setattr(google_oauth.webbrowser, "open", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("Termux must not call desktop webbrowser")))
+    monkeypatch.setattr(google_oauth, "_post_form", lambda _url, form: {"access_token": "android-access", "refresh_token": "android-refresh", "expires_in": 3600})
+
+    result = google_oauth.connect(timeout_seconds=30)
+    assert result["connected"] is True
+    assert opened and urlsplit(opened[0]).hostname == "accounts.google.com"
+    assert "JARVIS_GOOGLE_REFRESH_TOKEN=android-refresh" in env_path.read_text(encoding="utf-8")
+    monkeypatch.delenv("JARVIS_GOOGLE_CLIENT_ID", raising=False)
+    monkeypatch.delenv("JARVIS_GOOGLE_REFRESH_TOKEN", raising=False)
+    monkeypatch.delenv("JARVIS_TERMUX", raising=False)
+
+
+def test_termux_client_creation_opens_console_and_reports_ui_handoff(monkeypatch):
+    monkeypatch.setenv("JARVIS_TERMUX", "1")
+    opened = []
+    monkeypatch.setattr(google_cloud_oauth_setup, "termux_open_url", lambda url: (opened.append(url) or True))
+    import pytest
+    with pytest.raises(google_cloud_oauth_setup.GoogleCloudSetupError, match="Termux não automatiza"):
+        google_cloud_oauth_setup.create_desktop_client("jarvis-project-123")
+    assert opened and urlsplit(opened[0]).hostname == "console.cloud.google.com"
+    monkeypatch.delenv("JARVIS_TERMUX", raising=False)
