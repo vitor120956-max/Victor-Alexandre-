@@ -118,23 +118,14 @@ E devolve quem falou, quando e o quê — sem inventar resumo.
 
 ## Por que não “conectar tudo com um clique”
 
-Porque seria mentira. Para ler Gmail **pelo protocolo oficial** sem senha de app,
-o caminho é OAuth: criar um projeto no Google Cloud, ativar a API do Gmail,
-configurar a tela de consentimento, gerar `client_id` e `client_secret` e guardar
-o token. É gratuito, mas são ~15 minutos de burocracia **sua** no painel do
-Google, e o token precisa ser renovado.
+O JARVIS tem um fluxo OAuth oficial para **Google Workspace**: skill `google.oauth_conectar` usa PKCE, callback loopback e refresh token local. Por solicitação explícita do dono, pede acesso amplo a Drive, Gmail, Calendar, Docs, Sheets e Slides. Se ainda não houver Client ID, com `projeto_id` e confirmação a skill tenta habilitar as APIs e criar um OAuth Desktop Client pelo Chrome controlado, grava o ID no `.env` e então abre a página oficial de consentimento. Login/MFA e aprovação dos escopos permanecem visíveis para o dono. Não usa nem exporta o token do Arena.
 
-Quando (e se) você quiser esse nível, o caminho já está preparado: o JARVIS fala
-OpenAI-compatible com qualquer provedor, as skills são declarativas e o `.env` é
-o único lugar de configuração. Mas eu não vou fingir que ele existe antes de
-existir.
+Esse consentimento concede permissões amplas; confira os escopos antes de aceitar. Ações executadas pelo JARVIS ainda exigem suas confirmações individuais. Algumas telas de branding/audience do Google podem exigir configuração adicional antes da criação do cliente.
 
 ## O que **não** vai acontecer
 
 - **Ler WhatsApp sem o celular pareado** — não existe.
-- **Enviar e-mail pelo JARVIS** nesta versão — o rascunho é montado, o envio é
-  seu (SMTP fica para quando houver OAuth ou senha de app com sua autorização
-  explícita).
+- **Enviar e-mail sem confirmação** — `google.email` usa o Gmail OAuth e exige confirmação explícita em cada envio; a skill não envia silenciosamente.
 - **Guardar sua senha em texto fora do `.env`** — ela fica só ali, nunca volta
   numa resposta, nunca aparece na tela.
 

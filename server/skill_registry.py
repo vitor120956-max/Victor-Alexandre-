@@ -3097,6 +3097,17 @@ class GoogleEmailInput(BaseModel):
     confirmado: bool = Field(default=False, alias="confirmed", title="Confirmar o envio")
 
 
+class GoogleOAuthConnectInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    projeto_id: str = Field(default="", max_length=30, title="Project ID do Google Cloud (opcional se já selecionado no Chrome)", description="Se estiver vazio, JARVIS detecta o projeto ativo no Chrome Cloud Console controlado. Se não houver projeto ativo, informe o Project ID.")
+    confirmado: bool = Field(default=False, alias="confirmed", title="Configurar e abrir consentimento Google")
+
+
+class GoogleOAuthDisconnectInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirmado: bool = Field(default=False, alias="confirmed", title="Revogar autorização Google")
+
+
 class GoogleListarInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     pasta: str = Field(default="", max_length=120, title="Pasta do Drive (ou “gmail”)")
@@ -7141,7 +7152,48 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
             confirmado=bool(data.confirmado) and not dry_run,
         )
 
+    def google_oauth_conectar_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, GoogleOAuthConnectInput)
+        if not data.confirmado or dry_run:
+            return {
+                "executado": False,
+                "acao": "Se faltar Client ID, abrir o Google Cloud no Chrome controlado, habilitar as APIs do Workspace, criar um OAuth Desktop Client e salvar o ID no .env; depois abrir o consentimento Google.",
+                "projeto_id_necessario_se_sem_client_id_e_sem_projeto_ativo_no_Chrome": True,
+                "consentimento": "O usuário entra no Cloud Console se necessário e revisa/aprova os escopos amplos na página oficial. O JARVIS não lê cookies nem reaproveita OAuth do Arena.",
+            }
+        if not acoes_mod.ligado():
+            raise SkillError("Ligue JARVIS_ACOES=1 antes de configurar ou autorizar Google.")
+        from . import google_oauth as google_oauth_mod
+        try:
+            if not google_oauth_mod.has_client_id():
+                from . import google_cloud_oauth_setup
+                google_cloud_oauth_setup.create_desktop_client(data.projeto_id)
+            return google_oauth_mod.connect()
+        except SkillError:
+            raise
+        except google_oauth_mod.GoogleOAuthError as exc:
+            raise SkillError(str(exc)) from exc
+        except Exception as exc:
+            from . import google_cloud_oauth_setup
+            if isinstance(exc, google_cloud_oauth_setup.GoogleCloudSetupError):
+                raise SkillError(str(exc)) from exc
+            raise
+
+    def google_oauth_desconectar_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, GoogleOAuthDisconnectInput)
+        if not data.confirmado or dry_run:
+            return {"executado": False, "acao": "Revogar no Google a autorização OAuth do JARVIS e apagar o refresh token local."}
+        if not acoes_mod.ligado():
+            raise SkillError("Ligue JARVIS_ACOES=1 antes de revogar a autorização Google.")
+        from . import google_oauth as google_oauth_mod
+        try:
+            return google_oauth_mod.disconnect()
+        except google_oauth_mod.GoogleOAuthError as exc:
+            raise SkillError(str(exc)) from exc
+
     def google_listar_handler(data: BaseModel, _dry_run: bool) -> dict[str, Any]:
+
+
         assert isinstance(data, GoogleListarInput)
         return _do_acoes(acoes_mod.google_listar, pasta=data.pasta, limite=data.limite)
 
@@ -8153,7 +8205,9 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         SkillDefinition("celular.instalar-apk", "Instalar um APK no celular", "Instala por `adb install -r` um `.apk` que já está dentro da área do JARVIS. Só `.apk` (o `.ipa` de iPhone não roda no Android), com confirmação e `JARVIS_ACOES=1`. Se o Android recusar, a resposta diz a causa: “Instalar apps desconhecidos” desligado, arquitetura diferente ou assinatura incompatível.", "Ações", CelularInstalarApkInput, celular_instalar_apk_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=660),
         SkillDefinition("email.enviar", "Enviar e-mail de verdade", "Manda o e-mail pelo SMTP configurado no `.env` (Gmail: senha de app). Sem `confirmed`, devolve o plano com destinatários, assunto e anexos — e nada sai. Com confirmação e `JARVIS_ACOES=1`, envia com TLS e devolve o resultado. A senha nunca aparece na resposta nem no erro. Anexo só de dentro da área do JARVIS, até 25 MB cada.", "Ações", EmailEnviarInput, email_enviar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=90, keywords=("enviar email", "manda email", "envie um email", "mandar por email")),
         SkillDefinition("google.email", "Enviar pelo Gmail", "Usa a API do Gmail com o token OAuth de `JARVIS_GOOGLE_TOKEN` para mandar a mensagem. Sem o token, diz onde gerar e com quais escopos. Confirmação obrigatória; o ID da mensagem volta no resultado.", "Ações", GoogleEmailInput, google_email_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=60, keywords=("gmail", "enviar pelo gmail", "mandar pelo google")),
-        SkillDefinition("google.listar", "Listar Drive ou Gmail", "Lista arquivos do Google Drive (ou mensagens do Gmail, com `pasta` igual a `gmail`) pelo token OAuth. Só leitura: nada é baixado, movido ou apagado.", "Ações", GoogleListarInput, google_listar_handler, timeout_seconds=60, keywords=("google drive", "meus arquivos do drive", "listar o drive", "mensagens do gmail")),
+        SkillDefinition("google.oauth_conectar", "Configurar e conectar Google Workspace", "Se faltar Client ID, usa o projeto ativo ou o Project ID informado e o Chrome controlado do JARVIS para configurar consentimento básico, habilitar APIs e criar um OAuth Client Desktop, salvando o ID no `.env`; depois abre OAuth oficial com PKCE e callback loopback. Solicita acesso amplo a Drive, Gmail, Calendar, Docs, Sheets e Slides, inclusive escrita e exclusão. Exige `JARVIS_ACOES=1`, confirmação explícita e aprovação no Google. Não lê/exporta cookies nem OAuth do Arena.", "Ações", GoogleOAuthConnectInput, google_oauth_conectar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=1200, keywords=("conectar google workspace do jarvis", "conectar google drive do jarvis", "autorizar google no jarvis", "criar oauth client google", "oauth google", "consentimento google")),
+        SkillDefinition("google.oauth_desconectar", "Revogar Google Drive do JARVIS", "Revoga no endpoint oficial do Google e apaga o refresh token local. Mantém apenas o Client ID público; exige confirmação e `JARVIS_ACOES=1`.", "Ações", GoogleOAuthDisconnectInput, google_oauth_desconectar_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=60, keywords=("desconectar google do jarvis", "revogar oauth google", "revogar drive jarvis")),
+        SkillDefinition("google.listar",   "Listar Drive ou Gmail", "Lista arquivos do Google Drive (ou mensagens do Gmail, com `pasta` igual a `gmail`) pelo token OAuth. Só leitura: nada é baixado, movido ou apagado.", "Ações", GoogleListarInput, google_listar_handler, timeout_seconds=60, keywords=("google drive", "meus arquivos do drive", "listar o drive", "mensagens do gmail")),
         SkillDefinition("google.evento", "Criar evento no Google Agenda", "Cria o evento no calendário principal com título, início e fim em ISO 8601. Confirmação obrigatória e token OAuth. Devolve o link do evento.", "Ações", GoogleEventoInput, google_evento_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=60, keywords=("google agenda", "criar evento", "marcar no calendario do google")),
         SkillDefinition("google.planilha", "Escrever no Google Sheets", "Acrescenta linhas numa planilha (até 500 por vez) com o token OAuth. Confirmação obrigatória. Devolve quantas linhas foram atualizadas.", "Ações", GooglePlanilhaInput, google_planilha_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=60, keywords=("google sheets", "planilha do google", "escrever na planilha")),
         SkillDefinition("navegador.abrir", "Abrir uma aba de verdade", "Abre o endereço no navegador padrão do sistema. Só http/https, sem usuário e senha embutidos. Sem confirmação, devolve o plano; com confirmação e `JARVIS_ACOES=1`, abre a aba.", "Ações", NavegadorAbrirInput, navegador_abrir_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=30, keywords=("abrir o site", "abre a pagina", "abrir no navegador", "abrir uma aba")),

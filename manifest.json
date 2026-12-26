@@ -1,6 +1,6 @@
 {
- "versao": "0.105.50",
- "gerado": "2026-12-25T17:07:24+00:00",
+ "versao": "0.105.51",
+ "gerado": "2026-12-25T22:37:29+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -34,9 +34,17 @@
    "sha256": "007a4786ff0b179213209875f132ea1b5e79d0c88edc72185cab29f7cf3efeea",
    "bytes": 13725
   },
+  ".github/workflows/revisar-video-drive.yml": {
+   "sha256": "7022232e92fcf7d853ad1b23306147d20742679c7416a386fa6b752231fd7d0b",
+   "bytes": 3259
+  },
   ".gitignore": {
-   "sha256": "22bb604476dc9defa4587929795313b489453006c852d78ce92f486fe802af79",
-   "bytes": 1065
+   "sha256": "3c7e6cad81875e8a264c60adc0d0839e5fdc477c3ae35bc38b734f6127d6ef4d",
+   "bytes": 1076
+  },
+  ".private/drive-review-private.pem": {
+   "sha256": "bd0240e7fea8c509cd8785416dcd366f31a6c2db73dea23e2aecd81402771166",
+   "bytes": 2484
   },
   "AGENTS.md": {
    "sha256": "9558daa24e6ce4a7b3a05147662d76247485784814c3093bed356f004656fa2f",
@@ -221,6 +229,10 @@
   "NOVO-0.105.50.md": {
    "sha256": "0784b9e721bd99ff3023712f93ee4c59728e4774b8c02ba2f8280181ceb7fd7f",
    "bytes": 1265
+  },
+  "NOVO-0.105.51.md": {
+   "sha256": "90728034fabd53046036f1b5e456824d297a841e2c5189925b8d6179fa3d9c55",
+   "bytes": 2001
   },
   "NOVO-0.49.0.md": {
    "sha256": "fe82f7d8d25033c8b4e063023807d3b0c0c1e048b13d66687be4fd783708638d",
@@ -1255,8 +1267,8 @@
    "bytes": 17948
   },
   "docs/ACOES.md": {
-   "sha256": "0a7c793951cf21847ec7496a4c26841e5229741e09d4dc67ca772b65c109bda8",
-   "bytes": 6072
+   "sha256": "c8f37fcc7dea18ea5290398c3c4c14b8e5fb9d25da4c0dc96b16f193e1381910",
+   "bytes": 8058
   },
   "docs/AGENDA-BACKUP-GIT.md": {
    "sha256": "4ec6e0c141af6ffb6928b756317d934700245bb2bc07daf13bc61c61276b7b62",
@@ -1327,8 +1339,8 @@
    "bytes": 14357
   },
   "docs/CONECTORES.md": {
-   "sha256": "c5e5791bb1c853788d6af09c4bda409d4007f1983975a36213ddaf3adb5dfa88",
-   "bytes": 9764
+   "sha256": "4c5c85778d9622b60edbf963080828d96f58a14894ff46cb936e460caecbf612",
+   "bytes": 9984
   },
   "docs/CONFIANCA.md": {
    "sha256": "85232df07d4190883a876f5597de81ed38ad091e1996d56abd02ac7918decddb",
@@ -1431,8 +1443,8 @@
    "bytes": 5785
   },
   "docs/INVENTARIO-SKILLS.md": {
-   "sha256": "0eb12ea2778cf1e095410aa34a3ea3fdd189dedf448e6ada2b563a270298ec38",
-   "bytes": 121364
+   "sha256": "7693c82d1a6790f8c1b179721e0e37709c835c64edbe14a7b378d2f48c35403b",
+   "bytes": 122170
   },
   "docs/JOGO-NO-IPHONE.md": {
    "sha256": "bcb57017e1a8492f7a8abe62a77c3ed8a500eda8d243ade07119dc44f410e3f2",
@@ -1487,8 +1499,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "20ae6af18d078b696739a2a2d5c71d1bcadcdb442d321e3a50b0d40cbad47522",
-   "bytes": 100858
+   "sha256": "d5c3b616d4cb089994f7d6e4b4f1637d941dfbaddcebe6f3ae3245d3ad0cf8a8",
+   "bytes": 110121
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1555,8 +1567,8 @@
    "bytes": 13847
   },
   "docs/TESTES.md": {
-   "sha256": "80f6e1b8048e75f28f1f187fa6158192f89e8031c65fe636f2e8657e8e639ecf",
-   "bytes": 136457
+   "sha256": "d318cc9f052a53c00dcdbe8175c6fa86ae0a14cd2f7a2cef74998a0124d8d562",
+   "bytes": 136890
   },
   "docs/VIDEO-BAIXAR.md": {
    "sha256": "8f34fc057c40655a1559d2656c6672bee3041a79dde75de297daa40048ea0550",
@@ -1723,11 +1735,11 @@
    "bytes": 13450
   },
   "package-lock.json": {
-   "sha256": "7d57ca54b175f8f505875e99c59ef9f8292ae5944602e62585183d4f0a02280f",
+   "sha256": "457fe82ce1397959120178bbc4081f4a9a519395db3acd076c045b187932a635",
    "bytes": 88915
   },
   "package.json": {
-   "sha256": "6505e737566e8fdf4fbb48ad35d710ca614cb1edcca11e8bac840969026ceec3",
+   "sha256": "857f50776465deaf1511007ae389c7c8faafbf8f619bdce2b028df9cbd5399ca",
    "bytes": 1497
   },
   "parar-jarvis.bat": {
@@ -1810,6 +1822,10 @@
    "sha256": "a2187aa26a68c73ece3505409f3a94d12c1d45c1a429e32b6f7079db22749c1f",
    "bytes": 1044
   },
+  "scripts/revisar_video_drive.py": {
+   "sha256": "a89df5fbbcd98f87a3d12b14ffd5b8bfbf562e2f170df9fcaffcef9c31800787",
+   "bytes": 9689
+  },
   "scripts/sync_legal.py": {
    "sha256": "1a805e60d8d40eaf62aaf162d51f2b6695186a66e54629173362d873a1d4550a",
    "bytes": 2172
@@ -1839,8 +1855,8 @@
    "bytes": 7146
   },
   "server/acoes.py": {
-   "sha256": "9460407b4cc502b585204567afa8a170cd1a9719b488e9cb2dd9b010c3e2a878",
-   "bytes": 74496
+   "sha256": "18b3bbccf7a9ed36d0becc764fba9645310b28eccbb43b684e6c0f02458b9641",
+   "bytes": 75620
   },
   "server/agency.py": {
    "sha256": "b935c3654d5baf49000360d70c6fc44af2e0b98bac3e477f5f349fe6b597a909",
@@ -2094,6 +2110,14 @@
    "sha256": "8e0a0daba8ab1ae2b0ed4685f955a87dd70931a9cbfd13f12caf88e5ccc2c283",
    "bytes": 11360
   },
+  "server/google_cloud_oauth_setup.py": {
+   "sha256": "dc585b522832f23ba651a0b15710aa25aeda4c7a301d9417ff9552c3b6f21e54",
+   "bytes": 18446
+  },
+  "server/google_oauth.py": {
+   "sha256": "b486086cdf78d17f93d1cdec8592202269e13d188b069f25455c9280c40dbc8e",
+   "bytes": 11861
+  },
   "server/habilidades.py": {
    "sha256": "b38128da1079ee35abc296b9ac72494f8f3610bef7be5891d01af24159ee41ce",
    "bytes": 24953
@@ -2315,8 +2339,8 @@
    "bytes": 132523
   },
   "server/skill_registry.py": {
-   "sha256": "16e3a821c31d709d01898ff3a2fc8844caa9e5b1b435b77aa141f7dbab16b138",
-   "bytes": 570241
+   "sha256": "276eff7dcd7b0043dac1a7099df6bedf4eaddce1f320c36126635b86dcb4def0",
+   "bytes": 574601
   },
   "server/studio.py": {
    "sha256": "1c47d5f64e331a0ffc48ac6c4e23056436cad141508ff3454e035355f435bd7e",
@@ -2363,11 +2387,11 @@
    "bytes": 4091
   },
   "server/tests/test_acoes.py": {
-   "sha256": "5345e079cf34b4d29f7c7d8f78daae273765e6d96dd252108196580a4588d1e1",
-   "bytes": 21023
+   "sha256": "4843441e5aa1902fa87dd598e989015ae1719ca58188695cb9b8776761ba361c",
+   "bytes": 21332
   },
   "server/tests/test_agency.py": {
-   "sha256": "8421e76d928b3292e42dc1ebd4579d8799b31310b18574330d39f9f4899be1b7",
+   "sha256": "f6e8ddd1c858a351edb57787470b08839b9ea45478a95d422d091e45014848b9",
    "bytes": 20113
   },
   "server/tests/test_agenda.py": {
@@ -2391,7 +2415,7 @@
    "bytes": 21027
   },
   "server/tests/test_api.py": {
-   "sha256": "a3f441961f23a8726a3d86731ef949e3318244ca34d3af88972c80f9077bdc37",
+   "sha256": "223adfbaf9215b023f8068c617ab11879969da75730ba8232320faa83a090922",
    "bytes": 20747
   },
   "server/tests/test_api_jogo.py": {
@@ -2435,7 +2459,7 @@
    "bytes": 10729
   },
   "server/tests/test_career.py": {
-   "sha256": "998b09ad2722f335ca2037a4e367a93ce6608750229a56889ea1c003f48b0d02",
+   "sha256": "db91b64d3664ed4236be883f70c8e8fbacf209ea6005164ffdedfcb2bea47f11",
    "bytes": 24839
   },
   "server/tests/test_casa.py": {
@@ -2507,7 +2531,7 @@
    "bytes": 7413
   },
   "server/tests/test_confianca.py": {
-   "sha256": "682141025808ddaeac457f76369523ac54ad96cb83d6bb6fc1d6ab62966d1bb7",
+   "sha256": "f29f5d4007bf32aa12d2b8935deb5ebf09d9d4cdf77366fbe585722251480dcc",
    "bytes": 22306
   },
   "server/tests/test_configurar_chave.py": {
@@ -2535,7 +2559,7 @@
    "bytes": 18843
   },
   "server/tests/test_continuidade.py": {
-   "sha256": "7e1d9a7d3f056ab4dfe9659f3b159134a00e9869a2c6ed13fc047565e43d18f3",
+   "sha256": "1fdb3eafb44e91cf4299f18791c4a085ede2ab912492b78d7964375f09d8a2fd",
    "bytes": 22720
   },
   "server/tests/test_conversa.py": {
@@ -2559,7 +2583,7 @@
    "bytes": 5826
   },
   "server/tests/test_curadoria.py": {
-   "sha256": "09a054e5030b270fb8f9fd519cbfe36ffb0a1d202c739167b84082bbf6f69b77",
+   "sha256": "419839c8b4201193d2e2f6d8cad72fa51a238c00d441b01cdee108f768df768b",
    "bytes": 24462
   },
   "server/tests/test_dados.py": {
@@ -2575,11 +2599,11 @@
    "bytes": 58016
   },
   "server/tests/test_diagram.py": {
-   "sha256": "0a79efc525ad2bf60b53319b8d30658a54ef23f08650a255f7237ae931327909",
+   "sha256": "7a91ff820af91082c8d55ac4c4a15687a6e44971dccd77e0f10716f0f3badef6",
    "bytes": 21249
   },
   "server/tests/test_distilar.py": {
-   "sha256": "bcfa3db248a2da583d46f23aaa19efe62792915f30c3bec7d28289f2ee1bde5b",
+   "sha256": "873af50c8e2cbe699801a3ee2597be7f366cc5fcacce6136f4f3607802368196",
    "bytes": 21579
   },
   "server/tests/test_ditar.py": {
@@ -2595,11 +2619,11 @@
    "bytes": 14580
   },
   "server/tests/test_editorial.py": {
-   "sha256": "e75bed228ee66ea3ee724914f9d357daf727847c0a0c03ec5c639718fbd4d2b1",
+   "sha256": "b8782f0b3636a8ca7a585ddeef993e47900ecd86aa1c66aca392d365ab8e7da4",
    "bytes": 30096
   },
   "server/tests/test_elevacao.py": {
-   "sha256": "375bd22f609097401844c78cf7fe444acd6b525d7d6afb3e4cde5c6b6af0315b",
+   "sha256": "ce2ed47af02204f6f021e554750339236709d63582086bc08520b746309a28f4",
    "bytes": 17051
   },
   "server/tests/test_energia.py": {
@@ -2619,7 +2643,7 @@
    "bytes": 14951
   },
   "server/tests/test_escritorio.py": {
-   "sha256": "457c33ab2be767fab0d5ebf14d7ed2dcdf5472ae69d0f33ee4b235b3ec681075",
+   "sha256": "e71c805aaae694c672f3b0bc19101f89a3e18cdf9c0f60c61004c352810f1800",
    "bytes": 26025
   },
   "server/tests/test_estacao.py": {
@@ -2635,7 +2659,7 @@
    "bytes": 12111
   },
   "server/tests/test_evolucao.py": {
-   "sha256": "cb009d8050a7fce271951726f8f48564404916560a99adce4722c4f8dd4b154c",
+   "sha256": "101f7b6fb6061f1af4a561adecad89eb37d9132abdb27d184c53f72aa73e12d6",
    "bytes": 27107
   },
   "server/tests/test_exposicao.py": {
@@ -2673,6 +2697,10 @@
   "server/tests/test_github_app_api.py": {
    "sha256": "3d133a8f06de147d932395c02956553e565561e331823db137c9af442888db2c",
    "bytes": 15792
+  },
+  "server/tests/test_google_oauth.py": {
+   "sha256": "6b7a04b882791ee63c4a3dee9be5497b32a24909d52ad71d091b956b0ec2843b",
+   "bytes": 11910
   },
   "server/tests/test_habilidades.py": {
    "sha256": "2d44a7fffce57c79fd92b88ce21c05a16adbaa33fa7d38edecabe52c15f3c519",
@@ -2755,11 +2783,11 @@
    "bytes": 35779
   },
   "server/tests/test_marketing.py": {
-   "sha256": "7f542c612e45a00f520932b2b606b7886ee310f4487d1fe4109d0b64d10a5c40",
+   "sha256": "96fcd0b31d880f21fcf26df631bfe63d338d591c1a27f67d8c451fc731676a28",
    "bytes": 22500
   },
   "server/tests/test_memoria.py": {
-   "sha256": "3459e6b9483de097d70058e6998d2e3ad5c6ab1dcd9377016d77b8d1b4ab21cb",
+   "sha256": "c0ef3ee8cd475f307f43e47f9fce0ec7e203567317f5ee36d3dcb2cc34ddf047",
    "bytes": 20566
   },
   "server/tests/test_mercado.py": {
@@ -2819,7 +2847,7 @@
    "bytes": 9651
   },
   "server/tests/test_portabilidade.py": {
-   "sha256": "bcb620765ee2c301b3745c58bf392300583abda8777ef7a48386c5531713c34f",
+   "sha256": "3b30d88ee9de0e28bf261b7a1a083a4fad27ba6d1072937cccc538bdebe7225e",
    "bytes": 19236
   },
   "server/tests/test_processos_portatil.py": {
@@ -2855,11 +2883,11 @@
    "bytes": 4812
   },
   "server/tests/test_reverse.py": {
-   "sha256": "de36d2737c4436f94f49b977e1ce1dbce18968f5d0c19869ddca369667c59f34",
+   "sha256": "8138b27a38e69391c0fd3abd8886ff1dbed45471c353f46f8cdc9868189e8308",
    "bytes": 18502
   },
   "server/tests/test_revisao.py": {
-   "sha256": "edabca212550e1043657b89b1fc299f9e70d4c36831ecb49e2a20a51768c373b",
+   "sha256": "e45465e632766754a4a43cc72529008198edef250cfdf53dfa9f92a5f7688de4",
    "bytes": 27170
   },
   "server/tests/test_selecao.py": {
@@ -2871,19 +2899,19 @@
    "bytes": 74921
   },
   "server/tests/test_sistema.py": {
-   "sha256": "099b6c479dd7a2a028b032017b6a5b727735311a2c18274a47de311de647156d",
+   "sha256": "68f882d09ee64c2b3f5b1479d029fff01f634697f70f9dd62b06bad9ed67c2c4",
    "bytes": 60803
   },
   "server/tests/test_studio.py": {
-   "sha256": "ba5babd9b653238aa6ce73695160f67a47df03de7ff17f4afe3abb40dac76c65",
+   "sha256": "9eba9766b80953f50815806fd7eadd83c83dcc751c21c80bb65774b690678444",
    "bytes": 27332
   },
   "server/tests/test_submissao.py": {
-   "sha256": "6627b3707ba1f0879a6dcdec00f3bcc502581f12534dfa018c2d6b0cb0de286f",
+   "sha256": "9220e557acc8dc75f0960aeba5d79572e73caf7f49706ba486821133bb107097",
    "bytes": 28073
   },
   "server/tests/test_taste.py": {
-   "sha256": "0aca373b2851b40dab1ae57cb99c4ece3c78683cd270f83a7858bb05252f9b86",
+   "sha256": "f4302a5f381707ad2390f7488df2fa3c71c7385174fbce12fe0041ec8ecd8ddc",
    "bytes": 24177
   },
   "server/tests/test_teclado_do_pc.py": {
@@ -3663,7 +3691,7 @@
    "bytes": 38
   },
   "teclado-pelo-pc.bat": {
-   "sha256": "5afc63a8806dd81718466fd3d2294355c69c3ad9c3f8aa6ee616705f1a7346a5",
+   "sha256": "99cc606d764d0bcb7d849ea394edcddf48d0674b437132454d18aa7b2ca56071",
    "bytes": 5844
   },
   "testar-no-iphone.bat": {
@@ -4463,7 +4491,7 @@
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "994af5dc95482846e09b482a9e7566f66124e6e3c49bb9fd67270fea35eec997",
+   "sha256": "60ad12f67ffe2836840db1ef0f95ec8baaefc981ea743101e8a174015a33dbbb",
    "bytes": 69
   }
  }

@@ -51,7 +51,7 @@ def _sem_ambiente(monkeypatch: pytest.MonkeyPatch) -> None:
     """Nenhuma variável da máquina do dono pode vazar para o teste."""
     for nome in (
         "JARVIS_ACOES", "JARVIS_SMTP_HOST", "JARVIS_SMTP_USUARIO", "JARVIS_SMTP_SENHA",
-        "JARVIS_SMTP_REMETENTE", "JARVIS_GOOGLE_TOKEN", "JARVIS_GITHUB_TOKEN",
+        "JARVIS_SMTP_REMETENTE", "JARVIS_GOOGLE_TOKEN", "JARVIS_GOOGLE_REFRESH_TOKEN", "JARVIS_GOOGLE_CLIENT_ID", "JARVIS_GITHUB_TOKEN",
         "JARVIS_AI_API_KEY", "JARVIS_EMBEDDINGS_MODEL",
     ):
         monkeypatch.delenv(nome, raising=False)
@@ -84,7 +84,7 @@ def test_estado_diz_o_que_falta_em_vez_de_fingir(tmp_path: Path) -> None:
     assert estado["ligado"] is False
     assert estado["trava"] == "JARVIS_ACOES"
     assert "JARVIS_SMTP_HOST" in estado["email"]["falta"]
-    assert "JARVIS_GOOGLE_TOKEN" in estado["google"]["falta"]
+    assert "consentimento OAuth Google" in estado["google"]["falta"]
     assert "JARVIS_GITHUB_TOKEN" in estado["github"]["falta"]
     assert isinstance(estado["ferramentas"], dict) and estado["ferramentas"]
 
@@ -389,6 +389,8 @@ def test_drive_baixa_video_selecionado_e_entrega_ao_divisor(monkeypatch: pytest.
 
     monkeypatch.setenv("JARVIS_ACOES", "1")
     monkeypatch.setenv("JARVIS_GOOGLE_TOKEN", "fake-token")
+    from server import google_oauth
+    monkeypatch.setattr(google_oauth, "access_token", lambda **_kwargs: "fake-token")
     monkeypatch.setattr(acoes, "_google", lambda *_args, **_kwargs: {
         "id": "AbCdEfGhIjKlMnOpQrStUv", "name": "gravacao.mp4", "mimeType": "video/mp4", "size": "11"
     })
@@ -428,6 +430,8 @@ def test_drive_dividir_encontra_pelo_nome_exato(monkeypatch: pytest.MonkeyPatch,
 
     monkeypatch.setenv("JARVIS_ACOES", "1")
     monkeypatch.setenv("JARVIS_GOOGLE_TOKEN", "fake-token")
+    from server import google_oauth
+    monkeypatch.setattr(google_oauth, "access_token", lambda **_kwargs: "fake-token")
     def fake_google(request, *, o_que):
         query = parse_qs(urlparse(request.full_url).query)
         assert "name = 'gravacao.mp4'" in query["q"][0]
