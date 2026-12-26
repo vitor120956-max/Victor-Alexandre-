@@ -1,5 +1,11 @@
 # Registro de implementações dos APKs
 
+## Candidata Android 0.105.52 — criação de projeto Google Cloud no fluxo OAuth
+
+- A versão-fonte foi incrementada para 0.105.52 depois da mesclagem do PR [#21](https://github.com/vitor120956-max/Victor-Alexandre-/pull/21) (merge `53311f83d06ced54511720a29ebdcb656f30afa3`). O APK 0.105.51 não contém a automação.
+- A release será publicada pelo workflow assinado somente após confirmar build Release, metadados e continuidade do certificado contra `android-latest`. Artefatos/tamanhos/manifesto serão registrados após o workflow; nenhum valor é presumido.
+- A alteração foi compilada em Debug e Release unsigned pelo CI [run 51895860381](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51895860381); testes locais e limites estão em [`NOVO-0.105.52.md`](../NOVO-0.105.52.md). Não houve conta Google real, criação de projeto ou validação física.
+
 ## Release assinada Android 0.105.51 — OAuth no servidor integrado
 
 - PR [#19](https://github.com/vitor120956-max/Victor-Alexandre-/pull/19) merged em `5ba444ad9a07bc835da4f79f753747ce0fe6f740`; release workflow [51888424903](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51888424903) passou em build Full/BankSafe assinada, identidade/versão e continuidade do certificado.
