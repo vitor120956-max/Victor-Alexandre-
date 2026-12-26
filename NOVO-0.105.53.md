@@ -1,0 +1,7 @@
+# JARVIS Android 0.105.53 — roteamento explícito para Google Workspace OAuth
+
+- **Correção incluída:** o pedido “Conecte o Google Workspace ao JARVIS.” é direcionado a `google.oauth_conectar`, não a Depuração por Wi‑Fi. A skill de OAuth mantém a confirmação existente. O JARVIS não assume login, senha, MFA ou consentimento Google.
+- **Preservação do fluxo Drive:** pedidos genéricos de configuração do Google Drive continuam podendo usar a skill de Drive; a regra OAuth só captura alvos explícitos de Workspace/OAuth/Cloud ou alvos Drive/Gmail explicitamente ligados ao JARVIS.
+- **Validação de código:** `.venv/bin/python -m pytest -q server/tests` passou integralmente; `npm run test:web` passou com 664 testes em 33 arquivos; `npm run build:embutido` passou, transformou 1.753 módulos e verificou 118 chunks (maior bundle 495.712 bytes), gerando 179 arquivos/2,20 MB. `scripts/gerar-manifesto.py --conferir` e `git diff --check` passaram. A continuidade da assinatura e o build de release Full/BankSafe serão registrados após a workflow de publicação assinada.
+- **Publicação assinada:** em preparação. Não declarar publicada até a workflow validar package/versionCode, build das duas variantes e continuidade do certificado Android. Após publicação, registrar aqui os links, tamanhos e SHA-256 das APKs e do manifesto.
+- **Ainda não testado no mundo real:** nenhum login/MFA/consentimento Google, criação de projeto, fluxo OAuth real ou teste no Galaxy A34 foi realizado. O dono fará essas etapas e validará a atualização no aparelho.
