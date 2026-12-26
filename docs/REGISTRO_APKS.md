@@ -1,5 +1,12 @@
 # Registro de implementações dos APKs
 
+## Release assinada Android 0.105.51 — OAuth no servidor integrado
+
+- PR [#19](https://github.com/vitor120956-max/Victor-Alexandre-/pull/19) merged em `5ba444ad9a07bc835da4f79f753747ce0fe6f740`; release workflow [51888424903](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51888424903) passou em build Full/BankSafe assinada, identidade/versão e continuidade do certificado.
+- Release versionada [`android-v0.105.51-auto-update`](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.51-auto-update) publicada e canal [`android-latest`](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-latest) atualizado. Assets publicados: APK Full 34.954.299 bytes, BankSafe 34.953.447 bytes; manifesto do canal 244 bytes. SHA-256 não registrado nesta execução.
+- Inclui ponte nativa da Activity para abrir Google OAuth no browser do Android, com HTTPS/hosts allowlisted, PKCE/state e callback loopback; sem Client ID, habilitar APIs/cliente OAuth Desktop no Console continua manual. Login e consentimento ainda são ações do usuário.
+- **Ação do usuário:** abrir JARVIS v0.105.50, aguardar/verificar aviso de atualização e instalar v0.105.51. Depois testar no Galaxy A34: abrir `google.oauth_conectar` com Client ID Desktop existente, autorizar, confirmar retorno ao loopback, verificar conexão; nenhuma conta/consentimento real nem teste físico foi feito pela automação. Relatar sintomas antes de considerar o caminho validado.
+
 ## Candidata 0.105.47 — encerra captura se a tarefa JARVIS for removida
 
 - **Relato físico:** em 2026-12-25, o usuário informou que o indicador de microfone seguia aceso após fechar JARVIS. A captura de tela de Quick Settings mostra o indicador Android verde de microfone ativo; isoladamente, não identifica qual app o está usando. O código anterior mantinha deliberadamente a sessão foreground depois que a tarefa JARVIS era removida dos Recentes (`onTaskRemoved`), deixando microfone ativo sem a tela principal.
