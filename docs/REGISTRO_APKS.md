@@ -1,9 +1,10 @@
 # Registro de implementações dos APKs
 
-## Release assinada Android 0.105.54 — correção da trava OAuth no APK (em preparação)
+## Release assinada Android 0.105.54 — trava OAuth Android corrigida (publicada)
 
-- Motivo: auditoria pós-release do 0.105.53 mostrou que o bootstrap padrão do APK integrado não define `JARVIS_ACOES=1`; assim o OAuth continuaria bloqueado após a confirmação, salvo configuração externa. A edição 0.105.54 aplica uma exceção estreita à skill OAuth integrada com confirmação da própria skill, sem ligar ações globais. PC/Termux mantêm a trava atual.
-- `versionCode` esperado: `105054`. A validação local passou: suíte Python completa, 664 testes web/33 arquivos, build embutido (179 arquivos/118 chunks), inventário e manifesto verificados. Depois do merge, o workflow assinado ainda precisa passar build Full/BankSafe, metadata e continuidade do certificado antes de substituir o manifesto `android-latest`.
+- Motivo: auditoria pós-release do 0.105.53 mostrou que o bootstrap padrão do APK integrado não define `JARVIS_ACOES=1`; assim o OAuth continuaria bloqueado após a confirmação, salvo configuração externa. A versão 0.105.54 aplica exceção estreita à skill OAuth integrada com confirmação própria, sem ligar ações globais. PC/Termux mantêm a trava atual.
+- `versionCode=105054`, PR [#27](https://github.com/vitor120956-max/Victor-Alexandre-/pull/27), merge `2d1fc51c60750c4cc9b272b58a88d53207c36448`; CI Android Debug passou no run [51958278455](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51958278455). Release assinada workflow [51958586309](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51958586309) passou build Full/BankSafe, metadata, continuidade do certificado e publicação em `android-latest`.
+- Release pública: [android-v0.105.54-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.54-auto-update). Full: 34.978.547 bytes, SHA-256 `ec5189ee43a054461644e52df4da8705a63b25ab261b5f15cacdd3162429cca2`; BankSafe: 34.978.151 bytes, SHA-256 `a42dd891748d62e76109d55bf4697e915f746f7468578c3bab80f94480935b40`; `android-update.json`: 244 bytes, SHA-256 `affe356d981439722ff5df3041429fdeb752487e64e9c19644632b7764a7b51b`. GitHub API confirma que o digest do canal `android-latest` é igual.
 - O usuário fará login/MFA/consentimento e testes físicos. Não afirmar conexão até receber confirmação dele.
 
 ## Release assinada Android 0.105.53 — publicada
@@ -13,6 +14,7 @@
 - Validação local da versão: suíte completa Python passou; 664 testes web/33 arquivos passaram; `npm run build:embutido` passou (179 arquivos, 118 chunks, maior bundle 495.712 bytes); versão única, manifesto e diff check passaram.
 - Release pública [android-v0.105.53-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.53-auto-update), workflow assinado [51954321814](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51954321814). Checks verdes: secrets de assinatura, builds Full/BankSafe, package/version, continuidade do mesmo certificado da APK estável anterior, publicação da release e atualização do canal `android-latest`.
 - Full `jarvis-android.apk`: 34.976.631 bytes, SHA-256 `0645e17b22e9b0eb2dc7957324211082e0c7135d3ffcdd5107c30a788507f09e`. BankSafe: 34.975.795 bytes, SHA-256 `23882584a57aaf3510ffef3654564996901df563e4990b22058d17a24358b900`. `android-update.json`: 244 bytes, SHA-256 `ccb6b58cafcac4595c09afa7ef37d749a148738188db3f07f98a275918e5da3b`. GitHub API confirmou os três digests e que o manifesto em `android-latest` tem o mesmo digest da release versionada.
+- **Supersedida para fluxo OAuth:** revisão posterior descobriu que, em APK padrão sem `JARVIS_ACOES=1` externo, o handler ainda recusava OAuth depois da confirmação. Não houve teste/relato físico do dono na 0.105.53. A versão assinada 0.105.54, registrada acima, é agora a apontada por `android-latest` e contém a exceção Android estreita e confirmada.
 
 ## Release assinada Android 0.105.52 — criação assistida de projeto Google Cloud
 
