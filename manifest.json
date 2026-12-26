@@ -1,6 +1,6 @@
 {
  "versao": "0.105.51",
- "gerado": "2026-12-26T03:14:59+00:00",
+ "gerado": "2026-12-26T04:13:25+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -1087,8 +1087,8 @@
    "bytes": 17271
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java": {
-   "sha256": "7de3a2c18271825e89b017e2d29a347bef7c3932c49a590cb9093bf29db49490",
-   "bytes": 147901
+   "sha256": "e9c7a24cef25649e9f93852b198fb87192ada160ee07667fc3e711f19edfed9f",
+   "bytes": 163307
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisBackendService.java": {
    "sha256": "45c3f30823818c0131923fb55daf5a702fb57cf822ef5048213f60d1df352d8e",
@@ -1267,8 +1267,8 @@
    "bytes": 17948
   },
   "docs/ACOES.md": {
-   "sha256": "03a830186af2b4efd44358ba7151c33ec1938fe941e5ae82f83db1a1229412e0",
-   "bytes": 8115
+   "sha256": "a8940e8d099ac69e36d1e2f58a1e7e2459400e6556d3e55cb44aa91b49d51906",
+   "bytes": 8205
   },
   "docs/AGENDA-BACKUP-GIT.md": {
    "sha256": "4ec6e0c141af6ffb6928b756317d934700245bb2bc07daf13bc61c61276b7b62",
@@ -1295,8 +1295,8 @@
    "bytes": 2537
   },
   "docs/ANDROID-TERMUX.md": {
-   "sha256": "fe47c84e384e5f4e1a96bf287235cf4aadc25a4a995d815fbd218f6b17106496",
-   "bytes": 10313
+   "sha256": "8cfdf121b2ddfdad1acf18b75cadfe388d606f67aa2c14ba796d0e4c20e4d9ee",
+   "bytes": 10701
   },
   "docs/ARQUITETURA.md": {
    "sha256": "cd694f86bb6047068136813d88ac9377966ee57f3aa2313dad1aff7ac2b73286",
@@ -1443,8 +1443,8 @@
    "bytes": 5785
   },
   "docs/INVENTARIO-SKILLS.md": {
-   "sha256": "7533fdf78a4a2a4d847b900b906a21cd17ba1f9c237ddacc9880cdc129e36828",
-   "bytes": 122223
+   "sha256": "67e9093a7feded663277499b9ec181e4d7063aebfedd392473b0d3389ecff0b1",
+   "bytes": 122360
   },
   "docs/JOGO-NO-IPHONE.md": {
    "sha256": "bcb57017e1a8492f7a8abe62a77c3ed8a500eda8d243ade07119dc44f410e3f2",
@@ -1499,8 +1499,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "55720edd4c55a329fc98ec2140d37641ec6e9b59f2a7edc4a0b58ce8b8c85d25",
-   "bytes": 115631
+   "sha256": "1a7d4e599f10b6af310fecb1e7cb31e0c0b37e707987db306a596d8c9d2b96e5",
+   "bytes": 118990
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -2111,8 +2111,8 @@
    "bytes": 11360
   },
   "server/google_cloud_oauth_setup.py": {
-   "sha256": "990b5587fcd4132459664a9a123dd485d183b1162e4f9bb96895f9708883aac0",
-   "bytes": 21880
+   "sha256": "142b45699cd267d2ece0d944d0bd4098941dc5d93895f2b956b2fcef6ba89461",
+   "bytes": 24753
   },
   "server/google_oauth.py": {
    "sha256": "5f6b6fb073c249598df8e6d151a2737a3187aae0ec39e0877c8775fdcca45b09",
@@ -2339,8 +2339,8 @@
    "bytes": 132523
   },
   "server/skill_registry.py": {
-   "sha256": "596c813c4aca36c8d8c2d493fb83490f53db9587978a8d05f99ca56367f31b2d",
-   "bytes": 575433
+   "sha256": "3cce8e1826cb879073cdafab7c394b42cc6346d7bf3b84603b9ea54d723e1dc4",
+   "bytes": 576606
   },
   "server/studio.py": {
    "sha256": "1c47d5f64e331a0ffc48ac6c4e23056436cad141508ff3454e035355f435bd7e",
@@ -2411,8 +2411,8 @@
    "bytes": 21181
   },
   "server/tests/test_android_contratos.py": {
-   "sha256": "fb69d410103800269ffd32ff21218c36568e700e9e352270ca9cba6151f2fa7b",
-   "bytes": 21743
+   "sha256": "58828da13f968f1e53b0255e49c7e7fce9cfebb16ec268576e38d04c39bf5690",
+   "bytes": 22721
   },
   "server/tests/test_api.py": {
    "sha256": "223adfbaf9215b023f8068c617ab11879969da75730ba8232320faa83a090922",
@@ -2699,8 +2699,8 @@
    "bytes": 15792
   },
   "server/tests/test_google_oauth.py": {
-   "sha256": "62bfdef1f7bfba97e7eabc7a2f53689b25a99dc00d71337e64cfdea1e90800ea",
-   "bytes": 18803
+   "sha256": "dd66c0b5d21959a2f975755b0fdab0ce5b0113f8e7ed9b6f909828d66422e73b",
+   "bytes": 20685
   },
   "server/tests/test_habilidades.py": {
    "sha256": "2d44a7fffce57c79fd92b88ce21c05a16adbaa33fa7d38edecabe52c15f3c519",
