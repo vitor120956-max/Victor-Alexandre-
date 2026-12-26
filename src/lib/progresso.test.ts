@@ -54,3 +54,11 @@ describe('atualização tem rótulo e limite próprios', () => {
     expect(rotuloDoPedido('atualiza o jarvis').limiteSegundos).not.toBe(LIMITE_PADRAO_S);
   });
 });
+
+describe('Google Workspace mostra o progresso e limite da skill', () => {
+  it('reconhece a conexão e não declara travamento aos 120 segundos', () => {
+    const progresso = rotuloDoPedido('Conecte o Google Workspace ao JARVIS.');
+    expect(progresso).toEqual({ rotulo: 'Configurando Google Workspace', limiteSegundos: 1200 });
+    expect(avisoDaSituacao(139_000, progresso.limiteSegundos)).not.toContain('Passou do limite');
+  });
+});

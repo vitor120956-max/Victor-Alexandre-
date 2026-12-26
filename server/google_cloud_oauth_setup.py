@@ -139,6 +139,28 @@ def android_integrado_criar_projeto(nome_projeto: str, *, timeout_seconds: int =
             pass
 
 
+def cancelar_criacao_projeto_android() -> dict[str, Any]:
+    """Stop the integrated APK's pending Cloud Console automation, if any.
+
+    The chat's AbortSignal only closes its HTTP wait; it does not interrupt a
+    synchronous handler running in `asyncio.to_thread`. This native cancellation
+    flips the Accessibility state first, causing its polling loop to exit before
+    it can fill/click any later control.
+    """
+    if not em_android_integrado():
+        return {"cancelled": False, "reason": "not_android_integrated"}
+    try:
+        from java import jclass  # type: ignore[import-not-found]
+        accessibility = jclass("com.vitoralexandre.jarvis.JarvisAccessibilityService")
+        cancelled = bool(accessibility.cancelarCriacaoProjetoGoogle())
+        return {
+            "cancelled": cancelled,
+            "reason": "cancel_requested" if cancelled else "no_active_project_automation",
+        }
+    except Exception:
+        return {"cancelled": False, "reason": "android_bridge_unavailable"}
+
+
 def validar_project_id(project_id: str) -> str:
     project_id = (project_id or "").strip()
     if not PROJECT_ID_RE.fullmatch(project_id):

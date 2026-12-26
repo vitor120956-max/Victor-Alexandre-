@@ -44,6 +44,11 @@ export function rotuloDoPedido(texto: string): { rotulo: string; limiteSegundos:
   if (/analisa|analisar|resum|texto/.test(t)) {
     return { rotulo: 'Lendo o texto', limiteSegundos: 30 };
   }
+  // Android OAuth provisioning can wait for visible Google Console steps and
+  // the human-controlled sign-in/consent flow. The skill's server limit is 1200s.
+  if (/google.{0,32}(workspace|oauth|cloud)|(workspace|oauth|cloud).{0,32}google/.test(t)) {
+    return { rotulo: 'Configurando Google Workspace', limiteSegundos: 1200 };
+  }
   // 0.95.15 — atualizar tem limite próprio no servidor (aplicar = 300 s,
   // preparar = 600 s, verificar = 120 s). Sem este ramo, a tela dizia
   // "Procurando a skill certa / 120 s" enquanto baixava 2 MB.

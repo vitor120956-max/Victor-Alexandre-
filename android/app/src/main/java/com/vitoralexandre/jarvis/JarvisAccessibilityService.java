@@ -102,6 +102,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private String googleProjectName = "";
     private long googleProjectDeadline;
     private boolean googleProjectCreateClicked;
+    private volatile boolean googleProjectCancelRequested;
     private final Runnable acompanharCriacaoProjetoGoogle = this::acompanharCriacaoProjetoGoogleNaUi;
     private boolean reconhecendo;
     private final Runnable encerrarPorTempo = () -> encerrarSessaoNaUi("Sessão encerrada após cinco minutos.");
@@ -364,9 +365,12 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         }
     }
 
-    public static void cancelarCriacaoProjetoGoogle() {
+    public static boolean cancelarCriacaoProjetoGoogle() {
         JarvisAccessibilityService atual = instancia;
-        if (atual != null) atual.principal.post(atual::cancelarCriacaoProjetoGoogleNaUi);
+        if (atual == null || !atual.googleProjectAutomationActive()) return false;
+        atual.googleProjectCancelRequested = true;
+        atual.principal.post(atual::cancelarCriacaoProjetoGoogleNaUi);
+        return true;
     }
 
     public static boolean selecionarContatoWhatsApp(String contato, String requestId) {
@@ -424,6 +428,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         googleProjectName = nomeProjeto;
         googleProjectId = "";
         googleProjectCreateClicked = false;
+        googleProjectCancelRequested = false;
         googleProjectDeadline = SystemClock.elapsedRealtime() + 8 * 60 * 1000L;
         googleProjectStatus = "waiting_browser";
         googleProjectMessage = "Aguardando o Cloud Console aberto pelo JARVIS. Login e MFA ficam com o usuário.";
@@ -432,6 +437,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     }
 
     private void cancelarCriacaoProjetoGoogleNaUi() {
+        if (!googleProjectAutomationActive()) return;
+        googleProjectCancelRequested = true;
         principal.removeCallbacks(acompanharCriacaoProjetoGoogle);
         googleProjectStatus = "cancelled";
         googleProjectMessage = "Criação do projeto cancelada; nenhuma outra tela será automatizada.";
@@ -439,6 +446,10 @@ public final class JarvisAccessibilityService extends AccessibilityService {
 
     private void acompanharCriacaoProjetoGoogleNaUi() {
         if (!googleProjectAutomationActive()) return;
+        if (googleProjectCancelRequested) {
+            cancelarCriacaoProjetoGoogleNaUi();
+            return;
+        }
         if (SystemClock.elapsedRealtime() > googleProjectDeadline) {
             googleProjectStatus = "timeout";
             googleProjectMessage = "O Cloud Console não concluiu a criação do projeto dentro do prazo.";
@@ -482,7 +493,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     principal.postDelayed(acompanharCriacaoProjetoGoogle, 900L);
                     return;
                 }
-                AccessibilityNodeInfo campo = encontrarCampoNomeProjeto(raiz, new int[]{0}, 0);
+                AccessibilityNodeInfo campo = encontrarCampoNomeProjeto(
+                        raiz, tela.contains("nome do projeto") || tela.contains("project name"));
                 if (campo == null) {
                     googleProjectStatus = "filling_project_name";
                     googleProjectMessage = "O JARVIS não localizou com segurança o campo Nome do projeto; não clicará em controles sem identificar.";
@@ -490,6 +502,10 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     return;
                 }
                 try {
+                    if (googleProjectCancelRequested) {
+                        cancelarCriacaoProjetoGoogleNaUi();
+                        return;
+                    }
                     CharSequence atual = campo.getText();
                     if (atual == null || !googleProjectName.contentEquals(atual.toString().trim())) {
                         Bundle args = new Bundle();
@@ -515,6 +531,10 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     return;
                 }
                 try {
+                    if (googleProjectCancelRequested) {
+                        cancelarCriacaoProjetoGoogleNaUi();
+                        return;
+                    }
                     if (!criar.isEnabled() || !criar.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
                         googleProjectStatus = "filling_project_name";
                         googleProjectMessage = "O botão Criar ainda não está disponível; nenhum clique foi feito.";
@@ -584,28 +604,62 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         texto.append(limpo, 0, Math.min(limpo.length(), 500));
     }
 
-    private AccessibilityNodeInfo encontrarCampoNomeProjeto(AccessibilityNodeInfo no, int[] visitados, int profundidade) {
-        if (no == null || profundidade > 22 || visitados[0]++ >= GOOGLE_MAX_NOS_AUTOMACAO) return null;
-        if (no.isEditable()) {
-            String etiquetas = normalizar(String.valueOf(no.getText()) + " " + String.valueOf(no.getHintText()) + " "
+    private AccessibilityNodeInfo encontrarCampoNomeProjeto(AccessibilityNodeInfo raiz, boolean rotuloVisivel) {
+        List<AccessibilityNodeInfo> rotulados = new ArrayList<>();
+        List<AccessibilityNodeInfo> editaveisVisiveis = new ArrayList<>();
+        coletarCamposProjeto(raiz, rotulados, editaveisVisiveis, new int[]{0}, 0);
+        if (rotulados.size() == 1) {
+            AccessibilityNodeInfo escolhido = rotulados.remove(0);
+            reciclar(rotulados);
+            reciclar(editaveisVisiveis);
+            return escolhido;
+        }
+        reciclar(rotulados);
+        if (rotulosVisivel && editaveisVisiveis.size() == 1) {
+            return editaveisVisiveis.remove(0);
+        }
+        reciclar(editaveisVisiveis);
+        return null;
+    }
+
+    private void coletarCamposProjeto(AccessibilityNodeInfo no,
+                                      List<AccessibilityNodeInfo> rotulados,
+                                      List<AccessibilityNodeInfo> editaveisVisiveis,
+                                      int[] visitados, int profundidade) {
+        if (no == null || profundidade > 22 || visitados[0]++ >= GOOGLE_MAX_NOS_AUTOMACAO) return;
+        if (no.isEditable() && no.isVisibleToUser() && no.isEnabled()) {
+            AccessibilityNodeInfo copia = AccessibilityNodeInfo.obtain(no);
+            editaveisVisiveis.add(copia);
+            String etiquetas = normalizar(String.valueOf(no.getHintText()) + " "
                     + String.valueOf(no.getContentDescription()) + " " + String.valueOf(no.getViewIdResourceName()));
-            if (etiquetas.contains("project name") || etiquetas.contains("nome do projeto")
-                    || etiquetas.contains("project-name") || etiquetas.contains("project_name")) {
-                return AccessibilityNodeInfo.obtain(no);
+            boolean rotuladoComoNomeProjeto = etiquetas.contains("project name")
+                    || etiquetas.contains("nome do projeto") || etiquetas.contains("project-name")
+                    || etiquetas.contains("project_name");
+            AccessibilityNodeInfo rotulo = no.getLabeledBy();
+            if (rotulo != null) {
+                try {
+                    if (!rotulo.isEditable()) {
+                        String textoRotulo = normalizar(String.valueOf(rotulo.getText()) + " "
+                                + String.valueOf(rotulo.getContentDescription()));
+                        rotuladoComoNomeProjeto |= textoRotulo.contains("project name")
+                                || textoRotulo.contains("nome do projeto");
+                    }
+                } finally {
+                    rotulo.recycle();
+                }
             }
+            if (rotuladoComoNomeProjeto) rotulados.add(AccessibilityNodeInfo.obtain(no));
         }
         int filhos = no.getChildCount();
         for (int i = 0; i < filhos && visitados[0] < GOOGLE_MAX_NOS_AUTOMACAO; i++) {
             AccessibilityNodeInfo filho = no.getChild(i);
             if (filho == null) continue;
             try {
-                AccessibilityNodeInfo campo = encontrarCampoNomeProjeto(filho, visitados, profundidade + 1);
-                if (campo != null) return campo;
+                coletarCamposProjeto(filho, rotulados, editaveisVisiveis, visitados, profundidade + 1);
             } finally {
                 filho.recycle();
             }
         }
-        return null;
     }
 
     private AccessibilityNodeInfo encontrarBotaoCriarProjeto(AccessibilityNodeInfo raiz, int[] visitados, int profundidade) {
