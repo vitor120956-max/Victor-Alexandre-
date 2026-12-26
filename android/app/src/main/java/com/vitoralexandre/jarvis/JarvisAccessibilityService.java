@@ -91,7 +91,9 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private static final String CHAVE_NOME_APP_FINANCEIRO = "accessibility_auto_disabled_finance_name";
     private static final Pattern GOOGLE_PROJECT_ID_VISIBLE = Pattern.compile(
             "(?i)(?:[?&]project=|(?:project|projeto)\\s*id\\s*[:\\n ]+)([a-z][a-z0-9-]{4,28}[a-z0-9])");
-    private static final int GOOGLE_MAX_NOS_AUTOMACAO = 500;
+    private static final int GOOGLE_MAX_NOS_AUTOMACAO = 3000;
+    private static final int GOOGLE_MAX_TENTATIVAS_CAMPO = 10;
+    private static final int GOOGLE_MAX_TENTATIVAS_BOTAO = 15;
 
     private static volatile JarvisAccessibilityService instancia;
 
@@ -102,7 +104,10 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private String googleProjectName = "";
     private long googleProjectDeadline;
     private boolean googleProjectCreateClicked;
+    private boolean googleProjectNameFilled;
     private volatile boolean googleProjectCancelRequested;
+    private int googleProjectCampoTentativas;
+    private int googleProjectBotaoTentativas;
     private final Runnable acompanharCriacaoProjetoGoogle = this::acompanharCriacaoProjetoGoogleNaUi;
     private boolean reconhecendo;
     private final Runnable encerrarPorTempo = () -> encerrarSessaoNaUi("Sessão encerrada após cinco minutos.");
@@ -428,7 +433,10 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         googleProjectName = nomeProjeto;
         googleProjectId = "";
         googleProjectCreateClicked = false;
+        googleProjectNameFilled = false;
         googleProjectCancelRequested = false;
+        googleProjectCampoTentativas = 0;
+        googleProjectBotaoTentativas = 0;
         googleProjectDeadline = SystemClock.elapsedRealtime() + 8 * 60 * 1000L;
         googleProjectStatus = "waiting_browser";
         googleProjectMessage = "Aguardando o Cloud Console aberto pelo JARVIS. Login e MFA ficam com o usuário.";
@@ -496,40 +504,70 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 AccessibilityNodeInfo campo = encontrarCampoNomeProjeto(
                         raiz, tela.contains("nome do projeto") || tela.contains("project name"));
                 if (campo == null) {
+                    googleProjectCampoTentativas++;
+                    if (googleProjectCampoTentativas >= GOOGLE_MAX_TENTATIVAS_CAMPO) {
+                        googleProjectStatus = "error";
+                        googleProjectMessage = "O Chrome não expôs um campo Nome do projeto que o Android permita editar. Parei sem digitar nem clicar; confirme se a Acessibilidade está ativa e informe esta mensagem ao JARVIS.";
+                        return;
+                    }
                     googleProjectStatus = "filling_project_name";
-                    googleProjectMessage = "O JARVIS não localizou com segurança o campo Nome do projeto; não clicará em controles sem identificar.";
+                    googleProjectMessage = "O Chrome ainda não expôs o campo Nome do projeto à Acessibilidade; vou tentar novamente sem clicar.";
                     principal.postDelayed(acompanharCriacaoProjetoGoogle, 1600L);
                     return;
                 }
+                googleProjectCampoTentativas = 0;
                 try {
                     if (googleProjectCancelRequested) {
                         cancelarCriacaoProjetoGoogleNaUi();
                         return;
                     }
-                    CharSequence atual = campo.getText();
-                    if (atual == null || !googleProjectName.contentEquals(atual.toString().trim())) {
+                    if (!googleProjectNameFilled) {
                         Bundle args = new Bundle();
                         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, googleProjectName);
                         if (!campo.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
                             googleProjectStatus = "error";
-                            googleProjectMessage = "Não consegui preencher o nome do projeto; não criei nenhum projeto.";
+                            googleProjectMessage = "O Chrome identificou o campo, mas recusou preencher o nome. Não cliquei em Criar.";
                             return;
                         }
+                        googleProjectNameFilled = true;
                         googleProjectStatus = "filling_project_name";
-                        googleProjectMessage = "Nome preenchido; o Project ID será gerado pelo Google Cloud.";
+                        googleProjectMessage = "Solicitei o preenchimento do nome; vou conferir o valor deste campo antes de clicar.";
                         principal.postDelayed(acompanharCriacaoProjetoGoogle, 700L);
                         return;
                     }
+                    // This is the single, specifically identified project-name
+                    // input. Verify the requested public name before enabling Create.
+                    CharSequence valorProjeto = campo.getText();
+                    if (valorProjeto == null || !googleProjectName.contentEquals(valorProjeto.toString().trim())) {
+                        googleProjectNameFilled = false;
+                        googleProjectCampoTentativas++;
+                        if (googleProjectCampoTentativas >= GOOGLE_MAX_TENTATIVAS_CAMPO) {
+                            googleProjectStatus = "error";
+                            googleProjectMessage = "O Chrome não confirmou o nome JARVIS Workspace no campo. Não cliquei em Criar.";
+                            return;
+                        }
+                        googleProjectMessage = "O nome ainda não apareceu confirmado no campo; vou tentar novamente sem clicar.";
+                        principal.postDelayed(acompanharCriacaoProjetoGoogle, 1600L);
+                        return;
+                    }
+                    googleProjectCampoTentativas = 0;
                 } finally {
                     campo.recycle();
                 }
                 AccessibilityNodeInfo criar = encontrarBotaoCriarProjeto(raiz, new int[]{0}, 0);
                 if (criar == null) {
+                    googleProjectBotaoTentativas++;
+                    if (googleProjectBotaoTentativas >= GOOGLE_MAX_TENTATIVAS_BOTAO) {
+                        googleProjectStatus = "error";
+                        googleProjectMessage = "O Chrome não expôs um único botão Criar habilitado à Acessibilidade. O JARVIS não clicou; confira o formulário antes de qualquer nova tentativa.";
+                        return;
+                    }
                     googleProjectStatus = "filling_project_name";
-                    googleProjectMessage = "Nome preenchido; aguardando o botão Criar identificável no formulário.";
+                    googleProjectMessage = "Nome submetido; aguardando um único botão Criar acessível para validar antes do clique.";
                     principal.postDelayed(acompanharCriacaoProjetoGoogle, 1400L);
                     return;
                 }
+                googleProjectBotaoTentativas = 0;
                 try {
                     if (googleProjectCancelRequested) {
                         cancelarCriacaoProjetoGoogleNaUi();
@@ -578,7 +616,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private void coletarTextoGoogleConsole(AccessibilityNodeInfo no, StringBuilder texto, int[] visitados, int profundidade) {
         if (no == null || profundidade > 22 || visitados[0]++ >= GOOGLE_MAX_NOS_AUTOMACAO) return;
         // Do not collect values from editable inputs at all (email/password/MFA/project name).
-        if (!no.isEditable()) {
+        if (!no.isEditable() && !campoPodeReceberTexto(no)) {
             appendGoogleNodeText(texto, no.getText());
             appendGoogleNodeText(texto, no.getContentDescription());
         }
@@ -604,6 +642,16 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         texto.append(limpo, 0, Math.min(limpo.length(), 500));
     }
 
+    private boolean campoPodeReceberTexto(AccessibilityNodeInfo no) {
+        if (no == null) return false;
+        if (no.isEditable() || no.getInputType() != 0) return true;
+        List<AccessibilityNodeInfo.AccessibilityAction> acoes = no.getActionList();
+        for (AccessibilityNodeInfo.AccessibilityAction acao : acoes) {
+            if (acao.getId() == AccessibilityNodeInfo.ACTION_SET_TEXT) return true;
+        }
+        return false;
+    }
+
     private AccessibilityNodeInfo encontrarCampoNomeProjeto(AccessibilityNodeInfo raiz, boolean rotuloVisivel) {
         List<AccessibilityNodeInfo> rotulados = new ArrayList<>();
         List<AccessibilityNodeInfo> editaveisVisiveis = new ArrayList<>();
@@ -627,7 +675,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                                       List<AccessibilityNodeInfo> editaveisVisiveis,
                                       int[] visitados, int profundidade) {
         if (no == null || profundidade > 22 || visitados[0]++ >= GOOGLE_MAX_NOS_AUTOMACAO) return;
-        if (no.isEditable() && no.isVisibleToUser() && no.isEnabled()) {
+        if (campoPodeReceberTexto(no) && no.isVisibleToUser() && no.isEnabled()) {
             AccessibilityNodeInfo copia = AccessibilityNodeInfo.obtain(no);
             editaveisVisiveis.add(copia);
             String etiquetas = normalizar(String.valueOf(no.getHintText()) + " "
