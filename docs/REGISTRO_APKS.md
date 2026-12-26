@@ -1,10 +1,12 @@
 # Registro de implementações dos APKs
 
-## Release assinada Android 0.105.53 — roteamento Google Workspace OAuth (em preparação)
+## Release assinada Android 0.105.53 — publicada
 
-- Versionamento preparado para `0.105.53` (`versionCode` esperado: `105053`); commit/PR, checks e publicação ainda serão registrados após cada etapa. Release workflow deve assinar Full e BankSafe com a mesma chave estável e recusar publicação se o certificado não continuar o da release atual.
-- Correção: pedido explícito de conectar o Google Workspace ao JARVIS roteia à skill OAuth, com confirmação humana; não aciona depuração Wi‑Fi/ADB. O usuário fará login/MFA/consentimento e teste físico após receber a atualização.
-- Validação local: suíte completa Python passou; 664 testes web/33 arquivos passaram; build embutido passou com 179 arquivos e 118 chunks; manifesto verificado. Build Android Debug e release assinada ainda serão realizados no CI para esta versão. Não registrar APK como publicada nem atualizar `android-latest` até o workflow de assinatura concluir.
+- Versionamento `0.105.53`, `versionCode=105053`, preparado no commit `72bb239`, PR [#25](https://github.com/vitor120956-max/Victor-Alexandre-/pull/25) mesclado pelo merge `be1d5aab8cc76297799a468e51bdcdc6bfd33e32`. CI Android Debug passou no run [51954123921](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51954123921).
+- A correção em `server/agente_local.py` direciona “Conecte o Google Workspace ao JARVIS.” à `google.oauth_conectar`, sem usar Depuração Wi‑Fi/ADB; confirmação é requerida antes de qualquer efeito. O dono fará login/MFA/consentimento e teste físico.
+- Validação local da versão: suíte completa Python passou; 664 testes web/33 arquivos passaram; `npm run build:embutido` passou (179 arquivos, 118 chunks, maior bundle 495.712 bytes); versão única, manifesto e diff check passaram.
+- Release pública [android-v0.105.53-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.53-auto-update), workflow assinado [51954321814](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51954321814). Checks verdes: secrets de assinatura, builds Full/BankSafe, package/version, continuidade do mesmo certificado da APK estável anterior, publicação da release e atualização do canal `android-latest`.
+- Full `jarvis-android.apk`: 34.976.631 bytes, SHA-256 `0645e17b22e9b0eb2dc7957324211082e0c7135d3ffcdd5107c30a788507f09e`. BankSafe: 34.975.795 bytes, SHA-256 `23882584a57aaf3510ffef3654564996901df563e4990b22058d17a24358b900`. `android-update.json`: 244 bytes, SHA-256 `ccb6b58cafcac4595c09afa7ef37d749a148738188db3f07f98a275918e5da3b`. GitHub API confirmou os três digests e que o manifesto em `android-latest` tem o mesmo digest da release versionada.
 
 ## Release assinada Android 0.105.52 — criação assistida de projeto Google Cloud
 
