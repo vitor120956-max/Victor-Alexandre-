@@ -34,7 +34,7 @@ O servidor iniciado por **Servidor → Iniciar neste app** é outro runtime: bac
 
 Sem Client ID e sem `projeto_id`, a skill Android integrada cria um projeto novo com `projeto_nome` (padrão `JARVIS Workspace`) por uma automação estreita de Acessibilidade no formulário do Cloud Console; o Google gera o Project ID e o JARVIS lê o valor visível. A automação só é iniciada após a confirmação da skill, só atua na página de criação, só preenche o nome e clica em um botão **Criar** único reconhecido; não toca em login, senha ou MFA. Se o Serviço de Acessibilidade do JARVIS estiver desligado ou o formulário não for identificado sem ambiguidade, a ação para sem criar. Depois do projeto, habilitar APIs Workspace e criar OAuth Client Desktop ainda são etapas manuais no Console; forneça apenas o Client ID público à skill. Com ID de cliente existente, o JARVIS salva-o localmente e inicia consentimento PKCE. O refresh token permanece no armazenamento local protegido do backend.
 
-Esta automação de criação de projeto tem testes simulados/contratos, mas ainda precisa de build assinado e teste físico do formulário Google no aparelho; não foi usada conta Google real. Não instale Proot nem rode `scripts/termux-update.sh` para atualizar o servidor integrado.
+Esta automação foi incluída na release assinada JARVIS Android 0.105.52; o build confirmou identidade da APK e continuidade do certificado. Ainda precisa de teste físico do formulário Google no aparelho; nenhuma conta Google real foi usada nesta implementação. Não instale Proot nem rode `scripts/termux-update.sh` para atualizar o servidor integrado.
 
 ## Preparação — Termux e Debian
 
