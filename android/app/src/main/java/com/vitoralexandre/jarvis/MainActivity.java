@@ -59,6 +59,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 /**
  * O próprio JARVIS em uma WebView controlada. A interface e a API continuam
@@ -75,6 +77,7 @@ public final class MainActivity extends Activity {
     private static final int PORTA_SERVIDOR_EMBUTIDO = BuildConfig.DEBUG ? 18000 : 8000;
     private static final String SERVIDOR_LOCAL_EMBUTIDO = "http://127.0.0.1:" + PORTA_SERVIDOR_EMBUTIDO;
     private static final long PRAZO_SERVIDOR_EMBUTIDO_MS = 45_000L;
+    private static volatile MainActivity atividadeAtiva;
     private final Handler handlerPrincipal = new Handler(Looper.getMainLooper());
     static final String PREFS = "jarvis-android";
     private static final String CHAVE_DESATIVADO_POR_FINANCEIRO = "accessibility_auto_disabled_finance";
@@ -95,9 +98,45 @@ public final class MainActivity extends Activity {
     private int geracaoConexao;
     private NativeVoiceBridge ponteDeVoz;
 
+    /** Opens only Google OAuth/Cloud Console URLs requested by the embedded backend. */
+    public static boolean abrirUrlGoogle(String endereco) {
+        MainActivity activity = atividadeAtiva;
+        if (activity == null || endereco == null) return false;
+        Uri uri;
+        try {
+            uri = Uri.parse(endereco);
+        } catch (RuntimeException erro) {
+            return false;
+        }
+        String host = uri.getHost();
+        if (!"https".equals(uri.getScheme()) || uri.getPort() != -1 || uri.getUserInfo() != null
+                || !("accounts.google.com".equals(host) || "console.cloud.google.com".equals(host))) {
+            return false;
+        }
+        FutureTask<Boolean> abrir = new FutureTask<>(() -> {
+            if (activity.isFinishing() || activity.isDestroyed()) return false;
+            try {
+                activity.startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                return true;
+            } catch (RuntimeException erro) {
+                return false;
+            }
+        });
+        activity.runOnUiThread(abrir);
+        try {
+            return abrir.get(5, TimeUnit.SECONDS);
+        } catch (InterruptedException erro) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (Exception erro) {
+            return false;
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        atividadeAtiva = this;
         getWindow().setStatusBarColor(COR_FUNDO);
         getWindow().setNavigationBarColor(COR_FUNDO);
 
@@ -1134,6 +1173,7 @@ public final class MainActivity extends Activity {
             webView.removeJavascriptInterface("jarvisAndroidVoice");
             webView.destroy();
         }
+        if (atividadeAtiva == this) atividadeAtiva = null;
         super.onDestroy();
     }
 

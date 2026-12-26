@@ -1,15 +1,15 @@
 # Inventário do catálogo de skills do JARVIS
 
-> Gerado do registro ativo em `server/skill_registry.py` — 388 skills. Atualize com `python scripts/gerar-inventario-skills.py`; confira sem gravar com `python scripts/gerar-inventario-skills.py --check`.
+> Gerado do registro ativo em `server/skill_registry.py` — 390 skills. Atualize com `python scripts/gerar-inventario-skills.py`; confira sem gravar com `python scripts/gerar-inventario-skills.py --check`.
 >
 > Este inventário descreve capacidades declaradas, não garante que integrações externas, permissões do sistema ou hardware estejam disponíveis. `sideEffects`, `requiresConfirmation` e `dryRunSupported` são metadados do catálogo; leia a confirmação e o escopo antes de qualquer ação. Skills que não declaram efeitos colaterais ainda podem consultar rede, SO ou arquivos. Não execute todas indiscriminadamente.
 
 ## Resumo
 
 - Categorias: **63**.
-- Com efeitos colaterais declarados: **95**.
-- Exigem confirmação declarada: **94**.
-- Suportam modo de simulação (`dry_run`): **76**.
+- Com efeitos colaterais declarados: **97**.
+- Exigem confirmação declarada: **96**.
+- Suportam modo de simulação (`dry_run`): **78**.
 - A cobertura automatizada exercita contratos e fluxos selecionados; não significa que cada uma das skills foi executada contra serviços reais, dispositivos ou dados do usuário.
 
 ## Catálogo
@@ -54,12 +54,13 @@
 | `atualizacao.verificar` | Checar atualização (só o manifesto) | Baixa **apenas o `manifest.json`** (~135 KB no snapshot atual) do GitHub, calcula o sha256 dos arquivos locais e diz o que mudou — arquivo por arquivo, com tamanho. Em vez de comparar versão por número, compara conteúdo: dois arquivos iguais não voltam. Não baixa o código e não altera nada; grava só a data da checagem em `storage/atualizacao/estado.json`. | Não declarados | Não | Não |
 | `atualizacao.estado` | Há versão nova? | Lê o registro da última checagem e do último palco: sua versão, a versão remota vista, quantos arquivos faltavam e quais pacotes já estão baixados e conferidos em `storage/atualizacao/`. Não acessa a rede — para checar agora, `atualizacao.verificar`. | Não declarados | Não | Não |
 
-### Ações (13)
+### Ações (15)
 
 | ID | Skill | Descrição | Efeitos | Confirmação | Simulação |
 |---|---|---|---|---|---|
 | `celular.abrir-app` | Abrir um app no celular | Abre um app que **já está instalado** no aparelho, pela lista de pacotes do Android (`monkey -p`). Só inicia o app: não instala, não altera e não pede conta. Exige `JARVIS_ACOES=1`, `JARVIS_HOST_CELULAR=1` e confirmação; o nome do pacote passa por validação antes de virar comando. | Sim | Sim | Sim |
 | `navegador.abrir` | Abrir uma aba de verdade | Abre o endereço no navegador padrão do sistema. Só http/https, sem usuário e senha embutidos. Sem confirmação, devolve o plano; com confirmação e `JARVIS_ACOES=1`, abre a aba. | Sim | Sim | Sim |
+| `google.oauth_conectar` | Configurar e conectar Google Workspace | Se faltar Client ID, no PC usa Chrome controlado para preparar o projeto, habilitar APIs e criar OAuth Desktop; em Android Termux ou APK integrado abre as páginas Google no navegador nativo e exige criação manual no Console. Aceita e salva Client ID público, abre consentimento com PKCE e aguarda callback loopback. Solicita acesso amplo a Drive, Gmail, Calendar, Docs, Sheets e Slides, inclusive escrita e exclusão. Exige `JARVIS_ACOES=1`, confirmação explícita e aprovação no Google. Não lê/exporta cookies nem OAuth do Arena. | Sim | Sim | Sim |
 | `arquivo.converter` | Converter arquivo de verdade | Converte pela tabela fechada (md→pdf/docx/html, docx→pdf/md, html→pdf, png↔jpg, wav→mp3, mp4→mp3, mov→mp4) usando pandoc, LibreOffice, ImageMagick e ffmpeg. Sem a ferramenta, diz o que instalar. Nada de shell: argumentos montados aqui, saída dentro da área do JARVIS. | Sim | Sim | Sim |
 | `google.evento` | Criar evento no Google Agenda | Cria o evento no calendário principal com título, início e fim em ISO 8601. Confirmação obrigatória e token OAuth. Devolve o link do evento. | Sim | Sim | Sim |
 | `diagrama.dot` | Desenhar DOT em SVG | Roda o Graphviz (`dot -Tsvg`) quando ele está instalado e grava o SVG. Sem o Graphviz, diz o que instalar. | Sim | Sim | Sim |
@@ -71,6 +72,7 @@
 | `celular.instalar-apk` | Instalar um APK no celular | Instala por `adb install -r` um `.apk` que já está dentro da área do JARVIS. Só `.apk` (o `.ipa` de iPhone não roda no Android), com confirmação e `JARVIS_ACOES=1`. Se o Android recusar, a resposta diz a causa: “Instalar apps desconhecidos” desligado, arquitetura diferente ou assinatura incompatível. | Sim | Sim | Sim |
 | `google.listar` | Listar Drive ou Gmail | Lista arquivos do Google Drive (ou mensagens do Gmail, com `pasta` igual a `gmail`) pelo token OAuth. Só leitura: nada é baixado, movido ou apagado. | Não declarados | Não | Não |
 | `acoes.estado` | O que o JARVIS pode fazer agora | Diz, sem tocar em nada, o que está ligado e configurado nesta máquina: a trava JARVIS_ACOES, SMTP, token do Google, token do GitHub, embeddings e cada ferramenta externa (pandoc, LibreOffice, ffmpeg, ImageMagick, Graphviz, jadx, apktool, Node, yt-dlp). É o primeiro lugar a olhar quando uma ação responde “falta X”. | Não declarados | Não | Não |
+| `google.oauth_desconectar` | Revogar Google Drive do JARVIS | Revoga no endpoint oficial do Google e apaga o refresh token local. Mantém apenas o Client ID público; exige confirmação e `JARVIS_ACOES=1`. | Sim | Sim | Sim |
 
 ### Backup (4)
 

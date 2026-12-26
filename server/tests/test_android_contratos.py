@@ -72,6 +72,17 @@ def test_variantes_debug_e_estavel_usam_portas_embutidas_distintas():
     assert 'port=int(port)' in bootstrap
 
 
+def test_oauth_android_embutido_abre_somente_google_por_atividade_nativa():
+    atividade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
+    metodo = atividade[atividade.index("public static boolean abrirUrlGoogle"):atividade.index("@Override", atividade.index("public static boolean abrirUrlGoogle"))]
+    assert '"accounts.google.com".equals(host)' in metodo
+    assert '"console.cloud.google.com".equals(host)' in metodo
+    assert '"https".equals(uri.getScheme())' in metodo
+    assert "uri.getUserInfo() != null" in metodo
+    assert "activity.startActivity(new Intent(Intent.ACTION_VIEW, uri))" in metodo
+    assert "@JavascriptInterface" not in metodo
+
+
 def test_release_tag_aponta_para_o_mesmo_commit_que_foi_buildado():
     workflow = (ROOT / ".github/workflows/release-android-apk.yml").read_text(encoding="utf-8")
     inicio = workflow.index('gh release create "$RELEASE_TAG"')

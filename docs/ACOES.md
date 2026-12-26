@@ -36,7 +36,7 @@ quando uma ação responde “falta X”.
 
 | # | antes | agora | como | continua fora |
 |---|---|---|---|---|
-| 1 | Escritório não chama o Google | `google.email`, `google.listar`, `google.evento`, `google.planilha` | REST do Google com `JARVIS_GOOGLE_TOKEN` (OAuth); host fechado em `GOOGLE_HOSTS` | instalar o `gws`, autenticar por você, ler credencial de outra pessoa |
+| 1 | Escritório não chama o Google | `google.oauth_conectar`, `google.listar`, `google.evento`, `google.planilha`, `google.email` | OAuth oficial com PKCE e callback loopback; refresh token local; APIs em `GOOGLE_HOSTS` | reutilizar o OAuth do Arena, ler cookies, consentir no lugar do usuário |
 | 2 | Correio não envia e-mail | `email.enviar` | `smtplib` + TLS, servidor e remetente do `.env`, anexos da área do JARVIS (25 MB cada) | ler a caixa de entrada, apagar, organizar pasta |
 | 3 | Navegador não abre aba | `navegador.abrir`, `POST /api/acoes/abrir` | `webbrowser`, só `http`/`https`, sem usuário e senha na URL | clicar, preencher, pagar, baixar arquivo, resolver captcha |
 | 4 | Carreira não envia candidatura | `carreira.candidatar` | monta a carta com `career.draft_letter`, **só envia se a checagem disser `pronto`**, e manda por SMTP com o CV anexo | preencher formulário web/ATS, criar conta no site da vaga |
@@ -81,11 +81,18 @@ JARVIS_EMBEDDINGS_MODEL=text-embedding-3-small
 Sem `JARVIS_ACOES=1`, o teste `test_acoes.py` confirma que **nenhuma** ação toca
 em nada: todas devolvem plano e a frase da trava.
 
+## OAuth oficial do Google Workspace do JARVIS
+
+1. No JARVIS, solicite `google.oauth_conectar` e confirme. No PC, sem Client ID, usa Chrome controlado para preparar o projeto, habilitar as APIs, criar OAuth Client **Desktop app** e gravar o ID. No Termux separado e no servidor Python embutido do APK (`127.0.0.1:8000`), abre as páginas Google no navegador Android por uma ponte de runtime; se ainda não houver Client ID, o dono habilita as APIs e cria o cliente manualmente no Cloud Console, depois fornece o Client ID público no parâmetro `client_id`. Não exporta cookies nem usa credenciais do Arena.
+2. Se a tela de consentimento estiver vazia, JARVIS tenta preencher branding como `JARVIS`, usar o e-mail da conta autenticada como suporte/contato, selecionar audience externa em modo de teste e cadastrar essa conta como test user. Não publica o app. Se o Console não aceitar o fluxo, a skill retorna o erro e deixa a página aberta; não finge que criou. Após Client ID, abre a página oficial de consentimento por PKCE S256, `state` anti-CSRF e callback temporário ligado somente a `127.0.0.1`.
+3. Entre/revise os escopos exibidos: acesso amplo a Drive, Gmail, Calendar, Docs, Sheets e Slides, inclusive alterações e permissões destrutivas. Aprove apenas se aceitar esse nível. O callback troca o código por tokens; somente o refresh token é persistido no `.env` local. Access tokens são renovados automaticamente e não aparecem em resposta/log.
+4. Cada ação do JARVIS mantém confirmação própria além do consentimento OAuth. Para o vídeo, `video.drive_dividir` ainda pede confirmação e preserva a fonte.
+
+Login/MFA e consentimento Google acontecem pelo dono na janela visível; OAuth do Arena é separado. Escopos Gmail amplos podem exigir test users e verificação adicional do Google. Para trocar uma autorização anterior mais estreita, revogue-a e rode o fluxo novamente. Também é possível revogar na página de permissões da Conta Google.
+
 ## O que este recorte não resolve
 
-- **Não há navegador automatizado.** Abrir aba é `webbrowser`; clicar e
-  preencher continua fora, e a decisão da 0.91.x de não olhar a tela por pixels
-  segue de pé.
+- **Automação de navegador é específica e controlada.** O provisionamento OAuth usa apenas o Chrome dedicado via CDP; não dá controle irrestrito do navegador geral nem lê pixels ou cookies.
 - **Publicar PR não é publicar produto.** Revisão, merge e release continuam
   seus.
 - **A conversão não é mágica.** O que não está na tabela fechada é recusado com

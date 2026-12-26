@@ -132,6 +132,8 @@ def smtp_configurado() -> bool:
 
 def estado() -> dict[str, Any]:
     """O que existe agora — para a pessoa não descobrir no meio da execução."""
+    from . import google_oauth
+    google_configurado = bool(os.getenv("JARVIS_GOOGLE_TOKEN") or google_oauth.has_refresh_token())
     return {
         "ligado": ligado(),
         "trava": FLAG,
@@ -145,8 +147,8 @@ def estado() -> dict[str, Any]:
             ],
         },
         "google": {
-            "configurado": bool(os.getenv("JARVIS_GOOGLE_TOKEN")),
-            "falta": [] if os.getenv("JARVIS_GOOGLE_TOKEN") else ["JARVIS_GOOGLE_TOKEN"],
+            "configurado": google_configurado,
+            "falta": [] if google_configurado else ["JARVIS_GOOGLE_CLIENT_ID", "consentimento OAuth Google"],
         },
         "github": {
             "configurado": bool(os.getenv("JARVIS_GITHUB_TOKEN")),
@@ -286,20 +288,30 @@ GOOGLE_HOSTS = {"gmail.googleapis.com", "www.googleapis.com", "sheets.googleapis
 
 
 def _google(pedido: Request, *, o_que: str) -> dict[str, Any]:
-    token = (os.getenv("JARVIS_GOOGLE_TOKEN") or "").strip()
+    from . import google_oauth
+
+    try:
+        token = google_oauth.access_token()
+    except google_oauth.GoogleOAuthError as exc:
+        raise AcoesError(str(exc)) from exc
     if not token:
-        raise AcoesError(
-            "Falta JARVIS_GOOGLE_TOKEN no `.env`. Gere em https://developers.google.com/oauthplayground "
-            "com os escopos de Gmail/Drive/Calendar/Sheets que você vai usar."
-        )
+        raise AcoesError("O Google ainda não está autorizado no JARVIS. Use `google.oauth_conectar` e aprove os escopos solicitados na página oficial do Google.")
     pedido.add_header("Authorization", f"Bearer {token}")
     pedido.add_header("Content-Type", "application/json")
+    if urlparse(pedido.full_url).hostname not in GOOGLE_HOSTS:
+        raise AcoesError("Endereço fora da lista do Google.")
     try:
         with urlopen(pedido, timeout=30) as resposta:  # noqa: S310 - host fechado abaixo
-            if urlparse(pedido.full_url).hostname not in GOOGLE_HOSTS:
-                raise AcoesError("Endereço fora da lista do Google.")
             return json.loads(resposta.read().decode("utf-8") or "{}")
     except HTTPError as exc:
+        if exc.code == 401 and google_oauth.has_refresh_token():
+            try:
+                renewed = google_oauth.access_token(force_refresh=True)
+                pedido.add_header("Authorization", f"Bearer {renewed}")
+                with urlopen(pedido, timeout=30) as resposta:
+                    return json.loads(resposta.read().decode("utf-8") or "{}")
+            except Exception:
+                pass
         detalhe = ""
         try:
             detalhe = json.loads(exc.read().decode("utf-8")).get("error", {}).get("message", "")
@@ -495,9 +507,13 @@ def dividir_video_do_drive(
         return plano
     exigir_ligado("baixar e dividir vídeo do Google Drive")
 
-    token = (os.getenv("JARVIS_GOOGLE_TOKEN") or "").strip()
+    from . import google_oauth
+    try:
+        token = google_oauth.access_token()
+    except google_oauth.GoogleOAuthError as exc:
+        raise AcoesError(str(exc)) from exc
     if not token:
-        raise AcoesError("Falta JARVIS_GOOGLE_TOKEN com permissão de leitura do Drive. Configure OAuth no `.env` e reinicie o JARVIS.")
+        raise AcoesError("O Google ainda não está autorizado no JARVIS. Use `google.oauth_conectar` e aprove os escopos solicitados na página oficial do Google.")
     if por_id:
         identificador = referencia
         api = "https://www.googleapis.com/drive/v3/files/" + quote(identificador, safe="")
@@ -551,7 +567,14 @@ def dividir_video_do_drive(
         with tempfile.NamedTemporaryFile(prefix=".jarvis-drive-", suffix=extensao, dir=pasta, delete=False) as saida_temp:
             temporario = Path(saida_temp.name)
             try:
-                with urlopen(pedido, timeout=90) as resposta:  # noqa: S310 - URL fixa da API Drive
+                try:
+                    resposta = urlopen(pedido, timeout=90)  # noqa: S310 - URL fixa da API Drive
+                except HTTPError as erro_auth:
+                    if erro_auth.code != 401 or not google_oauth.has_refresh_token():
+                        raise
+                    pedido.add_header("Authorization", f"Bearer {google_oauth.access_token(force_refresh=True)}")
+                    resposta = urlopen(pedido, timeout=90)
+                with resposta:
                     host_final = (urlparse(resposta.geturl()).hostname or "").lower()
                     confiavel = (host_final == "googleapis.com" or host_final.endswith(".googleapis.com")
                                  or host_final == "googleusercontent.com" or host_final.endswith(".googleusercontent.com")
