@@ -1,6 +1,6 @@
 {
  "versao": "0.105.58",
- "gerado": "2026-12-26T18:58:58+00:00",
+ "gerado": "2026-12-26T19:02:44+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -4523,7 +4523,7 @@
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "ab643d40fd06fa5d9308c0f0aafc08c888de73b6071d8f0044e37f2a12221c0e",
+   "sha256": "b5c55499622a2bdc531c649cdec51a34fedcd72ca1657c77c8c61a549b6c0dc0",
    "bytes": 69
   }
  }
