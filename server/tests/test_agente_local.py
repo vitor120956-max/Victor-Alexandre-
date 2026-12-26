@@ -36,6 +36,7 @@ from server.agente_local import (
     texto_livre,
     _escolher_enum,
     _RECEITAS_POR_ID,
+    _pedido_direto_de_oauth_google,
 )
 from server.app import create_app
 
@@ -159,6 +160,30 @@ def test_palavras_ignora_curtas_vazias_e_repetidas():
 
 
 # ------------------------------------------------------------------- índice
+
+
+def test_google_workspace_connect_phrase_is_pinned_to_oauth():
+    phrase = "Conecte o Google Workspace ao JARVIS."
+    assert _pedido_direto_de_oauth_google(phrase)["skill_id"] == "google.oauth_conectar"
+    assert _pedido_direto_de_oauth_google("Conectar Google Workspace do JARVIS")["skill_id"] == "google.oauth_conectar"
+    assert _pedido_direto_de_oauth_google("Conecte o celular por Wi-Fi") is None
+
+
+def test_google_workspace_connect_request_does_not_route_to_wifi_skill(tmp_path):
+    async def run():
+        reg = skill_registry.build_registry(tmp_path)
+        resultado = await atender(
+            "Conecte o Google Workspace ao JARVIS.",
+            registry=reg,
+            raiz=tmp_path,
+            consultar_web=False,
+        )
+        assert resultado["acao"] == "confirmar"
+        assert resultado["skill"]["id"] == "google.oauth_conectar"
+        assert resultado["skill"]["id"] != "celular.sem-fio"
+        assert "Responda “sim, pode”" in resultado["resposta"]
+    asyncio.run(run())
+
 
 def test_indexar_usa_nome_descricao_e_campos():
     entrada = indexar([SKILL_TEXTO])[0]
