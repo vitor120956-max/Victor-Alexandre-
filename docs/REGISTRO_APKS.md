@@ -1,6 +1,12 @@
 # Registro de implementações dos APKs
 
-## Release assinada Android 0.105.55 — cancelamento OAuth real e progresso (publicada)
+## Candidata Android 0.105.56 — reconhecimento do formulário Google Cloud (em revisão)
+
+- O dono confirmou que a 0.105.55 ainda não alterou o formulário: aos 5:13/1200 s, o chat mostrava “Configurando Google Workspace” e o Chrome continuava com nome padrão. Portanto, não se declarou criação.
+- O seletor agora considera `ACTION_SET_TEXT`/inputType para campos web, aumenta a varredura para até 3.000 nós sem ler valores editáveis e encerra com erro diagnóstico após até 10 tentativas de campo (~16 s) ou 15 de botão (~21 s), sem clicar quando o controle não é identificado. Teste físico necessário.
+- Versionamento 0.105.56 preparado. Suíte Python completa, 665 testes web, build embutido, manifesto/inventário/`py_compile`/diff check passaram; build Android CI, revisão e publicação assinada ainda pendentes.
+
+## Release assinada Android 0.105.55 — cancelamento OAuth real e progresso (publicada; teste físico revelou falha de UI)
 
 - Capturas do usuário mostraram “Novo projeto” sem alteração e o chat excedendo o rótulo de 120 s; ele cancelou. Correções: cancelamento do chat agora chama `POST /api/agente/cancelar` antes de abortar o fetch; o APK marca sinal volátil, remove callbacks pendentes e verifica o cancelamento antes de preencher/clicar. Seletor do nome agora usa hint/content description/view ID/`getLabeledBy`; fallback só ocorre com rótulo Nome do projeto visível e exatamente um campo editável visível/habilitado. Não lê o valor do campo para identificá-lo. O progresso mostra “Configurando Google Workspace / 1200s”; mensagem não recomenda `maquina.desfazer` nem afirma que nenhuma ação ocorreu.
 - Commits `60706a8` e `6c8fded`; PR [#29](https://github.com/vitor120956-max/Victor-Alexandre-/pull/29) mesclado em `15f2c0e26998ec450bf05272ebf0c7d1050d4321`. Build Android Debug final passou no run [51963615618](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51963615618). A primeira tentativa CI falhou por identificador local incorreto no fallback Java; corrigido em `6c8fded` e reexecutado com sucesso.

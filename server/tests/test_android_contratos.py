@@ -95,12 +95,18 @@ def test_criacao_project_id_android_usa_apenas_fluxo_explicitamente_confirmado()
     assert "ACTION_SET_TEXT" in metodo
     assert "ACTION_CLICK" in metodo
     assert "Acessibilidade do JARVIS foi desconectada" in acessibilidade
-    assert "if (!no.isEditable())" in acessibilidade
+    assert "if (!no.isEditable() && !campoPodeReceberTexto(no))" in acessibilidade
     assert "Do not collect values from editable inputs" in acessibilidade
     assert "password" not in metodo.lower() and "cookie" not in metodo.lower()
     assert "getLabeledBy()" in acessibilidade
+    assert "ACTION_SET_TEXT" in acessibilidade[acessibilidade.index("private boolean campoPodeReceberTexto"):acessibilidade.index("private AccessibilityNodeInfo encontrarCampoNomeProjeto")]
     assert "rotuloVisivel && editaveisVisiveis.size() == 1" in acessibilidade
     assert "String.valueOf(no.getText())" not in acessibilidade[acessibilidade.index("private void coletarCamposProjeto"):acessibilidade.index("private AccessibilityNodeInfo encontrarBotaoCriarProjeto")]
+    assert "GOOGLE_MAX_TENTATIVAS_CAMPO = 10" in acessibilidade
+    assert "GOOGLE_MAX_TENTATIVAS_BOTAO = 15" in acessibilidade
+    assert "não expôs um campo Nome do projeto" in acessibilidade
+    assert "googleProjectName.contentEquals(valorProjeto.toString().trim())" in metodo
+    assert metodo.index("googleProjectName.contentEquals(valorProjeto.toString().trim())") < metodo.index("encontrarBotaoCriarProjeto")
 
 
 def test_cancelar_oauth_android_interrompe_a_automacao_nativa_antes_de_abortar_a_ui():
