@@ -316,6 +316,16 @@ Toda mudança, build, diagnóstico, hipótese não confirmada e resultado de tes
 - A memória de projeto abaixo é adicionada uma única vez às notas existentes, sem substituir ou apagar notas do usuário. Pode ser removida pelo usuário depois da migração.
 - Notas só são enviadas à IA externa se a opção existente de compartilhamento de contexto estiver habilitada. Não incluir segredos ou dados privados nesta memória.
 
+## Correção de roteamento — conexão Google Workspace versus Depuração por Wi‑Fi
+
+- **Sintoma comprovado pelo print:** “Conecte o Google Workspace ao JARVIS.” foi resolvido como `celular.sem-fio`, ação `conectar`; depois do “Sim, pode”, o chat pediu `adb`/`platform-tools`. Isso não iniciou OAuth e não autoriza executar Wi‑Fi/ADB.
+- **Causa no roteamento:** `celular.sem-fio` possui a keyword ampla `conectar`; Google OAuth já tinha keywords específicas, mas dependia do ranking lexical. Adicionada regra determinística de intenção explícita antes do ranking e da regra Google Drive, enviando pedidos com Google Workspace/OAuth/Cloud para `google.oauth_conectar`. Google Drive genérico continua podendo seguir a skill de Drive; a primeira versão da regra interceptou configurações comuns de Drive, e os testes existentes detectaram isso. O escopo foi estreitado: Drive/Gmail só entram na regra OAuth quando a frase explicitamente liga o alvo ao JARVIS.
+- **Segurança preservada:** a regra retorna apenas confirmação pendente (`acao=confirmar`). Não executa OAuth, não inicia Wi‑Fi/ADB, e não automatiza login, MFA ou consentimento; esses passos continuam sob controle humano.
+- **Arquivos alterados:** `server/agente_local.py` (regra e precedência do roteamento) e `server/tests/test_agente_local.py` (caso literal do print, variação de frase, exclusão de pedido Wi‑Fi e teste de integração que verifica a confirmação de `google.oauth_conectar`). O patch preexistente não rastreado `review-8780f80-fe995d5.patch` foi preservado sem alteração.
+- **Validação local:** `.venv/bin/python -m pytest -q server/tests/test_agente_local.py` passou integralmente. A execução reportou apenas aviso de depreciação Starlette/httpx. `git diff --check` passou. A primeira execução da suíte revelou três regressões nos testes de configuração Google Drive; a condição foi refinada e a suíte completa passou depois.
+- **Não verificado:** nenhuma chamada OAuth real, login, MFA, consentimento, ADB, aparelho Android ou CI/build foi executado nesta correção. A exigência `JARVIS_ACOES=1` no handler OAuth permanece separada e não foi alterada.
+- **Commit de código/testes:** `80596ca` (`Fix Google Workspace OAuth intent routing`) na branch `arena/2d0bf311-victor-alexandre`. O registro desta correção no próprio Palácio será publicado em commit separado. O arquivo `NOVO-0.105.52.md` documenta a release anterior e seus limites, não esta alteração ainda não lançada.
+
 ## Como atualizar este palácio
 
 Acrescente apenas fatos úteis em sessões futuras: problema observado, causa confirmada, correção/commit, validações e o que ainda falta. Se o aparelho confirmar que funciona, atualize o estado aberto acima e anote as condições do teste. Se uma regressão reaparecer, registre o sintoma e o teste que a impede — não apenas a aparência desejada.
