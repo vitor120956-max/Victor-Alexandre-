@@ -677,6 +677,40 @@ AVISO_FECHAR_DRIVE = (
 )
 
 
+_RE_PEDIR_OAUTH_GOOGLE = re.compile(
+    r"\b(?:conect\w*|autor\w*|configur\w*|integr\w*|vincul\w*|criar\w*|inici\w*)\b",
+    re.I,
+)
+
+
+def _pedido_direto_de_oauth_google(termo: str) -> dict[str, Any] | None:
+    """Pin an explicit Google Workspace connection request to its OAuth skill.
+
+    The broad cellular Wi-Fi skill has a strong `conectar` keyword. Without this
+    high-priority intent rule, a request such as “Conecte o Google Workspace ao
+    JARVIS” can be misrouted to Android wireless debugging. Do not route
+    informational questions or requests explicitly about Wi-Fi here.
+    """
+    texto = normalizar(termo)
+    if "?" in (termo or "") or not _RE_PEDIR_OAUTH_GOOGLE.search(texto):
+        return None
+    if re.search(r"\b(?:wifi|wi fi|depuracao sem fio|adb wireless)\b", texto):
+        return None
+    tokens = set(palavras(texto))
+    google_alvo = "google" in tokens and (
+        bool(tokens & {"workspace", "oauth", "cloud"})
+        or ("jarvis" in tokens and bool(tokens & {"drive", "gmail"}))
+    )
+    if not google_alvo:
+        return None
+    return {
+        "skill_id": "google.oauth_conectar",
+        "nome": "Configurar e conectar Google Workspace",
+        "parametros": {},
+        "confirma": True,
+    }
+
+
 def _pedido_direto_de_drive(termo: str) -> dict[str, Any] | None:
     """Pedidos de Google Drive: regra explícita, porque "drive" aparece em tudo.
 
@@ -4774,8 +4808,13 @@ async def _resolver(
             base["resposta"] = "\n".join(linhas)
         return base
 
+    # Conexão Google Workspace é intenção explícita e precede a skill Wi-Fi,
+    # cuja keyword genérica `conectar` não deve ganhar por pontuação lexical.
+    direto = _pedido_direto_de_oauth_google(termo)
+
     # 0b2. Google Drive: regra antes do ranking (a palavra "drive" dilui tudo).
-    direto = _pedido_direto_de_drive(termo)
+    if direto is None:
+        direto = _pedido_direto_de_drive(termo)
 
     # 0b3. Mouse e teclado: coordenada e verbo são sinal forte.
     if direto is None:

@@ -1,6 +1,6 @@
 {
  "versao": "0.105.52",
- "gerado": "2026-12-26T11:13:31+00:00",
+ "gerado": "2026-12-26T12:38:06+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -1503,8 +1503,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "50d92a9c26708a1e6632b2b6c7d2b1726bdbacc1020d738706d43eb7cc08cf8e",
-   "bytes": 119994
+   "sha256": "258b8ec9ce901d312c88b47f984b1dd3732030d0d393a1471d9bd39c906e37c6",
+   "bytes": 123630
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1571,8 +1571,8 @@
    "bytes": 13847
   },
   "docs/TESTES.md": {
-   "sha256": "d318cc9f052a53c00dcdbe8175c6fa86ae0a14cd2f7a2cef74998a0124d8d562",
-   "bytes": 136890
+   "sha256": "d8481d0f0881959b9d43af41d065f02172ed0545807ae9350d9023163407ce6a",
+   "bytes": 137363
   },
   "docs/VIDEO-BAIXAR.md": {
    "sha256": "8f34fc057c40655a1559d2656c6672bee3041a79dde75de297daa40048ea0550",
@@ -1875,8 +1875,8 @@
    "bytes": 6930
   },
   "server/agente_local.py": {
-   "sha256": "16f3ce86d09afc0b4ec0e5b47b57cd4749bbf04a66bc6f9731d6cee72209bbad",
-   "bytes": 233391
+   "sha256": "6ec7d7a93727c11fc461348189a7c7a18425625989574c8b9f083d7144258aa6",
+   "bytes": 234888
   },
   "server/ai.py": {
    "sha256": "6473dfb2521cadbb8e5231ac5cb1fe1aa1e2c4f92223649d21cfce2dbfcd4fb8",
@@ -2403,8 +2403,8 @@
    "bytes": 10273
   },
   "server/tests/test_agente_local.py": {
-   "sha256": "26277064fcef1d14faf9ca3b36699bd418dc69b67dd16376794da754e7d591eb",
-   "bytes": 145325
+   "sha256": "d132f253452e399344ee5b7a83d8cfd86907400eae408a74f83deb8891c0f09d",
+   "bytes": 146379
   },
   "server/tests/test_ai_provider.py": {
    "sha256": "c1a17e52536415d78753b40eb43835a8bad19f485d3a4dab1a36213a27e940d9",
@@ -3695,7 +3695,7 @@
    "bytes": 38
   },
   "teclado-pelo-pc.bat": {
-   "sha256": "99cc606d764d0bcb7d849ea394edcddf48d0674b437132454d18aa7b2ca56071",
+   "sha256": "58d315c4fd915ef8e6e1fc0edbf361843de05293d642aa0194d4f4f49601865f",
    "bytes": 5844
   },
   "testar-no-iphone.bat": {
