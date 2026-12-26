@@ -28,6 +28,14 @@ Se ainda não existe Client ID, a skill abre a página de criação OAuth do pro
 
 Este caminho Termux foi validado com testes simulados; ainda não foi testado em um Galaxy/Termux real. Em especial, confirme que `/data/data/com.termux/files/usr/bin/termux-open-url` existe e que o navegador Android retorna a `127.0.0.1` do próprio telefone. Se o comando estiver ausente, instale `termux-tools` no Termux. Se o retorno loopback falhar, não exponha o backend na rede: use o fluxo de consentimento no Chrome do PC.
 
+## OAuth Google Workspace no servidor integrado do APK
+
+O servidor iniciado por **Servidor → Iniciar neste app** é outro runtime: backend Python embutido no APK, em `127.0.0.1:8000` (não é Termux e não usa `proot-distro`). O backend pede à `MainActivity` ativa do APK para abrir URLs HTTPS somente em `accounts.google.com` ou `console.cloud.google.com`; a Activity lança o navegador Android por `ACTION_VIEW`. O consentimento usa PKCE e callback loopback no mesmo telefone. Não passa pela ponte JavaScript/WebView e não usa Chrome CDP.
+
+Sem Client ID, o Console abre no navegador para conclusão manual: informe `projeto_id`, habilite as APIs Workspace solicitadas, crie OAuth Client Desktop e forneça apenas o Client ID público à skill. O APK não automatiza a interface do Console; login/MFA e consentimento são aprovados pelo usuário. Com ID existente, `google.oauth_conectar` salva o Client ID local e inicia o consentimento. O refresh token permanece no armazenamento local protegido do backend.
+
+A ponte nativa e o retorno loopback têm testes simulados e contratos estáticos; ainda exigem build do APK e validação física no aparelho. Até a publicação de uma nova APK assinada, uma instalação existente não recebe esse código do servidor embutido. Não instale Proot nem rode `scripts/termux-update.sh` para atualizar o servidor integrado.
+
 ## Preparação — Termux e Debian
 
 O método recomendado para este backend é Debian em `proot-distro`, em vez de tentar compilar todas as dependências Python diretamente para Android. Isso não requer root nem desbloqueio do bootloader.

@@ -277,3 +277,86 @@ def test_termux_client_creation_opens_console_and_reports_ui_handoff(monkeypatch
         google_cloud_oauth_setup.create_desktop_client("jarvis-project-123")
     assert opened and urlsplit(opened[0]).hostname == "console.cloud.google.com"
     monkeypatch.delenv("JARVIS_TERMUX", raising=False)
+
+
+def test_google_urls_android_allowlist_rejects_non_google_and_custom_ports():
+    permitted = "https://accounts.google.com/o/oauth2/v2/auth?client_id=public"
+    assert google_cloud_oauth_setup._url_google_permitida(permitted)
+    assert google_cloud_oauth_setup._url_google_permitida("https://console.cloud.google.com/auth/clients")
+    assert not google_cloud_oauth_setup._url_google_permitida("https://evil.example/collect")
+    assert not google_cloud_oauth_setup._url_google_permitida("https://accounts.google.com:444/path")
+    assert not google_cloud_oauth_setup._url_google_permitida("https://user@accounts.google.com/path")
+    assert not google_cloud_oauth_setup._url_google_permitida("http://accounts.google.com/path")
+
+
+def test_android_integrado_bridge_calls_main_activity_only_for_allowlisted_urls(monkeypatch):
+    import sys
+    import types
+
+    calls = []
+    class FakeActivity:
+        @staticmethod
+        def abrirUrlGoogle(url):
+            calls.append(url)
+            return True
+
+    fake_java = types.ModuleType("java")
+    fake_java.jclass = lambda name: (calls.append(name) or FakeActivity)
+    monkeypatch.setitem(sys.modules, "java", fake_java)
+    assert google_cloud_oauth_setup.android_integrado_open_url("https://accounts.google.com/auth")
+    assert calls == ["com.vitoralexandre.jarvis.MainActivity", "https://accounts.google.com/auth"]
+    assert not google_cloud_oauth_setup.android_integrado_open_url("https://evil.example/steal")
+
+
+def test_android_integrado_uses_native_bridge_for_oauth_callback(tmp_path, monkeypatch):
+    import threading
+
+    env_path = tmp_path / ".env"
+    env_path.write_text("", encoding="utf-8")
+    monkeypatch.setattr(chaves, "ENV_CAMINHO", env_path)
+    monkeypatch.setenv("JARVIS_GOOGLE_CLIENT_ID", "123456789012-abcDEF.apps.googleusercontent.com")
+    monkeypatch.setenv("JARVIS_ANDROID_APP", "1")
+    monkeypatch.delenv("JARVIS_TERMUX", raising=False)
+    monkeypatch.delenv("JARVIS_GOOGLE_REFRESH_TOKEN", raising=False)
+    monkeypatch.setattr(google_oauth, "_cached_access", "")
+    monkeypatch.setattr(google_oauth, "_cached_until", 0.0)
+    opened = []
+
+    def open_android(url):
+        opened.append(url)
+        params = parse_qs(urlsplit(url).query)
+        redirect = params["redirect_uri"][0]
+        state = params["state"][0]
+
+        def send_callback():
+            import urllib.request
+            with urllib.request.urlopen(f"{redirect}?code=apk-auth-code&state={state}", timeout=5):
+                pass
+
+        threading.Thread(target=send_callback, daemon=True).start()
+        return True
+
+    monkeypatch.setattr(google_cloud_oauth_setup, "android_integrado_open_url", open_android)
+    monkeypatch.setattr(google_cloud_oauth_setup, "open_in_controlled_chrome", lambda _url: (_ for _ in ()).throw(AssertionError("APK must not use desktop CDP")))
+    monkeypatch.setattr(google_oauth.webbrowser, "open", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("APK must use Android native bridge")))
+    monkeypatch.setattr(google_oauth, "_post_form", lambda _url, form: {"access_token": "apk-access", "refresh_token": "apk-refresh", "expires_in": 3600})
+
+    result = google_oauth.connect(timeout_seconds=30)
+    assert result["connected"] is True
+    assert opened and urlsplit(opened[0]).hostname == "accounts.google.com"
+    assert "JARVIS_GOOGLE_REFRESH_TOKEN=apk-refresh" in env_path.read_text(encoding="utf-8")
+    monkeypatch.delenv("JARVIS_ANDROID_APP", raising=False)
+    monkeypatch.delenv("JARVIS_GOOGLE_CLIENT_ID", raising=False)
+    monkeypatch.delenv("JARVIS_GOOGLE_REFRESH_TOKEN", raising=False)
+
+
+def test_android_integrado_client_setup_hands_console_to_user(monkeypatch):
+    import pytest
+    monkeypatch.setenv("JARVIS_ANDROID_APP", "1")
+    monkeypatch.delenv("JARVIS_TERMUX", raising=False)
+    opened = []
+    monkeypatch.setattr(google_cloud_oauth_setup, "android_integrado_open_url", lambda url: (opened.append(url) or True))
+    with pytest.raises(google_cloud_oauth_setup.GoogleCloudSetupError, match="servidor embutido do APK não automatiza"):
+        google_cloud_oauth_setup.create_desktop_client("jarvis-project-123")
+    assert opened and urlsplit(opened[0]).hostname == "console.cloud.google.com"
+    monkeypatch.delenv("JARVIS_ANDROID_APP", raising=False)

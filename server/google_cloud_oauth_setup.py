@@ -1,7 +1,8 @@
-"""Provision a Desktop OAuth client through the owner's signed-in Cloud Console.
+"""Provision a Desktop OAuth client through the owner's Google Cloud Console.
 
-Uses the dedicated JARVIS Chrome profile via local CDP. It never reads or exports
-browser cookies; sign-in/MFA and Google's own approval pages remain visible.
+Desktop provisioning uses the dedicated JARVIS Chrome profile via local CDP.
+Android runtimes hand Google URLs to the native browser and leave Console setup
+manual. No browser cookies are read/exported; sign-in/MFA and consent stay visible.
 """
 from __future__ import annotations
 
@@ -35,12 +36,28 @@ def em_termux() -> bool:
     return os.getenv("JARVIS_TERMUX") == "1" or "com.termux" in prefix
 
 
+def em_android_integrado() -> bool:
+    """The APK sets this before importing the embedded Python backend."""
+    return os.getenv("JARVIS_ANDROID_APP") == "1"
+
+
+def _url_google_permitida(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+        return (
+            parts.scheme == "https"
+            and parts.hostname in {CONSOLE_HOST, "accounts.google.com"}
+            and parts.username is None
+            and parts.password is None
+            and parts.port is None
+        )
+    except ValueError:
+        return False
+
+
 def termux_open_url(url: str) -> bool:
     """Use Termux's Android intent bridge for an allowlisted Google URL."""
-    from urllib.parse import urlsplit
-
-    parts = urlsplit(url)
-    if parts.scheme != "https" or parts.hostname not in {CONSOLE_HOST, "accounts.google.com"}:
+    if not _url_google_permitida(url):
         return False
     candidates = [os.getenv("JARVIS_TERMUX_OPEN_URL"), shutil.which("termux-open-url"), "/data/data/com.termux/files/usr/bin/termux-open-url"]
     command = next((item for item in candidates if item and Path(item).is_file()), None)
@@ -51,6 +68,27 @@ def termux_open_url(url: str) -> bool:
         return completed.returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
+
+
+def android_integrado_open_url(url: str) -> bool:
+    """Ask the foreground APK Activity to open an allowlisted Google URL."""
+    if not _url_google_permitida(url):
+        return False
+    try:
+        from java import jclass  # type: ignore[import-not-found]
+        activity = jclass("com.vitoralexandre.jarvis.MainActivity")
+        return bool(activity.abrirUrlGoogle(url))
+    except Exception:
+        return False
+
+
+def abrir_url_android(url: str) -> bool:
+    """Open Google in Android through the bridge belonging to this runtime."""
+    if em_termux():
+        return termux_open_url(url)
+    if em_android_integrado():
+        return android_integrado_open_url(url)
+    return False
 
 
 def validar_project_id(project_id: str) -> str:
@@ -289,15 +327,17 @@ def create_desktop_client(project_id: str, *, timeout_seconds: int = 600) -> dic
     Chrome profile; OAuth data consent remains a separate approval step.
     """
     project_id = (project_id or "").strip()
-    if em_termux():
+    if em_termux() or em_android_integrado():
+        runtime = "Termux" if em_termux() else "servidor embutido do APK"
         if not project_id:
-            raise GoogleCloudSetupError("No Termux, informe `projeto_id`; não há Chrome CDP para detectar o projeto ativo.")
+            raise GoogleCloudSetupError(f"No {runtime}, informe `projeto_id`; esta interface não tem Chrome CDP para detectar o projeto ativo.")
         project_id = validar_project_id(project_id)
         target = f"https://{CONSOLE_HOST}/auth/clients/create?{urlencode({'project': project_id})}"
-        opened = termux_open_url(target)
+        opened = abrir_url_android(target)
         if opened:
-            raise GoogleCloudSetupError("Abri o Cloud Console no navegador Android. Termux não automatiza essa interface: habilite as APIs Workspace solicitadas, crie um OAuth Desktop Client, copie o Client ID público e execute `google.oauth_conectar` informando `client_id`; o JARVIS salva o ID e continua o consentimento.")
-        raise GoogleCloudSetupError("Termux não conseguiu abrir o navegador Android (`termux-open-url` ausente/falhou). Instale o componente Termux:API/termux-tools ou execute o provisionamento no Chrome de um PC.")
+            raise GoogleCloudSetupError(f"Abri o Cloud Console no navegador Android. O {runtime} não automatiza essa interface: habilite as APIs Workspace solicitadas, crie um OAuth Desktop Client, copie o Client ID público e execute `google.oauth_conectar` informando `client_id`; o JARVIS salva o ID e continua o consentimento. Login/MFA e aprovação permanecem manuais.")
+        bridge = "`termux-open-url`" if em_termux() else "a ponte nativa do APK para abrir links"
+        raise GoogleCloudSetupError(f"O {runtime} não conseguiu abrir o navegador Android por {bridge}. Abra o Cloud Console manualmente e tente novamente com o Client ID público.")
     if not project_id and chrome_cdp.porta_aberta(PORT):
         project_id = _selected_project_id()
     if not project_id:

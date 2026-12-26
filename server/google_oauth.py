@@ -166,19 +166,21 @@ def connect(timeout_seconds: int = 300) -> dict[str, Any]:
     redirect_uri = f"http://127.0.0.1:{server.server_port}/oauth2callback"
     url = authorization_url(client_id, redirect_uri, state, verifier)
     try:
-        termux = False
+        android_runtime = False
         try:
             from . import google_cloud_oauth_setup
-            termux = google_cloud_oauth_setup.em_termux()
-            if termux:
-                opened = google_cloud_oauth_setup.termux_open_url(url)
+            android_runtime = google_cloud_oauth_setup.em_termux() or google_cloud_oauth_setup.em_android_integrado()
+            if android_runtime:
+                opened = google_cloud_oauth_setup.abrir_url_android(url)
             else:
                 opened = google_cloud_oauth_setup.open_in_controlled_chrome(url)
         except Exception:
             opened = False
-        if not opened and not termux:
+        if not opened and not android_runtime:
             opened = webbrowser.open(url, new=1, autoraise=True)
         if not opened:
+            if android_runtime:
+                raise GoogleOAuthError("Não consegui abrir a página do Google no navegador Android. No JARVIS integrado, volte ao app e reinicie o servidor se ele estiver ativo; no Termux, confira `termux-open-url`.")
             raise GoogleOAuthError("Não consegui abrir o navegador padrão para o consentimento Google.")
         deadline = time.monotonic() + timeout_seconds
         while time.monotonic() < deadline and not captured:
