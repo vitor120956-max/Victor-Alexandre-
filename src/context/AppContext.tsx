@@ -8,7 +8,7 @@ import { conferirDia, contagemPara, resumoDeAmanha, resumoDoDia } from '../lib/c
 import { ApiError, ensinarAgente, esquecerAgente, executePythonSkill, getAIStatus, getBackendHealth, listPythonSkills, listarLembretes, listarSkillsLocais, pesquisarAgente, registrarFalhaDeVoz, requestCalendario,
   requestJogos,
   requestJogosWeb,
-  requestJogoAnalisar, requestAgenteLocal, requestAIChat, requestPesquisa, requestTempo } from '../lib/api';
+  requestJogoAnalisar, requestAgenteLocal, requestCancelarAgenteLocal, requestAIChat, requestPesquisa, requestTempo } from '../lib/api';
 import { dividirParaFalar } from '../lib/fala';
 import { ehComandoDeMudo } from '../lib/palavraDeAtivacao';
 import { juntarPassos, limparMarcacao } from '../lib/vozDiagnostico';
@@ -272,10 +272,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const cancelarProcessamento = useCallback(() => {
-    cancelamento.current?.abort();
+    // Ask the integrated Android runtime to stop in-flight Accessibility work
+    // before aborting the chat HTTP wait. Desktop runtimes safely no-op.
+    const pedidoEmCurso = cancelamento.current;
     cancelamento.current = null;
     setProcessing(null);
     setEtapa(null);
+    const limite = new AbortController();
+    const timer = window.setTimeout(() => limite.abort(), 1500);
+    void requestCancelarAgenteLocal(limite.signal)
+      .catch(() => undefined)
+      .finally(() => {
+        window.clearTimeout(timer);
+        pedidoEmCurso?.abort();
+      });
   }, []);
 
   // Quando o pedido termina (por qualquer caminho), a etapa some junto — assim
@@ -1104,7 +1114,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           setProcessing(null);
           appendJarvisMessage(
             error instanceof ApiError && error.code === 'CANCELADO'
-              ? 'Cancelado. O que já tinha rodado ficou no diário — `maquina.desfazer` reverte.'
+              ? 'Pedido cancelado. Solicitei também a parada de qualquer automação Google Android ativa; confira a tela antes de repetir. Ações já concluídas não são desfeitas.'
               : `Não consegui confirmar: ${error instanceof Error ? error.message : 'falha desconhecida'}.`,
           );
         });
@@ -1217,7 +1227,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           .catch((error: unknown) => {
             setProcessing(null);
             if (error instanceof ApiError && error.code === 'CANCELADO') {
-              appendJarvisMessage('Cancelado a seu pedido. Nenhuma ação nova foi executada.');
+              appendJarvisMessage('Pedido cancelado. Solicitei também a parada de qualquer automação Google Android ativa; confira a tela antes de repetir. Ações já concluídas não são desfeitas.');
               return;
             }
             appendJarvisMessage(`O agente local não conseguiu responder: ${error instanceof Error ? error.message : 'falha desconhecida'}\n\nDiga “ajuda” para ver os comandos que funcionam sem modelo.`);

@@ -1,5 +1,11 @@
 # Registro de implementações dos APKs
 
+## Candidata Android 0.105.55 — cancelamento OAuth real e progresso (em revisão)
+
+- As capturas no Galaxy mostraram “Novo projeto” sem alteração e a conversa excedendo o rótulo de 120 s; depois o usuário cancelou. Correções em `JarvisAccessibilityService.java`, `server/google_cloud_oauth_setup.py`, `server/app.py`, `src/context/AppContext.tsx` e `src/lib/api.ts` sinalizam parada nativa antes de abortar o fetch, interrompem callbacks antes de preencher/clicar, refinam o seletor do único campo editável da tela rotulada e removem recomendações genéricas de desfazer.
+- `src/lib/progresso.ts` agora exibe “Configurando Google Workspace” com o limite real 1200 s. Testes adicionados em `server/tests/test_google_oauth.py` e `src/lib/progresso.test.ts`; nenhuma conta Google nem aparelho foi automatizado.
+- A publicação ainda não ocorreu. Aguardam-se revisão, suíte completa, build/CI Android, PR e workflow assinado. O usuário precisará atualizar para 0.105.55 antes de nova tentativa; não repetir a execução antiga de 0.105.54.
+
 ## Release assinada Android 0.105.54 — trava OAuth Android corrigida (publicada)
 
 - Motivo: auditoria pós-release do 0.105.53 mostrou que o bootstrap padrão do APK integrado não define `JARVIS_ACOES=1`; assim o OAuth continuaria bloqueado após a confirmação, salvo configuração externa. A versão 0.105.54 aplica exceção estreita à skill OAuth integrada com confirmação própria, sem ligar ações globais. PC/Termux mantêm a trava atual.

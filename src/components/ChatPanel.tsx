@@ -350,7 +350,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
                   <span className="typing-aviso">{avisoDaSituacao(agora.getTime() - etapa.desde, etapa.limiteSegundos)}</span>
                 )}
               </div>
-              <button type="button" className="typing-cancelar" onClick={cancelarProcessamento} title="Cancelar este pedido (nada do que já rodou é desfeito)">
+              <button type="button" className="typing-cancelar" onClick={cancelarProcessamento} title="Interromper a espera e solicitar a parada da automação Android ativa">
                 Cancelar
               </button>
             </div>

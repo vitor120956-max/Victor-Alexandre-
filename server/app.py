@@ -2741,6 +2741,13 @@ def create_app(
 
     # ------------------------------------------------------------ agente local
 
+    @application.post("/api/agente/cancelar")
+    def agente_cancelar() -> dict[str, Any]:
+        """Cancel Android Accessibility work before closing the chat request."""
+        from . import google_cloud_oauth_setup
+
+        return {"ok": True, "result": google_cloud_oauth_setup.cancelar_criacao_projeto_android()}
+
     @application.post("/api/agente/executar")
     async def agente_executar(request: Request, payload: AgenteRequest) -> dict[str, Any]:
         autorizacao = payload.autorizacao

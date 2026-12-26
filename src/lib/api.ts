@@ -433,7 +433,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     // Abortado é diferente de API fora do ar: quem cancelou foi o usuário (ou o
     // prazo). Dizer "API offline" aqui mandaria ele reiniciar o servidor à toa.
     if (erro instanceof DOMException && erro.name === 'AbortError') {
-      throw new ApiError('Pedido cancelado. Nada foi concluído — e o que já tinha rodado está no diário.', 0, 'CANCELADO');
+      throw new ApiError('A espera do pedido foi interrompida; confira o app antes de repetir. Ações já concluídas não são desfeitas.', 0, 'CANCELADO');
     }
     throw new ApiError('A API Python não está acessível. Verifique se o servidor está em execução.', 0, 'API_OFFLINE');
   }
@@ -1202,6 +1202,14 @@ export async function requestAgenteLocal(
     },
   );
   if (!resposta.ok || !resposta.result) throw new ApiError(resposta.error?.message ?? 'O agente local recusou o pedido.', 200, 'AGENTE_ERROR');
+  return resposta.result;
+}
+
+export async function requestCancelarAgenteLocal(signal?: AbortSignal): Promise<{ cancelled: boolean; reason: string }> {
+  const resposta = await apiFetch<{
+    ok: boolean;
+    result: { cancelled: boolean; reason: string };
+  }>('/api/agente/cancelar', { method: 'POST', body: '{}', signal });
   return resposta.result;
 }
 

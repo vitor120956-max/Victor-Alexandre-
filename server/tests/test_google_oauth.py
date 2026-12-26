@@ -344,6 +344,53 @@ def test_android_integrado_cria_projeto_e_recebe_id_gerado_pelo_google(monkeypat
     assert ("cancel",) in calls
 
 
+def test_android_integrado_cancelar_provisionamento_sinaliza_servico(monkeypatch):
+    import sys
+    import types
+
+    monkeypatch.setenv("JARVIS_ANDROID_APP", "1")
+    calls = []
+
+    class FakeAccessibility:
+        @staticmethod
+        def cancelarCriacaoProjetoGoogle():
+            calls.append("cancel")
+            return True
+
+    fake_java = types.ModuleType("java")
+    fake_java.jclass = lambda name: FakeAccessibility
+    monkeypatch.setitem(sys.modules, "java", fake_java)
+
+    assert google_cloud_oauth_setup.cancelar_criacao_projeto_android() == {
+        "cancelled": True,
+        "reason": "cancel_requested",
+    }
+    assert calls == ["cancel"]
+
+
+def test_cancelamento_google_android_fora_do_apk_e_noop(monkeypatch):
+    monkeypatch.delenv("JARVIS_ANDROID_APP", raising=False)
+    assert google_cloud_oauth_setup.cancelar_criacao_projeto_android() == {
+        "cancelled": False,
+        "reason": "not_android_integrated",
+    }
+
+
+def test_rota_cancelar_agente_chama_cancelamento_da_ponte(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from server import app as app_mod
+    from server.skill_registry import build_registry
+
+    monkeypatch.delenv("JARVIS_REQUIRE_INSTALL_TOKEN", raising=False)
+    monkeypatch.setattr(google_cloud_oauth_setup, "cancelar_criacao_projeto_android", lambda: {
+        "cancelled": True, "reason": "cancel_requested",
+    })
+    app = app_mod.create_app(registry=build_registry(tmp_path / "files"), agente_root=tmp_path / "data")
+    resposta = TestClient(app).post("/api/agente/cancelar", headers={"origin": "http://testserver"}, json={})
+    assert resposta.status_code == 200
+    assert resposta.json() == {"ok": True, "result": {"cancelled": True, "reason": "cancel_requested"}}
+
+
 def test_android_integrado_nao_cria_projeto_sem_acessibilidade(monkeypatch):
     import sys
     import types

@@ -98,6 +98,20 @@ def test_criacao_project_id_android_usa_apenas_fluxo_explicitamente_confirmado()
     assert "if (!no.isEditable())" in acessibilidade
     assert "Do not collect values from editable inputs" in acessibilidade
     assert "password" not in metodo.lower() and "cookie" not in metodo.lower()
+    assert "getLabeledBy()" in acessibilidade
+    assert "rotuloVisivel && editaveisVisiveis.size() == 1" in acessibilidade
+    assert "String.valueOf(no.getText())" not in acessibilidade[acessibilidade.index("private void coletarCamposProjeto"):acessibilidade.index("private AccessibilityNodeInfo encontrarBotaoCriarProjeto")]
+
+
+def test_cancelar_oauth_android_interrompe_a_automacao_nativa_antes_de_abortar_a_ui():
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    contexto = (ROOT / "src/context/AppContext.tsx").read_text(encoding="utf-8")
+    api = (ROOT / "server/app.py").read_text(encoding="utf-8")
+    assert "googleProjectCancelRequested = true" in acessibilidade
+    assert "if (googleProjectCancelRequested)" in acessibilidade
+    assert "cancelarCriacaoProjetoGoogleNaUi" in acessibilidade
+    assert '"/api/agente/cancelar"' in api
+    assert "requestCancelarAgenteLocal(limite.signal)" in contexto
 
 
 def test_release_tag_aponta_para_o_mesmo_commit_que_foi_buildado():
