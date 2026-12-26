@@ -104,6 +104,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private static final int GOOGLE_MAX_NOS_AUTOMACAO = 3000;
     private static final int GOOGLE_MAX_TENTATIVAS_CAMPO = 10;
     private static final int GOOGLE_MAX_TENTATIVAS_BOTAO = 15;
+    private static final int GOOGLE_MAX_TENTATIVAS_OCR = 2;
     private static final Pattern GOOGLE_NOME_PADRAO_OCR = Pattern.compile(
             "^(?:my project|meu projeto)\\s+\\d+$");
 
@@ -120,7 +121,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private volatile boolean googleProjectCancelRequested;
     private int googleProjectCampoTentativas;
     private int googleProjectBotaoTentativas;
-    private boolean googleProjectOcrAttempted;
+    private int googleProjectOcrAttempts;
     private boolean googleProjectOcrInFlight;
     private boolean googleProjectOcrTappedField;
     private boolean googleProjectOcrSawField;
@@ -460,7 +461,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         googleProjectCancelRequested = false;
         googleProjectCampoTentativas = 0;
         googleProjectBotaoTentativas = 0;
-        googleProjectOcrAttempted = false;
+        googleProjectOcrAttempts = 0;
         googleProjectOcrInFlight = false;
         googleProjectOcrTappedField = false;
         googleProjectOcrSawField = false;
@@ -533,8 +534,11 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                         raiz, tela.contains("nome do projeto") || tela.contains("project name"));
                 if (campo == null) {
                     googleProjectCampoTentativas++;
-                    if (!googleProjectOcrAttempted && googleProjectCampoTentativas >= 2) {
-                        googleProjectOcrAttempted = true;
+                    int proximaTentativaOcr = 2 + googleProjectOcrAttempts * 4;
+                    if (!googleProjectOcrInFlight
+                            && googleProjectOcrAttempts < GOOGLE_MAX_TENTATIVAS_OCR
+                            && googleProjectCampoTentativas >= proximaTentativaOcr) {
+                        googleProjectOcrAttempts++;
                         iniciarLocalizarCampoGooglePorOcr();
                         return;
                     }
@@ -835,40 +839,128 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         }
     }
 
-    private Rect localizarValorNomeProjetoNoOcr(Text textoReconhecido) {
-        Rect rotulo = null;
-        List<Text.Line> linhas = new ArrayList<>();
-        for (Text.TextBlock bloco : textoReconhecido.getTextBlocks()) {
-            linhas.addAll(bloco.getLines());
+    private static final class TrechoOcrGoogle {
+        final String texto;
+        final Rect caixa;
+
+        TrechoOcrGoogle(String texto, Rect caixa) {
+            this.texto = texto;
+            this.caixa = new Rect(caixa);
         }
-        for (Text.Line linha : linhas) {
-            String texto = normalizar(linha.getText());
-            if (texto.contains("nome do projeto") || texto.contains("project name")) {
-                if (rotulo != null) return null;
-                Rect caixaRotulo = linha.getBoundingBox();
-                if (caixaRotulo == null) return null;
-                rotulo = new Rect(caixaRotulo);
+    }
+
+    private Rect localizarValorNomeProjetoNoOcr(Text textoReconhecido) {
+        List<TrechoOcrGoogle> trechos = new ArrayList<>();
+        for (Text.TextBlock bloco : textoReconhecido.getTextBlocks()) {
+            List<Text.Line> linhas = bloco.getLines();
+            for (int i = 0; i < linhas.size(); i++) {
+                Text.Line linha = linhas.get(i);
+                Rect caixaLinha = linha.getBoundingBox();
+                if (caixaLinha != null) adicionarTrechoOcrGoogle(trechos, linha.getText(), caixaLinha);
+
+                // ML Kit can split a floating label/value into separate elements even
+                // when it returns one line. Reassemble short adjacent element windows
+                // so labels and values are not dependent on a single OCR line boundary.
+                List<Text.Element> elementos = linha.getElements();
+                for (int inicio = 0; inicio < elementos.size(); inicio++) {
+                    StringBuilder combinado = new StringBuilder();
+                    Rect caixaCombinada = null;
+                    for (int fim = inicio; fim < elementos.size() && fim < inicio + 7; fim++) {
+                        Text.Element elemento = elementos.get(fim);
+                        Rect caixaElemento = elemento.getBoundingBox();
+                        if (caixaElemento == null) break;
+                        if (combinado.length() > 0) combinado.append(' ');
+                        combinado.append(elemento.getText());
+                        if (caixaCombinada == null) caixaCombinada = new Rect(caixaElemento);
+                        else caixaCombinada.union(caixaElemento);
+                        adicionarTrechoOcrGoogle(trechos, combinado.toString(), caixaCombinada);
+                    }
+                }
+
+                // Some compact mobile layouts are segmented into adjacent OCR lines.
+                // Only join nearby lines in the same ML Kit block, never the whole page.
+                StringBuilder linhasCombinadas = new StringBuilder(linha.getText());
+                Rect caixaLinhas = caixaLinha == null ? null : new Rect(caixaLinha);
+                for (int fim = i + 1; fim < linhas.size() && fim < i + 3; fim++) {
+                    Text.Line proxima = linhas.get(fim);
+                    Rect caixaProxima = proxima.getBoundingBox();
+                    if (caixaLinhas == null || caixaProxima == null) break;
+                    int altura = Math.max(caixaLinhas.height(), caixaProxima.height());
+                    if (caixaProxima.top < caixaLinhas.top
+                            || caixaProxima.top - caixaLinhas.bottom > Math.max(48, altura * 3)
+                            || caixaProxima.left > caixaLinhas.right + Math.max(80, altura * 4)
+                            || caixaProxima.right < caixaLinhas.left - Math.max(40, altura * 2)) break;
+                    linhasCombinadas.append(' ').append(proxima.getText());
+                    caixaLinhas.union(caixaProxima);
+                    adicionarTrechoOcrGoogle(trechos, linhasCombinadas.toString(), caixaLinhas);
+                }
             }
         }
-        if (rotulo == null) return null;
+
+        List<Rect> rotulos = new ArrayList<>();
+        for (TrechoOcrGoogle trecho : trechos) {
+            if (ehRotuloNomeProjetoOcr(normalizar(trecho.texto))) {
+                adicionarCaixaOcrUnica(rotulos, trecho.caixa);
+            }
+        }
+        if (rotulos.isEmpty()) return null;
         googleProjectOcrSawField = true;
+        if (rotulos.size() != 1) return null;
+        Rect rotulo = rotulos.get(0);
 
         String nomeEsperado = normalizar(googleProjectName);
         List<Rect> candidatos = new ArrayList<>();
-        for (Text.Line linha : linhas) {
-            Rect caixa = linha.getBoundingBox();
-            if (caixa == null || caixa.centerY() <= rotulo.centerY()) continue;
-            if (caixa.top < rotulo.bottom - Math.max(2, rotulo.height() / 3)) continue;
-            if (caixa.top > rotulo.bottom + Math.max(90, rotulo.height() * 6)) continue;
-            if (caixa.left > rotulo.right + Math.max(90, rotulo.width() / 2)
-                    || caixa.right < rotulo.left - Math.max(30, rotulo.width() / 4)) continue;
-            String valor = normalizar(linha.getText());
+        for (TrechoOcrGoogle trecho : trechos) {
+            Rect caixa = trecho.caixa;
+            if (!trechoProximoDoRotulo(caixa, rotulo)) continue;
+            String valor = normalizar(trecho.texto);
             if (valor.isEmpty() || valor.contains("id do projeto") || valor.contains("project id")) continue;
-            if (valor.equals(nomeEsperado) || GOOGLE_NOME_PADRAO_OCR.matcher(valor).matches()) {
-                candidatos.add(caixa);
+            if ((!nomeEsperado.isEmpty() && valor.equals(nomeEsperado))
+                    || GOOGLE_NOME_PADRAO_OCR.matcher(valor).matches()) {
+                adicionarCaixaOcrUnica(candidatos, caixa);
             }
         }
         return candidatos.size() == 1 ? new Rect(candidatos.get(0)) : null;
+    }
+
+    private boolean ehRotuloNomeProjetoOcr(String textoNormalizado) {
+        return textoNormalizado.contains("nome do projeto")
+                || textoNormalizado.contains("nome projeto")
+                || textoNormalizado.contains("nome de projeto")
+                || textoNormalizado.contains("project name");
+    }
+
+    private void adicionarTrechoOcrGoogle(List<TrechoOcrGoogle> trechos, String texto, Rect caixa) {
+        if (texto == null || texto.trim().isEmpty() || caixa == null) return;
+        trechos.add(new TrechoOcrGoogle(texto, caixa));
+    }
+
+    private void adicionarCaixaOcrUnica(List<Rect> caixas, Rect nova) {
+        for (Rect existente : caixas) {
+            if (caixasOcrSobrepostas(existente, nova)) return;
+        }
+        caixas.add(new Rect(nova));
+    }
+
+    private boolean caixasOcrSobrepostas(Rect a, Rect b) {
+        if (!Rect.intersects(a, b)) return false;
+        int largura = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+        int altura = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+        long intersecao = (long) largura * altura;
+        long menor = Math.min((long) a.width() * a.height(), (long) b.width() * b.height());
+        return menor > 0 && intersecao * 100 >= menor * 70;
+    }
+
+    private boolean trechoProximoDoRotulo(Rect candidato, Rect rotulo) {
+        int altura = Math.max(1, rotulo.height());
+        boolean abaixo = candidato.centerY() > rotulo.centerY()
+                && candidato.top >= rotulo.top - altura
+                && candidato.top <= rotulo.bottom + Math.max(120, altura * 10)
+                && candidato.left <= rotulo.right + Math.max(90, rotulo.width() / 2)
+                && candidato.right >= rotulo.left - Math.max(40, rotulo.width() / 4);
+        boolean aDireita = candidato.left >= rotulo.right - Math.max(8, altura / 2)
+                && Math.abs(candidato.centerY() - rotulo.centerY()) <= Math.max(42, altura * 2);
+        return abaixo || aDireita;
     }
 
     private void tocarCampoProjetoPorOcr(Rect caixa) {
