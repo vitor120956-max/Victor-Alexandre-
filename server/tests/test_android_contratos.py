@@ -133,6 +133,15 @@ def test_ocr_google_android_e_local_em_memoria_e_so_toca_no_campo_de_nome():
     assert "performAction(AccessibilityNodeInfo.ACTION_CLICK)" not in toque_campo
     assert "GOOGLE_NOME_PADRAO_OCR.matcher(valor).matches()" in ocr
     assert "candidatos.size() == 1" in ocr
+    assert "linha.getElements()" in ocr and "elemento.getBoundingBox()" in ocr
+    assert "linhasCombinadas.append(' ').append(proxima.getText())" in ocr
+    assert "rotulos.size() != 1" in ocr
+    assert "trechoProximoDoRotulo(caixa, rotulo)" in ocr
+    assert "adicionarCaixaOcrUnica(candidatos, caixa)" in ocr
+    assert "textoNormalizado.contains(\"nome projeto\")" in ocr
+    assert "GOOGLE_MAX_TENTATIVAS_OCR = 2" in java
+    assert "googleProjectOcrAttempts < GOOGLE_MAX_TENTATIVAS_OCR" in java
+    assert "googleProjectOcrAttempts * 4" in java
     assert "googleProjectOcrFieldBounds" in java
     assert '"locating_project_field".equals(googleProjectStatus)' in java
     assert "limites.contains(centroX, centroY)" in java

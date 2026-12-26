@@ -1,5 +1,11 @@
 # Registro de implementações dos APKs
 
+## Candidata Android 0.105.58 — robustez do OCR local; CI/aparelho pendentes
+
+- Corrige o fallback que falhou com parada segura no reteste físico 0.105.57: combina elementos OCR e linhas adjacentes, aceita pequenas variantes normalizadas do rótulo, exige exatamente um rótulo e um valor esperado/padrão próximo, e limita a duas capturas locais espaçadas para aguardar a tela estabilizar.
+- Frames continuam transitórios em RAM; nada de arquivo, upload ou Lens. OCR não toca em Criar; gesto só no valor reconhecido, e a continuação exige campo editável único e validação do nome.
+- `NOVO-0.105.58.md` registra limites e plano de validação. Ainda candidata: CI Android/compilação e reteste físico após release continuam pendentes. Não instalar como publicada nem inferir sucesso de projeto/OAuth.
+
 ## Release assinada Android 0.105.57 — OCR local em memória no formulário Google Cloud (reteste físico falhou com parada segura)
 
 - Correção motivada pelo reteste real da 0.105.56: a tela Chrome mostrava o formulário e o campo Nome do projeto, mas a árvore de Acessibilidade não expunha controle editável; o JARVIS parou sem digitar nem clicar.
