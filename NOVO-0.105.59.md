@@ -9,11 +9,10 @@
 
 ## Validação e publicação
 
-- `npm run build:embutido` passou: 1.753 módulos, 118 chunks, maior chunk 496.329 bytes, 179 arquivos/2,20 MB.
-- `npm run test:web` passou: 665 testes em 33 arquivos.
-- Os testes Python focados de atualização/manifesto e contratos Android passaram antes da preparação da versão; repetir após regenerar o manifesto para 0.105.59.
-- A compilação Android/JUnit não pôde ser executada localmente porque o ambiente não tem `java`; CI Android com JUnit, Debug e Release unsigned continua obrigatório antes de mesclar/publicar.
-- Release assinada 0.105.59 ainda não publicada. Só iniciar a workflow assinada depois de CI aprovado e após a versão estar em `main`.
+- `npm run build:embutido` passou: 1.753 módulos, 118 chunks, maior chunk 496.329 bytes, 179 arquivos/2,20 MB. `npm run test:web` passou: 665 testes em 33 arquivos. Os testes Python focados de atualização/manifesto e contratos Android passaram após regenerar o manifesto; `scripts/gerar-manifesto.py --conferir`, consistência dos metadados de versão e `git diff --check` também passaram.
+- CI Android [52046232239](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52046232239) passou `testFullDebugUnitTest` e builds Full/BankSafe Debug + Release unsigned. PR [#34](https://github.com/vitor120956-max/Victor-Alexandre-/pull/34) foi mesclado em `main` no commit `54dd0e6478d14e86a6de87a6c009604accc2e9ab`.
+- Publicação assinada concluída pela workflow [52046582632](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52046582632): secrets de assinatura presentes; build das duas variantes, metadados/package/versionCode, continuidade de certificado e atualização do canal passaram. Release estável [android-v0.105.59-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.59-auto-update). Assets: Full 51.378.415 bytes; BankSafe 51.377.943 bytes; manifesto 244 bytes. O conteúdo binário não foi baixado para este sandbox, portanto não registrei hashes locais.
+- A compilação JUnit Android local não iniciou porque este ambiente não tem `java`; a aprovação da lógica Java veio do JUnit/build no CI, não de execução local.
 
 ## Limites de aparelho e conta
 
