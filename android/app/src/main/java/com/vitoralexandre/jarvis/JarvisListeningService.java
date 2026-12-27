@@ -15,6 +15,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.text.Normalizer;
@@ -190,6 +191,8 @@ public final class JarvisListeningService extends Service implements CamcorderSp
     static void reportMediaResult(boolean success) {
         JarvisListeningService service = activeService;
         if (service == null) return;
+        VoiceDiagnosticJournal.record(service, "acao_midia", success ? "concluida" : "falhou",
+                "A camada de controle de mídia reportou o resultado; confira o evento de Acessibilidade correspondente.");
         service.main.post(() -> {
             if (!service.conversationMode) return;
             service.main.removeCallbacks(service.mediaCommandTimeout);
@@ -204,6 +207,8 @@ public final class JarvisListeningService extends Service implements CamcorderSp
     }
 
     private void reportMediaRequestReceived() {
+        VoiceDiagnosticJournal.record(this, "acao_midia", "comando_aceito_pelo_filtro",
+                "O resultado final correspondeu ao filtro de mídia do app alvo.");
         mediaCommandInProgress = true;
         main.removeCallbacks(restartCapture);
         main.removeCallbacks(mediaCommandTimeout);
@@ -223,6 +228,16 @@ public final class JarvisListeningService extends Service implements CamcorderSp
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? null : intent.getAction();
+        String actionCode = ACTION_CONVERSATION_START.equals(action) ? "conversation_start"
+                : ACTION_START.equals(action) ? "listening_start"
+                : ACTION_RECOGNITION_START.equals(action) ? "recognition_start"
+                : ACTION_RECOGNITION_STOP.equals(action) ? "recognition_stop"
+                : ACTION_RECOGNITION_CANCEL.equals(action) ? "recognition_cancel"
+                : ACTION_ASSISTANT_SPEECH_START.equals(action) ? "assistant_speech_start"
+                : ACTION_ASSISTANT_SPEECH_END.equals(action) ? "assistant_speech_end"
+                : ACTION_STOP.equals(action) ? "stop" : (action == null ? "recreated" : "other");
+        VoiceDiagnosticJournal.record(this, "servico", actionCode,
+                "Comando conhecido recebido pelo serviço foreground.");
         if (ACTION_ASSISTANT_SPEECH_START.equals(action)) {
             if (conversationMode) {
                 assistantSpeaking = true;
@@ -291,6 +306,8 @@ public final class JarvisListeningService extends Service implements CamcorderSp
         }
 
         if (newConversation) {
+            VoiceDiagnosticJournal.record(this, "conversa", "iniciada_apos_abertura",
+                    "O pedido de abertura do app foi encaminhado para uma conversa contextual.");
             conversationMode = true;
             assistantSpeaking = false;
             mediaCommandInProgress = false;
@@ -311,6 +328,8 @@ public final class JarvisListeningService extends Service implements CamcorderSp
         if (!promoteToForeground(startId)) return START_NOT_STICKY;
 
         if (newConversation) {
+            VoiceDiagnosticJournal.record(this, "captura", "primeira_tentativa_agendada",
+                    "A primeira tentativa foi agendada após a janela de fala do JARVIS.");
             updateNotification("Conversa ativa em " + appName + " · CAMCORDER local; diga ‘Jarvis pare’ para interromper.");
             main.removeCallbacks(restartCapture);
             main.postDelayed(restartCapture, INITIAL_CONVERSATION_DELAY_MS);
@@ -339,6 +358,8 @@ public final class JarvisListeningService extends Service implements CamcorderSp
                 startForeground(NOTIFICATION_ID, notification);
             }
             foregroundStarted = true;
+            VoiceDiagnosticJournal.record(this, "servico", "foreground_ativo",
+                    "Android aceitou o serviço foreground de microfone.");
             return true;
         } catch (RuntimeException error) {
             failureDiagnostic = "Falha ao promover o serviço para foreground microphone: " + safeMessage(error);
@@ -359,13 +380,19 @@ public final class JarvisListeningService extends Service implements CamcorderSp
             updateNotification(failureDiagnostic);
             return;
         }
+        VoiceDiagnosticJournal.record(this, "captura", "iniciando_camcorder", "Permissão concedida; iniciando AudioRecord CAMCORDER e ASR offline.");
         recordScreenDiagnostic(this, "Reconhecendo", "Captura CAMCORDER e ASR offline ativos no JarvisListeningService, independentes da Activity/WebView.");
         updateNotification("Ouvindo pelo CAMCORDER · reconhecimento offline no serviço foreground.");
         capture.start(language);
     }
 
     private void scheduleRestart() {
-        if (!conversationMode || !recognitionRequested || stopRequestedByUser || assistantSpeaking || mediaCommandInProgress) return;
+        if (!conversationMode || !recognitionRequested || stopRequestedByUser || assistantSpeaking || mediaCommandInProgress) {
+            VoiceDiagnosticJournal.record(this, "captura_retry", "nao_agendado",
+                    "Retry bloqueado por estado de conversa, parada, fala do assistente ou ação em andamento.");
+            return;
+        }
+        VoiceDiagnosticJournal.record(this, "captura_retry", "agendado", "Nova tentativa CAMCORDER agendada após 350 ms.");
         main.removeCallbacks(restartCapture);
         main.postDelayed(restartCapture, RESTART_DELAY_MS);
     }
@@ -395,6 +422,8 @@ public final class JarvisListeningService extends Service implements CamcorderSp
             String type = event.optString("tipo", "");
             if ("resultado".equals(type) || "parcial".equals(type)) {
                 String text = event.optString("texto", "").trim();
+                VoiceDiagnosticJournal.record(this, "reconhecedor", type.equals("resultado") ? "texto_final" : "texto_parcial",
+                        "O ASR devolveu " + text.length() + " caracteres; conteúdo de fala omitido do relatório.");
                 String normalized = Normalizer.normalize(text.toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
                         .replaceAll("\\p{M}+", "").replaceAll("[^a-z0-9 ]", " ").trim().replaceAll("\\s+", " ");
                 if ("parcial".equals(type) && conversationMode && "jarvis".equals(normalized)) {
@@ -410,9 +439,17 @@ public final class JarvisListeningService extends Service implements CamcorderSp
                         NativeVoiceBridge.interruptForWakeCommand("presente", text);
                         return;
                     }
-                    if (isYouTubeMediaConversation() && isMediaRequest(normalized)) {
+                    boolean conversaMidia = isYouTubeMediaConversation();
+                    boolean pedidoMidia = isMediaRequest(normalized);
+                    VoiceDiagnosticJournal.record(this, "roteamento", conversaMidia
+                                    ? (pedidoMidia ? "comando_de_midia" : "comando_fora_do_filtro_de_midia")
+                                    : "resultado_encaminhado_ao_chat",
+                            "Classificação do resultado final; texto reconhecido omitido do relatório.");
+                    if (conversaMidia && pedidoMidia) {
                         String requestId = UUID.randomUUID().toString();
                         reportMediaRequestReceived();
+                        VoiceDiagnosticJournal.record(this, "acessibilidade", "pedido_encaminhado",
+                                "O comando passou pelo filtro de mídia e foi encaminhado ao serviço de Acessibilidade.");
                         if (JarvisAccessibilityService.executarComandoMedia(text, requestId)) return;
                         reportMediaResult(false);
                         NativeVoiceBridge.emitirInteracao(requestId, "comando-midia", false,
@@ -420,6 +457,20 @@ public final class JarvisListeningService extends Service implements CamcorderSp
                         return;
                     }
                 }
+            }
+            if ("pronto".equals(type)) {
+                String rota = event.optString("rota", "Android não informou a rota física");
+                JSONArray microfonesAtivos = event.optJSONArray("microfones");
+                int quantidadeMicrofones = microfonesAtivos == null ? 0 : microfonesAtivos.length();
+                VoiceDiagnosticJournal.record(this, "captura", "pcm_e_asr_prontos",
+                        rota.contains("não informou")
+                                ? "AudioRecord/ASR iniciados; Android não informou rota física; microfones ativos listados=" + quantidadeMicrofones + "."
+                                : "AudioRecord/ASR iniciados; Android informou uma rota física; microfones ativos listados=" + quantidadeMicrofones + ".");
+            } else if ("nivel".equals(type)) {
+                VoiceDiagnosticJournal.recordPcmLevel(this, event.optDouble("nivel", 0.0));
+            } else if ("erro".equals(type)) {
+                VoiceDiagnosticJournal.record(this, "captura_erro", event.optString("codigo", "erro"),
+                        "Falha devolvida pelo capturador ou pelo reconhecedor local.");
             }
             NativeVoiceBridge.deliverServiceEvent(event);
             if ("pronto".equals(type)) {

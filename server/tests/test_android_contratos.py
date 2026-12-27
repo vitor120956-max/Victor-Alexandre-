@@ -238,7 +238,9 @@ def test_transcritor_midia_usa_whisper_int8_local_e_nao_envia_audio():
 def test_ordem_de_midia_falada_no_youtube_em_background_vai_direto_a_acessibilidade():
     listener = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java").read_text(encoding="utf-8")
     acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
-    assert "isYouTubeMediaConversation() && isMediaRequest(normalized)" in listener
+    assert "boolean conversaMidia = isYouTubeMediaConversation();" in listener
+    assert "boolean pedidoMidia = isMediaRequest(normalized);" in listener
+    assert "if (conversaMidia && pedidoMidia)" in listener
     assert "JarvisAccessibilityService.executarComandoMedia(text, requestId)" in listener
     assert "if (JarvisAccessibilityService.executarComandoMedia(text, requestId)) return;" in listener
     assert 'return target.contains("youtube");' in listener
@@ -448,6 +450,28 @@ def test_remocao_de_app_exige_revisao_e_confirmacao_separada():
     assert "confirmar desinstalação de [app]" in fonte
     assert "Não há confirmação válida para esse app" in fonte
     assert "Nada foi removido." in fonte
+
+
+def test_diagnostico_local_rastreia_etapas_sem_gravar_audio_transcricao_ou_tela():
+    diario = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/VoiceDiagnosticJournal.java").read_text(encoding="utf-8")
+    captura = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/CamcorderSpeechCapture.java").read_text(encoding="utf-8")
+    servico = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java").read_text(encoding="utf-8")
+    ponte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java").read_text(encoding="utf-8")
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    ui = (ROOT / "src/components/ChatPanel.tsx").read_text(encoding="utf-8")
+
+    assert "TimeUnit.HOURS.toMillis(24)" in diario
+    assert "MAX_EVENTS = 300" in diario
+    assert "reset(Context context)" in diario and "KEY_ENABLED" in diario
+    assert "PCM observado nesta janela" in diario and "Análise automática:" in diario
+    assert "transcrições, tela e mensagens não são incluídos" in diario
+    assert "appendLocked(context, \"reconhecedor\", \"resultado_final\"" not in diario
+    assert "resultado_parcial" in captura and "resultado_final" in captura
+    assert "VoiceDiagnosticJournal.recordPcmLevel(this, event.optDouble(\"nivel\", 0.0))" in servico
+    assert "comando_fora_do_filtro_de_midia" in servico
+    assert "recebeu_" in ponte and "copiarDiagnosticoVozAndroid" in ponte
+    assert "arvore_indisponivel" in acessibilidade and "toque_recusado" in acessibilidade
+    assert "Iniciar diagnóstico" in ui and "Copiar relatório" in ui and "Apagar diagnóstico" in ui
 
 
 def test_painel_de_notificacoes_e_teclados_nao_encerram_conversa_com_app():
