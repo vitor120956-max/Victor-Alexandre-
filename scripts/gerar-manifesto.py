@@ -8,8 +8,9 @@ inteiro (~3,5 MB) e copiar 460 arquivos.
     .venv\\Scripts\\python scripts\\gerar-manifesto.py
     .venv/bin/python scripts/gerar-manifesto.py --conferir
 
-`--conferir` não escreve: só diz se o manifesto em disco corresponde aos arquivos
-de agora (é o que o teste da suíte faz).
+O gerador inclui apenas arquivos presentes no índice Git; arquivos locais não
+rastreados, ignorados, symlinks e segredos ficam fora do release.
+`--conferir` não escreve: compara o manifesto com esses arquivos rastreados.
 """
 from __future__ import annotations
 
@@ -29,7 +30,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--conferir", action="store_true", help="Não escreve: só compara com o disco.")
     args = parser.parse_args(argv)
 
-    novo = atualizacao.gerar_manifesto(raiz=RAIZ)
+    try:
+        novo = atualizacao.gerar_manifesto(raiz=RAIZ, apenas_rastreados=True)
+    except RuntimeError as erro:
+        print(str(erro))
+        return 3
     alvo = RAIZ / atualizacao.NOME_MANIFESTO
     quantos = len(novo["arquivos"])
     bytes_estimados = len(json.dumps(novo, ensure_ascii=False).encode("utf-8"))

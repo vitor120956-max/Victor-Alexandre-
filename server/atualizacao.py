@@ -55,6 +55,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -130,7 +131,7 @@ PASTAS_IGNORADAS = {
     # Dados temporários de revisão podem conter quadros/áudio privado; não os
     # publique nem os atualize junto com o código do produto.
     ".cache",
-    ".git", ".venv", "storage", "node_modules", "__pycache__", "dist",
+    ".git", ".private", ".venv", "storage", "node_modules", "__pycache__", "dist",
     ".pytest_cache", ".mypy_cache", ".ruff_cache", "coverage", ".next", "out",
     "build", ".idea", ".vscode", "google_drive",
     # O perfil do Chrome do JARVIS (0.91.33). Milhares de arquivos, centenas de
@@ -144,7 +145,9 @@ ARQUIVOS_IGNORADOS = {
 # Cache de build do TypeScript: muda a cada `tsc -b` e não é código. Se entrasse,
 # a cópia do usuário apareceria sempre “divergente” por causa de um arquivo que
 # ninguém edita à mão.
-SUFIXOS_IGNORADOS = (".pyc", ".pyo", ".log", ".tmp", ".swp", ".tsbuildinfo", ".patch")
+SUFIXOS_IGNORADOS = (".pyc", ".pyo", ".log", ".tmp", ".swp", ".tsbuildinfo", ".patch", ".zip")
+# Extensão distribuída de propósito como parte do produto (link em NavegadorPage).
+ARQUIVOS_BINARIOS_PUBLICOS = {"public/browser-handoff.zip"}
 
 MAX_ARQUIVO = 12 * 1024 * 1024  # o maior arquivo do projeto é bem menor
 MAX_ARQUIVOS = 5_000
@@ -231,19 +234,37 @@ def gerenciado(relativo: Path) -> bool:
         return False
     if relativo.name in ARQUIVOS_IGNORADOS:
         return False
-    if relativo.suffix.lower() in SUFIXOS_IGNORADOS:
+    if relativo.suffix.lower() in SUFIXOS_IGNORADOS and relativo.as_posix() not in ARQUIVOS_BINARIOS_PUBLICOS:
         return False
     if relativo.name.startswith(".env"):
         return False
     return True
 
 
-def arquivos_gerenciaveis(raiz: Path | None = None) -> list[Path]:
+def _caminhos_rastreados_git(base: Path) -> list[Path]:
+    """Lista caminhos do índice Git para empacotar sem arquivos locais ignorados.
+
+    O gerador do manifesto deve falhar fechado se não estiver em um checkout:
+    enumerar tudo que existe no disco pode publicar segredos ou artefatos locais.
+    """
+    try:
+        resultado = subprocess.run(
+            ["git", "-C", str(base), "ls-files", "--cached", "-z"],
+            check=True, capture_output=True, timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError) as erro:
+        raise RuntimeError("Manifesto release exige checkout Git; caminhos locais não rastreados foram recusados.") from erro
+    return [Path(os.fsdecode(parte)) for parte in resultado.stdout.split(b"\0") if parte]
+
+
+def arquivos_gerenciaveis(raiz: Path | None = None, *, apenas_rastreados: bool = False) -> list[Path]:
     """Arquivos do projeto que o atualizador controla, em ordem estável."""
     base = Path(raiz) if raiz is not None else Path(__file__).resolve().parents[1]
+    candidatos = ((base / relativo for relativo in _caminhos_rastreados_git(base))
+                  if apenas_rastreados else base.rglob("*"))
     encontrados: list[Path] = []
-    for caminho in sorted(base.rglob("*")):
-        if not caminho.is_file():
+    for caminho in sorted(candidatos):
+        if caminho.is_symlink() or not caminho.is_file():
             continue
         relativo = caminho.relative_to(base)
         if not gerenciado(relativo):
@@ -257,11 +278,12 @@ def arquivos_gerenciaveis(raiz: Path | None = None) -> list[Path]:
     return encontrados
 
 
-def gerar_manifesto(*, raiz: Path | None = None, versao: str = "", agora: datetime | None = None) -> dict[str, Any]:
-    """Monta o manifesto a partir do que está no disco (o que o release publica)."""
+def gerar_manifesto(*, raiz: Path | None = None, versao: str = "", agora: datetime | None = None,
+                     apenas_rastreados: bool = False) -> dict[str, Any]:
+    """Monta o manifesto. Para release, restringe a arquivos do índice Git."""
     base = Path(raiz) if raiz is not None else Path(__file__).resolve().parents[1]
     arquivos: dict[str, dict[str, Any]] = {}
-    for relativo in arquivos_gerenciaveis(base):
+    for relativo in arquivos_gerenciaveis(base, apenas_rastreados=apenas_rastreados):
         puro = relativo.as_posix()
         try:
             arquivos[puro] = {

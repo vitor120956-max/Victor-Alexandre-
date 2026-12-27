@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -123,9 +124,30 @@ def test_gerenciado_recusa_caminho_perigoso():
     assert atualizacao.gerenciado(Path("server/app.py"))
     assert not atualizacao.gerenciado(Path("../fora.py"))
     assert not atualizacao.gerenciado(Path(".venv/Lib/site.py"))
+    assert not atualizacao.gerenciado(Path(".private/drive-review-private.pem"))
     assert not atualizacao.gerenciado(Path(".env"))
     assert not atualizacao.gerenciado(Path("storage/estado.json"))
+    assert not atualizacao.gerenciado(Path("artifact.zip"))
+    assert atualizacao.gerenciado(Path("public/browser-handoff.zip"))
     assert not atualizacao.gerenciado(Path("review-8780f80-fe995d5.patch"))
+
+
+def test_manifesto_release_so_inclui_arquivos_rastreados_e_recusa_symlink(tmp_path: Path):
+    """Arquivos locais não indexados nunca são serializados para distribuição."""
+    projeto = tmp_path / "repo"
+    projeto.mkdir()
+    subprocess.run(["git", "init", "-q", str(projeto)], check=True)
+    (projeto / "app.py").write_text("print('safe')\n", encoding="utf-8")
+    (projeto / ".private").mkdir()
+    (projeto / ".private" / "key.pem").write_text("private", encoding="utf-8")
+    (projeto / "artifact.zip").write_bytes(b"not for release")
+    (projeto / "artifact-link.bin").symlink_to((projeto / ".private" / "key.pem"))
+    subprocess.run(["git", "-C", str(projeto), "add", "app.py", "artifact-link.bin"], check=True)
+
+    manifesto = atualizacao.gerar_manifesto(raiz=projeto, apenas_rastreados=True)
+    assert set(manifesto["arquivos"]) == {"app.py"}
+    with pytest.raises(RuntimeError, match="checkout Git"):
+        atualizacao.gerar_manifesto(raiz=tmp_path / "sem-git", apenas_rastreados=True)
 
 
 def test_comparar_nao_marca_igual_como_alterado(projeto: Path):

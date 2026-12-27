@@ -1,5 +1,12 @@
 # Registro de implementações dos APKs
 
+## Release assinada Android 0.105.59 — em preparação
+
+- Preparada correção de tentativas limitadas, verificação exata do nome, cancelamento/isolation por sessão e prevenção de repetição ambígua do clique Criar; OCR fica local em RAM e não aciona Criar. O manifesto de release passa a usar somente caminhos Git rastreados.
+- Testes web (665/33), build embutido (1.753 módulos, 118 chunks) e testes Python focados passaram antes da atualização final do manifesto; validar novamente após regenerá-lo. Build/JUnit Android local indisponível neste ambiente (`java` ausente); CI de Debug e Release unsigned deve passar antes do merge.
+- Versão preparada: `0.105.59` / `versionCode=105059`. A APK assinada ainda não foi produzida nem publicada. Só criar tag `android-v0.105.59-auto-update` após PR mesclado e CI validado; workflow assinada deve comprovar assinatura e publicar os assets/canal.
+- Nenhum reteste físico nem criação de projeto/OAuth confirmados. Login, MFA e consentimento seguem humanos; Acessibilidade desligada durante instalação e reativada apenas para reteste assistido.
+
 ## Candidata Android 0.105.58 — robustez do OCR local; CI/aparelho pendentes
 
 - Corrige o fallback que falhou com parada segura no reteste físico 0.105.57: combina elementos OCR e linhas adjacentes, aceita pequenas variantes normalizadas do rótulo, exige exatamente um rótulo e um valor esperado/padrão próximo, e limita a duas capturas locais espaçadas para aguardar a tela estabilizar.
