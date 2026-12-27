@@ -66,6 +66,7 @@ import java.util.regex.Pattern;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 import com.google.mlkit.vision.common.InputImage;
@@ -105,8 +106,6 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private static final int GOOGLE_MAX_TENTATIVAS_CAMPO = 10;
     private static final int GOOGLE_MAX_TENTATIVAS_BOTAO = 15;
     private static final int GOOGLE_MAX_TENTATIVAS_OCR = 2;
-    private static final Pattern GOOGLE_NOME_PADRAO_OCR = Pattern.compile(
-            "^(?:my project|meu projeto)\\s+\\d+$");
 
     private static volatile JarvisAccessibilityService instancia;
 
@@ -119,6 +118,11 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private boolean googleProjectCreateClicked;
     private boolean googleProjectNameFilled;
     private volatile boolean googleProjectCancelRequested;
+    private final Object googleProjectSessionLock = new Object();
+    private final AtomicLong googleProjectSessionCounter = new AtomicLong();
+    private volatile long googleProjectCurrentSession;
+    private volatile long googleProjectCancelledSession;
+    private int googleProjectSetTextAttempts;
     private int googleProjectCampoTentativas;
     private int googleProjectBotaoTentativas;
     private int googleProjectOcrAttempts;
@@ -127,7 +131,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private boolean googleProjectOcrSawField;
     private Rect googleProjectOcrFieldBounds;
     private TextRecognizer googleProjectTextRecognizer;
-    private final Runnable acompanharCriacaoProjetoGoogle = this::acompanharCriacaoProjetoGoogleNaUi;
+    private Runnable googleProjectScheduledTick;
     private boolean reconhecendo;
     private final Runnable encerrarPorTempo = () -> encerrarSessaoNaUi("Sessão encerrada após cinco minutos.");
     private final Runnable conferirAppEmFoco = this::conferirAppAlvo;
@@ -250,8 +254,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 && (tipo == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 || tipo == AccessibilityEvent.TYPE_WINDOWS_CHANGED
                 || tipo == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)) {
-            principal.removeCallbacks(acompanharCriacaoProjetoGoogle);
-            principal.postDelayed(acompanharCriacaoProjetoGoogle, 350L);
+            agendarAcompanhamentoProjetoGoogle(googleProjectCurrentSession, 350L);
         }
         if (!estaAtiva()) return;
         if (tipo == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
@@ -319,6 +322,12 @@ public final class JarvisAccessibilityService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        synchronized (googleProjectSessionLock) {
+            if (googleProjectCurrentSession > 0) {
+                googleProjectCancelledSession = googleProjectCurrentSession;
+                googleProjectCancelRequested = true;
+            }
+        }
         principal.removeCallbacksAndMessages(null);
         if (googleProjectAutomationActive()) {
             googleProjectStatus = "unavailable";
@@ -376,7 +385,16 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         if (atual == null || nomeProjeto == null) return false;
         String nome = nomeProjeto.trim();
         if (nome.length() < 4 || nome.length() > 30 || nome.contains("\n") || nome.contains("\r")) return false;
-        atual.principal.post(() -> atual.iniciarCriacaoProjetoGoogleNaUi(nome));
+        long sessao;
+        synchronized (atual.googleProjectSessionLock) {
+            if (atual.googleProjectAutomationActive()) return false;
+            sessao = atual.googleProjectSessionCounter.incrementAndGet();
+            atual.googleProjectCurrentSession = sessao;
+            atual.googleProjectCancelRequested = false;
+            atual.googleProjectStatus = "starting";
+            atual.googleProjectMessage = "Preparando automação assistida; login e MFA continuam sob controle do usuário.";
+            atual.principal.post(() -> atual.iniciarCriacaoProjetoGoogleNaUi(nome, sessao));
+        }
         return true;
     }
 
@@ -395,10 +413,17 @@ public final class JarvisAccessibilityService extends AccessibilityService {
 
     public static boolean cancelarCriacaoProjetoGoogle() {
         JarvisAccessibilityService atual = instancia;
-        if (atual == null || !atual.googleProjectAutomationActive()) return false;
-        atual.googleProjectCancelRequested = true;
-        atual.principal.post(atual::cancelarCriacaoProjetoGoogleNaUi);
-        return true;
+        if (atual == null) return false;
+        synchronized (atual.googleProjectSessionLock) {
+            long sessao = atual.googleProjectCurrentSession;
+            if (sessao <= 0 || !atual.googleProjectAutomationActive()) return false;
+            atual.googleProjectCancelledSession = sessao;
+            atual.googleProjectCancelRequested = true;
+            atual.googleProjectStatus = "cancelled";
+            atual.googleProjectMessage = "Parada solicitada; ações já concluídas no Console não são revertidas.";
+            atual.principal.post(() -> atual.cancelarCriacaoProjetoGoogleNaUi(sessao));
+            return true;
+        }
     }
 
     public static boolean selecionarContatoWhatsApp(String contato, String requestId) {
@@ -441,8 +466,13 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         return true;
     }
 
+    private boolean googleProjectSessionIsCurrent(long sessao) {
+        return GoogleProjectLogic.sessionIsCurrent(sessao, googleProjectCurrentSession, googleProjectCancelledSession);
+    }
+
     private boolean googleProjectAutomationActive() {
-        return "waiting_browser".equals(googleProjectStatus)
+        return "starting".equals(googleProjectStatus)
+                || "waiting_browser".equals(googleProjectStatus)
                 || "waiting_for_signin".equals(googleProjectStatus)
                 || "waiting_for_console".equals(googleProjectStatus)
                 || "locating_project_field".equals(googleProjectStatus)
@@ -451,14 +481,13 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 || "waiting_for_project_id".equals(googleProjectStatus);
     }
 
-    private void iniciarCriacaoProjetoGoogleNaUi(String nomeProjeto) {
-        if (instancia != this) return;
-        if (googleProjectAutomationActive()) cancelarCriacaoProjetoGoogleNaUi();
+    private void iniciarCriacaoProjetoGoogleNaUi(String nomeProjeto, long sessao) {
+        if (instancia != this || !googleProjectSessionIsCurrent(sessao)) return;
         googleProjectName = nomeProjeto;
         googleProjectId = "";
         googleProjectCreateClicked = false;
         googleProjectNameFilled = false;
-        googleProjectCancelRequested = false;
+        googleProjectSetTextAttempts = 0;
         googleProjectCampoTentativas = 0;
         googleProjectBotaoTentativas = 0;
         googleProjectOcrAttempts = 0;
@@ -469,22 +498,42 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         googleProjectDeadline = SystemClock.elapsedRealtime() + 8 * 60 * 1000L;
         googleProjectStatus = "waiting_browser";
         googleProjectMessage = "Aguardando o Cloud Console aberto pelo JARVIS. Login e MFA ficam com o usuário.";
-        principal.removeCallbacks(acompanharCriacaoProjetoGoogle);
-        principal.postDelayed(acompanharCriacaoProjetoGoogle, 900L);
+        removerAcompanhamentoProjetoGoogle();
+        agendarAcompanhamentoProjetoGoogle(sessao, 900L);
     }
 
-    private void cancelarCriacaoProjetoGoogleNaUi() {
-        if (!googleProjectAutomationActive()) return;
+    private void removerAcompanhamentoProjetoGoogle() {
+        if (googleProjectScheduledTick != null) {
+            principal.removeCallbacks(googleProjectScheduledTick);
+            googleProjectScheduledTick = null;
+        }
+    }
+
+    private void agendarAcompanhamentoProjetoGoogle(long sessao, long atrasoMs) {
+        if (!googleProjectSessionIsCurrent(sessao)) return;
+        removerAcompanhamentoProjetoGoogle();
+        final Runnable[] tarefa = new Runnable[1];
+        tarefa[0] = () -> {
+            if (googleProjectScheduledTick == tarefa[0]) googleProjectScheduledTick = null;
+            if (googleProjectSessionIsCurrent(sessao)) acompanharCriacaoProjetoGoogleNaUi(sessao);
+        };
+        googleProjectScheduledTick = tarefa[0];
+        principal.postDelayed(tarefa[0], atrasoMs);
+    }
+
+    private void cancelarCriacaoProjetoGoogleNaUi(long sessao) {
+        if (googleProjectCurrentSession != sessao) return;
         googleProjectCancelRequested = true;
-        principal.removeCallbacks(acompanharCriacaoProjetoGoogle);
+        removerAcompanhamentoProjetoGoogle();
+        googleProjectOcrInFlight = false;
         googleProjectStatus = "cancelled";
-        googleProjectMessage = "Criação do projeto cancelada; nenhuma outra tela será automatizada.";
+        googleProjectMessage = "Parada solicitada; ações já concluídas no Console não são revertidas.";
     }
 
-    private void acompanharCriacaoProjetoGoogleNaUi() {
-        if (!googleProjectAutomationActive()) return;
+    private void acompanharCriacaoProjetoGoogleNaUi(long sessao) {
+        if (!googleProjectSessionIsCurrent(sessao) || !googleProjectAutomationActive()) return;
         if (googleProjectCancelRequested) {
-            cancelarCriacaoProjetoGoogleNaUi();
+            cancelarCriacaoProjetoGoogleNaUi(sessao);
             return;
         }
         if (SystemClock.elapsedRealtime() > googleProjectDeadline) {
@@ -494,14 +543,14 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         }
         AccessibilityNodeInfo raiz = getRootInActiveWindow();
         if (raiz == null) {
-            principal.postDelayed(acompanharCriacaoProjetoGoogle, 900L);
+            agendarAcompanhamentoProjetoGoogle(sessao, 900);
             return;
         }
         try {
             CharSequence pacoteAtivo = raiz.getPackageName();
             String pacote = pacoteAtivo == null ? "" : pacoteAtivo.toString().toLowerCase(Locale.ROOT);
             if (!pacoteNavegadorGoogle(pacote)) {
-                principal.postDelayed(acompanharCriacaoProjetoGoogle, 900L);
+                agendarAcompanhamentoProjetoGoogle(sessao, 900);
                 return;
             }
             StringBuilder texto = new StringBuilder();
@@ -512,13 +561,14 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     || tela.contains("verify its you") || tela.contains("two step verification")) {
                 googleProjectStatus = "waiting_for_signin";
                 googleProjectMessage = "Faça login/MFA na página Google. O JARVIS não lê nem preenche senha ou código.";
+                agendarAcompanhamentoProjetoGoogle(sessao, 900);
                 return;
             }
             if (!tela.contains("google cloud") && !tela.contains("cloud console")
                     && !tela.contains("console.cloud.google.com")) {
                 googleProjectStatus = "waiting_for_console";
                 googleProjectMessage = "Aguardando a página do Google Cloud Console no navegador.";
-                principal.postDelayed(acompanharCriacaoProjetoGoogle, 900L);
+                agendarAcompanhamentoProjetoGoogle(sessao, 900);
                 return;
             }
             if (!googleProjectCreateClicked) {
@@ -527,11 +577,10 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 if (!paginaCriarProjeto) {
                     googleProjectStatus = "waiting_for_console";
                     googleProjectMessage = "Aguardando o formulário de criação de projeto no Cloud Console.";
-                    principal.postDelayed(acompanharCriacaoProjetoGoogle, 900L);
+                    agendarAcompanhamentoProjetoGoogle(sessao, 900);
                     return;
                 }
-                AccessibilityNodeInfo campo = encontrarCampoNomeProjeto(
-                        raiz, tela.contains("nome do projeto") || tela.contains("project name"));
+                AccessibilityNodeInfo campo = encontrarCampoNomeProjeto(raiz);
                 if (campo == null) {
                     googleProjectCampoTentativas++;
                     int proximaTentativaOcr = 2 + googleProjectOcrAttempts * 4;
@@ -539,13 +588,13 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                             && googleProjectOcrAttempts < GOOGLE_MAX_TENTATIVAS_OCR
                             && googleProjectCampoTentativas >= proximaTentativaOcr) {
                         googleProjectOcrAttempts++;
-                        iniciarLocalizarCampoGooglePorOcr();
+                        iniciarLocalizarCampoGooglePorOcr(sessao);
                         return;
                     }
                     if (googleProjectOcrInFlight) {
                         googleProjectStatus = "locating_project_field";
                         googleProjectMessage = "Analisando a tela em memória com OCR local; a imagem não é salva nem enviada.";
-                        principal.postDelayed(acompanharCriacaoProjetoGoogle, 700L);
+                        agendarAcompanhamentoProjetoGoogle(sessao, 700);
                         return;
                     }
                     if (googleProjectCampoTentativas >= GOOGLE_MAX_TENTATIVAS_CAMPO) {
@@ -563,43 +612,62 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                             : googleProjectOcrSawField
                                     ? "O OCR local reconheceu o rótulo, mas não confirmou o valor do campo; não vou tocar em nenhum controle."
                                     : "O Chrome ainda não expôs o campo à Acessibilidade; vou tentar OCR local em memória, sem salvar nem enviar a imagem.";
-                    principal.postDelayed(acompanharCriacaoProjetoGoogle, 1600L);
+                    agendarAcompanhamentoProjetoGoogle(sessao, 1600);
                     return;
                 }
                 googleProjectCampoTentativas = 0;
                 try {
                     if (googleProjectCancelRequested) {
-                        cancelarCriacaoProjetoGoogleNaUi();
+                        cancelarCriacaoProjetoGoogleNaUi(sessao);
                         return;
                     }
                     if (!googleProjectNameFilled) {
-                        campo.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
-                        Bundle args = new Bundle();
-                        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, googleProjectName);
-                        if (!campo.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+                        if (!GoogleProjectLogic.mayAttemptSetText(googleProjectSetTextAttempts)) {
                             googleProjectStatus = "error";
-                            googleProjectMessage = "O Chrome identificou o campo, mas recusou preencher o nome. Não cliquei em Criar.";
+                            googleProjectMessage = "O limite seguro de tentativas de preenchimento foi atingido. Não cliquei em Criar.";
+                            return;
+                        }
+                        boolean textoAceito;
+                        synchronized (googleProjectSessionLock) {
+                            if (!googleProjectSessionIsCurrent(sessao) || googleProjectCancelRequested) {
+                                cancelarCriacaoProjetoGoogleNaUi(sessao);
+                                return;
+                            }
+                            campo.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+                            Bundle args = new Bundle();
+                            args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, googleProjectName);
+                            googleProjectSetTextAttempts++;
+                            textoAceito = campo.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+                        }
+                        if (!googleProjectSessionIsCurrent(sessao)) return;
+                        if (!textoAceito) {
+                            if (!GoogleProjectLogic.mayAttemptSetText(googleProjectSetTextAttempts)) {
+                                googleProjectStatus = "error";
+                                googleProjectMessage = "O Chrome recusou o preenchimento após o limite seguro de tentativas. Não cliquei em Criar.";
+                                return;
+                            }
+                            googleProjectMessage = "O Chrome recusou esta tentativa de preenchimento; vou tentar novamente dentro do limite seguro.";
+                            agendarAcompanhamentoProjetoGoogle(sessao, 900);
                             return;
                         }
                         googleProjectNameFilled = true;
                         googleProjectStatus = "filling_project_name";
                         googleProjectMessage = "Solicitei o preenchimento do nome; vou conferir o valor deste campo antes de clicar.";
-                        principal.postDelayed(acompanharCriacaoProjetoGoogle, 700L);
+                        agendarAcompanhamentoProjetoGoogle(sessao, 700);
                         return;
                     }
                     // This is the single, specifically identified project-name
                     // input. Verify the requested public name before enabling Create.
                     CharSequence valorProjeto = campo.getText();
-                    if (valorProjeto == null || !googleProjectName.contentEquals(valorProjeto.toString().trim())) {
+                    if (valorProjeto == null || !GoogleProjectLogic.nameConfirmed(googleProjectName, valorProjeto.toString())) {
                         googleProjectNameFilled = false;
-                        googleProjectCampoTentativas++;
-                        if (googleProjectCampoTentativas >= GOOGLE_MAX_TENTATIVAS_CAMPO) {
+                        if (!GoogleProjectLogic.mayAttemptSetText(googleProjectSetTextAttempts)) {
                             googleProjectStatus = "error";
-                            googleProjectMessage = "O Chrome não confirmou o nome JARVIS Workspace no campo. Não cliquei em Criar.";
+                            googleProjectMessage = "O Chrome não confirmou o nome após o limite seguro de tentativas. Não cliquei em Criar.";
                             return;
                         }
                         googleProjectMessage = "O nome ainda não apareceu confirmado no campo; vou tentar novamente sem clicar.";
-                        principal.postDelayed(acompanharCriacaoProjetoGoogle, 1600L);
+                        agendarAcompanhamentoProjetoGoogle(sessao, 1600);
                         return;
                     }
                     googleProjectCampoTentativas = 0;
@@ -616,28 +684,42 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     }
                     googleProjectStatus = "filling_project_name";
                     googleProjectMessage = "Nome submetido; aguardando um único botão Criar acessível para validar antes do clique.";
-                    principal.postDelayed(acompanharCriacaoProjetoGoogle, 1400L);
+                    agendarAcompanhamentoProjetoGoogle(sessao, 1400);
                     return;
                 }
                 googleProjectBotaoTentativas = 0;
+                boolean cliqueConfirmado;
                 try {
-                    if (googleProjectCancelRequested) {
-                        cancelarCriacaoProjetoGoogleNaUi();
-                        return;
+                    synchronized (googleProjectSessionLock) {
+                        if (!googleProjectSessionIsCurrent(sessao) || googleProjectCancelRequested) {
+                            cancelarCriacaoProjetoGoogleNaUi(sessao);
+                            return;
+                        }
+                        if (!criar.isEnabled()) {
+                            cliqueConfirmado = false;
+                        } else {
+                            cliqueConfirmado = criar.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                            if (!cliqueConfirmado) {
+                                googleProjectStatus = "error";
+                                googleProjectMessage = "O Android não confirmou o resultado do toque em Criar. Parei sem repetir a ação para evitar duplicatas.";
+                                return;
+                            }
+                        }
                     }
-                    if (!criar.isEnabled() || !criar.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    if (!cliqueConfirmado) {
                         googleProjectStatus = "filling_project_name";
                         googleProjectMessage = "O botão Criar ainda não está disponível; nenhum clique foi feito.";
-                        principal.postDelayed(acompanharCriacaoProjetoGoogle, 1400L);
+                        agendarAcompanhamentoProjetoGoogle(sessao, 1400);
                         return;
                     }
                 } finally {
                     criar.recycle();
                 }
+                if (!googleProjectSessionIsCurrent(sessao)) return;
                 googleProjectCreateClicked = true;
                 googleProjectStatus = "creating_project";
                 googleProjectMessage = "Enviei a solicitação de criação confirmada. Aguardando o Project ID gerado pelo Google.";
-                principal.postDelayed(acompanharCriacaoProjetoGoogle, 1100L);
+                agendarAcompanhamentoProjetoGoogle(sessao, 1100);
                 return;
             }
 
@@ -650,7 +732,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             }
             googleProjectStatus = "waiting_for_project_id";
             googleProjectMessage = "O projeto está sendo criado; aguardando o Google exibir o Project ID.";
-            principal.postDelayed(acompanharCriacaoProjetoGoogle, 1100L);
+            agendarAcompanhamentoProjetoGoogle(sessao, 1100);
         } catch (RuntimeException erro) {
             googleProjectStatus = "error";
             googleProjectMessage = "A automação segura do Cloud Console falhou; nenhum dado de login foi coletado.";
@@ -704,7 +786,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         return false;
     }
 
-    private AccessibilityNodeInfo encontrarCampoNomeProjeto(AccessibilityNodeInfo raiz, boolean rotuloVisivel) {
+    private AccessibilityNodeInfo encontrarCampoNomeProjeto(AccessibilityNodeInfo raiz) {
         List<AccessibilityNodeInfo> rotulados = new ArrayList<>();
         List<AccessibilityNodeInfo> editaveisVisiveis = new ArrayList<>();
         coletarCamposProjeto(raiz, rotulados, editaveisVisiveis, new int[]{0}, 0);
@@ -716,13 +798,16 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         }
         reciclar(rotulados);
         if (googleProjectOcrTappedField && googleProjectOcrFieldBounds != null) {
-            int centroX = googleProjectOcrFieldBounds.centerX();
-            int centroY = googleProjectOcrFieldBounds.centerY();
             List<AccessibilityNodeInfo> porPosicao = new ArrayList<>();
             for (AccessibilityNodeInfo candidato : editaveisVisiveis) {
                 Rect limites = new Rect();
                 candidato.getBoundsInScreen(limites);
-                if (limites.contains(centroX, centroY)) porPosicao.add(candidato);
+                GoogleProjectLogic.Bounds no = new GoogleProjectLogic.Bounds(
+                        limites.left, limites.top, limites.right, limites.bottom);
+                GoogleProjectLogic.Bounds alvo = new GoogleProjectLogic.Bounds(
+                        googleProjectOcrFieldBounds.left, googleProjectOcrFieldBounds.top,
+                        googleProjectOcrFieldBounds.right, googleProjectOcrFieldBounds.bottom);
+                if (no.containsCenterOf(alvo)) porPosicao.add(candidato);
             }
             for (AccessibilityNodeInfo candidato : editaveisVisiveis) {
                 if (!porPosicao.contains(candidato)) candidato.recycle();
@@ -730,9 +815,6 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             if (porPosicao.size() == 1) return porPosicao.get(0);
             reciclar(porPosicao);
             return null;
-        }
-        if (rotuloVisivel && editaveisVisiveis.size() == 1) {
-            return editaveisVisiveis.remove(0);
         }
         reciclar(editaveisVisiveis);
         return null;
@@ -744,8 +826,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
      * todos os buffers. Nunca grava arquivo nem envia pixels pela rede. OCR só
      * pode tocar no valor ao lado do rótulo do nome; não toca no botão Criar.
      */
-    private void iniciarLocalizarCampoGooglePorOcr() {
-        if (googleProjectCancelRequested || !googleProjectAutomationActive()) return;
+    private void iniciarLocalizarCampoGooglePorOcr(long sessao) {
+        if (!googleProjectSessionIsCurrent(sessao) || googleProjectCancelRequested || !googleProjectAutomationActive()) return;
         googleProjectOcrInFlight = true;
         googleProjectStatus = "locating_project_field";
         googleProjectMessage = "Analisando uma captura temporária em memória com OCR local; sem salvar ou enviar a imagem.";
@@ -756,53 +838,53 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     Bitmap bitmapHardware = null;
                     Bitmap bitmapSoftware = null;
                     HardwareBuffer buffer = resultado.getHardwareBuffer();
-                    if (googleProjectCancelRequested || !googleProjectAutomationActive()) {
+                    if (!googleProjectSessionIsCurrent(sessao) || googleProjectCancelRequested || !googleProjectAutomationActive()) {
                         if (buffer != null) buffer.close();
                         return;
                     }
                     try {
                         if (buffer == null) {
-                            finalizarOcrGoogleSemAlvo("O Android retornou uma captura vazia; não toquei em nenhum controle.");
+                            finalizarOcrGoogleSemAlvo(sessao, "O Android retornou uma captura vazia; não toquei em nenhum controle.");
                             return;
                         }
                         ColorSpace colorSpace = resultado.getColorSpace();
                         bitmapHardware = Bitmap.wrapHardwareBuffer(buffer,
                                 colorSpace == null ? ColorSpace.get(ColorSpace.Named.SRGB) : colorSpace);
                         if (bitmapHardware == null) {
-                            finalizarOcrGoogleSemAlvo("A captura local não pôde ser convertida; não toquei em nenhum controle.");
+                            finalizarOcrGoogleSemAlvo(sessao, "A captura local não pôde ser convertida; não toquei em nenhum controle.");
                             return;
                         }
                         bitmapSoftware = bitmapHardware.copy(Bitmap.Config.ARGB_8888, false);
                         if (bitmapSoftware == null) {
-                            finalizarOcrGoogleSemAlvo("Não consegui preparar a captura em memória para OCR; nenhum controle foi tocado.");
+                            finalizarOcrGoogleSemAlvo(sessao, "Não consegui preparar a captura em memória para OCR; nenhum controle foi tocado.");
                             return;
                         }
                     } catch (RuntimeException erro) {
-                        finalizarOcrGoogleSemAlvo("A captura local falhou; a imagem não foi salva nem enviada.");
+                        finalizarOcrGoogleSemAlvo(sessao, "A captura local falhou; a imagem não foi salva nem enviada.");
                         return;
                     } finally {
                         if (buffer != null) buffer.close();
                         if (bitmapHardware != null) bitmapHardware.recycle();
                     }
-                    executarOcrGoogleEmMemoria(bitmapSoftware);
+                    executarOcrGoogleEmMemoria(sessao, bitmapSoftware);
                 }
 
                 @Override
                 public void onFailure(int errorCode) {
-                    finalizarOcrGoogleSemAlvo("O Android não permitiu capturar a tela para OCR local; não salvei nem enviei imagem.");
+                    finalizarOcrGoogleSemAlvo(sessao, "O Android não permitiu capturar a tela para OCR local; não salvei nem enviei imagem.");
                 }
             });
         } catch (RuntimeException erro) {
-            finalizarOcrGoogleSemAlvo("O OCR visual local não ficou disponível; a imagem não foi salva nem enviada.");
+            finalizarOcrGoogleSemAlvo(sessao, "O OCR visual local não ficou disponível; a imagem não foi salva nem enviada.");
         }
     }
 
-    private void executarOcrGoogleEmMemoria(Bitmap bitmap) {
+    private void executarOcrGoogleEmMemoria(long sessao, Bitmap bitmap) {
         if (bitmap == null) {
-            finalizarOcrGoogleSemAlvo("A captura ficou vazia; nenhum controle foi tocado.");
+            finalizarOcrGoogleSemAlvo(sessao, "A captura ficou vazia; nenhum controle foi tocado.");
             return;
         }
-        if (googleProjectCancelRequested || !googleProjectAutomationActive()) {
+        if (!googleProjectSessionIsCurrent(sessao) || googleProjectCancelRequested || !googleProjectAutomationActive()) {
             bitmap.recycle();
             googleProjectOcrInFlight = false;
             return;
@@ -814,28 +896,28 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             googleProjectTextRecognizer.process(InputImage.fromBitmap(bitmap, 0))
                     .addOnSuccessListener(comando -> principal.post(comando), texto -> {
                         try {
-                            if (googleProjectCancelRequested || !googleProjectAutomationActive()) return;
+                            if (!googleProjectSessionIsCurrent(sessao) || googleProjectCancelRequested || !googleProjectAutomationActive()) return;
                             Rect alvoCampo = localizarValorNomeProjetoNoOcr(texto);
                             if (alvoCampo == null) {
-                                finalizarOcrGoogleSemAlvo(googleProjectOcrSawField
+                                finalizarOcrGoogleSemAlvo(sessao, googleProjectOcrSawField
                                         ? "O OCR local viu o rótulo, mas não confirmou o valor do campo; não toquei em nada."
                                         : "O OCR local não encontrou o rótulo Nome do projeto; não toquei em nada.");
                                 return;
                             }
                             googleProjectOcrSawField = true;
                             googleProjectOcrFieldBounds = new Rect(alvoCampo);
-                            tocarCampoProjetoPorOcr(alvoCampo);
+                            tocarCampoProjetoPorOcr(sessao, alvoCampo);
                         } finally {
                             bitmap.recycle();
                         }
                     })
                     .addOnFailureListener(comando -> principal.post(comando), erro -> {
                         bitmap.recycle();
-                        finalizarOcrGoogleSemAlvo("O OCR local não conseguiu ler a tela; não salvei nem enviei a imagem.");
+                        finalizarOcrGoogleSemAlvo(sessao, "O OCR local não conseguiu ler a tela; não salvei nem enviei a imagem.");
                     });
         } catch (RuntimeException erro) {
             bitmap.recycle();
-            finalizarOcrGoogleSemAlvo("O OCR local falhou; não salvei nem enviei a imagem.");
+            finalizarOcrGoogleSemAlvo(sessao, "O OCR local falhou; não salvei nem enviei a imagem.");
         }
     }
 
@@ -897,37 +979,17 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             }
         }
 
-        List<Rect> rotulos = new ArrayList<>();
+        List<GoogleProjectLogic.Snippet> entradas = new ArrayList<>();
         for (TrechoOcrGoogle trecho : trechos) {
-            if (ehRotuloNomeProjetoOcr(normalizar(trecho.texto))) {
-                adicionarCaixaOcrUnica(rotulos, trecho.caixa);
-            }
+            GoogleProjectLogic.Bounds caixa = new GoogleProjectLogic.Bounds(
+                    trecho.caixa.left, trecho.caixa.top, trecho.caixa.right, trecho.caixa.bottom);
+            entradas.add(new GoogleProjectLogic.Snippet(trecho.texto, caixa));
         }
-        if (rotulos.isEmpty()) return null;
-        googleProjectOcrSawField = true;
-        if (rotulos.size() != 1) return null;
-        Rect rotulo = rotulos.get(0);
-
-        String nomeEsperado = normalizar(googleProjectName);
-        List<Rect> candidatos = new ArrayList<>();
-        for (TrechoOcrGoogle trecho : trechos) {
-            Rect caixa = trecho.caixa;
-            if (!trechoProximoDoRotulo(caixa, rotulo)) continue;
-            String valor = normalizar(trecho.texto);
-            if (valor.isEmpty() || valor.contains("id do projeto") || valor.contains("project id")) continue;
-            if ((!nomeEsperado.isEmpty() && valor.equals(nomeEsperado))
-                    || GOOGLE_NOME_PADRAO_OCR.matcher(valor).matches()) {
-                adicionarCaixaOcrUnica(candidatos, caixa);
-            }
-        }
-        return candidatos.size() == 1 ? new Rect(candidatos.get(0)) : null;
-    }
-
-    private boolean ehRotuloNomeProjetoOcr(String textoNormalizado) {
-        return textoNormalizado.contains("nome do projeto")
-                || textoNormalizado.contains("nome projeto")
-                || textoNormalizado.contains("nome de projeto")
-                || textoNormalizado.contains("project name");
+        GoogleProjectLogic.Match correspondencia = GoogleProjectLogic.findProjectNameTarget(entradas, googleProjectName);
+        googleProjectOcrSawField = correspondencia.sawLabel();
+        if (!correspondencia.hasUniqueTarget()) return null;
+        GoogleProjectLogic.Bounds alvo = correspondencia.target;
+        return new Rect(alvo.left, alvo.top, alvo.right, alvo.bottom);
     }
 
     private void adicionarTrechoOcrGoogle(List<TrechoOcrGoogle> trechos, String texto, Rect caixa) {
@@ -935,37 +997,9 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         trechos.add(new TrechoOcrGoogle(texto, caixa));
     }
 
-    private void adicionarCaixaOcrUnica(List<Rect> caixas, Rect nova) {
-        for (Rect existente : caixas) {
-            if (caixasOcrSobrepostas(existente, nova)) return;
-        }
-        caixas.add(new Rect(nova));
-    }
-
-    private boolean caixasOcrSobrepostas(Rect a, Rect b) {
-        if (!Rect.intersects(a, b)) return false;
-        int largura = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
-        int altura = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
-        long intersecao = (long) largura * altura;
-        long menor = Math.min((long) a.width() * a.height(), (long) b.width() * b.height());
-        return menor > 0 && intersecao * 100 >= menor * 70;
-    }
-
-    private boolean trechoProximoDoRotulo(Rect candidato, Rect rotulo) {
-        int altura = Math.max(1, rotulo.height());
-        boolean abaixo = candidato.centerY() > rotulo.centerY()
-                && candidato.top >= rotulo.top - altura
-                && candidato.top <= rotulo.bottom + Math.max(120, altura * 10)
-                && candidato.left <= rotulo.right + Math.max(90, rotulo.width() / 2)
-                && candidato.right >= rotulo.left - Math.max(40, rotulo.width() / 4);
-        boolean aDireita = candidato.left >= rotulo.right - Math.max(8, altura / 2)
-                && Math.abs(candidato.centerY() - rotulo.centerY()) <= Math.max(42, altura * 2);
-        return abaixo || aDireita;
-    }
-
-    private void tocarCampoProjetoPorOcr(Rect caixa) {
-        if (googleProjectCancelRequested || !googleProjectAutomationActive()) {
-            finalizarOcrGoogleSemAlvo("A automação foi cancelada antes do toque; nenhum controle foi acionado.");
+    private void tocarCampoProjetoPorOcr(long sessao, Rect caixa) {
+        if (!googleProjectSessionIsCurrent(sessao) || googleProjectCancelRequested || !googleProjectAutomationActive()) {
+            finalizarOcrGoogleSemAlvo(sessao, "A automação foi cancelada antes do toque; nenhum controle foi acionado.");
             return;
         }
         int x = caixa.centerX();
@@ -978,31 +1012,33 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         boolean enviado = dispatchGesture(gesto, new GestureResultCallback() {
             @Override
             public void onCompleted(GestureDescription description) {
+                if (!googleProjectSessionIsCurrent(sessao)) return;
                 if (googleProjectCancelRequested) {
-                    cancelarCriacaoProjetoGoogleNaUi();
+                    cancelarCriacaoProjetoGoogleNaUi(sessao);
                     return;
                 }
                 googleProjectOcrTappedField = true;
                 googleProjectOcrInFlight = false;
                 googleProjectStatus = "filling_project_name";
                 googleProjectMessage = "O OCR local tocou somente no valor do campo Nome do projeto; vou procurar o controle editável para preencher. Ainda não cliquei em Criar.";
-                principal.postDelayed(acompanharCriacaoProjetoGoogle, 650L);
+                agendarAcompanhamentoProjetoGoogle(sessao, 650L);
             }
 
             @Override
             public void onCancelled(GestureDescription description) {
-                finalizarOcrGoogleSemAlvo("O Android cancelou o toque no campo; não tentei outro controle.");
+                finalizarOcrGoogleSemAlvo(sessao, "O Android cancelou o toque no campo; não tentei outro controle.");
             }
         }, principal);
-        if (!enviado) finalizarOcrGoogleSemAlvo("O Android recusou o toque visual; nenhum botão foi acionado.");
+        if (!enviado) finalizarOcrGoogleSemAlvo(sessao, "O Android recusou o toque visual; nenhum botão foi acionado.");
     }
 
-    private void finalizarOcrGoogleSemAlvo(String mensagem) {
+    private void finalizarOcrGoogleSemAlvo(long sessao, String mensagem) {
+        if (!googleProjectSessionIsCurrent(sessao)) return;
         googleProjectOcrInFlight = false;
         if (googleProjectCancelRequested || !googleProjectAutomationActive()) return;
         googleProjectStatus = "filling_project_name";
         googleProjectMessage = mensagem;
-        principal.postDelayed(acompanharCriacaoProjetoGoogle, 500L);
+        agendarAcompanhamentoProjetoGoogle(sessao, 500L);
     }
 
     private void coletarCamposProjeto(AccessibilityNodeInfo no,

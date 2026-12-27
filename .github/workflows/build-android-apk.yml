@@ -76,7 +76,7 @@ jobs:
           cd android
           chmod +x gradlew
           set +e
-          ./gradlew --no-daemon --stacktrace --console=plain assembleFullDebug assembleBankSafeDebug assembleFullRelease assembleBankSafeRelease 2>&1 | tee "$RUNNER_TEMP/jarvis-gradle-build.log"
+          ./gradlew --no-daemon --stacktrace --console=plain testFullDebugUnitTest assembleFullDebug assembleBankSafeDebug assembleFullRelease assembleBankSafeRelease 2>&1 | tee "$RUNNER_TEMP/jarvis-gradle-build.log"
           gradle_status=${PIPESTATUS[0]}
           set -e
           if (( gradle_status != 0 )); then

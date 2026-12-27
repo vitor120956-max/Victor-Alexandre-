@@ -101,14 +101,19 @@ def test_criacao_project_id_android_usa_apenas_fluxo_explicitamente_confirmado()
     assert "password" not in metodo.lower() and "cookie" not in metodo.lower()
     assert "getLabeledBy()" in acessibilidade
     assert "ACTION_SET_TEXT" in acessibilidade[acessibilidade.index("private boolean campoPodeReceberTexto"):acessibilidade.index("private AccessibilityNodeInfo encontrarCampoNomeProjeto")]
-    assert "rotuloVisivel && editaveisVisiveis.size() == 1" in acessibilidade
+    assert "rotulados.size() == 1" in acessibilidade
+    assert "rotuloVisivel" not in acessibilidade
+    assert "editaveisVisiveis.size() == 1" not in acessibilidade
     assert "String.valueOf(no.getText())" not in acessibilidade[acessibilidade.index("private void coletarCamposProjeto"):acessibilidade.index("private AccessibilityNodeInfo encontrarBotaoCriarProjeto")]
     assert "GOOGLE_MAX_TENTATIVAS_CAMPO = 10" in acessibilidade
     assert "GOOGLE_MAX_TENTATIVAS_BOTAO = 15" in acessibilidade
     assert "Nem a árvore de Acessibilidade nem o OCR local" in acessibilidade
     assert "Reconheci e toquei no campo visualmente" in acessibilidade
-    assert "googleProjectName.contentEquals(valorProjeto.toString().trim())" in metodo
-    assert metodo.index("googleProjectName.contentEquals(valorProjeto.toString().trim())") < metodo.index("encontrarBotaoCriarProjeto")
+    assert "GoogleProjectLogic.nameConfirmed(googleProjectName, valorProjeto.toString())" in metodo
+    assert metodo.index("GoogleProjectLogic.nameConfirmed(googleProjectName, valorProjeto.toString())") < metodo.index("encontrarBotaoCriarProjeto")
+    assert "GoogleProjectLogic.mayAttemptSetText(googleProjectSetTextAttempts)" in metodo
+    assert "googleProjectSetTextAttempts++" in metodo
+    assert "googleProjectSessionIsCurrent(sessao)" in metodo
 
 
 def test_ocr_google_android_e_local_em_memoria_e_so_toca_no_campo_de_nome():
@@ -131,20 +136,25 @@ def test_ocr_google_android_e_local_em_memoria_e_so_toca_no_campo_de_nome():
     assert "dispatchGesture(gesto" in toque_campo
     assert "encontrarBotaoCriarProjeto" not in toque_campo
     assert "performAction(AccessibilityNodeInfo.ACTION_CLICK)" not in toque_campo
-    assert "GOOGLE_NOME_PADRAO_OCR.matcher(valor).matches()" in ocr
-    assert "candidatos.size() == 1" in ocr
-    assert "linha.getElements()" in ocr and "elemento.getBoundingBox()" in ocr
-    assert "linhasCombinadas.append(' ').append(proxima.getText())" in ocr
-    assert "rotulos.size() != 1" in ocr
-    assert "trechoProximoDoRotulo(caixa, rotulo)" in ocr
-    assert "adicionarCaixaOcrUnica(candidatos, caixa)" in ocr
-    assert "textoNormalizado.contains(\"nome projeto\")" in ocr
+    assert "GoogleProjectLogic.findProjectNameTarget(entradas, googleProjectName)" in ocr
+    assert "correspondencia.hasUniqueTarget()" in ocr
+    assert "GoogleProjectLogic.Snippet" in ocr
+    assert "GoogleProjectLogic.Bounds" in ocr
+    assert "containsCenterOf(alvo)" in java
+    logic = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/GoogleProjectLogic.java").read_text(encoding="utf-8")
+    unit_tests = (ANDROID / "src/test/java/com/vitoralexandre/jarvis/GoogleProjectLogicTest.java").read_text(encoding="utf-8")
+    assert "DEFAULT_PROJECT_NAME.matcher(value).matches()" in logic
+    assert "horizontalCombinations" in logic
+    assert "labels.size() != 1" in logic and "values.size() == 1" in logic
+    assert "targetMustBeInsideOnlyTheMatchedEditableNode" in unit_tests
+    assert "acceptedActionIsNotEnoughWithoutExactReadback" in unit_tests
+    assert "setTextRetriesAreBoundedAndCancellationInvalidatesSession" in unit_tests
     assert "GOOGLE_MAX_TENTATIVAS_OCR = 2" in java
     assert "googleProjectOcrAttempts < GOOGLE_MAX_TENTATIVAS_OCR" in java
     assert "googleProjectOcrAttempts * 4" in java
     assert "googleProjectOcrFieldBounds" in java
     assert '"locating_project_field".equals(googleProjectStatus)' in java
-    assert "limites.contains(centroX, centroY)" in java
+    assert "no.containsCenterOf(alvo)" in java
     assert "ColorSpace.get(ColorSpace.Named.SRGB)" in ocr
 
 
