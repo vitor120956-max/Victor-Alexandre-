@@ -1,17 +1,18 @@
 # Registro de implementações dos APKs
 
-## Release assinada Android 0.105.59 — em preparação
+## Release assinada Android 0.105.59 — publicada
 
-- Preparada correção de tentativas limitadas, verificação exata do nome, cancelamento/isolation por sessão e prevenção de repetição ambígua do clique Criar; OCR fica local em RAM e não aciona Criar. O manifesto de release passa a usar somente caminhos Git rastreados.
-- Testes web (665/33), build embutido (1.753 módulos, 118 chunks) e testes Python focados passaram antes da atualização final do manifesto; validar novamente após regenerá-lo. Build/JUnit Android local indisponível neste ambiente (`java` ausente); CI de Debug e Release unsigned deve passar antes do merge.
-- Versão preparada: `0.105.59` / `versionCode=105059`. A APK assinada ainda não foi produzida nem publicada. Só criar tag `android-v0.105.59-auto-update` após PR mesclado e CI validado; workflow assinada deve comprovar assinatura e publicar os assets/canal.
-- Nenhum reteste físico nem criação de projeto/OAuth confirmados. Login, MFA e consentimento seguem humanos; Acessibilidade desligada durante instalação e reativada apenas para reteste assistido.
+- PR [#34](https://github.com/vitor120956-max/Victor-Alexandre-/pull/34) mesclado em `main` pelo merge `54dd0e6478d14e86a6de87a6c009604accc2e9ab`. CI Android [52046232239](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52046232239) passou JUnit `testFullDebugUnitTest` e builds Full/BankSafe Debug + Release unsigned.
+- Workflow assinada [52046582632](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52046582632) passou build Full/BankSafe, package/versionCode/versionName, continuidade de certificado com o canal estável, publicação e atualização do canal. Release [android-v0.105.59-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.59-auto-update), `versionCode=105059`.
+- Assets publicados: `jarvis-android.apk` 51.378.415 bytes; `jarvis-android-banksafe.apk` 51.377.943 bytes; `android-update.json` 244 bytes. APKs não foram baixados ao sandbox; sem hashes locais registrados.
+- Correção: limite de três `ACTION_SET_TEXT`, readback exato, sessão/cancelamento isolados e sem repetição de clique Criar em resultado ambíguo; OCR continua local em RAM e limitado ao campo. Manifesto release filtra pelo índice Git.
+- Nenhum reteste físico, projeto Cloud ou OAuth confirmado. Login/MFA/consentimento permanecem humanos. Acessibilidade desligada durante instalação e reativada apenas para reteste assistido.
 
-## Candidata Android 0.105.58 — robustez do OCR local; CI/aparelho pendentes
+## Android 0.105.58 — publicada; reteste físico ainda não confirmado
 
 - Corrige o fallback que falhou com parada segura no reteste físico 0.105.57: combina elementos OCR e linhas adjacentes, aceita pequenas variantes normalizadas do rótulo, exige exatamente um rótulo e um valor esperado/padrão próximo, e limita a duas capturas locais espaçadas para aguardar a tela estabilizar.
 - Frames continuam transitórios em RAM; nada de arquivo, upload ou Lens. OCR não toca em Criar; gesto só no valor reconhecido, e a continuação exige campo editável único e validação do nome.
-- CI Android [51994054161](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51994054161) compilou Debug e unsigned Release. Testes focados Android/atualização/versão e de celular passaram; build embutido e 665 testes web passaram. Suíte Python completa não foi concluída no limite do ambiente. `NOVO-0.105.58.md` registra limites. Ainda candidata: release assinada e reteste físico pendentes; não inferir sucesso de projeto/OAuth.
+- CI Android [51994054161](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51994054161) compilou Debug e unsigned Release; build embutido e 665 testes web passaram. Suíte Python completa não foi concluída à época. Publicação assinada foi concluída em [51998487078](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/51998487078): release [android-v0.105.58-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.58-auto-update), Full 51.375.803 bytes, BankSafe 51.374.839 bytes e manifesto 244 bytes. Isso não confirma reteste físico, projeto Cloud ou OAuth; não inferir sucesso funcional no aparelho.
 
 ## Release assinada Android 0.105.57 — OCR local em memória no formulário Google Cloud (reteste físico falhou com parada segura)
 
