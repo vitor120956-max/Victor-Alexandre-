@@ -8,7 +8,7 @@ import { conferirDia, contagemPara, resumoDeAmanha, resumoDoDia } from '../lib/c
 import { ApiError, ensinarAgente, esquecerAgente, executePythonSkill, getAIStatus, getBackendHealth, listPythonSkills, listarLembretes, listarSkillsLocais, pesquisarAgente, registrarFalhaDeVoz, requestCalendario,
   requestJogos,
   requestJogosWeb,
-  requestJogoAnalisar, requestAgenteLocal, requestCancelarAgenteLocal, requestAIChat, requestPesquisa, requestTempo } from '../lib/api';
+  requestJogoAnalisar, requestAgenteLocal, requestCancelarAgenteLocal, requestAIChat, requestPesquisa, requestTempo, lerDiagnosticoGoogleCloud } from '../lib/api';
 import { dividirParaFalar } from '../lib/fala';
 import { ehComandoDeMudo } from '../lib/palavraDeAtivacao';
 import { juntarPassos, limparMarcacao } from '../lib/vozDiagnostico';
@@ -800,11 +800,73 @@ export function AppProvider({ children }: { children: ReactNode }) {
     parameters: Record<string, unknown>,
     options: { dryRun?: boolean; confirmed?: boolean } = {},
   ): Promise<SkillExecution> => {
+    const narrarProgressoGoogle = skillId === 'google.oauth_conectar' && !options.dryRun;
+    let monitorAtivo = narrarProgressoGoogle;
+    let ultimaEtapaNarrada = '';
+    const pollController: { current: AbortController | null } = { current: null };
+    const requisicao = executePythonSkill(skillId, parameters, {
+      ...options,
+      signal: cancelamento.current?.signal,
+    });
+    const monitor = (async () => {
+      const frases: Record<string, string> = {
+        'SESSION:STARTED': 'Diagnóstico Google iniciado.',
+        'URL_OPEN:ACCEPTED': 'Navegador aberto.',
+        'URL_OPEN:REJECTED': 'Falha ao abrir navegador.',
+        'UI_READY:ACCEPTED': 'Acessibilidade acompanhando.',
+        'ACTIVE_WINDOW:MISSING': 'Aguardando janela acessível.',
+        'ACTIVE_WINDOW:NOT_DETECTED': 'Janela não reconhecida como navegador.',
+        'ACTIVE_WINDOW:AVAILABLE': 'Navegador acessível.',
+        'SIGN_IN:DETECTED': 'Google pediu login; faça manualmente. Não leio credenciais.',
+        'CLOUD_PAGE:DETECTED': 'Cloud Console reconhecido.',
+        'CLOUD_PAGE:NOT_DETECTED': 'Ainda não confirmei a página Cloud.',
+        'CREATE_FORM:DETECTED': 'Formulário reconhecido.',
+        'CREATE_FORM:NOT_DETECTED': 'Formulário esperado não reconhecido.',
+        'ACCESSIBILITY_FIELD:UNIQUE': 'Campo Nome do projeto localizado.',
+        'ACCESSIBILITY_FIELD:NONE': 'Campo não localizado; tentando OCR local.',
+        'ACCESSIBILITY_FIELD:AMBIGUOUS': 'Alvos ambíguos; não escolhi nenhum.',
+        'OCR_CAPTURE:STARTED': 'Capturando quadro temporário para OCR local.',
+        'OCR_CAPTURE:FAILED': 'OCR sem captura; nenhum controle tocado.',
+        'OCR_MATCH:UNIQUE': 'OCR encontrou um único campo.',
+        'OCR_MATCH:NOT_MATCHED': 'OCR não confirmou campo seguro; sem digitar ou clicar.',
+        'OCR_MATCH:AMBIGUOUS': 'OCR ambíguo; nenhum controle tocado.',
+        'FIELD_GESTURE:CONFIRMED': 'Toque limitado ao campo identificado.',
+        'FIELD_GESTURE:FAILED': 'Toque no campo não confirmado.',
+        'SET_TEXT:ACCEPTED': 'Chrome aceitou o preenchimento; conferindo valor.',
+        'SET_TEXT:REJECTED': 'Chrome recusou o preenchimento; sem clicar em Criar.',
+        'READBACK:MATCHED': 'Nome confirmado no campo.',
+        'READBACK:NOT_MATCHED': 'Nome não confirmado; sem clicar em Criar.',
+        'CREATE_BUTTON:UNIQUE': 'Um botão Criar localizado.',
+        'CREATE_BUTTON:NONE': 'Botão Criar seguro não localizado; sem clique.',
+        'CREATE_BUTTON:AMBIGUOUS': 'Botões Criar ambíguos; sem clique.',
+        'CREATE_CLICK:ACCEPTED': 'Clique confirmado; aguardando Google.',
+        'CREATE_CLICK:REJECTED': 'Clique não confirmado; não vou repetir.',
+        'PROJECT_ID:VISIBLE': 'Google exibiu o Project ID.',
+        'PROJECT_ID:NOT_VISIBLE': 'Aguardando Project ID do Google.',
+        'ERROR:FAILED': 'Fluxo parado; exibindo a etapa e o diagnóstico.',
+        'TIMEOUT:FAILED': 'Prazo sem confirmação; confira o diagnóstico.',
+        'CANCELLED:ACCEPTED': 'Diagnóstico cancelado; sem novas ações.',
+      };
+      while (monitorAtivo) {
+        try {
+          pollController.current = new AbortController();
+          const snapshot = await lerDiagnosticoGoogleCloud(pollController.current.signal);
+          const chave = `${snapshot.stage}:${snapshot.outcome}`;
+          const frase = frases[chave];
+          if (frase && chave !== ultimaEtapaNarrada) {
+            ultimaEtapaNarrada = chave;
+            appendJarvisMessage(frase, 'python');
+          }
+        } catch {
+          // A tela não recebe detalhes do bridge se o endpoint local falhar.
+        } finally {
+          pollController.current = null;
+        }
+        if (monitorAtivo) await new Promise((resolve) => window.setTimeout(resolve, 850));
+      }
+    })();
     try {
-      const response = await executePythonSkill(skillId, parameters, {
-        ...options,
-        signal: cancelamento.current?.signal,
-      });
+      const response = await requisicao;
       if (response.ok) {
         logActivity('Skill Python executada', `${skillId}${options.dryRun ? ' · simulação' : ''}`, 'system');
       } else {
@@ -814,8 +876,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       logActivity('Falha na API Python', error instanceof Error ? error.message : skillId, 'system');
       throw error;
+    } finally {
+      monitorAtivo = false;
+      pollController.current?.abort();
+      await monitor;
     }
-  }, [logActivity]);
+  }, [appendJarvisMessage, logActivity]);
 
   const addTask = useCallback((input: NewTask): Task => {
     const task: Task = {

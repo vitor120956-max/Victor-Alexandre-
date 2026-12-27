@@ -30,6 +30,7 @@ import android.os.SystemClock;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.util.AtomicFile;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.Voice;
 import android.view.Display;
@@ -40,10 +41,13 @@ import android.view.accessibility.AccessibilityWindowInfo;
 import android.webkit.CookieManager;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -106,6 +110,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private static final int GOOGLE_MAX_TENTATIVAS_CAMPO = 10;
     private static final int GOOGLE_MAX_TENTATIVAS_BOTAO = 15;
     private static final int GOOGLE_MAX_TENTATIVAS_OCR = 2;
+    private static final long GOOGLE_DIAGNOSTICS_RETENTION_MS = TimeUnit.HOURS.toMillis(24);
+    private static final String GOOGLE_DIAGNOSTICS_FILENAME = "google-project-diagnostics.json";
 
     private static volatile JarvisAccessibilityService instancia;
 
@@ -118,6 +124,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private boolean googleProjectCreateClicked;
     private boolean googleProjectNameFilled;
     private volatile boolean googleProjectCancelRequested;
+    private final GoogleProjectDiagnostics googleProjectDiagnostics = new GoogleProjectDiagnostics();
     private final Object googleProjectSessionLock = new Object();
     private final AtomicLong googleProjectSessionCounter = new AtomicLong();
     private volatile long googleProjectCurrentSession;
@@ -132,6 +139,11 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private Rect googleProjectOcrFieldBounds;
     private TextRecognizer googleProjectTextRecognizer;
     private Runnable googleProjectScheduledTick;
+    private Runnable googleProjectDiagnosticsExpiry;
+    private long googleProjectDiagnosticsLastPersistedAtMs;
+    private long googleProjectDiagnosticsSessionStartedAtUtcMs;
+    private boolean googleProjectDiagnosticsExpired;
+    private String googleProjectDiagnosticsLastFingerprint = "";
     private boolean reconhecendo;
     private final Runnable encerrarPorTempo = () -> encerrarSessaoNaUi("Sessão encerrada após cinco minutos.");
     private final Runnable conferirAppEmFoco = this::conferirAppAlvo;
@@ -223,6 +235,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         instancia = this;
+        prepararExpiracaoDiagnosticoGoogle();
 
         AccessibilityServiceInfo info = getServiceInfo();
         if (info != null) {
@@ -387,13 +400,28 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         if (nome.length() < 4 || nome.length() > 30 || nome.contains("\n") || nome.contains("\r")) return false;
         long sessao;
         synchronized (atual.googleProjectSessionLock) {
-            if (atual.googleProjectAutomationActive()) return false;
+            if (atual.googleProjectAutomationActive()) {
+                atual.googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                        GoogleProjectDiagnostics.Stage.SESSION, GoogleProjectDiagnostics.Outcome.BLOCKED_ACTIVE);
+                return false;
+            }
+            atual.googleProjectDiagnostics.reset(SystemClock.elapsedRealtime());
+            atual.resetGoogleProjectDiagnosticsRetention();
             sessao = atual.googleProjectSessionCounter.incrementAndGet();
             atual.googleProjectCurrentSession = sessao;
             atual.googleProjectCancelRequested = false;
             atual.googleProjectStatus = "starting";
             atual.googleProjectMessage = "Preparando automação assistida; login e MFA continuam sob controle do usuário.";
-            atual.principal.post(() -> atual.iniciarCriacaoProjetoGoogleNaUi(nome, sessao));
+            boolean agendado = atual.principal.post(() -> atual.iniciarCriacaoProjetoGoogleNaUi(nome, sessao));
+            if (!agendado) {
+                atual.googleProjectStatus = "error";
+                atual.googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                    GoogleProjectDiagnostics.Stage.ERROR, GoogleProjectDiagnostics.Outcome.FAILED);
+                atual.googleProjectMessage = "O Android não conseguiu iniciar o acompanhamento da criação.";
+                atual.googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                        GoogleProjectDiagnostics.Stage.SESSION, GoogleProjectDiagnostics.Outcome.REJECTED);
+                return false;
+            }
         }
         return true;
     }
@@ -405,10 +433,126 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             estado.put("status", atual == null ? "unavailable" : atual.googleProjectStatus);
             estado.put("message", atual == null ? "Acessibilidade do JARVIS não está conectada." : atual.googleProjectMessage);
             estado.put("project_id", atual == null ? "" : atual.googleProjectId);
+            if (atual != null) atual.descartarDiagnosticoGoogleSeExpirado();
+            boolean diagnosticAvailable = atual != null && !atual.googleProjectDiagnosticsExpired;
+            estado.put("diagnostics", diagnosticAvailable ? atual.googleProjectDiagnostics.summary(SystemClock.elapsedRealtime()) : "");
+            if (atual != null) {
+                estado.put("screen_text", diagnosticAvailable ? atual.googleProjectDiagnostics.screenText() : "");
+                estado.put("project_name_value", diagnosticAvailable ? atual.googleProjectDiagnostics.projectNameValue() : "");
+                estado.put("observed_project_id", diagnosticAvailable ? atual.googleProjectDiagnostics.projectId() : "");
+                JSONArray resourceIds = new JSONArray();
+                if (diagnosticAvailable) {
+                    for (String resourceId : atual.googleProjectDiagnostics.resourceIds()) resourceIds.put(resourceId);
+                }
+                estado.put("resource_ids", resourceIds);
+                String savedPath = atual.persistGoogleProjectDiagnostics();
+                if (!savedPath.isEmpty()) estado.put("diagnostics_file", savedPath);
+            }
             return estado.toString();
         } catch (JSONException ignorado) {
             return "{\"status\":\"error\",\"message\":\"Não foi possível ler o estado da criação do projeto.\"}";
         }
+    }
+
+    private synchronized void resetGoogleProjectDiagnosticsRetention() {
+        googleProjectDiagnosticsLastPersistedAtMs = 0L;
+        googleProjectDiagnosticsSessionStartedAtUtcMs = System.currentTimeMillis();
+        googleProjectDiagnosticsExpired = false;
+        googleProjectDiagnosticsLastFingerprint = "";
+    }
+
+    private synchronized void descartarDiagnosticoGoogleSeExpirado() {
+        if (googleProjectDiagnosticsExpired || googleProjectDiagnosticsSessionStartedAtUtcMs <= 0L) return;
+        if (System.currentTimeMillis() - googleProjectDiagnosticsSessionStartedAtUtcMs < GOOGLE_DIAGNOSTICS_RETENTION_MS) return;
+        new AtomicFile(googleProjectDiagnosticsFile()).delete();
+        googleProjectDiagnosticsExpired = true;
+    }
+
+    private File googleProjectDiagnosticsFile() {
+        return new File(getFilesDir(), GOOGLE_DIAGNOSTICS_FILENAME);
+    }
+
+    private void prepararExpiracaoDiagnosticoGoogle() {
+        AtomicFile arquivo = new AtomicFile(googleProjectDiagnosticsFile());
+        File base = arquivo.getBaseFile();
+        if (!base.exists()) return;
+        long idade = System.currentTimeMillis() - base.lastModified();
+        if (idade >= GOOGLE_DIAGNOSTICS_RETENTION_MS) {
+            arquivo.delete();
+            return;
+        }
+        agendarExpiracaoDiagnosticoGoogle(GOOGLE_DIAGNOSTICS_RETENTION_MS - Math.max(0L, idade), base.lastModified());
+    }
+
+    private synchronized void agendarExpiracaoDiagnosticoGoogle(long atrasoMs, long ultimaGravacao) {
+        if (googleProjectDiagnosticsExpiry != null) principal.removeCallbacks(googleProjectDiagnosticsExpiry);
+        googleProjectDiagnosticsExpiry = () -> {
+            AtomicFile arquivo = new AtomicFile(googleProjectDiagnosticsFile());
+            File base = arquivo.getBaseFile();
+            if (base.exists() && base.lastModified() == ultimaGravacao
+                    && System.currentTimeMillis() - base.lastModified() >= GOOGLE_DIAGNOSTICS_RETENTION_MS) {
+                arquivo.delete();
+            }
+            googleProjectDiagnosticsExpiry = null;
+        };
+        principal.postDelayed(googleProjectDiagnosticsExpiry, Math.max(0L, atrasoMs));
+    }
+
+    /** Store the user-approved, bounded diagnostic snapshot only in app-private storage. */
+    private synchronized String persistGoogleProjectDiagnostics() {
+        descartarDiagnosticoGoogleSeExpirado();
+        if ("idle".equals(googleProjectStatus) || googleProjectDiagnosticsExpired) return "";
+        AtomicFile arquivo = new AtomicFile(googleProjectDiagnosticsFile());
+        File base = arquivo.getBaseFile();
+        long now = System.currentTimeMillis();
+        String summary = googleProjectDiagnostics.summary(SystemClock.elapsedRealtime());
+        String fingerprint = googleProjectStatus + "|"
+                + summary.replaceAll(";elapsed_ms=\\d+", ";elapsed_ms=*")
+                        .replaceAll("poll_ticks:\\d+", "poll_ticks:*")
+                + "|" + googleProjectDiagnostics.screenText()
+                + "|" + googleProjectDiagnostics.projectNameValue()
+                + "|" + googleProjectDiagnostics.projectId()
+                + "|" + googleProjectDiagnostics.resourceIds();
+        if (base.exists() && fingerprint.equals(googleProjectDiagnosticsLastFingerprint)
+                && googleProjectDiagnosticsLastPersistedAtMs > 0L) return base.getAbsolutePath();
+        if (base.exists() && googleProjectAutomationActive()
+                && now - googleProjectDiagnosticsLastPersistedAtMs < 5_000L) return base.getAbsolutePath();
+        FileOutputStream output = null;
+        try {
+            JSONObject local = new JSONObject();
+            local.put("saved_at_utc_ms", now);
+            local.put("status", googleProjectStatus);
+            local.put("diagnostics", summary);
+            local.put("screen_text", googleProjectDiagnostics.screenText());
+            local.put("project_name_value", googleProjectDiagnostics.projectNameValue());
+            local.put("project_id", googleProjectDiagnostics.projectId());
+            JSONArray ids = new JSONArray();
+            for (String resourceId : googleProjectDiagnostics.resourceIds()) ids.put(resourceId);
+            local.put("resource_ids", ids);
+            byte[] bytes = local.toString().getBytes(StandardCharsets.UTF_8);
+            if (bytes.length > 24 * 1024) return "";
+            output = arquivo.startWrite();
+            output.write(bytes);
+            arquivo.finishWrite(output);
+            output = null;
+            googleProjectDiagnosticsLastPersistedAtMs = now;
+            googleProjectDiagnosticsLastFingerprint = fingerprint;
+            base = arquivo.getBaseFile();
+            agendarExpiracaoDiagnosticoGoogle(GOOGLE_DIAGNOSTICS_RETENTION_MS, base.lastModified());
+            return base.getAbsolutePath();
+        } catch (IOException | JSONException erro) {
+            if (output != null) arquivo.failWrite(output);
+            return "";
+        }
+    }
+
+    /** Records only the result of the allowlisted browser launch; never its URL or page contents. */
+    public static void registrarResultadoAberturaGoogle(boolean aberto) {
+        JarvisAccessibilityService atual = instancia;
+        if (atual == null) return;
+        atual.googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                GoogleProjectDiagnostics.Stage.URL_OPEN,
+                aberto ? GoogleProjectDiagnostics.Outcome.ACCEPTED : GoogleProjectDiagnostics.Outcome.REJECTED);
     }
 
     public static boolean cancelarCriacaoProjetoGoogle() {
@@ -421,6 +565,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             atual.googleProjectCancelRequested = true;
             atual.googleProjectStatus = "cancelled";
             atual.googleProjectMessage = "Parada solicitada; ações já concluídas no Console não são revertidas.";
+            atual.googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                    GoogleProjectDiagnostics.Stage.CANCELLED, GoogleProjectDiagnostics.Outcome.ACCEPTED);
             atual.principal.post(() -> atual.cancelarCriacaoProjetoGoogleNaUi(sessao));
             return true;
         }
@@ -483,6 +629,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
 
     private void iniciarCriacaoProjetoGoogleNaUi(String nomeProjeto, long sessao) {
         if (instancia != this || !googleProjectSessionIsCurrent(sessao)) return;
+        googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                GoogleProjectDiagnostics.Stage.UI_READY, GoogleProjectDiagnostics.Outcome.ACCEPTED);
         googleProjectName = nomeProjeto;
         googleProjectId = "";
         googleProjectCreateClicked = false;
@@ -528,10 +676,13 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         googleProjectOcrInFlight = false;
         googleProjectStatus = "cancelled";
         googleProjectMessage = "Parada solicitada; ações já concluídas no Console não são revertidas.";
+        googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                GoogleProjectDiagnostics.Stage.CANCELLED, GoogleProjectDiagnostics.Outcome.ACCEPTED);
     }
 
     private void acompanharCriacaoProjetoGoogleNaUi(long sessao) {
         if (!googleProjectSessionIsCurrent(sessao) || !googleProjectAutomationActive()) return;
+        googleProjectDiagnostics.increment(GoogleProjectDiagnostics.Counter.POLL_TICKS);
         if (googleProjectCancelRequested) {
             cancelarCriacaoProjetoGoogleNaUi(sessao);
             return;
@@ -539,20 +690,30 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         if (SystemClock.elapsedRealtime() > googleProjectDeadline) {
             googleProjectStatus = "timeout";
             googleProjectMessage = "O Cloud Console não concluiu a criação do projeto dentro do prazo.";
+            googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                    GoogleProjectDiagnostics.Stage.TIMEOUT, GoogleProjectDiagnostics.Outcome.FAILED);
             return;
         }
         AccessibilityNodeInfo raiz = getRootInActiveWindow();
         if (raiz == null) {
+            googleProjectDiagnostics.increment(GoogleProjectDiagnostics.Counter.ROOT_MISSING);
+            googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                    GoogleProjectDiagnostics.Stage.ACTIVE_WINDOW, GoogleProjectDiagnostics.Outcome.MISSING);
             agendarAcompanhamentoProjetoGoogle(sessao, 900);
             return;
         }
         try {
             CharSequence pacoteAtivo = raiz.getPackageName();
             String pacote = pacoteAtivo == null ? "" : pacoteAtivo.toString().toLowerCase(Locale.ROOT);
+            googleProjectDiagnostics.increment(GoogleProjectDiagnostics.Counter.BROWSER_CHECKS);
             if (!pacoteNavegadorGoogle(pacote)) {
+                googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                        GoogleProjectDiagnostics.Stage.ACTIVE_WINDOW, GoogleProjectDiagnostics.Outcome.NOT_DETECTED);
                 agendarAcompanhamentoProjetoGoogle(sessao, 900);
                 return;
             }
+            googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                    GoogleProjectDiagnostics.Stage.ACTIVE_WINDOW, GoogleProjectDiagnostics.Outcome.AVAILABLE);
             StringBuilder texto = new StringBuilder();
             coletarTextoGoogleConsole(raiz, texto, new int[]{0}, 0);
             String tela = normalizar(texto.toString());
@@ -561,11 +722,19 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     || tela.contains("verify its you") || tela.contains("two step verification")) {
                 googleProjectStatus = "waiting_for_signin";
                 googleProjectMessage = "Faça login/MFA na página Google. O JARVIS não lê nem preenche senha ou código.";
+                googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                        GoogleProjectDiagnostics.Stage.SIGN_IN, GoogleProjectDiagnostics.Outcome.DETECTED);
                 agendarAcompanhamentoProjetoGoogle(sessao, 900);
                 return;
             }
-            if (!tela.contains("google cloud") && !tela.contains("cloud console")
-                    && !tela.contains("console.cloud.google.com")) {
+            boolean consoleDetectado = tela.contains("google cloud") || tela.contains("cloud console")
+                    || tela.contains("console.cloud.google.com");
+            if (consoleDetectado) googleProjectDiagnostics.setScreenText(
+                    redigirSegredosDiagnosticoGoogle(texto.toString()));
+            googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                    GoogleProjectDiagnostics.Stage.CLOUD_PAGE,
+                    consoleDetectado ? GoogleProjectDiagnostics.Outcome.DETECTED : GoogleProjectDiagnostics.Outcome.NOT_DETECTED);
+            if (!consoleDetectado) {
                 googleProjectStatus = "waiting_for_console";
                 googleProjectMessage = "Aguardando a página do Google Cloud Console no navegador.";
                 agendarAcompanhamentoProjetoGoogle(sessao, 900);
@@ -574,6 +743,9 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             if (!googleProjectCreateClicked) {
                 boolean paginaCriarProjeto = tela.contains("new project") || tela.contains("create project")
                         || tela.contains("novo projeto") || tela.contains("criar projeto");
+                googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                        GoogleProjectDiagnostics.Stage.CREATE_FORM,
+                        paginaCriarProjeto ? GoogleProjectDiagnostics.Outcome.DETECTED : GoogleProjectDiagnostics.Outcome.NOT_DETECTED);
                 if (!paginaCriarProjeto) {
                     googleProjectStatus = "waiting_for_console";
                     googleProjectMessage = "Aguardando o formulário de criação de projeto no Cloud Console.";
@@ -599,6 +771,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     }
                     if (googleProjectCampoTentativas >= GOOGLE_MAX_TENTATIVAS_CAMPO) {
                         googleProjectStatus = "error";
+                        googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                            GoogleProjectDiagnostics.Stage.ERROR, GoogleProjectDiagnostics.Outcome.FAILED);
                         googleProjectMessage = googleProjectOcrTappedField
                                 ? "Reconheci e toquei no campo visualmente, mas o Chrome não expôs um controle de texto editável. Parei sem digitar nem clicar em Criar."
                                 : googleProjectOcrSawField
@@ -616,6 +790,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     return;
                 }
                 googleProjectCampoTentativas = 0;
+                googleProjectDiagnostics.addResourceId(campo.getViewIdResourceName());
                 try {
                     if (googleProjectCancelRequested) {
                         cancelarCriacaoProjetoGoogleNaUi(sessao);
@@ -624,6 +799,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     if (!googleProjectNameFilled) {
                         if (!GoogleProjectLogic.mayAttemptSetText(googleProjectSetTextAttempts)) {
                             googleProjectStatus = "error";
+                            googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                                GoogleProjectDiagnostics.Stage.ERROR, GoogleProjectDiagnostics.Outcome.FAILED);
                             googleProjectMessage = "O limite seguro de tentativas de preenchimento foi atingido. Não cliquei em Criar.";
                             return;
                         }
@@ -637,12 +814,24 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                             Bundle args = new Bundle();
                             args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, googleProjectName);
                             googleProjectSetTextAttempts++;
+                            googleProjectDiagnostics.increment(GoogleProjectDiagnostics.Counter.SET_TEXT_ATTEMPTS);
                             textoAceito = campo.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+                            if (textoAceito) {
+                                googleProjectDiagnostics.increment(GoogleProjectDiagnostics.Counter.SET_TEXT_ACCEPTED);
+                                CharSequence nomeLido = campo.getText();
+                                if (nomeLido != null) googleProjectDiagnostics.setProjectNameValue(nomeLido.toString());
+                            }
+                            googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                                    GoogleProjectDiagnostics.Stage.SET_TEXT,
+                                    textoAceito ? GoogleProjectDiagnostics.Outcome.ACCEPTED
+                                            : GoogleProjectDiagnostics.Outcome.REJECTED);
                         }
                         if (!googleProjectSessionIsCurrent(sessao)) return;
                         if (!textoAceito) {
                             if (!GoogleProjectLogic.mayAttemptSetText(googleProjectSetTextAttempts)) {
                                 googleProjectStatus = "error";
+                                googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                                    GoogleProjectDiagnostics.Stage.ERROR, GoogleProjectDiagnostics.Outcome.FAILED);
                                 googleProjectMessage = "O Chrome recusou o preenchimento após o limite seguro de tentativas. Não cliquei em Criar.";
                                 return;
                             }
@@ -659,10 +848,21 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     // This is the single, specifically identified project-name
                     // input. Verify the requested public name before enabling Create.
                     CharSequence valorProjeto = campo.getText();
-                    if (valorProjeto == null || !GoogleProjectLogic.nameConfirmed(googleProjectName, valorProjeto.toString())) {
+                    if (valorProjeto != null) googleProjectDiagnostics.setProjectNameValue(valorProjeto.toString());
+                    boolean leituraExata = valorProjeto != null
+                            && GoogleProjectLogic.nameConfirmed(googleProjectName, valorProjeto.toString());
+                    googleProjectDiagnostics.setCount(GoogleProjectDiagnostics.Counter.READBACK_EXACT,
+                            leituraExata ? 1 : 0);
+                    googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                            GoogleProjectDiagnostics.Stage.READBACK,
+                            leituraExata ? GoogleProjectDiagnostics.Outcome.MATCHED
+                                    : GoogleProjectDiagnostics.Outcome.NOT_MATCHED);
+                    if (!leituraExata) {
                         googleProjectNameFilled = false;
                         if (!GoogleProjectLogic.mayAttemptSetText(googleProjectSetTextAttempts)) {
                             googleProjectStatus = "error";
+                            googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                                GoogleProjectDiagnostics.Stage.ERROR, GoogleProjectDiagnostics.Outcome.FAILED);
                             googleProjectMessage = "O Chrome não confirmou o nome após o limite seguro de tentativas. Não cliquei em Criar.";
                             return;
                         }
@@ -679,6 +879,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     googleProjectBotaoTentativas++;
                     if (googleProjectBotaoTentativas >= GOOGLE_MAX_TENTATIVAS_BOTAO) {
                         googleProjectStatus = "error";
+                        googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                            GoogleProjectDiagnostics.Stage.ERROR, GoogleProjectDiagnostics.Outcome.FAILED);
                         googleProjectMessage = "O Chrome não expôs um único botão Criar habilitado à Acessibilidade. O JARVIS não clicou; confira o formulário antes de qualquer nova tentativa.";
                         return;
                     }
@@ -688,6 +890,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     return;
                 }
                 googleProjectBotaoTentativas = 0;
+                googleProjectDiagnostics.addResourceId(criar.getViewIdResourceName());
                 boolean cliqueConfirmado;
                 try {
                     synchronized (googleProjectSessionLock) {
@@ -697,10 +900,22 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                         }
                         if (!criar.isEnabled()) {
                             cliqueConfirmado = false;
+                            googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                                    GoogleProjectDiagnostics.Stage.CREATE_CLICK, GoogleProjectDiagnostics.Outcome.WAITING);
                         } else {
+                            googleProjectDiagnostics.increment(GoogleProjectDiagnostics.Counter.CREATE_CLICKS);
                             cliqueConfirmado = criar.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                            googleProjectDiagnostics.setCount(
+                                    GoogleProjectDiagnostics.Counter.CREATE_CLICK_ACCEPTED,
+                                    cliqueConfirmado ? 1 : 0);
+                            googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                                    GoogleProjectDiagnostics.Stage.CREATE_CLICK,
+                                    cliqueConfirmado ? GoogleProjectDiagnostics.Outcome.ACCEPTED
+                                            : GoogleProjectDiagnostics.Outcome.REJECTED);
                             if (!cliqueConfirmado) {
                                 googleProjectStatus = "error";
+                                googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                                    GoogleProjectDiagnostics.Stage.ERROR, GoogleProjectDiagnostics.Outcome.FAILED);
                                 googleProjectMessage = "O Android não confirmou o resultado do toque em Criar. Parei sem repetir a ação para evitar duplicatas.";
                                 return;
                             }
@@ -725,20 +940,39 @@ public final class JarvisAccessibilityService extends AccessibilityService {
 
             String projectId = extrairProjectIdGoogle(texto.toString());
             if (!projectId.isEmpty()) {
+                googleProjectDiagnostics.setCount(GoogleProjectDiagnostics.Counter.PROJECT_ID_VISIBLE, 1);
+                googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                        GoogleProjectDiagnostics.Stage.PROJECT_ID, GoogleProjectDiagnostics.Outcome.VISIBLE);
                 googleProjectId = projectId;
+                googleProjectDiagnostics.setProjectId(projectId);
                 googleProjectStatus = "complete";
                 googleProjectMessage = "Projeto criado; Project ID obtido do Cloud Console.";
+                googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                        GoogleProjectDiagnostics.Stage.COMPLETE, GoogleProjectDiagnostics.Outcome.CONFIRMED);
                 return;
             }
             googleProjectStatus = "waiting_for_project_id";
             googleProjectMessage = "O projeto está sendo criado; aguardando o Google exibir o Project ID.";
+            googleProjectDiagnostics.setCount(GoogleProjectDiagnostics.Counter.PROJECT_ID_VISIBLE, 0);
+            googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                    GoogleProjectDiagnostics.Stage.PROJECT_ID, GoogleProjectDiagnostics.Outcome.NOT_VISIBLE);
             agendarAcompanhamentoProjetoGoogle(sessao, 1100);
         } catch (RuntimeException erro) {
             googleProjectStatus = "error";
+            googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                GoogleProjectDiagnostics.Stage.ERROR, GoogleProjectDiagnostics.Outcome.FAILED);
             googleProjectMessage = "A automação segura do Cloud Console falhou; nenhum dado de login foi coletado.";
         } finally {
             raiz.recycle();
         }
+    }
+
+    private String redigirSegredosDiagnosticoGoogle(String texto) {
+        if (texto == null || texto.isEmpty()) return "";
+        return texto
+                .replaceAll("(?im)(password|senha|passcode|verification code|security code|mfa code|otp|one[- ]time code|access token|refresh token|api[_ ]?key|secret|authorization code)(\\s*[:=]\\s*)[^\\r\\n]*", "$1$2[REDACTED]")
+                .replaceAll("(?i)\\bBearer\\s+[A-Za-z0-9._~+/-]+=*", "Bearer [REDACTED]")
+                .replaceAll("(?i)\\b(?:ya29\\.[A-Za-z0-9._-]+|AIza[A-Za-z0-9_-]{30,}|1//0[A-Za-z0-9._-]+)", "[REDACTED]");
     }
 
     private boolean pacoteNavegadorGoogle(String pacote) {
@@ -790,12 +1024,19 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         List<AccessibilityNodeInfo> rotulados = new ArrayList<>();
         List<AccessibilityNodeInfo> editaveisVisiveis = new ArrayList<>();
         coletarCamposProjeto(raiz, rotulados, editaveisVisiveis, new int[]{0}, 0);
+        googleProjectDiagnostics.setCount(GoogleProjectDiagnostics.Counter.ACCESSIBILITY_LABELS, rotulados.size());
+        googleProjectDiagnostics.setCount(GoogleProjectDiagnostics.Counter.EDITABLE_NODES, editaveisVisiveis.size());
         if (rotulados.size() == 1) {
+            googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                    GoogleProjectDiagnostics.Stage.ACCESSIBILITY_FIELD, GoogleProjectDiagnostics.Outcome.UNIQUE);
             AccessibilityNodeInfo escolhido = rotulados.remove(0);
             reciclar(rotulados);
             reciclar(editaveisVisiveis);
             return escolhido;
         }
+        googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                GoogleProjectDiagnostics.Stage.ACCESSIBILITY_FIELD,
+                rotulados.size() > 1 ? GoogleProjectDiagnostics.Outcome.AMBIGUOUS : GoogleProjectDiagnostics.Outcome.NONE);
         reciclar(rotulados);
         if (googleProjectOcrTappedField && googleProjectOcrFieldBounds != null) {
             List<AccessibilityNodeInfo> porPosicao = new ArrayList<>();
@@ -809,6 +1050,13 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                         googleProjectOcrFieldBounds.right, googleProjectOcrFieldBounds.bottom);
                 if (no.containsCenterOf(alvo)) porPosicao.add(candidato);
             }
+            googleProjectDiagnostics.setCount(
+                    GoogleProjectDiagnostics.Counter.OCR_POSITION_NODE_MATCHES, porPosicao.size());
+            googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                    GoogleProjectDiagnostics.Stage.ACCESSIBILITY_FIELD,
+                    porPosicao.size() == 1 ? GoogleProjectDiagnostics.Outcome.MATCHED
+                            : porPosicao.isEmpty() ? GoogleProjectDiagnostics.Outcome.NONE
+                            : GoogleProjectDiagnostics.Outcome.AMBIGUOUS);
             for (AccessibilityNodeInfo candidato : editaveisVisiveis) {
                 if (!porPosicao.contains(candidato)) candidato.recycle();
             }
@@ -829,6 +1077,9 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private void iniciarLocalizarCampoGooglePorOcr(long sessao) {
         if (!googleProjectSessionIsCurrent(sessao) || googleProjectCancelRequested || !googleProjectAutomationActive()) return;
         googleProjectOcrInFlight = true;
+        googleProjectDiagnostics.increment(GoogleProjectDiagnostics.Counter.OCR_ATTEMPTS);
+        googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                GoogleProjectDiagnostics.Stage.OCR_CAPTURE, GoogleProjectDiagnostics.Outcome.STARTED);
         googleProjectStatus = "locating_project_field";
         googleProjectMessage = "Analisando uma captura temporária em memória com OCR local; sem salvar ou enviar a imagem.";
         try {
@@ -842,6 +1093,9 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                         if (buffer != null) buffer.close();
                         return;
                     }
+                    googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                            GoogleProjectDiagnostics.Stage.OCR_CAPTURE,
+                            buffer == null ? GoogleProjectDiagnostics.Outcome.FAILED : GoogleProjectDiagnostics.Outcome.ACCEPTED);
                     try {
                         if (buffer == null) {
                             finalizarOcrGoogleSemAlvo(sessao, "O Android retornou uma captura vazia; não toquei em nenhum controle.");
@@ -871,6 +1125,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
 
                 @Override
                 public void onFailure(int errorCode) {
+                    googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                            GoogleProjectDiagnostics.Stage.OCR_CAPTURE, GoogleProjectDiagnostics.Outcome.FAILED);
                     finalizarOcrGoogleSemAlvo(sessao, "O Android não permitiu capturar a tela para OCR local; não salvei nem enviei imagem.");
                 }
             });
@@ -897,6 +1153,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     .addOnSuccessListener(comando -> principal.post(comando), texto -> {
                         try {
                             if (!googleProjectSessionIsCurrent(sessao) || googleProjectCancelRequested || !googleProjectAutomationActive()) return;
+                            googleProjectDiagnostics.appendScreenText(
+                                    redigirSegredosDiagnosticoGoogle(texto.getText()));
                             Rect alvoCampo = localizarValorNomeProjetoNoOcr(texto);
                             if (alvoCampo == null) {
                                 finalizarOcrGoogleSemAlvo(sessao, googleProjectOcrSawField
@@ -987,6 +1245,18 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         }
         GoogleProjectLogic.Match correspondencia = GoogleProjectLogic.findProjectNameTarget(entradas, googleProjectName);
         googleProjectOcrSawField = correspondencia.sawLabel();
+        googleProjectDiagnostics.setCount(GoogleProjectDiagnostics.Counter.OCR_LABELS, correspondencia.labelCount);
+        googleProjectDiagnostics.setCount(GoogleProjectDiagnostics.Counter.OCR_VALUES, correspondencia.valueCount);
+        googleProjectDiagnostics.setCount(GoogleProjectDiagnostics.Counter.OCR_UNIQUE_TARGET,
+                correspondencia.hasUniqueTarget() ? 1 : 0);
+        GoogleProjectDiagnostics.Outcome resultadoOcr = correspondencia.hasUniqueTarget()
+                ? GoogleProjectDiagnostics.Outcome.UNIQUE
+                : correspondencia.labelCount == 0 ? GoogleProjectDiagnostics.Outcome.NONE
+                : correspondencia.labelCount > 1 || correspondencia.valueCount > 1
+                        ? GoogleProjectDiagnostics.Outcome.AMBIGUOUS
+                        : GoogleProjectDiagnostics.Outcome.NOT_MATCHED;
+        googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                GoogleProjectDiagnostics.Stage.OCR_MATCH, resultadoOcr);
         if (!correspondencia.hasUniqueTarget()) return null;
         GoogleProjectLogic.Bounds alvo = correspondencia.target;
         return new Rect(alvo.left, alvo.top, alvo.right, alvo.bottom);
@@ -1018,6 +1288,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     return;
                 }
                 googleProjectOcrTappedField = true;
+                googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                        GoogleProjectDiagnostics.Stage.FIELD_GESTURE, GoogleProjectDiagnostics.Outcome.CONFIRMED);
                 googleProjectOcrInFlight = false;
                 googleProjectStatus = "filling_project_name";
                 googleProjectMessage = "O OCR local tocou somente no valor do campo Nome do projeto; vou procurar o controle editável para preencher. Ainda não cliquei em Criar.";
@@ -1026,10 +1298,16 @@ public final class JarvisAccessibilityService extends AccessibilityService {
 
             @Override
             public void onCancelled(GestureDescription description) {
+                googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                        GoogleProjectDiagnostics.Stage.FIELD_GESTURE, GoogleProjectDiagnostics.Outcome.FAILED);
                 finalizarOcrGoogleSemAlvo(sessao, "O Android cancelou o toque no campo; não tentei outro controle.");
             }
         }, principal);
-        if (!enviado) finalizarOcrGoogleSemAlvo(sessao, "O Android recusou o toque visual; nenhum botão foi acionado.");
+        if (!enviado) {
+            googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                    GoogleProjectDiagnostics.Stage.FIELD_GESTURE, GoogleProjectDiagnostics.Outcome.REJECTED);
+            finalizarOcrGoogleSemAlvo(sessao, "O Android recusou o toque visual; nenhum botão foi acionado.");
+        }
     }
 
     private void finalizarOcrGoogleSemAlvo(long sessao, String mensagem) {
@@ -1084,6 +1362,13 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private AccessibilityNodeInfo encontrarBotaoCriarProjeto(AccessibilityNodeInfo raiz, int[] visitados, int profundidade) {
         List<AccessibilityNodeInfo> correspondencias = new ArrayList<>();
         coletarBotoesCriarProjeto(raiz, visitados, profundidade, correspondencias);
+        googleProjectDiagnostics.setCount(GoogleProjectDiagnostics.Counter.CREATE_BUTTONS,
+                correspondencias.size());
+        googleProjectDiagnostics.record(SystemClock.elapsedRealtime(),
+                GoogleProjectDiagnostics.Stage.CREATE_BUTTON,
+                correspondencias.size() == 1 ? GoogleProjectDiagnostics.Outcome.UNIQUE
+                        : correspondencias.isEmpty() ? GoogleProjectDiagnostics.Outcome.NONE
+                        : GoogleProjectDiagnostics.Outcome.AMBIGUOUS);
         if (correspondencias.size() != 1) {
             for (AccessibilityNodeInfo item : correspondencias) item.recycle();
             return null;

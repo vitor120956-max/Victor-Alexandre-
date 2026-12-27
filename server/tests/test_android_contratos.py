@@ -86,7 +86,7 @@ def test_oauth_android_embutido_abre_somente_google_por_atividade_nativa():
 def test_criacao_project_id_android_usa_apenas_fluxo_explicitamente_confirmado():
     acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
     inicio = acessibilidade.index("private void acompanharCriacaoProjetoGoogleNaUi")
-    fim = acessibilidade.index("private boolean pacoteNavegadorGoogle", inicio)
+    fim = acessibilidade.index("private String redigirSegredosDiagnosticoGoogle", inicio)
     metodo = acessibilidade[inicio:fim]
     assert "getRootInActiveWindow()" in metodo
     assert "pacoteNavegadorGoogle(pacote)" in metodo
@@ -99,6 +99,19 @@ def test_criacao_project_id_android_usa_apenas_fluxo_explicitamente_confirmado()
     assert "if (!no.isEditable() && !campoPodeReceberTexto(no))" in acessibilidade
     assert "Do not collect values from editable inputs" in acessibilidade
     assert "password" not in metodo.lower() and "cookie" not in metodo.lower()
+    assert "redigirSegredosDiagnosticoGoogle(texto.toString())" in acessibilidade
+    assert "Bearer [REDACTED]" in acessibilidade
+    assert "api[_ ]?key" in acessibilidade
+    assert "googleProjectDiagnostics.setScreenText" in acessibilidade
+    assert "googleProjectDiagnostics.appendScreenText" in acessibilidade
+    assert "googleProjectDiagnostics.setProjectNameValue" in acessibilidade
+    assert "googleProjectDiagnostics.setProjectId" in acessibilidade
+    assert "TimeUnit.HOURS.toMillis(24)" in acessibilidade
+    assert "new AtomicFile(googleProjectDiagnosticsFile())" in acessibilidade
+    assert "descartarDiagnosticoGoogleSeExpirado()" in acessibilidade
+    assert "googleProjectDiagnosticsExpired" in acessibilidade
+    assert "diagnosticAvailable ? atual.googleProjectDiagnostics.screenText() : \"\"" in acessibilidade
+    assert "googleProjectDiagnosticsSessionStartedAtUtcMs" in acessibilidade
     assert "getLabeledBy()" in acessibilidade
     assert "ACTION_SET_TEXT" in acessibilidade[acessibilidade.index("private boolean campoPodeReceberTexto"):acessibilidade.index("private AccessibilityNodeInfo encontrarCampoNomeProjeto")]
     assert "rotulados.size() == 1" in acessibilidade

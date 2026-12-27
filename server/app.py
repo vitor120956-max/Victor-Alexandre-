@@ -1425,6 +1425,25 @@ def create_app(
             resposta["autorizadoPor"] = "modo-dono-local"
         return resposta
 
+    @application.get("/api/google-cloud/diagnostico")
+    def diagnostico_google_cloud_em_tempo_real(request: Request) -> dict[str, Any]:
+        """Same-device progress only; never exposes the saved screen snapshot."""
+        if not _veio_da_propria_maquina(request) or not _mesma_origem(request):
+            raise HTTPException(status_code=403, detail="O diagnóstico do Google Cloud só pode ser acompanhado neste aparelho.")
+        from . import google_cloud_oauth_setup
+        return google_cloud_oauth_setup.android_integrado_diagnostico_atual()
+
+    @application.get("/api/google-cloud/diagnostico/relatorio")
+    def relatorio_diagnostico_google_cloud_local(request: Request) -> dict[str, Any]:
+        """Full screen capture is available only on-device after the owner asks for it."""
+        if not _veio_da_propria_maquina(request) or not _mesma_origem(request):
+            raise HTTPException(status_code=403, detail="O relatório completo só pode ser aberto neste aparelho.")
+        from . import google_cloud_oauth_setup
+        return JSONResponse(
+            content=google_cloud_oauth_setup.android_integrado_relatorio_local(),
+            headers={"Cache-Control": "private, no-store", "Pragma": "no-cache"},
+        )
+
     @application.post("/api/files/upload")
     async def upload_user_file(
         upload: UploadFile = File(...),

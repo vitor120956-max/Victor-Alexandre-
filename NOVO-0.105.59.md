@@ -16,7 +16,7 @@
 
 ## Limites de aparelho e conta
 
-- Sem reteste no aparelho nesta sessão; não há confirmação de que um projeto Cloud foi criado ou OAuth conectado. O comportamento real da tela/Chrome permanece por validar em reteste assistido.
-- Não solicitar Project ID nem orientar clique manual em “Criar”. Confirmar que a automação está parada e inspecionar o estado atual da tela antes de retestar; manter Acessibilidade desligada durante a atualização e reativá-la apenas para reteste assistido.
+- Após a publicação, o usuário confirmou que o navegador/Console abriu e a Acessibilidade estava ligada, mas o formulário permaneceu igual e nada foi criado. Mensagem exata: “Nem a árvore de Acessibilidade nem o OCR local localizaram um campo Nome do projeto seguro. Parei sem digitar nem clicar.” O alvo seguro do campo não foi localizado; projeto Cloud e OAuth não confirmados.
+- Não solicitar Project ID nem orientar clique manual em “Criar”. Manter a automação parada e Acessibilidade desligada até identificar o status; só retestar de forma assistida após inspecionar o estado atual da tela.
 - OCR não envia nem armazena capturas. Não houve uso de Google Lens nem de serviço OCR remoto.
 - Patch não rastreado preservado: `review-8780f80-fe995d5.patch`.

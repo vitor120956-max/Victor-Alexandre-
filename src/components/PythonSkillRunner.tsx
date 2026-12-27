@@ -203,6 +203,7 @@ export function PythonSkillRunner({
             <div className={execution.ok ? 'execution-result' : 'execution-result execution-refused'}>
               <div className="execution-result-heading"><span>{execution.ok ? <Check size={15} /> : <ShieldAlert size={15} />}{execution.ok ? execution.dryRun ? 'Simulação concluída' : 'Resultado da execução' : 'Execução recusada'}</span>{execution.durationMs !== undefined && <small>{execution.durationMs} ms</small>}</div>
               {execution.error && <p>{execution.error.message}</p>}
+              {execution.error?.message.includes('/api/google-cloud/diagnostico/relatorio') && <a className="copy-result" href="/api/google-cloud/diagnostico/relatorio" target="_blank" rel="noreferrer">Abrir relatório local completo</a>}
               {execution.ok && <><pre>{resultText(execution)}</pre><div className="execution-result-actions"><button className="copy-result" onClick={copyResult}><Clipboard size={14} /> Copiar resultado</button>{typeof execution.result?.downloadUrl === 'string' && <a className="copy-result" href={execution.result.downloadUrl} download><Download size={14} /> Baixar arquivo</a>}</div></>}
               {plano && (
                 <div className="plano-card">

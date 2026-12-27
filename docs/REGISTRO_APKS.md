@@ -1,12 +1,17 @@
 # Registro de implementações dos APKs
 
+## Android 0.105.60 — aguardando CI
+
+- Corrige a resposta a “JARVIS, você está funcionando?” para responder diretamente, sem abrir a skill de depuração sem fio. Inclui o diagnóstico local Google Cloud já em desenvolvimento.
+- Não publicada. Aguardando JUnit/build Android no CI; não pedir ao usuário para atualizar antes da release assinada.
+
 ## Release assinada Android 0.105.59 — publicada
 
 - PR [#34](https://github.com/vitor120956-max/Victor-Alexandre-/pull/34) mesclado em `main` pelo merge `54dd0e6478d14e86a6de87a6c009604accc2e9ab`. CI Android [52046232239](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52046232239) passou JUnit `testFullDebugUnitTest` e builds Full/BankSafe Debug + Release unsigned.
 - Workflow assinada [52046582632](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52046582632) passou build Full/BankSafe, package/versionCode/versionName, continuidade de certificado com o canal estável, publicação e atualização do canal. Release [android-v0.105.59-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.59-auto-update), `versionCode=105059`.
 - Assets publicados: `jarvis-android.apk` 51.378.415 bytes; `jarvis-android-banksafe.apk` 51.377.943 bytes; `android-update.json` 244 bytes. APKs não foram baixados ao sandbox; sem hashes locais registrados.
 - Correção: limite de três `ACTION_SET_TEXT`, readback exato, sessão/cancelamento isolados e sem repetição de clique Criar em resultado ambíguo; OCR continua local em RAM e limitado ao campo. Manifesto release filtra pelo índice Git.
-- Nenhum reteste físico, projeto Cloud ou OAuth confirmado. Login/MFA/consentimento permanecem humanos. Acessibilidade desligada durante instalação e reativada apenas para reteste assistido.
+- Pós-publicação, usuário confirmou que navegador/Console abriu e Acessibilidade estava ligada, mas o formulário ficou inalterado; nada foi criado. Mensagem exata: “Nem a árvore de Acessibilidade nem o OCR local localizaram um campo Nome do projeto seguro. Parei sem digitar nem clicar.” Projeto Cloud/OAuth não confirmado. Manter automação parada e Acessibilidade desligada até novo teste instrumentado; não orientar clique manual em Criar.
 
 ## Android 0.105.58 — publicada; reteste físico ainda não confirmado
 

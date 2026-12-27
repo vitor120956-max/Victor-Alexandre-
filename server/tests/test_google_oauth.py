@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import time
 from urllib.parse import parse_qs, urlsplit
 
 from server import google_oauth
@@ -321,7 +322,11 @@ def test_android_integrado_cria_projeto_e_recebe_id_gerado_pelo_google(monkeypat
 
         @staticmethod
         def estadoCriacaoProjetoGoogle():
-            return '{"status":"complete","message":"created","project_id":"jarvis-workspace-123"}'
+            return '{"status":"complete","message":"created","project_id":"jarvis-workspace-123","diagnostics":"stage=COMPLETE;outcome=CONFIRMED;elapsed_ms=120;counts=poll_ticks:2;trace=URL_OPEN:ACCEPTED@10x1|ACCESSIBILITY_FIELD:UNIQUE@100x1"}'
+
+        @staticmethod
+        def registrarResultadoAberturaGoogle(opened):
+            calls.append(("open_result", opened))
 
         @staticmethod
         def cancelarCriacaoProjetoGoogle():
@@ -341,7 +346,129 @@ def test_android_integrado_cria_projeto_e_recebe_id_gerado_pelo_google(monkeypat
     assert project_id == "jarvis-workspace-123"
     assert ("start", "JARVIS Workspace") in calls
     assert ("open", "https://console.cloud.google.com/projectcreate") in calls
+    assert ("open_result", True) in calls
     assert ("cancel",) in calls
+
+
+def test_android_diagnostic_is_allowlisted_and_appended_to_failure_report():
+    safe_state = {
+        "diagnostics": "stage=OCR_MATCH;outcome=NOT_MATCHED;elapsed_ms=2100;counts=ocr_labels:1,ocr_values:0;trace=CREATE_FORM:DETECTED@200x1|OCR_MATCH:NOT_MATCHED@2100x1"
+    }
+    reported = google_cloud_oauth_setup._com_diagnostico_local("Campo não confirmado; parei sem preencher.", safe_state)
+    assert "stage=OCR_MATCH" in reported
+    assert "senhas, códigos MFA, tokens e cookies não são registrados" in reported
+
+    unsafe_state = {"diagnostics": "field_text=Nome do projeto"}
+    assert google_cloud_oauth_setup._com_diagnostico_local("Falha segura.", unsafe_state) == "Falha segura."
+
+
+def test_android_integrado_inclui_diagnostico_nativo_na_falha_final(monkeypatch):
+    import sys
+    import types
+    import pytest
+
+    class FakeAccessibility:
+        @staticmethod
+        def iniciarCriacaoProjetoGoogle(_name):
+            return True
+
+        @staticmethod
+        def registrarResultadoAberturaGoogle(_opened):
+            pass
+
+        @staticmethod
+        def estadoCriacaoProjetoGoogle():
+            return '{"status":"error","message":"Campo não localizado; parei sem digitar nem clicar.","diagnostics":"stage=OCR_MATCH;outcome=NOT_MATCHED;elapsed_ms=2100;counts=ocr_labels:1,ocr_values:0;trace=CREATE_FORM:DETECTED@200x1|OCR_MATCH:NOT_MATCHED@2100x1"}'
+
+        @staticmethod
+        def cancelarCriacaoProjetoGoogle():
+            return True
+
+    fake_java = types.ModuleType("java")
+    fake_java.jclass = lambda _name: FakeAccessibility
+    monkeypatch.setitem(sys.modules, "java", fake_java)
+    monkeypatch.setattr(google_cloud_oauth_setup, "android_integrado_open_url", lambda _url: True)
+
+    with pytest.raises(google_cloud_oauth_setup.GoogleCloudSetupError) as error:
+        google_cloud_oauth_setup.android_integrado_criar_projeto("JARVIS Workspace", timeout_seconds=60)
+    assert "stage=OCR_MATCH" in str(error.value)
+    assert "ocr_labels:1,ocr_values:0" in str(error.value)
+    assert "senhas, códigos MFA, tokens e cookies não são registrados" in str(error.value)
+
+
+def test_diagnostico_local_classifica_falha_de_localizacao_do_campo():
+    estado = {
+        "diagnostics": "stage=ERROR;outcome=FAILED;elapsed_ms=2100;counts=accessibility_labels:0;trace=CREATE_FORM:DETECTED@200x1|ACCESSIBILITY_FIELD:NONE@900x3|OCR_MATCH:NOT_MATCHED@2100x1|ERROR:FAILED@2100x1"
+    }
+    assert "Acessibilidade e OCR não encontraram" in google_cloud_oauth_setup._analisar_diagnostico_local(estado)
+
+
+def test_diagnostico_de_conclusao_inclui_texto_aprovado_e_localizacao_do_arquivo():
+    estado = {
+        "diagnostics": "stage=ERROR;outcome=FAILED;elapsed_ms=2100;counts=ocr_labels:1;trace=CREATE_FORM:DETECTED@200x1|OCR_MATCH:NOT_MATCHED@2100x1|ERROR:FAILED@2100x1",
+        "diagnostics_file": "/data/user/0/app/files/google-project-diagnostics.json",
+        "screen_text": "Google Cloud Console\\nNew Project\\nProject name",
+        "project_name_value": "JARVIS Workspace",
+        "resource_ids": ["com.google:id/project-name"],
+    }
+    resposta = google_cloud_oauth_setup._com_diagnostico_local("Parei sem clicar.", estado)
+    assert "/api/google-cloud/diagnostico/relatorio" in resposta
+    assert "Google Cloud Console" not in resposta
+    assert "JARVIS Workspace" not in resposta
+    assert "com.google:id/project-name" not in resposta
+    assert "limpeza programada para 24 h" in resposta
+    assert "não são registrados" in resposta
+
+
+def test_relatorio_local_retorna_memoria_temporaria_se_servico_cair(monkeypatch):
+    import sys
+    import types
+
+    monkeypatch.setenv("JARVIS_ANDROID_APP", "1")
+    google_cloud_oauth_setup._DIAGNOSTICO_MEMORIA.clear()
+    google_cloud_oauth_setup._DIAGNOSTICO_MEMORIA_EXPIRA_EM = 0.0
+    class FakeAccessibility:
+        response = '{"status":"error","diagnostics":"stage=ERROR;outcome=FAILED","screen_text":"texto Cloud local","project_name_value":"Projeto Demo","resource_ids":["com.google:id/project-name"]}'
+
+        @classmethod
+        def estadoCriacaoProjetoGoogle(cls):
+            return cls.response
+
+    fake_java = types.ModuleType("java")
+    fake_java.jclass = lambda _name: FakeAccessibility
+    monkeypatch.setitem(sys.modules, "java", fake_java)
+    initial = google_cloud_oauth_setup.android_integrado_relatorio_local()
+    assert initial["screen_text"] == "texto Cloud local"
+
+    FakeAccessibility.response = '{"status":"unavailable","message":"serviço desconectado"}'
+    disconnected = google_cloud_oauth_setup.android_integrado_relatorio_local()
+    assert disconnected["project_name_value"] == "Projeto Demo"
+    assert disconnected["resource_ids"] == ["com.google:id/project-name"]
+
+    google_cloud_oauth_setup._DIAGNOSTICO_MEMORIA_EXPIRA_EM = time.time() - 1
+    expired = google_cloud_oauth_setup.android_integrado_relatorio_local()
+    assert expired["status"] == "unavailable"
+    assert expired["screen_text"] == ""
+    assert google_cloud_oauth_setup._DIAGNOSTICO_MEMORIA == {}
+
+
+def test_status_live_nao_expoe_texto_de_tela_ao_endpoint_de_narracao(monkeypatch):
+    import sys
+    import types
+
+    monkeypatch.setenv("JARVIS_ANDROID_APP", "1")
+    class FakeAccessibility:
+        @staticmethod
+        def estadoCriacaoProjetoGoogle():
+            return '{"status":"filling_project_name","message":"Aguardando campo","diagnostics":"stage=OCR_MATCH;outcome=NOT_MATCHED;elapsed_ms=500;counts=ocr_labels:0;trace=OCR_MATCH:NOT_MATCHED@500x1","screen_text":"privado visible"}'
+
+    fake_java = types.ModuleType("java")
+    fake_java.jclass = lambda _name: FakeAccessibility
+    monkeypatch.setitem(sys.modules, "java", fake_java)
+    snapshot = google_cloud_oauth_setup.android_integrado_diagnostico_atual()
+    assert snapshot["active"] is True
+    assert snapshot["stage"] == "OCR_MATCH"
+    assert "privado visible" not in str(snapshot)
 
 
 def test_android_integrado_cancelar_provisionamento_sinaliza_servico(monkeypatch):
@@ -374,6 +501,33 @@ def test_cancelamento_google_android_fora_do_apk_e_noop(monkeypatch):
         "cancelled": False,
         "reason": "not_android_integrated",
     }
+
+
+def test_rota_diagnostico_google_cloud_e_local_e_nao_expoe_conteudo_da_tela(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from server import app as app_mod
+    from server.skill_registry import build_registry
+
+    monkeypatch.setenv("JARVIS_ANDROID_APP", "1")
+    monkeypatch.setattr(google_cloud_oauth_setup, "android_integrado_diagnostico_atual", lambda: {
+        "active": True, "status": "filling_project_name", "stage": "OCR_MATCH",
+        "outcome": "NOT_MATCHED", "message": "Aguardando", "diagnostics": "stage=OCR_MATCH;outcome=NOT_MATCHED",
+    })
+    monkeypatch.setattr(google_cloud_oauth_setup, "android_integrado_relatorio_local", lambda: {
+        "available": True, "screen_text": "Cloud page text", "project_name_value": "JARVIS Workspace",
+    })
+    app = app_mod.create_app(registry=build_registry(tmp_path / "files"), agente_root=tmp_path / "data")
+    client = TestClient(app)
+    resposta = client.get("/api/google-cloud/diagnostico", headers={"origin": "http://testserver"})
+    assert resposta.status_code == 200
+    assert resposta.json()["stage"] == "OCR_MATCH"
+    assert "screen_text" not in resposta.json()
+    relatorio = client.get("/api/google-cloud/diagnostico/relatorio", headers={"origin": "http://testserver"})
+    assert relatorio.status_code == 200
+    assert "no-store" in relatorio.headers["cache-control"]
+    assert relatorio.json()["screen_text"] == "Cloud page text"
+    negada = client.get("/api/google-cloud/diagnostico/relatorio", headers={"origin": "https://evil.example"})
+    assert negada.status_code == 403
 
 
 def test_rota_cancelar_agente_chama_cancelamento_da_ponte(tmp_path, monkeypatch):
