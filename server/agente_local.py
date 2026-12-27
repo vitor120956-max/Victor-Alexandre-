@@ -74,6 +74,18 @@ def palavras(texto: str) -> list[str]:
     return vistas
 
 
+def _pergunta_status_do_jarvis(texto: str) -> bool:
+    """Recognize a direct health-check before lexical skill matching."""
+    normalizado = normalizar(texto)
+    normalizado = re.sub(r"^jarvis\b", " ", normalizado)
+    normalizado = re.sub(r"[^a-z0-9]+", " ", normalizado).strip()
+    return bool(re.fullmatch(
+        r"(?:(?:voce|vc)\s+)?(?:(?:esta|ta)\s+)?"
+        r"(?:funcionando|funciona|online|respondendo|ativo|ativa)(?:\s+bem)?",
+        normalizado,
+    ))
+
+
 # Sinônimos que aproximam a fala do usuário do vocabulário das skills. Só entram
 # na busca; nunca mudam o que a skill recebe.
 _SINONIMOS: dict[str, tuple[str, ...]] = {
@@ -4688,6 +4700,18 @@ async def _resolver(
 
     base = _resultado_base(termo)
     locais = carregar_locais(raiz)
+
+    # A pergunta simples de presença não é um pedido para procurar dispositivos.
+    # Sem esta trava, "JARVIS, você está funcionando?" casava com a palavra
+    # "funciona" na descrição da skill celular.sem-fio e recebia uma resposta ADB.
+    if _pergunta_status_do_jarvis(termo):
+        base.update({
+            "acao": "respondido",
+            "via": "local",
+            "confianca": 1.0,
+            "resposta": "Sim, estou aqui respondendo. Pode me dizer o que precisa.",
+        })
+        return base
 
     # 0a. Resposta que já foi buscada na web e guardada numa correção.
     guardada = resposta_guardada(termo, raiz)

@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,19 @@ CLIENT_ID_RE = re.compile(r"\b\d{6,}-[A-Za-z0-9_-]+\.apps\.googleusercontent\.co
 PROJECT_ID_RE = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
 CLIENT_NAME = "JARVIS Desktop"
 CONSOLE_HOST = "console.cloud.google.com"
+_DIAGNOSTICO_MEMORIA_LOCK = threading.Lock()
+_DIAGNOSTICO_MEMORIA: dict[str, Any] = {}
+_DIAGNOSTICO_MEMORIA_EXPIRA_EM = 0.0
+_DIAGNOSTICO_MEMORIA_TIMER: threading.Timer | None = None
+
+
+def _expirar_diagnostico_memoria(expira_em: float) -> None:
+    global _DIAGNOSTICO_MEMORIA_EXPIRA_EM, _DIAGNOSTICO_MEMORIA_TIMER
+    with _DIAGNOSTICO_MEMORIA_LOCK:
+        if _DIAGNOSTICO_MEMORIA_EXPIRA_EM == expira_em and time.time() >= expira_em:
+            _DIAGNOSTICO_MEMORIA.clear()
+            _DIAGNOSTICO_MEMORIA_EXPIRA_EM = 0.0
+            _DIAGNOSTICO_MEMORIA_TIMER = None
 
 
 class GoogleCloudSetupError(RuntimeError):
@@ -92,6 +106,153 @@ def abrir_url_android(url: str) -> bool:
     return False
 
 
+def _estado_android_projeto(accessibility: Any, *, use_cached_on_disconnect: bool = False) -> dict[str, Any]:
+    """Read and cache only this attempt's redacted diagnostics in local process memory."""
+    global _DIAGNOSTICO_MEMORIA_EXPIRA_EM, _DIAGNOSTICO_MEMORIA_TIMER
+    try:
+        estado = json.loads(str(accessibility.estadoCriacaoProjetoGoogle()))
+        if not isinstance(estado, dict):
+            return {}
+    except (TypeError, ValueError, json.JSONDecodeError, AttributeError):
+        estado = {}
+    diagnostico = str(estado.get("diagnostics") or "")
+    with _DIAGNOSTICO_MEMORIA_LOCK:
+        if _DIAGNOSTICO_MEMORIA_EXPIRA_EM and _DIAGNOSTICO_MEMORIA_EXPIRA_EM <= time.time():
+            if _DIAGNOSTICO_MEMORIA_TIMER is not None:
+                _DIAGNOSTICO_MEMORIA_TIMER.cancel()
+            _DIAGNOSTICO_MEMORIA_TIMER = None
+            _DIAGNOSTICO_MEMORIA.clear()
+            _DIAGNOSTICO_MEMORIA_EXPIRA_EM = 0.0
+        if diagnostico:
+            stage = diagnostico.split(";", 1)[0]
+            new_attempt = stage == "stage=SESSION" and estado.get("status") == "starting"
+            if new_attempt or _DIAGNOSTICO_MEMORIA_EXPIRA_EM <= time.time():
+                if _DIAGNOSTICO_MEMORIA_TIMER is not None:
+                    _DIAGNOSTICO_MEMORIA_TIMER.cancel()
+                if new_attempt:
+                    _DIAGNOSTICO_MEMORIA.clear()
+                _DIAGNOSTICO_MEMORIA_EXPIRA_EM = time.time() + 24 * 60 * 60
+                _DIAGNOSTICO_MEMORIA_TIMER = threading.Timer(
+                    24 * 60 * 60, _expirar_diagnostico_memoria, args=(_DIAGNOSTICO_MEMORIA_EXPIRA_EM,)
+                )
+                _DIAGNOSTICO_MEMORIA_TIMER.daemon = True
+                _DIAGNOSTICO_MEMORIA_TIMER.start()
+            _DIAGNOSTICO_MEMORIA.clear()
+            _DIAGNOSTICO_MEMORIA.update(estado)
+        elif use_cached_on_disconnect and estado.get("status") == "unavailable" \
+                and _DIAGNOSTICO_MEMORIA and _DIAGNOSTICO_MEMORIA_EXPIRA_EM > time.time():
+            return dict(_DIAGNOSTICO_MEMORIA)
+    return estado
+
+
+_DIAGNOSTICO_LOCAL_RE = re.compile(r"^[A-Za-z0-9_.,:;|=@-]{1,3000}$")
+
+
+def _diagnostico_em_etapas(diagnostico: str) -> list[tuple[str, str]]:
+    trace = diagnostico.split(";trace=", 1)[1] if ";trace=" in diagnostico else ""
+    return [
+        (stage, outcome)
+        for stage, outcome in re.findall(r"([A-Z_]+):([A-Z_]+)@\d+x\d+", trace)
+    ]
+
+
+def _analisar_diagnostico_local(estado: dict[str, Any]) -> str:
+    diagnostico = str(estado.get("diagnostics") or "")
+    eventos = _diagnostico_em_etapas(diagnostico)
+    etapas = {(stage, outcome) for stage, outcome in eventos}
+    if ("ACTIVE_WINDOW", "MISSING") in etapas and not any(stage == "ACTIVE_WINDOW" and outcome == "AVAILABLE" for stage, outcome in eventos):
+        return "A Acessibilidade não recebeu uma janela ativa do navegador durante as tentativas."
+    if ("ACTIVE_WINDOW", "NOT_DETECTED") in etapas and not any(stage == "ACTIVE_WINDOW" and outcome == "AVAILABLE" for stage, outcome in eventos):
+        return "O navegador não foi reconhecido como janela ativa pelo serviço de Acessibilidade."
+    if ("CLOUD_PAGE", "NOT_DETECTED") in etapas and not ("CLOUD_PAGE", "DETECTED") in etapas:
+        return "O navegador abriu, mas o texto acessível não confirmou uma página do Google Cloud Console."
+    if ("CREATE_FORM", "NOT_DETECTED") in etapas and not ("CREATE_FORM", "DETECTED") in etapas:
+        return "A página do Cloud foi reconhecida, mas o formulário de criação de projeto não apareceu na árvore acessível."
+    if ("OCR_CAPTURE", "FAILED") in etapas:
+        return "A captura temporária para OCR falhou; o campo não pôde ser comparado visualmente."
+    if ("OCR_MATCH", "NOT_MATCHED") in etapas and ("CREATE_FORM", "DETECTED") in etapas:
+        return "A página e o formulário foram reconhecidos, mas Acessibilidade e OCR não encontraram uma correspondência única e segura para o campo Nome do projeto."
+    if ("ACCESSIBILITY_FIELD", "AMBIGUOUS") in etapas or ("OCR_MATCH", "AMBIGUOUS") in etapas:
+        return "Mais de um alvo possível apareceu; o agente parou por ambiguidade, sem selecionar um campo."
+    if ("SET_TEXT", "REJECTED") in etapas:
+        return "O campo seguro foi encontrado, mas o Chrome recusou a ação de preenchimento."
+    if ("READBACK", "NOT_MATCHED") in etapas:
+        return "O campo foi localizado, mas a leitura de volta não confirmou exatamente o nome solicitado."
+    if ("CREATE_BUTTON", "NONE") in etapas or ("CREATE_BUTTON", "AMBIGUOUS") in etapas:
+        return "O nome foi verificado, mas não havia exatamente um botão Criar acessível e seguro para continuar."
+    if not eventos:
+        return "O serviço não produziu etapas do fluxo; confira se a Acessibilidade estava conectada."
+    return "O fluxo parou em uma etapa não classificada; consulte o trace e o arquivo local para ver a sequência observada."
+
+
+def _com_diagnostico_local(mensagem: str, estado: dict[str, Any]) -> str:
+    """Append the rule-based diagnosis and local report link, not the private page text."""
+    diagnostico = str(estado.get("diagnostics") or "")
+    if not _DIAGNOSTICO_LOCAL_RE.fullmatch(diagnostico):
+        diagnostico = ""
+    if not diagnostico:
+        return mensagem
+    partes = [mensagem, _analisar_diagnostico_local(estado)]
+    partes.append(
+        "Diagnóstico local: etapas/códigos, texto visível do Cloud Console, "
+        "valor do campo Nome do projeto e IDs de recurso ficam somente no aparelho; "
+        "senhas, códigos MFA, tokens e cookies não são registrados."
+    )
+    arquivo = str(estado.get("diagnostics_file") or "").strip()
+    if arquivo and len(arquivo) < 300:
+        partes.append(f"Arquivo temporário privado (limpeza programada para 24 h; se o serviço for encerrado, remoção ao reconectar): {arquivo}")
+    partes.append("Relatório completo no mesmo aparelho: /api/google-cloud/diagnostico/relatorio")
+    partes.append("Resumo técnico (códigos/tempos/contagens): " + diagnostico)
+    return "\n".join(partes)
+
+
+def android_integrado_diagnostico_atual() -> dict[str, Any]:
+    """Live, redacted progress snapshot for the same-device UI narrator."""
+    if not em_android_integrado():
+        return {"active": False, "status": "not_android_integrated", "stage": "", "outcome": ""}
+    try:
+        from java import jclass  # type: ignore[import-not-found]
+        accessibility = jclass("com.vitoralexandre.jarvis.JarvisAccessibilityService")
+        estado = _estado_android_projeto(accessibility, use_cached_on_disconnect=True)
+    except Exception:
+        estado = {}
+    diagnostico = str(estado.get("diagnostics") or "")
+    stage_match = re.search(r"(?:^|;)stage=([A-Z_]+);outcome=([A-Z_]+)", diagnostico)
+    status = str(estado.get("status") or "unavailable")
+    snapshot = {
+        "active": status in {"starting", "waiting_browser", "waiting_for_signin", "waiting_for_console", "locating_project_field", "filling_project_name", "creating_project", "waiting_for_project_id"},
+        "status": status,
+        "stage": stage_match.group(1) if stage_match else "",
+        "outcome": stage_match.group(2) if stage_match else "",
+        "message": str(estado.get("message") or "")[:500],
+        "diagnostics": diagnostico if _DIAGNOSTICO_LOCAL_RE.fullmatch(diagnostico) else "",
+    }
+    return snapshot
+
+
+def android_integrado_relatorio_local() -> dict[str, Any]:
+    """Return the explicit on-device report view, never used as an AI prompt."""
+    if not em_android_integrado():
+        return {"available": False, "reason": "not_android_integrated"}
+    try:
+        from java import jclass  # type: ignore[import-not-found]
+        accessibility = jclass("com.vitoralexandre.jarvis.JarvisAccessibilityService")
+        estado = _estado_android_projeto(accessibility, use_cached_on_disconnect=True)
+    except Exception:
+        estado = {}
+    return {
+        "available": bool(estado),
+        "status": str(estado.get("status") or "unavailable"),
+        "diagnostics": str(estado.get("diagnostics") or ""),
+        "screen_text": str(estado.get("screen_text") or "")[:12_000],
+        "project_name_value": str(estado.get("project_name_value") or "")[:120],
+        "project_id": str(estado.get("observed_project_id") or "")[:120],
+        "resource_ids": [str(value)[:160] for value in estado.get("resource_ids", [])[:12]]
+            if isinstance(estado.get("resource_ids"), list) else [],
+        "diagnostics_file": str(estado.get("diagnostics_file") or "")[:300],
+    }
+
+
 def android_integrado_criar_projeto(nome_projeto: str, *, timeout_seconds: int = 480) -> str:
     """Create a Google Cloud project via the foreground APK's scoped Accessibility flow.
 
@@ -111,27 +272,45 @@ def android_integrado_criar_projeto(nome_projeto: str, *, timeout_seconds: int =
     except Exception as exc:
         raise GoogleCloudSetupError("A ponte de Acessibilidade/Android não está disponível neste runtime.") from exc
     if not bool(accessibility.iniciarCriacaoProjetoGoogle(nome)):
-        raise GoogleCloudSetupError("Ative o Serviço de Acessibilidade do JARVIS; ele é necessário para criar o projeto no Console. O JARVIS não tentou digitar nem clicar.")
-    if not android_integrado_open_url(f"https://{CONSOLE_HOST}/projectcreate"):
+        estado = _estado_android_projeto(accessibility)
+        raise GoogleCloudSetupError(_com_diagnostico_local(
+            "Ative o Serviço de Acessibilidade do JARVIS; ele é necessário para criar o projeto no Console. O JARVIS não tentou digitar nem clicar.",
+            estado,
+        ))
+    abriu_console = android_integrado_open_url(f"https://{CONSOLE_HOST}/projectcreate")
+    try:
+        accessibility.registrarResultadoAberturaGoogle(bool(abriu_console))
+    except Exception:
+        pass
+    if not abriu_console:
         accessibility.cancelarCriacaoProjetoGoogle()
-        raise GoogleCloudSetupError("Não consegui abrir a página de criação do Google Cloud no navegador Android.")
+        estado = _estado_android_projeto(accessibility)
+        raise GoogleCloudSetupError(_com_diagnostico_local(
+            "Não consegui abrir a página de criação do Google Cloud no navegador Android.", estado
+        ))
 
     deadline = time.monotonic() + timeout_seconds
     try:
+        ultimo_estado: dict[str, Any] = {}
         while time.monotonic() < deadline:
-            try:
-                status = json.loads(str(accessibility.estadoCriacaoProjetoGoogle()))
-            except (TypeError, ValueError, json.JSONDecodeError):
-                status = {}
+            status = _estado_android_projeto(accessibility)
+            if status:
+                ultimo_estado = status
             state = str(status.get("status") or "")
             message = str(status.get("message") or "")
             if state == "complete":
                 return validar_project_id(str(status.get("project_id") or ""))
             if state in {"error", "timeout", "unavailable", "cancelled"}:
-                raise GoogleCloudSetupError(message or "A automação assistida do Cloud Console foi interrompida sem confirmar a criação.")
+                raise GoogleCloudSetupError(_com_diagnostico_local(
+                    message or "A automação assistida do Cloud Console foi interrompida sem confirmar a criação.",
+                    status,
+                ))
             time.sleep(0.8)
-        latest = json.loads(str(accessibility.estadoCriacaoProjetoGoogle()))
-        raise GoogleCloudSetupError(str(latest.get("message") or "A criação do projeto excedeu o tempo de espera; confira o Cloud Console antes de tentar novamente."))
+        latest = _estado_android_projeto(accessibility) or ultimo_estado
+        raise GoogleCloudSetupError(_com_diagnostico_local(
+            str(latest.get("message") or "A criação do projeto excedeu o tempo de espera; confira o Cloud Console antes de tentar novamente."),
+            latest,
+        ))
     finally:
         try:
             accessibility.cancelarCriacaoProjetoGoogle()

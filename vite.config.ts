@@ -4,12 +4,13 @@ import { fileURLToPath } from 'node:url';
 
 const apiProxy = {
   '/api': {
-    target: 'http://127.0.0.1:8000',
+    target: process.env.JARVIS_API_PROXY ?? 'http://127.0.0.1:8000',
   },
 };
 
 export default defineConfig({
   worker: { format: 'es' },
+  optimizeDeps: { esbuildOptions: { target: 'esnext' } },
   build: { target: 'esnext' },
   resolve: {
     alias: [{

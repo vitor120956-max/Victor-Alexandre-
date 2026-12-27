@@ -468,6 +468,19 @@ export async function listarPlanosPendentes(): Promise<PlanosPendentes> {
   return apiFetch<PlanosPendentes>('/api/host/planos');
 }
 
+export interface GoogleCloudDiagnosticSnapshot {
+  active: boolean;
+  status: string;
+  stage: string;
+  outcome: string;
+  message: string;
+  diagnostics: string;
+}
+
+export async function lerDiagnosticoGoogleCloud(signal?: AbortSignal): Promise<GoogleCloudDiagnosticSnapshot> {
+  return apiFetch<GoogleCloudDiagnosticSnapshot>('/api/google-cloud/diagnostico', { signal });
+}
+
 export async function executePythonSkill(
   skillId: string,
   parameters: Record<string, unknown>,

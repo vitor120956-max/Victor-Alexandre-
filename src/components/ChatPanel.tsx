@@ -293,7 +293,10 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
           <div className={`message message-${message.role}`} key={message.id}>
             {message.role === 'jarvis' && <span className="message-avatar"><Sparkles size={13} /></span>}
             <div className="message-wrap">
-              <div className="message-bubble">{message.content}</div>
+              <div className="message-bubble">
+                {message.content}
+                {message.content.includes('/api/google-cloud/diagnostico/relatorio') && <a className="copy-result" href="/api/google-cloud/diagnostico/relatorio" target="_blank" rel="noreferrer">Abrir relatório local completo</a>}
+              </div>
               <time>{new Date(message.timestamp).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}{message.source === 'ai' ? ' · IA EXTERNA' : message.source === 'python' ? ' · SKILL PYTHON' : message.source === 'tempo' ? ' · PREVISÃO (Open-Meteo)' : message.source === 'calendario' ? ' · CALENDÁRIO (PC)' : message.source === 'jogo' ? ' · ANÁLISE DO JOGO (PC)' : ''}</time>
             </div>
           </div>

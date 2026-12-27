@@ -169,6 +169,23 @@ def test_google_workspace_connect_phrase_is_pinned_to_oauth():
     assert _pedido_direto_de_oauth_google("Conecte o celular por Wi-Fi") is None
 
 
+def test_teste_de_presenca_do_jarvis_nao_dispara_status_de_adb(tmp_path):
+    async def run():
+        reg = skill_registry.build_registry(tmp_path)
+        resultado = await atender(
+            "JARVIS, você está funcionando?",
+            registry=reg,
+            raiz=tmp_path,
+            consultar_web=False,
+        )
+        assert resultado["acao"] == "respondido"
+        assert resultado["via"] == "local"
+        assert resultado["skill"] is None
+        assert "estou aqui respondendo" in resultado["resposta"]
+        assert "aparelho" not in resultado["resposta"].lower()
+    asyncio.run(run())
+
+
 def test_google_workspace_connect_request_does_not_route_to_wifi_skill(tmp_path):
     async def run():
         reg = skill_registry.build_registry(tmp_path)
