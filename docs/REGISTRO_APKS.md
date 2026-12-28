@@ -4,7 +4,7 @@
 
 - Reteste do usuário na 0.105.70: busca mostrou músicas; houve novo acionamento de pesquisa, lista do YouTube visível, mas o JARVIS reportou que não havia lista. “Pesquisar novamente” não gerou resposta. Sem diário anexado, não saber se foi segundo clique para abrir/submeter, candidato errado, texto da lista ausente da árvore, ASR sem callback ou serviço parado.
 - Alteração .71: “pesquisar novamente/buscar novamente/pesquisar de novo/repetir busca” repete a consulta anterior somente; não pesquisa o literal “novamente”. Se não houver busca anterior, responde claramente. Com zero correspondências, explica que a árvore de Acessibilidade não identificou a lista visível e não reenvia a busca nem toca outro controle.
-- Web 665/33, Python focado 39 e build embutido 1.753 módulos/119 chunks/180 arquivos (2,21 MB; maior JS 492.777 bytes) passaram. CI Android e reteste físico da .71 pendentes. A .70 permanece release estável até validação.
+- Web 665/33, Python focado 39, build embutido 1.753 módulos/119 chunks/180 arquivos (2,21 MB; maior JS 492.777 bytes) e Android debug/JUnit CI [52395186427](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52395186427) passaram. Reteste físico e publicação da .71 pendentes. A .70 permanece como release estável.
 
 ## Release assinada Android 0.105.70 — escolha ordinal falada sem confirmação adicional
 

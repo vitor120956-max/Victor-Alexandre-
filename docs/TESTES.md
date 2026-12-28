@@ -4,7 +4,7 @@
 
 - Regressão relatada em aparelho no .70: após lista visual de músicas, o usuário observou novo acionamento de pesquisa e lista do YouTube; JARVIS disse não haver lista e não respondeu a “pesquisar novamente”. Sem diário, não atribuir causa.
 - JUnit protege que retry explícito roteia como comando e não vira consulta literal “novamente”; TS protege recuperação parcial do comando; contrato Python protege a mensagem de que a enumeração acessível falhou, sem negar lista visual. Ao repetir, usa apenas a consulta anterior guardada; sem consulta anterior, responde pedindo o nome. Falta validar a árvore no aparelho.
-- Web 665/33, Python focado 39, build embutido 1.753 módulos/119 chunks/180 arquivos (maior JS 492.777 bytes) passaram localmente; CI Android pendente. .70 segue publicado enquanto candidato .71 não passar CI/release/reteste.
+- Web 665/33, Python focado 39, build embutido 1.753 módulos/119 chunks/180 arquivos (maior JS 492.777 bytes) e Android debug/JUnit CI [52395186427](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52395186427) passaram. .70 segue publicado enquanto candidato .71 aguarda assinatura/publicação e reteste físico.
 
 ## Android 0.105.70 — escolha ordinal falada sem confirmação adicional
 
