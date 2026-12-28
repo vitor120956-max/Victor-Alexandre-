@@ -1,11 +1,13 @@
 # Registro de implementações dos APKs
 
-## Candidata Android 0.105.63 — diagnóstico correlacionado por fase, tentativa e origem de parada
+## Release assinada Android 0.105.63 — publicada; reteste físico aguardando o usuário
 
-- Motivação: o relatório da 0.105.62 registrou recuperação parcial e abertura do ReVanced, seguidas por no-match após abertura, mas o resumo misturou fases e os `stop` não tinham origem. A candidata não altera ASR nem declara o no-match corrigido.
+- Motivação: o relatório da 0.105.62 registrou recuperação parcial e abertura do ReVanced, seguidas por no-match após abertura, mas o resumo misturou fases e os `stop` não tinham origem. A 0.105.63 melhora o diagnóstico; não altera ASR nem declara o no-match corrigido.
 - Implementação: ID curto de sessão, número sequencial do evento, fase allowlisted e ID de tentativa; nível/pico/zeros PCM por tentativa além do total de janela; resumo específico para “abertura registrada + falha ASR pós-abertura sem final/encaminhamento”, que não culpa Acessibilidade. `stop`/cancel e `onDestroy` indicam origem/categoria quando conhecida; causa não explícita fica como não determinada. Nenhum áudio, transcrição ou tela; CAMCORDER continua obrigatório.
-- UI informa que um único comando pós-abertura basta para o reteste e que o diário é copiado manualmente. Opt-in local, até 300 eventos/24 h, sem upload.
-- Local: `npm run test:web` (665/33); build embutido (1.753 módulos, 118 chunks, 179 arquivos/2,21 MB); 36 testes Python direcionados; TypeScript compilado. Manifesto gerado com 1.138 arquivos. JUnit/build Android CI, publicação assinada e teste físico ainda pendentes; não instalar antes de release assinada.
+- UI orienta um único comando pós-abertura e cópia manual. Opt-in local, até 300 eventos/24 h, sem upload.
+- Validação local: `npm run test:web` (665/33); build embutido (1.753 módulos, 118 chunks, 179 arquivos/2,21 MB); 36 testes Python direcionados; manifesto 1.138 arquivos conferido. CI Android [52334144939](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52334144939) passou JUnit e as quatro variantes. PR [#40](https://github.com/vitor120956-max/Victor-Alexandre-/pull/40), merge `7af1090d36721af8d3b4bd3e7463042823e799d0`.
+- Publicação assinada workflow [52334715574](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52334715574) passou build, identidade/versão, continuidade do certificado, release e atualização do canal. Release [android-v0.105.63-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.63-auto-update), versionCode `105063`. Full 51.440.347 bytes, SHA-256 `1cddf61006ac11ac87374e55841614956e4f4342328f57830b997b0169f24882`; BankSafe 51.440.243 bytes, SHA-256 `ceabf06e7eec7a088155c2901ee60162000addd79a8a2e1bb2ab67d29fc700f6`; manifesto 244 bytes, SHA-256 `e1691e1e2ea5dec22c37997cdd5ae91b8babef03502dd196035efc74f82c4257`, também confirmado no canal `android-latest`.
+- **Pendente:** usuário instalar pelo atualizador e seguir o roteiro em [`NOVO-0.105.63.md`](../NOVO-0.105.63.md). Build/release confirmam compilação e assinatura, não a solução funcional do no-match.
 
 ## Release assinada Android 0.105.62 — publicada; reteste físico misto
 
