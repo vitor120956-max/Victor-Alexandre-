@@ -24,11 +24,69 @@ public class MediaSearchQueryTest {
         assertEquals("J Vila", JarvisAccessibilityService.extrairConsultaDeMidia("quero outro vídeo do J Vila"));
     }
 
+    @Test public void excludesSearchHistoryAndSuggestionRowsFromVideoResultCandidates() {
+        assertTrue(JarvisAccessibilityService.isSearchSuggestionResourceId(
+                "com.google.android.youtube:id/search_suggestion_item"));
+        assertTrue(JarvisAccessibilityService.isSearchSuggestionResourceId(
+                "com.google.android.youtube:id/search_history_row"));
+        assertTrue(JarvisAccessibilityService.isSearchSuggestionResourceId(
+                "com.google.android.youtube:id/typeahead_result"));
+        assertFalse(JarvisAccessibilityService.isSearchSuggestionResourceId(
+                "com.google.android.youtube:id/video_title"));
+    }
+
+    @Test public void doesNotConfirmPlaybackWhileSearchOrKeyboardRemainsVisible() {
+        assertFalse(MediaResultSelection.wasConfirmed(true, true, false, true));
+        assertFalse(MediaResultSelection.wasConfirmed(true, false, true, true));
+        assertFalse(MediaResultSelection.wasConfirmed(true, false, false, false));
+        assertFalse(MediaResultSelection.wasConfirmed(false, false, false, true));
+        assertTrue(MediaResultSelection.wasConfirmed(true, false, false, true));
+    }
+
     @Test public void acceptedAccessibilityActionDoesNotProveSearchSubmissionWhileImeRemainsOpen() {
         assertFalse(MediaSearchSubmission.wasObserved(true, true, true));
         assertFalse(MediaSearchSubmission.wasObserved(false, true, false));
         assertFalse(MediaSearchSubmission.wasObserved(true, false, false));
         assertTrue(MediaSearchSubmission.wasObserved(true, true, false));
+    }
+
+    @Test public void recognizesOpenEndedMusicGenresAndSetNames() {
+        assertTrue(JarvisListeningService.isMediaRequest("tocar mega funk"));
+        assertTrue(JarvisListeningService.isMediaRequest("tocar o set dos casados"));
+        assertTrue(JarvisListeningService.isMediaRequest("coloca pra tocar mega funk"));
+        assertEquals("mega funk", JarvisAccessibilityService.extrairConsultaDeMidia("tocar mega funk"));
+        assertEquals("set dos casados", JarvisAccessibilityService.extrairConsultaDeMidia("tocar o set dos casados"));
+        assertEquals("mega funk", JarvisAccessibilityService.extrairConsultaDeMidia("coloca pra tocar mega funk"));
+    }
+
+    @Test public void recognizesNaturalMediaRequestsWithoutWakeWord() {
+        assertTrue(JarvisListeningService.isMediaRequest("tocar j vila"));
+        assertTrue(JarvisListeningService.isMediaRequest("tocar 300 no set"));
+        assertTrue(JarvisListeningService.isMediaRequest("colocar 300 no set"));
+        assertTrue(JarvisListeningService.isMediaRequest("musica de j vila"));
+        assertTrue(JarvisListeningService.isMediaRequest("video do j vila"));
+        assertTrue(JarvisListeningService.isMediaRequest("jarvis tocar j vila"));
+        assertFalse(JarvisListeningService.isMediaRequest("j vila"));
+    }
+
+    @Test public void asksBeforeClickingWhenSeveralResultsExistAndParsesExplicitOrdinalChoices() {
+        assertTrue(MediaResultChoice.shouldAskBeforeClick(4, false));
+        assertTrue(MediaResultChoice.shouldAskBeforeClick(2, false));
+        assertFalse(MediaResultChoice.shouldAskBeforeClick(1, false));
+        assertFalse(MediaResultChoice.shouldAskBeforeClick(4, true));
+        assertEquals(0, MediaResultChoice.requestedIndex("selecione a primeira opcao"));
+        assertEquals(1, MediaResultChoice.requestedIndex("escolha a segunda opcao"));
+        assertEquals(2, MediaResultChoice.requestedIndex("opcao numero 3"));
+        assertEquals(3, MediaResultChoice.requestedIndex("toque na quarta opcao"));
+        assertEquals(0, MediaResultChoice.requestedIndex("coloque a primeira opcao"));
+        assertEquals(1, MediaResultChoice.requestedIndex("bota a segunda opcao"));
+        assertTrue(MediaResultChoice.isSelectionCommand("coloque a primeira opcao"));
+        assertTrue(JarvisListeningService.isMediaRequest("coloque a primeira opcao"));
+        assertEquals(0, MediaResultChoice.requestedIndex("primeira"));
+        assertFalse(MediaResultChoice.isSelectionCommand("primeira"));
+        assertTrue(JarvisListeningService.isMediaRequest("selecione a primeira opcao"));
+        assertTrue(JarvisListeningService.isMediaRequest("escolha a segunda opcao"));
+        assertFalse(JarvisListeningService.isMediaRequest("primeira"));
     }
 
     @Test public void preservesPlainArtistOrTitleQueries() {

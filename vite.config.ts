@@ -13,16 +13,16 @@ export default defineConfig({
   optimizeDeps: { esbuildOptions: { target: 'esnext' } },
   build: {
     target: 'esnext',
-    // 0.105.66 — o agente de diagnóstico da voz e seus hooks saem do chunk
-    // principal, que já estava no limite. Sem isto, o módulo empurra o
-    // bundle do PC acima de 500 KB e o build de produção falha.
     rollupOptions: {
       output: {
-        manualChunks: {
-          'voz-diagnostico': [
-            './src/lib/vozAgenteDiagnostico.ts',
-            './src/hooks/useAgenteDiagnostico.ts',
-          ],
+        // vozAndroid (Android bridge) e o agente de diagnóstico da voz saem
+        // do chunk principal, que já está no limite de 500 KB. Sem isso, o
+        // bundle do PC ultrapassa o limite e o build de produção falha.
+        manualChunks(id) {
+          if (/[\\/]src[\\/]lib[\\/]vozAndroid\.ts$/.test(id)) return 'vozAndroid';
+          if (/[\\/]src[\\/]lib[\\/]vozAgenteDiagnostico\.ts$/.test(id)) return 'voz-diagnostico';
+          if (/[\\/]src[\\/]hooks[\\/]useAgenteDiagnostico\.ts$/.test(id)) return 'voz-diagnostico';
+          return undefined;
         },
       },
     },

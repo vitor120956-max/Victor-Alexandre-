@@ -250,6 +250,22 @@ public final class JarvisListeningService extends Service implements CamcorderSp
         });
     }
 
+    /** Resume listening after asking the user to choose; this is pending input, not a failed action. */
+    static void reportMediaChoicePending() {
+        JarvisListeningService service = activeService;
+        if (service == null) return;
+        VoiceDiagnosticJournal.record(service, "acao_midia", "aguardando_escolha_resultado",
+                "A busca retornou múltiplos candidatos; aguardando escolha explícita sem clicar em nenhum.");
+        service.main.post(() -> {
+            if (!service.conversationMode) return;
+            service.main.removeCallbacks(service.mediaCommandTimeout);
+            service.mediaCommandInProgress = false;
+            recordScreenDiagnostic(service, "Aguardando escolha", "Há vários resultados; nenhum foi selecionado.");
+            service.updateNotification("Aguardando sua escolha de resultado…");
+            service.scheduleRestart();
+        });
+    }
+
     private void reportMediaRequestReceived() {
         VoiceDiagnosticJournal.record(this, "acao_midia", "comando_aceito_pelo_filtro",
                 "O resultado final correspondeu ao filtro de mídia do app alvo.");
@@ -450,13 +466,15 @@ public final class JarvisListeningService extends Service implements CamcorderSp
         return target.contains("youtube");
     }
 
-    private boolean isMediaRequest(String normalized) {
+    static boolean isMediaRequest(String normalized) {
         String command = normalized == null ? "" : normalized.trim().replaceFirst("^jarvis\\s+", "");
+        if (MediaResultChoice.isSelectionCommand(command)) return true;
         String[] prefixes = {
-                "toca ", "toque ", "tocar ", "coloca ", "coloque ", "colocar ", "botar ", "bota ",
-                "reproduzir ", "reproduza ", "quero ouvir ", "quero escutar ", "queria ouvir ", "queria escutar ",
+                "toca ", "toque ", "tocar ", "coloca pra tocar ", "colocar pra tocar ", "coloque pra tocar ", "bota pra tocar ", "bote pra tocar ", "coloca ", "coloque ", "colocar ", "colque ", "colcar ", "botar ", "bota ",
+                "reproduzir ", "reproduza ", "assistir ", "ver video ", "quero ouvir ", "quero escutar ", "queria ouvir ", "queria escutar ",
                 "quero musica ", "quero uma musica ", "gostaria de ouvir ", "gostaria de escutar ", "por musica ", "uma musica ",
-                "musica ", "buscar musica ", "pesquisar musica ", "procure musica ", "procura musica "
+                "musica ", "buscar musica ", "buscar ", "pesquisar musica ", "pesquisar ", "procurar ", "procure musica ", "procura musica ",
+                "musica de ", "musicas de ", "video de ", "video do ", "outras musicas do "
         };
         for (String prefix : prefixes) if (command.startsWith(prefix)) return command.length() > prefix.length();
         String[] skipPrefixes = {"pula", "pular", "pule", "troca", "trocar", "troque"};

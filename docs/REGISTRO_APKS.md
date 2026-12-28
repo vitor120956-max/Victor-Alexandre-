@@ -1,5 +1,39 @@
 # Registro de implementações dos APKs
 
+## Release assinada Android 0.105.70 — escolha ordinal falada sem confirmação adicional
+
+- Relatório físico da 0.105.69 confirma `busca_envio_observado` e quatro resultados acessíveis. O serviço clicou automaticamente o primeiro candidato, mas depois registrou `selecao_nao_confirmada`; não houve prova de faixa escolhida ou reprodução. O ASR final foi vazio/no-match; o texto da fala permanece omitido.
+- Alteração: com mais de um resultado, pergunta qual opção e não clica. A resposta ordinal (por exemplo, “coloque a primeira opção”, “bota a segunda opção”, “selecione a primeira opção”) só pode acionar a lista pendente da mesma conversa, que expira em 90 s; depois da resposta, não pede confirmação sim/não. Antes do toque, relê candidatos e valida assinatura temporária da lista/ordem. Lista alterada, resposta fora do prazo ou opção inexistente falha sem toque. Não repetir busca nem instruir seleção manual.
+- Após escolha explícita, mantém gate independente de seleção/playback; a API aceitar `ACTION_CLICK` não é prova. Item único ainda pode ser selecionado automaticamente. CAMCORDER obrigatório, sem fallback; PC fora do escopo.
+- Web 665/33, Python focado 39, build embutido (119 chunks/180 arquivos, 2,21 MB; maior JS 492.777 bytes), e Android debug/JUnit passaram. CI [52388469431](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52388469431). PR #54 mesclada.
+- Release assinada [android-v0.105.70-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.70-auto-update), versionCode 105070. Workflow [52390633804](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52390633804) passou compilação assinada, identidade/versão e continuidade do certificado, publicação e atualização do canal `android-latest`. APK Full: 51.474.831 bytes; BankSafe: 51.474.467 bytes; manifesto: 244 bytes.
+- **Reteste físico da 0.105.70 pendente.** Para esse fluxo, usar o APK Full pelo canal `android-latest`; testar busca que retorne várias opções, dizer “coloque a primeira opção” e observar separadamente se houve toque na opção pedida e se o player confirmou playback. A publicação não prova sucesso funcional.
+
+## Release assinada Android 0.105.69 — reler árvore e IME antes de submeter busca
+
+- Relatório físico da 0.105.68: T09 parcial allowlisted chegou à busca; um campo foi identificado, `ACTION_FOCUS` recusado, `ACTION_SET_TEXT` e ação IME aceitos, mas não houve transição observável de submissão. T10 não encontrou campo nem botão. Nenhum evento confirma faixa selecionada ou reprodução. Não há texto ASR no diário.
+- Correção: depois de preencher, esperar 300 ms e reler a árvore de Acessibilidade; amostrar o teclado imediatamente antes de submeter, não antes de focar/preencher. Usa somente botão semântico inequívoco; fallback semântico no IME e `ACTION_IME_ENTER` no campo único atualizado. Sem coordenadas e sem seleção se a submissão não for observada.
+- CAMCORDER obrigatório, sem fallback, escopo Android. Não prova que a fala foi entendida nem que uma faixa tocará.
+- Validação local: web 665/33, Python focado 38, build embutido 1.753 módulos/118 chunks/179 arquivos/2,21 MB (maior JS 499.688 bytes), manifesto 1.147 e diff check passaram. CI debug Android 13+/JUnit [52378438428](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52378438428) passou. PR #52 mesclado em `b0d5e7bfcdab00a6fa46d33762b33cc8e6c43b35`.
+- Release assinada [android-v0.105.69-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.69-auto-update), versionCode 105069, publicada no workflow [52378979618](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52378979618): Full 51.454.467 bytes; BankSafe 51.453.763 bytes. Identidade/versão e continuidade da assinatura passaram, `android-latest` atualizado.
+- Reteste físico da 0.105.69: T03 confirmou submissão e quatro resultados, porém o código clicou automaticamente no primeiro; a confirmação de seleção falhou. Nenhuma faixa correta ou reprodução foi confirmada. Esse resultado motivou a 0.105.70; ver seção acima.
+
+## Release assinada Android 0.105.68 — verbo parcial “colocar” e seleção fail-closed de resultados
+
+- A candidata 0.105.68 permitiu verbos parciais sem wake word e filtrou sugestões/histórico antes de uma seleção. O relatório do aparelho posterior, porém, confirma que o caminho de T09 não submeteu a busca observavelmente: ACTION_SET_TEXT/IME retornaram aceitos, mas a interface não mostrou transição. T10 não identificou campo/botão.
+- Nenhum evento confirma faixa selecionada ou início de reprodução. O teste da 0.105.68 falhou no estágio de submissão; a publicação não pode ser considerada correção funcional.
+- Build embutido/web 665/33, Python 37, manifesto 1.146 e `git diff --check` passaram. Build debug/JUnit CI [52366861352](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52366861352), PR #50 e release assinada [52367402443](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52367402443) passaram.
+- Release [android-v0.105.68-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.68-auto-update), versionCode 105068: Full 51.453.359 bytes, BankSafe 51.452.195 bytes; continuidade do certificado validada, `android-latest` atualizado. Estável publicada, mas reteste observado falhou antes de comprovar submissão/seleção/reprodução.
+
+## Release assinada Android 0.105.67 — consultas naturais amplas; reteste físico pendente
+
+- Evidência anterior 0.105.66: T17 parcial recuperado alcançou `intent_buscar_midia`, mas Acessibilidade não encontrou campo editável nem botão de busca (`campos_encontrados_0`, `editaveis_visiveis_0`, Buscar/Pesquisar/Search=0). Não houve digitação, busca ou seleção; texto ASR não foi guardado.
+- A 0.105.67 aceita frases explícitas e consultas não limitadas a catálogo fixo: “tocar mega funk”, “tocar o set dos casados”, “coloca pra tocar mega funk”, artistas, títulos e pedidos de vídeo. As variantes de comando são removidas mantendo a consulta, e nome isolado não dispara mídia em conversa comum.
+- Descoberta do controle de busca por rótulo/ID semântico, único, visível, habilitado e clicável; sem fallback de coordenadas. CAMCORDER obrigatório e inalterado. Não afirma envio de busca, seleção ou playback sem evidência independente.
+- Build embutido; testes web 665/33; Python focado 37; manifesto 1.144 arquivos e `git diff --check` passaram. PR #49 mesclado; build debug e `testFullDebugUnitTest` CI [52362158938](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52362158938) passou.
+- Publicação assinada [52362780773](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52362780773) validou versão/identidade e continuidade da assinatura. Release [android-v0.105.67-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.67-auto-update), `versionCode=105067`: Full 51.450.687 bytes; BankSafe 51.450.519 bytes. `android-latest` atualizado.
+- Reteste físico ainda não feito; publicação não prova consulta submetida, resultado selecionado ou reprodução. A versão estável agora é 0.105.67.
+
 ## Release assinada Android 0.105.66 — submissão observável; reteste físico pendente
 
 - Reteste da 0.105.65: captura mostra `300 no sete de J Vila` preenchido, teclado e lupa ainda visíveis. Relatório `b89ce361`: T04 parciais/final vazio e rota de mídia por parcial; `ACTION_SET_TEXT` aceito; `busca_enviada` antigo foi emitido, mas zero resultados acessíveis; nenhuma opção selecionada. T05 sem opção; T06 final vazio; T07/T08 erro ASR 7; T09 parada por mudança de alvo/fim da conversa. Nada prova reprodução.
