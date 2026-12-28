@@ -1,10 +1,14 @@
 # Registro de implementações dos APKs
 
-## Candidata Android 0.105.71 — repetir última busca e reportar falha de enumeração precisamente
+## Release assinada Android 0.105.71 — seleção genérica autorizada + fluxo Reproduzir tudo; reteste físico pendente
 
-- Reteste do usuário na 0.105.70: busca mostrou músicas; houve novo acionamento de pesquisa, lista do YouTube visível, mas o JARVIS reportou que não havia lista. “Pesquisar novamente” não gerou resposta. Sem diário anexado, não saber se foi segundo clique para abrir/submeter, candidato errado, texto da lista ausente da árvore, ASR sem callback ou serviço parado.
-- Alteração .71: “pesquisar novamente/buscar novamente/pesquisar de novo/repetir busca” repete a consulta anterior somente; não pesquisa o literal “novamente”. Se não houver busca anterior, responde claramente. Com zero correspondências, explica que a árvore de Acessibilidade não identificou a lista visível e não reenvia a busca nem toca outro controle.
-- Web 665/33, Python focado 39, build embutido 1.753 módulos/119 chunks/180 arquivos (2,21 MB; maior JS 492.777 bytes) e Android debug/JUnit CI [52395186427](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52395186427) passaram. Reteste físico e publicação da .71 pendentes. A .70 permanece como release estável.
+- Sintoma de origem na 0.105.70: busca de mídia, lista visível, repetição inesperada, JARVIS negou a lista e não respondeu a “pesquisar novamente”. Sem diário daquela sessão, não atribuir causa específica.
+- Mudanças: repetição explícita repete consulta anterior; lista não acessível gera mensagem honesta sem segundo clique. Pedido inequívoco “tocar qualquer música” permite escolher automaticamente o primeiro resultado musical acessível; consulta específica com vários resultados ainda pergunta e espera ordinal. Depois de abrir um resultado, se houver um único botão semântico “Reproduzir tudo”, tenta acioná-lo; só confirma playback se Pausar aparecer. Nenhuma coordenada.
+- Vídeo de referência 49,726 s: buscar “300 no 7”, abrir playlist, tocar “Reproduzir tudo”, conferir reprodução e Mix/fila. O código segue a sequência pela árvore de Acessibilidade.
+- Diagnóstico opt-in ampliado: transcrições ASR parcial/final, títulos de resultados YouTube e até 1 MiB (aprox. 32,8 s) de PCM CAMCORDER local por sessão; texto até 300 registros/512 KiB; retenção máxima declarada 24 h. “Copiar relatório” inclui fala/títulos. “Compartilhar diagnóstico” abre chooser Android com ZIP/áudio somente após toque explícito; sem envio automático. Apagar diagnóstico remove relatório e arquivos locais.
+- Testes: 34 contratos Python passaram; web 665/33 e build web passaram. Android CI [52404153489](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52404153489) passou `testFullDebugUnitTest` e builds Full/BankSafe.
+- Publicada e assinada no canal estável como [android-v0.105.71-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.71-auto-update), versionCode `105071`; workflow [52406619485](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52406619485) passou assinatura, continuidade do certificado, identidade/versão, release e manifesto `android-latest`. Full 51.493.135 bytes; BankSafe 51.492.051 bytes. PR #56 continua aberta.
+- **Ainda sem reteste físico.** O usuário testa no canal estável; não sugerir APK debug/“JARVIS (teste)” em nenhum caso sem pedido explícito. Após o usuário confirmar comportamento, atualizar o resultado aqui; não confundir CI/publicação com sucesso no aparelho.
 
 ## Release assinada Android 0.105.70 — escolha ordinal falada sem confirmação adicional
 

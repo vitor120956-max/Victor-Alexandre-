@@ -1,21 +1,27 @@
-# Android 0.105.71 — retentar última busca e não negar lista visual
+# Android 0.105.71 — escolha automática autorizada e fluxo de playlist
 
-## Relato do reteste físico da 0.105.70
+## Sintoma e referência do usuário
 
-- O usuário relata que a pesquisa exibiu uma lista de músicas; depois observou outro acionamento da pesquisa e uma lista do YouTube. O JARVIS respondeu que não havia lista. Ao falar “pesquisar novamente”, não recebeu resposta.
-- O relatório opt-in da sessão não foi anexado. Portanto não inferir se houve um segundo toque para abrir/submeter busca, candidato inadequado, resultado visível fora da árvore de Acessibilidade, silêncio/no-match do ASR ou interrupção do serviço. Nenhuma seleção ou reprodução está confirmada.
+- No reteste da 0.105.70, o usuário relatou lista musical visível, repetição inesperada da busca, resposta incorreta de que não havia lista e ausência de resposta a “pesquisar novamente”. Sem o diário daquela sessão, não atribuir a causa a uma etapa específica.
+- O usuário enviou vídeo manual de 49,726 s: abrir YouTube, buscar “300 no 7”, entrar na página da playlist, tocar **Reproduzir tudo**, confirmar que o vídeo começou e observar a fila/Mix avançar.
+- O usuário autorizou escolha automática somente quando pedir explicitamente uma música genérica, como **“tocar qualquer música”**. Para título/artista específico com vários resultados, o JARVIS continua perguntando a opção e aguardando ordinal falado.
 
-## Correções candidatas
+## Alterações
 
-- Comandos explícitos “pesquisar novamente”, “buscar novamente”, “pesquisar de novo”, “repetir busca” e variantes: repetir a consulta anterior em memória, em vez de pesquisar a palavra “novamente”. Sem busca anterior, dar resposta explícita pedindo o nome.
-- Se a árvore não expuser correspondências, explicar que JARVIS não conseguiu identificar a lista pela Acessibilidade — sem afirmar que a lista não existe. Não enviar outra busca nem clicar outro controle nessa falha.
-- JUnit cobre roteamento e classificação das frases de repetição; teste web protege recuperação do parcial explícito “pesquisar novamente”; contrato Python protege a mensagem de falha observacional.
+- Frases explícitas de repetir busca reutilizam a consulta anterior em memória; se não houver consulta, JARVIS informa isso. Se a árvore de Acessibilidade não encontrar resultados, explica que não conseguiu identificá-los e não clica novamente no botão de busca.
+- Para “qualquer música”, procura por música e tenta selecionar o primeiro resultado musical acessível. Se a página aberta apresentar um único botão semântico **Reproduzir tudo**, o JARVIS pode acioná-lo. Só confirma que reproduziu depois de observar o controle **Pausar**; clique aceito, por si só, não é confirmação.
+- O caminho usa controles/rótulos acessíveis, não coordenadas. Ainda depende da árvore exposta pelo YouTube/ReVanced e precisa de validação física.
 
-## Validação e pendências
+## Diagnóstico local opt-in
 
-- `npm run test:web`: 665 testes / 33 arquivos passaram.
-- Python focado Android + regras: 39 passaram.
-- `npm run build:embutido`: 1.753 módulos, 119 chunks/180 arquivos, 2,21 MB; maior JS 492.777 bytes; `git diff --check` passou.
-- Build Android debug + `testFullDebugUnitTest` passaram na CI [52395186427](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52395186427). A 0.105.70 continua como versão publicada enquanto .71 não for assinada/publicada e retestada fisicamente.
-- Para separar toque/submit, enumeração de resultados e resposta falada, solicitar o diário opt-in da mesma tentativa (eventos e timestamps apenas; não guarda ASR nem títulos): no chat do app Android, tocar **Iniciar diagnóstico**, reproduzir uma única tentativa, voltar e tocar **Copiar relatório**. O relatório inclui `busca_envio_observado`, `resultados_visiveis_N`, `toque_aceito`, `selecao_nao_confirmada`, `escolha_resultado_solicitada`, códigos de roteamento/ASR e término/reinício do serviço. Sem esses eventos, não atribuir a falha a uma camada específica.
-- Ainda falta reteste físico da .71, confirmando sem mistura: busca submetida, pergunta ordinal audível, comando “coloque a primeira opção” roteado, opção indicada acionada sem nova confirmação e playback só se houver evidência observável.
+- Durante a sessão diagnóstica, guarda resultados ASR parciais/finais e títulos visíveis de resultados do YouTube. Também mantém até 1 MiB de PCM CAMCORDER privado por sessão (16 kHz, mono, 16-bit little-endian; aproximadamente 32,8 s no total), texto detalhado limitado a 300 registros/512 KiB e diário de eventos limitado a 300.
+- Retenção declarada de até 24 h. **Copiar relatório** inclui falas e títulos. **Compartilhar diagnóstico** abre o seletor Android para o usuário decidir o destino de um ZIP com relatório e áudio se houver. Nada é enviado automaticamente. **Apagar diagnóstico** remove diário e arquivos locais/temporários.
+- A captação de voz para ASR permanece CAMCORDER/offline; esta release não implementa identificação biométrica do falante. O usuário planeja essa etapa após validar fisicamente o fluxo de música. Não prometer rejeição perfeita de ruídos/imitadores.
+
+## Validação, publicação e pendências
+
+- Contratos Python direcionados: 34 passaram. Web: 665 testes/33 arquivos; build web passou.
+- Android CI [52404153489](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52404153489) passou `testFullDebugUnitTest` e builds Full/BankSafe.
+- Commit da implementação: `5e8a7ee`; PR [#56](https://github.com/vitor120956-max/Victor-Alexandre-/pull/56) continua aberta.
+- Release assinada [android-v0.105.71-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.71-auto-update), versionCode `105071`, Full 51.493.135 bytes e BankSafe 51.492.051 bytes. Publicação/continuidade do certificado/canal estável confirmados pelo workflow [52406619485](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52406619485); manifesto `android-latest` atualizado.
+- **Reteste físico ainda não relatado.** O usuário instala/testa via canal estável e confirmação normal do Android. Não sugerir APK debug/“JARVIS (teste)” sem pedido explícito. Anotar o resultado observado, sem inferir seleção ou reprodução a partir de um clique isolado.
