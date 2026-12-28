@@ -1683,6 +1683,18 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             processarEscolhaResultadoPendente(requestId, comando, indiceEscolhido);
             return;
         }
+        if (MediaResultChoice.isRepeatSearchCommand(chave)) {
+            String consultaAnterior = consultaMediaAtual;
+            if (consultaAnterior == null || consultaAnterior.trim().isEmpty()) {
+                concluirComandoMedia(requestId, false,
+                        "Ainda não tenho uma busca de mídia anterior para repetir. Diga o nome da música ou do vídeo.", comando);
+                return;
+            }
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "busca_anterior_repetida",
+                    "Pedido explícito para repetir a última consulta de mídia; consulta omitida.");
+            buscarEIniciarMusica(consultaAnterior, requestId, comando);
+            return;
+        }
         String categoria = contemAlgum(chave, "pausar", "pausa", "pause") ? "pausar"
                 : contemAlgum(chave, "proxima", "próxima", "avancar", "avançar", "next", "pula", "pular", "troca", "trocar") ? "proxima"
                 : contemAlgum(chave, "anterior", "voltar faixa", "previous") ? "anterior"
@@ -1836,7 +1848,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             VoiceDiagnosticJournal.record(this, "acessibilidade", "opcao_solicitada_indisponivel_" + indiceDesejado,
                     "A opção pedida não existe entre os resultados acessíveis; nenhum clique foi feito.");
             concluirComandoMedia(requestId, false, quantidade == 0
-                    ? "A busca foi enviada, mas não encontrei resultado acessível. Nada foi selecionado; confira a pesquisa na tela."
+                    ? "A pesquisa foi enviada, mas não consegui identificar a lista de resultados pela Acessibilidade. Não selecionei nada; confira a lista que está na tela. Você pode dizer ‘pesquisar novamente’ para repetir a mesma consulta."
                     : "Não encontrei outra opção acessível nesta busca. Mantive a faixa atual sem selecionar outro resultado.", comandoOriginal);
             return;
         }

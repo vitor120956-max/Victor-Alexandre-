@@ -10,6 +10,19 @@ final class MediaResultChoice {
         return resultCount > 1 && !explicitChoice;
     }
 
+    static boolean isRepeatSearchCommand(String normalizedCommand) {
+        if (normalizedCommand == null) return false;
+        String command = normalizedCommand.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+        switch (command) {
+            case "pesquisar novamente": case "buscar novamente": case "pesquisa novamente": case "busca novamente":
+            case "pesquisar de novo": case "buscar de novo": case "pesquisa de novo": case "busca de novo":
+            case "repetir pesquisa": case "repetir busca": case "refazer pesquisa": case "refazer busca":
+                return true;
+            default:
+                return false;
+        }
+    }
+
     static boolean isSelectionCommand(String normalizedCommand) {
         if (normalizedCommand == null) return false;
         String command = normalizedCommand.trim().toLowerCase(Locale.ROOT);

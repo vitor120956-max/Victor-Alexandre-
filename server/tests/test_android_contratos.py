@@ -607,7 +607,11 @@ def test_resultados_musicais_ambiguos_perguntam_e_so_clicam_escolha_ordinal():
     assert "isSelectionCommand(command)" in listener
     assert "aguardando_escolha_resultado" in listener
     assert "requestedIndex" in choice and "shouldAskBeforeClick" in choice
+    assert "isRepeatSearchCommand" in choice
+    assert "busca_anterior_repetida" in acessibilidade
+    assert "lista de resultados pela Acessibilidade" in acessibilidade
     assert "asksBeforeClickingWhenSeveralResultsExistAndParsesExplicitOrdinalChoices" in unidade
+    assert "repeatsThePreviousSearchOnlyForExplicitRetryPhrases" in unidade
     assert "selecione|selecionar|escolha|escolher" in voz
     assert "instrucaoDeEscolha" in voz
 

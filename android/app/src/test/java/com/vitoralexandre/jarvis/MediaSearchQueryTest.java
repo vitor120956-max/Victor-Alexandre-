@@ -89,6 +89,15 @@ public class MediaSearchQueryTest {
         assertFalse(JarvisListeningService.isMediaRequest("primeira"));
     }
 
+    @Test public void repeatsThePreviousSearchOnlyForExplicitRetryPhrases() {
+        assertTrue(MediaResultChoice.isRepeatSearchCommand("pesquisar novamente"));
+        assertTrue(MediaResultChoice.isRepeatSearchCommand("buscar de novo"));
+        assertTrue(MediaResultChoice.isRepeatSearchCommand("repetir busca"));
+        assertFalse(MediaResultChoice.isRepeatSearchCommand("pesquisar mega funk novamente"));
+        assertTrue(JarvisListeningService.isMediaRequest("pesquisar novamente"));
+        assertTrue(JarvisListeningService.isMediaRequest("buscar de novo"));
+    }
+
     @Test public void preservesPlainArtistOrTitleQueries() {
         assertEquals("MC J Vila", JarvisAccessibilityService.extrairConsultaDeMidia("MC J Vila"));
         assertEquals("300 no 7", JarvisAccessibilityService.extrairConsultaDeMidia("300 no 7"));
