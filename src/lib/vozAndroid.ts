@@ -171,6 +171,12 @@ export function parcialPodeExecutarComandoMidia(texto: string, codigo: string): 
     .replace(/[^a-z0-9\s]/g, ' ').trim().replace(/\s+/g, ' ')
     .replace(/^(?:(?:ei|oi|jarvis|assistente|chat)\s+)+/, '')
     .trim();
+  const ordinal = '(?:primeira|segunda|terceira|quarta|[1-4])';
+  const verbosDeEscolha = '(?:selecione|selecionar|escolha|escolher|coloque|coloca|colocar|bota|bote|botar|poe|ponha)';
+  const escolhaOrdinal = new RegExp(`^(?:${verbosDeEscolha} )?(?:a )?${ordinal}(?: opcao| resultado)?$|^(?:opcao|resultado) (?:numero )?${ordinal}$`).test(comando);
+  const instrucaoDeEscolha = new RegExp(`^${verbosDeEscolha} `).test(comando)
+    || /\b(?:opcao|resultado)\b/.test(comando);
+  if (escolhaOrdinal && instrucaoDeEscolha) return true;
   const comandosSemArgumento = new Set([
     'abrir musica', 'ir para musica', 'mostrar musica', 'categoria musica', 'acessar musica',
     'botar musica', 'bota musica', 'botar uma musica', 'bota uma musica',

@@ -1,5 +1,12 @@
 # Registro de implementações dos APKs
 
+## Candidata Android 0.105.70 — perguntar quando a busca encontra várias opções
+
+- Relatório físico da 0.105.69 confirma `busca_envio_observado` e quatro resultados acessíveis. O serviço clicou automaticamente o primeiro candidato, mas depois registrou `selecao_nao_confirmada`; não houve prova de faixa escolhida ou reprodução. O ASR final foi vazio/no-match; o texto da fala permanece omitido.
+- Alteração: com mais de um resultado, pergunta qual opção e não clica. A resposta ordinal (por exemplo, “coloque a primeira opção”) só pode acionar a lista pendente da mesma conversa, que expira em 90 s; não há confirmação sim/não após a escolha. Antes do toque, relê candidatos e valida assinatura temporária da lista/ordem. Lista alterada, resposta fora do prazo ou opção inexistente falha sem toque. Não repetir busca nem instruir seleção manual.
+- Após escolha explícita, mantém gate independente de seleção/playback; a API aceitar `ACTION_CLICK` não é prova. Item único ainda pode ser selecionado automaticamente. CAMCORDER obrigatório, sem fallback; PC fora do escopo.
+- Testes web 665/33 e Python focado 39 passaram; build Android debug/JUnit CI [52387914756](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52387914756) passou. PR #54 aberta; release e reteste físico desta candidata ainda pendentes.
+
 ## Release assinada Android 0.105.69 — reler árvore e IME antes de submeter busca
 
 - Relatório físico da 0.105.68: T09 parcial allowlisted chegou à busca; um campo foi identificado, `ACTION_FOCUS` recusado, `ACTION_SET_TEXT` e ação IME aceitos, mas não houve transição observável de submissão. T10 não encontrou campo nem botão. Nenhum evento confirma faixa selecionada ou reprodução. Não há texto ASR no diário.
@@ -7,7 +14,7 @@
 - CAMCORDER obrigatório, sem fallback, escopo Android. Não prova que a fala foi entendida nem que uma faixa tocará.
 - Validação local: web 665/33, Python focado 38, build embutido 1.753 módulos/118 chunks/179 arquivos/2,21 MB (maior JS 499.688 bytes), manifesto 1.147 e diff check passaram. CI debug Android 13+/JUnit [52378438428](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52378438428) passou. PR #52 mesclado em `b0d5e7bfcdab00a6fa46d33762b33cc8e6c43b35`.
 - Release assinada [android-v0.105.69-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.69-auto-update), versionCode 105069, publicada no workflow [52378979618](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52378979618): Full 51.454.467 bytes; BankSafe 51.453.763 bytes. Identidade/versão e continuidade da assinatura passaram, `android-latest` atualizado.
-- Reteste físico da 0.105.69 ainda pendente. Não afirmar busca submetida, resultado correto selecionado ou reprodução iniciada sem eventos separados.
+- Reteste físico da 0.105.69: T03 confirmou submissão e quatro resultados, porém o código clicou automaticamente no primeiro; a confirmação de seleção falhou. Nenhuma faixa correta ou reprodução foi confirmada. Esse resultado motivou a 0.105.70; ver seção acima.
 
 ## Release assinada Android 0.105.68 — verbo parcial “colocar” e seleção fail-closed de resultados
 

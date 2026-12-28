@@ -69,6 +69,26 @@ public class MediaSearchQueryTest {
         assertFalse(JarvisListeningService.isMediaRequest("j vila"));
     }
 
+    @Test public void asksBeforeClickingWhenSeveralResultsExistAndParsesExplicitOrdinalChoices() {
+        assertTrue(MediaResultChoice.shouldAskBeforeClick(4, false));
+        assertTrue(MediaResultChoice.shouldAskBeforeClick(2, false));
+        assertFalse(MediaResultChoice.shouldAskBeforeClick(1, false));
+        assertFalse(MediaResultChoice.shouldAskBeforeClick(4, true));
+        assertEquals(0, MediaResultChoice.requestedIndex("selecione a primeira opcao"));
+        assertEquals(1, MediaResultChoice.requestedIndex("escolha a segunda opcao"));
+        assertEquals(2, MediaResultChoice.requestedIndex("opcao numero 3"));
+        assertEquals(3, MediaResultChoice.requestedIndex("toque na quarta opcao"));
+        assertEquals(0, MediaResultChoice.requestedIndex("coloque a primeira opcao"));
+        assertEquals(1, MediaResultChoice.requestedIndex("bota a segunda opcao"));
+        assertTrue(MediaResultChoice.isSelectionCommand("coloque a primeira opcao"));
+        assertTrue(JarvisListeningService.isMediaRequest("coloque a primeira opcao"));
+        assertEquals(0, MediaResultChoice.requestedIndex("primeira"));
+        assertFalse(MediaResultChoice.isSelectionCommand("primeira"));
+        assertTrue(JarvisListeningService.isMediaRequest("selecione a primeira opcao"));
+        assertTrue(JarvisListeningService.isMediaRequest("escolha a segunda opcao"));
+        assertFalse(JarvisListeningService.isMediaRequest("primeira"));
+    }
+
     @Test public void preservesPlainArtistOrTitleQueries() {
         assertEquals("MC J Vila", JarvisAccessibilityService.extrairConsultaDeMidia("MC J Vila"));
         assertEquals("300 no 7", JarvisAccessibilityService.extrairConsultaDeMidia("300 no 7"));

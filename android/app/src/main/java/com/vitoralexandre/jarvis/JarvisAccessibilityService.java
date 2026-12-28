@@ -164,6 +164,9 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private String resultadoMedia;
     private String consultaMediaAtual;
     private int indiceResultadoMediaAtual = -1;
+    private String consultaMediaAguardandoEscolha;
+    private List<String> assinaturasResultadosAguardandoEscolha = new ArrayList<>();
+    private long escolhaResultadoExpiraEm;
     private boolean envioAcionadoComSucesso;
     private long sessaoAte;
     private String pacoteAlvo;
@@ -1429,6 +1432,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         resultadoMedia = null;
         consultaMediaAtual = null;
         indiceResultadoMediaAtual = -1;
+        limparEscolhaResultadoPendente();
         principal.removeCallbacks(encerrarPorTempo);
     }
 
@@ -1674,6 +1678,11 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         VoiceDiagnosticJournal.setPhase(this, "acao_midia", "comando_midia_recebido");
         resultadoMedia = "Não reconheci um comando de mídia seguro; não acionei controles.";
         String chave = normalizar(comando);
+        int indiceEscolhido = MediaResultChoice.requestedIndex(chave);
+        if (indiceEscolhido >= 0) {
+            processarEscolhaResultadoPendente(requestId, comando, indiceEscolhido);
+            return;
+        }
         String categoria = contemAlgum(chave, "pausar", "pausa", "pause") ? "pausar"
                 : contemAlgum(chave, "proxima", "próxima", "avancar", "avançar", "next", "pula", "pular", "troca", "trocar") ? "proxima"
                 : contemAlgum(chave, "anterior", "voltar faixa", "previous") ? "anterior"
@@ -1715,6 +1724,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
 
     /** Search the requested title, then tap its uniquely matching visible result. */
     private void buscarEIniciarMusica(String termo, String requestId, String comandoOriginal) {
+        limparEscolhaResultadoPendente();
         if (termo == null || termo.trim().isEmpty()) {
             concluirComandoMedia(requestId, false, "Não identifiquei o nome da música; não pesquisei nem iniciei reprodução.", comandoOriginal);
             return;
@@ -1744,11 +1754,39 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                         : resultadoMedia, comandoOriginal);
                 return;
             }
-            principal.postDelayed(() -> selecionarResultadoDaBusca(termo, comandoOriginal, requestId, 0, indice), 750L);
+            principal.postDelayed(() -> selecionarResultadoDaBusca(termo, comandoOriginal, requestId, 0, indice,
+                    indice > 0, null), 750L);
         });
     }
 
-    private void selecionarResultadoDaBusca(String termo, String comandoOriginal, String requestId, int tentativa, int indiceDesejado) {
+    private void processarEscolhaResultadoPendente(String requestId, String comandoOriginal, int indice) {
+        if (consultaMediaAguardandoEscolha == null
+                || SystemClock.elapsedRealtime() >= escolhaResultadoExpiraEm) {
+            limparEscolhaResultadoPendente();
+            concluirComandoMedia(requestId, false,
+                    "Não há uma lista de resultados aguardando escolha. Peça a busca novamente; não toquei em nada.", comandoOriginal);
+            return;
+        }
+        if (indice >= assinaturasResultadosAguardandoEscolha.size()) {
+            String mensagem = "Essa opção não estava na lista que encontrei. Diga um número entre a primeira e a última opção; não selecionei nada.";
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "escolha_resultado_fora_da_lista_" + indice,
+                    "A opção falada não existe na lista pendente; nenhum item foi clicado.");
+            definirEstado(mensagem);
+            JarvisListeningService.reportMediaChoicePending();
+            NativeVoiceBridge.emitirInteracao(requestId, "comando-midia", false, mensagem, "", comandoOriginal);
+            pedidoMediaId = null;
+            return;
+        }
+        String termo = consultaMediaAguardandoEscolha;
+        List<String> assinaturasEsperadas = new ArrayList<>(assinaturasResultadosAguardandoEscolha);
+        VoiceDiagnosticJournal.record(this, "acessibilidade", "escolha_resultado_recebida_" + indice,
+                "Escolha ordinal explícita recebida enquanto havia uma lista pendente; texto omitido.");
+        selecionarResultadoDaBusca(termo, comandoOriginal, requestId, 0, indice, true, assinaturasEsperadas);
+    }
+
+    private void selecionarResultadoDaBusca(String termo, String comandoOriginal, String requestId,
+                                             int tentativa, int indiceDesejado, boolean escolhaExplicita,
+                                             List<String> assinaturasEsperadas) {
         if (!requestId.equals(pedidoMediaId)) return;
         if (!modoConversa || !estaAtiva() || pacoteAlvo == null || !pacoteAlvo.equals(pacoteEmPrimeiroPlano())) {
             concluirComandoMedia(requestId, false,
@@ -1757,9 +1795,10 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         }
         AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
         if (raiz == null) {
+            if (assinaturasEsperadas != null) limparEscolhaResultadoPendente();
             VoiceDiagnosticJournal.record(this, "acessibilidade", "arvore_indisponivel",
                     "O app alvo não forneceu uma árvore de Acessibilidade legível nesta tentativa.");
-            concluirComandoMedia(requestId, false, "Enviei a busca, mas não consegui ler os resultados; não iniciei uma faixa.", comandoOriginal);
+            concluirComandoMedia(requestId, false, "Não consegui reler a lista para verificar sua escolha; não toquei em nenhum resultado.", comandoOriginal);
             return;
         }
         List<AccessibilityNodeInfo> correspondencias = new ArrayList<>();
@@ -1771,9 +1810,24 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         ordenarResultadosDaBusca(correspondencias);
         VoiceDiagnosticJournal.record(this, "acessibilidade", "resultados_visiveis_" + correspondencias.size(),
                 "Contagem de resultados acessíveis que correspondem à busca; nenhum texto foi registrado.");
+        List<String> assinaturasAtuais = assinaturaDosResultados(correspondencias);
+        if (assinaturasEsperadas != null && !assinaturasEsperadas.equals(assinaturasAtuais)) {
+            reciclar(correspondencias);
+            limparEscolhaResultadoPendente();
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "lista_mudou_apos_pergunta",
+                    "A lista atual difere da lista apresentada para escolha; nenhum item foi clicado.");
+            concluirComandoMedia(requestId, false,
+                    "A lista de resultados mudou desde que perguntei. Não selecionei nada; faça a busca novamente para escolher com segurança.", comandoOriginal);
+            return;
+        }
+        if (indiceDesejado == 0 && MediaResultChoice.shouldAskBeforeClick(correspondencias.size(), escolhaExplicita)) {
+            solicitarEscolhaResultado(requestId, termo, correspondencias, assinaturasAtuais, comandoOriginal);
+            return;
+        }
         if (correspondencias.size() <= indiceDesejado && tentativa < 5) {
             reciclar(correspondencias);
-            principal.postDelayed(() -> selecionarResultadoDaBusca(termo, comandoOriginal, requestId, tentativa + 1, indiceDesejado), 600L);
+            principal.postDelayed(() -> selecionarResultadoDaBusca(termo, comandoOriginal, requestId,
+                    tentativa + 1, indiceDesejado, escolhaExplicita, assinaturasEsperadas), 600L);
             return;
         }
         if (correspondencias.isEmpty() || indiceDesejado >= correspondencias.size()) {
@@ -1786,6 +1840,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     : "Não encontrei outra opção acessível nesta busca. Mantive a faixa atual sem selecionar outro resultado.", comandoOriginal);
             return;
         }
+        limparEscolhaResultadoPendente();
         AccessibilityNodeInfo resultado = correspondencias.get(indiceDesejado);
         boolean tocado = resultado.performAction(AccessibilityNodeInfo.ACTION_CLICK);
         if (tocado) {
@@ -1810,7 +1865,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 VoiceDiagnosticJournal.record(this, "acessibilidade", "selecao_nao_confirmada",
                         "O clique foi aceito, mas a tela ainda mostra busca/sugestões ou não expõe Pausar; não declarei seleção nem playback.");
                 concluirComandoMedia(requestId, false,
-                        "O toque foi aceito, mas não confirmei que abriu a faixa: a busca/sugestões continuaram visíveis ou o player não mostrou Pausar. Não vou acionar Buscar outra vez; confira a tela e escolha um resultado manualmente.", comandoOriginal);
+                        "O toque na opção escolhida foi aceito, mas não confirmei que a faixa abriu: a busca/sugestões continuaram visíveis ou o player não mostrou Pausar. Não repetirei a busca nem tocarei outra opção sem você pedir.", comandoOriginal);
                 return;
             }
             VoiceDiagnosticJournal.record(this, "acessibilidade",
@@ -1821,6 +1876,50 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     + " e o player exibiu Pausar, indicando que a reprodução foi iniciada.";
             concluirComandoMedia(requestId, true, mensagem, comandoOriginal);
         }, 1100L);
+    }
+
+    private List<String> assinaturaDosResultados(List<AccessibilityNodeInfo> resultados) {
+        List<String> assinaturas = new ArrayList<>();
+        for (AccessibilityNodeInfo resultado : resultados) {
+            Rect limites = new Rect();
+            resultado.getBoundsInScreen(limites);
+            String rotulo = normalizar(rotuloDoNo(resultado));
+            String id = resultado.getViewIdResourceName();
+            assinaturas.add(rotulo + "|" + (id == null ? "" : id) + "|" + limites.flattenToString());
+        }
+        return assinaturas;
+    }
+
+    private void solicitarEscolhaResultado(String requestId, String termo,
+                                            List<AccessibilityNodeInfo> resultados,
+                                            List<String> assinaturas, String comandoOriginal) {
+        int quantidade = resultados.size();
+        reciclar(resultados);
+        consultaMediaAguardandoEscolha = termo;
+        assinaturasResultadosAguardandoEscolha = new ArrayList<>(assinaturas);
+        escolhaResultadoExpiraEm = SystemClock.elapsedRealtime() + 90_000L;
+        VoiceDiagnosticJournal.record(this, "acessibilidade", "resultados_ambiguos_" + quantidade,
+                "Há mais de um resultado acessível; nenhum candidato foi clicado.");
+        VoiceDiagnosticJournal.record(this, "acessibilidade", "escolha_resultado_solicitada",
+                "Pergunta ordinal enviada ao usuário; a lista fica pendente temporariamente em memória.");
+        String[] ordinais = {"primeira", "segunda", "terceira", "quarta"};
+        StringBuilder instrucoes = new StringBuilder();
+        for (int i = 0; i < quantidade && i < ordinais.length; i++) {
+            if (i > 0) instrucoes.append(i == quantidade - 1 ? " ou " : ", ");
+            instrucoes.append("‘coloque a ").append(ordinais[i]).append(" opção’");
+        }
+        String mensagem = "Encontrei " + quantidade + " resultados acessíveis. Qual você quer? Diga "
+                + instrucoes + ". Ainda não selecionei nenhuma faixa.";
+        definirEstado(mensagem);
+        JarvisListeningService.reportMediaChoicePending();
+        NativeVoiceBridge.emitirInteracao(requestId, "comando-midia", false, mensagem, "", comandoOriginal);
+        pedidoMediaId = null;
+    }
+
+    private void limparEscolhaResultadoPendente() {
+        consultaMediaAguardandoEscolha = null;
+        assinaturasResultadosAguardandoEscolha.clear();
+        escolhaResultadoExpiraEm = 0L;
     }
 
     private void ordenarResultadosDaBusca(List<AccessibilityNodeInfo> resultados) {
@@ -1998,6 +2097,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         resultadoMedia = null;
         consultaMediaAtual = null;
         indiceResultadoMediaAtual = -1;
+        limparEscolhaResultadoPendente();
         sessaoAte = 0L;
         principal.removeCallbacks(encerrarPorTempo);
         principal.removeCallbacks(conferirAppEmFoco);
