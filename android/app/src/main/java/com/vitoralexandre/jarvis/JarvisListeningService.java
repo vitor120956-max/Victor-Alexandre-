@@ -459,7 +459,9 @@ public final class JarvisListeningService extends Service implements CamcorderSp
                 "musica ", "buscar musica ", "pesquisar musica ", "procure musica ", "procura musica "
         };
         for (String prefix : prefixes) if (command.startsWith(prefix)) return command.length() > prefix.length();
-        return command.matches("^(pausar|pausa|pause|play|continuar|retomar|proxima|anterior)( musica)?$");
+        String[] skipPrefixes = {"pula", "pular", "pule", "troca", "trocar", "troque"};
+        for (String prefix : skipPrefixes) if (command.equals(prefix) || command.startsWith(prefix + " ")) return true;
+        return command.matches("^(pausar|pausa|pause|play|continuar|retomar|proxima|anterior)( musica| faixa)?$");
     }
 
     @Override public void onVoiceEvent(JSONObject event) {
