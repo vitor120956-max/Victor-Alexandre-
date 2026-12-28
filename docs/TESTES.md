@@ -4,7 +4,7 @@
 
 - Evidência da 0.105.66: T17 parcial chegou a `intent_buscar_midia`, mas zero campos editáveis e zero botões acessíveis Buscar/Pesquisar/Search; falha antes de digitar, buscar ou selecionar. A transcrição não foi guardada e a frase exata é desconhecida.
 - `vozAndroid.test.ts` + `MediaSearchQueryTest.java` cobrem `tocar J Vila`, `tocar 300 no set`, pedido de vídeo, artista, `colcar/colque` e filtro que não dispara por nome isolado. Contrato Python verifica ação de busca com botão/rótulo/ID semântico único e fail-closed quando não houver alvo.
-- Build embutido/web passaram; 37 testes Python focados; manifesto 1.144 arquivos e `git diff --check` passaram. Candidata não publicada; Android CI/JUnit e reteste físico pendentes.
+- Build embutido/web passaram; 37 testes Python focados; manifesto 1.144 arquivos e `git diff --check` passaram. Candidata não publicada; build debug Android passou na CI do PR #49 (run 52359336715); reteste físico pendente.
 
 ## Android 0.105.66 — reteste 0.105.65 e correção de envio da busca
 
