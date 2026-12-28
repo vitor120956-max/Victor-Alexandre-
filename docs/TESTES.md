@@ -1,10 +1,10 @@
 # Testes de regressão — a regra do projeto
 
-## Android 0.105.70 — perguntar antes de selecionar entre vários resultados
+## Android 0.105.70 — escolha ordinal falada sem confirmação adicional
 
 - Reteste 0.105.69 confirmou submissão e quatro resultados acessíveis, mas houve clique automático no primeiro e a tela não confirmou seleção/reprodução. O diário não guarda o texto ASR.
 - JUnit `asksBeforeClickingWhenSeveralResultsExistAndParsesExplicitOrdinalChoices` protege que lista múltipla não acione item sem escolha, reconhece ordem 1–4 e não roteia fala solta “primeira” sem contexto. Contrato Python garante pergunta antes do clique, snapshot efêmero, expiração e falha sem ação se a lista mudar. Teste web cobre recuperação só de instrução ordinal explícita, incluindo “coloque a primeira opção”; após essa instrução não existe confirmação sim/não intermediária.
-- Web 665/33; Python focado 39; build embutido 1.753 módulos/119 chunks/180 arquivos/2,21 MB; maior JS 492.777 bytes. Build Android debug + `testFullDebugUnitTest` CI [52387914756](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52387914756) passaram; reteste físico e publicação ainda pendentes.
+- Web 665/33; Python focado 39; build embutido 1.753 módulos/119 chunks/180 arquivos/2,21 MB; maior JS 492.777 bytes. Android debug/JUnit CI [52388469431](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52388469431) passou. Release assinada [android-v0.105.70-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.70-auto-update), workflow [52390633804](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52390633804) passou; reteste físico pendente.
 
 ## Android 0.105.69 — reler árvore e submeter busca com controles semânticos
 
