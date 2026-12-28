@@ -1607,16 +1607,17 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                         : "Rascunho inserido no campo vazio; ainda não enviado.", contatoSelecionado, texto);
     }
 
-    private String extrairConsultaDeMidia(String frase) {
+    static String extrairConsultaDeMidia(String frase) {
         String original = frase == null ? "" : frase.trim();
         String chave = original.toLowerCase(Locale.ROOT);
         String[] prefixos = {
                 "jarvis, ", "jarvis ", "por favor, toque ", "por favor, toque em ", "por favor toque ", "por favor, ", "por favor ",
                 "quero ouvir ", "quero escutar ", "quero tocar ", "quero assistir ", "quero ver ",
+                "quero música de ", "quero musica de ", "quero vídeo ", "quero video ", "quero ", "queria ",
                 "queria ouvir ", "queria escutar ", "quero uma música ", "quero uma musica ", "quero música ", "quero musica ",
-                "gostaria de ouvir ", "gostaria de assistir ", "colocar ", "coloca ", "coloque ", "botar ", "bota ", "bote ",
+                "gostaria de ouvir ", "gostaria de assistir ", "colocar ", "coloca ", "colque ", "colcar ", "coloque ", "botar ", "bota ", "bote ",
                 "toca ", "toque ", "tocar ", "ouvir ", "escutar ", "assistir ", "ver ", "reproduzir ",
-                "buscar ", "pesquisar ", "procure por ", "procura por "
+                "buscar ", "pesquisar ", "procure por ", "procura por ", "procura só ", "pesquisa só ", "pesquisar só ", "busca só "
         };
         for (int rodada = 0; rodada < 2; rodada++) {
             boolean removeu = false;
@@ -1629,14 +1630,28 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             }
             if (!removeu) break;
         }
-        for (String artigo : new String[]{"uma música do ", "uma musica do ", "uma música de ", "uma musica de ",
+        String[] limpadores = {"só o artista ", "so o artista ", "somente o artista ", "apenas o artista ",
+                "o artista ", "artista ", "só ", "so ", "somente ", "apenas ", "outras músicas do ", "outras musicas do ", "outras músicas de ", "outras musicas de ",
+                "outras músicas ", "outras musicas ", "músicas do artista ", "musicas do artista ",
+                "músicas do ", "musicas do ", "músicas de ", "musicas de ", "músicas ", "musicas ",
+                "uma música do ", "uma musica do ", "uma música de ", "uma musica de ",
                 "música do ", "musica do ", "música de ", "musica de ", "a música do ", "a musica do ",
                 "a música de ", "a musica de ", "uma música ", "a música ", "uma musica ", "a musica ",
-                "música ", "musica ", "o vídeo ", "um vídeo ", "vídeo ", "video ", "a faixa "}) {
-            if (chave.startsWith(artigo)) {
+                "música ", "musica ", "o vídeo do ", "o video do ", "um vídeo do ", "um video do ",
+                "outros vídeos do ", "outros videos do ", "outros vídeos de ", "outros videos de ",
+                "outros vídeos ", "outros videos ", "outro vídeo do ", "outro video do ",
+                "vídeos do ", "videos do ", "vídeo do ", "video do ", "vídeo de ", "video de ",
+                "o vídeo ", "um vídeo ", "vídeo ", "video ", "a faixa "};
+        for (int rodada = 0; rodada < 2; rodada++) {
+            boolean removeu = false;
+            for (String artigo : limpadores) {
+                if (!chave.startsWith(artigo)) continue;
                 original = original.substring(artigo.length()).trim();
+                chave = original.toLowerCase(Locale.ROOT);
+                removeu = true;
                 break;
             }
+            if (!removeu) break;
         }
         return original.length() > 100 ? original.substring(0, 100).trim() : original;
     }
@@ -2895,7 +2910,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 return;
             }
             AccessibilityNodeInfo campo = campos.get(0);
-            boolean submetido = false;
+            boolean acaoAceita = false;
+            boolean tecladoVisivelAntes = tecladoDeBuscaVisivel();
             try {
                 boolean foco = campo.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
                 VoiceDiagnosticJournal.record(this, "acessibilidade_busca", foco ? "foco_aceito" : "foco_recusado",
@@ -2909,25 +2925,101 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     return;
                 }
                 VoiceDiagnosticJournal.record(this, "acessibilidade_busca", "set_text_aceito", "ACTION_SET_TEXT aceitou termo; valor não registrado.");
-                submetido = acionarBotaoDeBusca(raiz);
-                if (!submetido) {
-                    boolean imeAceito = campo.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
-                    VoiceDiagnosticJournal.record(this, "acessibilidade_busca", imeAceito ? "ime_busca_aceito" : "ime_busca_recusado",
-                            "Tentativa de enviar pelo action IME_ENTER no campo semântico único; valor omitido.");
-                    submetido = imeAceito;
+                acaoAceita = acionarBotaoDeBusca(raiz);
+                if (!acaoAceita) {
+                    boolean teclaImeAceita = acionarAcaoDeBuscaDoIme();
+                    VoiceDiagnosticJournal.record(this, "acessibilidade_busca", teclaImeAceita ? "tecla_ime_busca_aceita" : "tecla_ime_busca_indisponivel",
+                            "Tentativa semântica na janela do teclado, limitada à tecla de busca/ir; nenhum toque por coordenadas.");
+                    acaoAceita = teclaImeAceita;
                 }
-                VoiceDiagnosticJournal.record(this, "acessibilidade_busca", submetido ? "busca_enviada" : "buscar_nao_acionado",
-                        "Resultado do botão semântico ou da ação IME_ENTER após preencher o único campo identificado.");
+                if (!acaoAceita) {
+                    boolean imeAceito = campo.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
+                    VoiceDiagnosticJournal.record(this, "acessibilidade_busca", imeAceito ? "ime_busca_acao_aceita" : "ime_busca_acao_recusada",
+                            "ACTION_IME_ENTER retornou estado de ação; isso ainda não comprova que a tela submeteu a pesquisa.");
+                    acaoAceita = imeAceito;
+                }
+                VoiceDiagnosticJournal.record(this, "acessibilidade_busca", acaoAceita ? "acao_submissao_aceita" : "acao_submissao_recusada",
+                        "Ação solicitada ao botão de busca/teclado; a submissão será confirmada somente observando o fechamento do teclado.");
             } finally {
                 campo.recycle();
             }
-            definirEstado(submetido
-                    ? "Enviei a busca por ‘" + limitar(termo, 60) + "’. Agora vou localizar o resultado correspondente antes de tocar."
-                    : "Preenchi a busca com ‘" + limitar(termo, 60) + "’, mas não consegui acionar Buscar. Confira a tela e toque no botão de pesquisa; nenhuma faixa foi confirmada.");
-            if (aoEnviarBusca != null) aoEnviarBusca.accept(submetido);
+            definirEstado(acaoAceita
+                    ? "O termo está no campo e solicitei a pesquisa; vou conferir se o teclado fechou antes de procurar resultados."
+                    : "O termo está no campo, mas nenhuma ação de pesquisa foi aceita. Não vou escolher resultado; confira a lupa de pesquisa.");
+            confirmarEnvioDaBusca(tecladoVisivelAntes, acaoAceita, aoEnviarBusca);
         } finally {
             raiz.recycle();
         }
+    }
+
+    private boolean tecladoDeBuscaVisivel() {
+        List<AccessibilityWindowInfo> janelas = getWindows();
+        if (janelas == null) return false;
+        boolean visivel = false;
+        for (AccessibilityWindowInfo janela : janelas) {
+            try {
+                if (janela.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) visivel = true;
+            } catch (RuntimeException ignorado) {
+                // Se a janela do IME não puder ser consultada, não presumir que a busca foi enviada.
+            } finally {
+                janela.recycle();
+            }
+        }
+        return visivel;
+    }
+
+    private boolean acionarAcaoDeBuscaDoIme() {
+        List<AccessibilityWindowInfo> janelas = getWindows();
+        if (janelas == null) return false;
+        String[] rotulos = {"Pesquisar", "Buscar", "Search", "Go", "Ir"};
+        try {
+            for (String rotulo : rotulos) {
+                List<AccessibilityNodeInfo> acoes = new ArrayList<>();
+                for (AccessibilityWindowInfo janela : janelas) {
+                    try {
+                        if (janela.getType() != AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue;
+                        AccessibilityNodeInfo raizIme = janela.getRoot();
+                        if (raizIme == null) continue;
+                        try {
+                            acoes.addAll(encontrarBotoesPorRotulo(raizIme, rotulo));
+                        } finally {
+                            raizIme.recycle();
+                        }
+                    } catch (RuntimeException ignorado) {
+                        // Janelas IME transitórias podem desaparecer; ausência/ambiguidade falha fechada.
+                    }
+                }
+                if (acoes.size() == 1) {
+                    boolean aceito = acoes.get(0).performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                    reciclar(acoes);
+                    return aceito;
+                }
+                boolean ambiguo = acoes.size() > 1;
+                reciclar(acoes);
+                if (ambiguo) return false;
+            }
+        } finally {
+            for (AccessibilityWindowInfo janela : janelas) janela.recycle();
+        }
+        return false;
+    }
+
+    private void confirmarEnvioDaBusca(boolean tecladoVisivelAntes, boolean acaoAceita,
+                                       Consumer<Boolean> aoEnviarBusca) {
+        principal.postDelayed(() -> {
+            boolean tecladoContinuaVisivel = tecladoDeBuscaVisivel();
+            boolean envioObservado = MediaSearchSubmission.wasObserved(
+                    acaoAceita, tecladoVisivelAntes, tecladoContinuaVisivel);
+            VoiceDiagnosticJournal.record(this, "acessibilidade_busca",
+                    envioObservado ? "busca_envio_observado" : "busca_envio_nao_confirmado",
+                    envioObservado
+                            ? "A ação foi aceita e a janela do teclado fechou após a submissão."
+                            : "A API aceitou/recusou uma ação, mas não houve transição observável que confirme o envio.");
+            definirEstado(envioObservado
+                    ? "A pesquisa foi submetida: o teclado fechou. Vou procurar resultados acessíveis antes de tocar."
+                    : "O termo continua no campo, mas não confirmei a submissão da busca. Não vou escolher resultado; toque na lupa de pesquisa e tente novamente.");
+            if (aoEnviarBusca != null) aoEnviarBusca.accept(envioObservado);
+        }, 500L);
     }
 
     private boolean acionarBotaoDeBusca(AccessibilityNodeInfo raiz) {

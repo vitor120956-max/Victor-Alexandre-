@@ -77,14 +77,15 @@ def test_toda_versao_corrigida_tem_um_teste_de_regressao_listado():
 def test_os_testes_citados_existem():
     """Nome de arquivo de teste errado não passa: o documento não pode mentir.
 
-    O projeto também tem regressões de frontend em Vitest (`*.test.ts`), então
-    a tabela aceita testes Python do servidor e testes TypeScript do app.
+    O projeto também tem regressões em Vitest (`*.test.ts`) e JUnit Android (`*Test.java`), então
+    a tabela aceita testes Python do servidor, TypeScript e Java Android.
     """
     tabela = _linhas_da_tabela()
     problemas: list[str] = []
     padrao_teste = re.compile(
         r"(?:[A-Za-z0-9_.-]+/)*test_[a-z0-9_]+\.py"
         r"|(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_-]+\.test\.tsx?"
+        r"|(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_-]+Test\.java"
     )
     for versao, conteudo in tabela.items():
         citados = set(padrao_teste.findall(conteudo))
@@ -96,6 +97,8 @@ def test_os_testes_citados_existem():
                 existe = (RAIZ / nome).is_file()
             elif nome.endswith(".py"):
                 existe = (TESTS / nome).is_file()
+            elif nome.endswith("Test.java"):
+                existe = len(list((RAIZ / "android/app/src/test/java").rglob(nome))) == 1
             else:
                 # Versões antigas citavam só o basename do teste Vitest.
                 existe = len(list((RAIZ / "src").rglob(nome))) == 1
