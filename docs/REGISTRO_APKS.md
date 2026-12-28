@@ -1,5 +1,12 @@
 # Registro de implementações dos APKs
 
+## Candidata Android 0.105.68 — verbo parcial “colocar” e seleção fail-closed de resultados
+
+- No relatório 0.105.67 T03–T05, ASR final vazio/no-match; frases exatas omitidas. T05 avançou por parcial, abriu busca, preencheu o campo, observou fechamento do IME, clicou candidato compatível; isso não prova qual nó recebeu clique.
+- O vídeo visual mostra sugestões/teclado ainda ativos e um player miniaturizado. Causa provável da ação errada: correspondência de texto ampla poderia escolher linha de histórico/typeahead. Candidata exclui nós sob IDs de sugestão e só confirma seleção/playback quando sugestões e IME desaparecem e o player oferece Pausar. Falha sem repetir botão de busca.
+- Allowlist parcial agora aceita `colocar/coloca/botar/bota/bote <consulta>` sem “Jarvis” ou “música”, na conversa YouTube validada. CAMCORDER continua única fonte.
+- Build embutido/testes web 665/33 e 37 testes Python focados passaram. Candidata 0.105.68 ainda aguarda manifesto/diff final, Android CI/JUnit, merge/publicação assinada; 0.105.67 permanece estável. Reteste físico continua essencial.
+
 ## Release assinada Android 0.105.67 — consultas naturais amplas; reteste físico pendente
 
 - Evidência anterior 0.105.66: T17 parcial recuperado alcançou `intent_buscar_midia`, mas Acessibilidade não encontrou campo editável nem botão de busca (`campos_encontrados_0`, `editaveis_visiveis_0`, Buscar/Pesquisar/Search=0). Não houve digitação, busca ou seleção; texto ASR não foi guardado.

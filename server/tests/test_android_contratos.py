@@ -442,8 +442,14 @@ def test_pedido_de_faixa_especifica_pesquisa_seleciona_e_nao_finge_confirmacao()
     assert "primeira_opcao_selecionada" in busca and "opcao_seguinte_selecionada_" in busca
     assert "ordenarResultadosDaBusca(correspondencias)" in busca
     assert "ACTION_CLICK" in busca and "controlePausarVisivel()" in busca
+    assert "MediaResultSelection.wasConfirmed(tocado, tecladoVisivel, sugestoesVisiveis, playerAtivo)" in busca
+    assert "sugestoesDeBuscaVisiveis()" in busca
+    assert "isSearchSuggestionResourceId(no.getViewIdResourceName())" in busca
     assert "!no.isEditable()" in busca and "!candidato.isEditable()" in busca
-    assert "Se quiser outra opção desta busca, diga ‘pula’ ou ‘troca’." in busca
+    assert "Não vou acionar Buscar outra vez" in busca
+    resultado_selecao = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MediaResultSelection.java").read_text(encoding="utf-8")
+    assert "clickAccepted && !imeVisible && !searchSuggestionsVisible && playerPauseVisible" in resultado_selecao
+    assert "isSearchSuggestionResourceId" in fonte and "search_history" in fonte
     assert "emitirInteracao(requestId, \"comando-midia\", sucesso" in fonte
 
 

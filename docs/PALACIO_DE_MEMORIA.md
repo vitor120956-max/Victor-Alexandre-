@@ -1,5 +1,13 @@
 # Palácio de memória do JARVIS
 
+## Diagnóstico 0.105.67: partial “colocar” omitido e risco de clicar sugestão; candidata 0.105.68 (2026-12-28)
+- Relatório da sessão `6c29ba95` (API 36): mic permitido; serviço parado ao gerar relatório; Acessibilidade ativa; 100 intervalos PCM não-zero, pico 71,1%; CAMCORDER requisitada, rota física desconhecida, microfones ativos listados=0.
+- T03/T04/T05 finais ASR vazios/no-match; comprimentos de parcial registrados mas sem texto. Não afirmar que sabe o que foi dito nem que “Jarvis” foi/ não foi falado. T05 é evidência de parcial recuperado que chegou à Acessibilidade.
+- Código tinha `coloque ` na allowlist parcial, mas faltavam `colocar ` e `coloca ` genéricos. Assim “colocar 300 no set” podia falhar na recuperação do parcial mesmo que o classificador final permitisse. Candidata inclui esses verbos sem wake word somente na conversa YouTube validada.
+- T05 abriu a busca, recebeu `ACTION_SET_TEXT`, a ação IME foi aceita e teclado fechou; apareceu um candidato compatível, `ACTION_CLICK` aceito. Isso não prova que clicou em uma faixa de vídeo real. No vídeo visual do usuário, sugestões/teclado continuam na tela com conteúdo em mini player. Provável confusão de busca com linha history/typeahead porque coletor antigo clicava qualquer rótulo contendo a consulta; exato nó não foi registrado e não inferir com certeza.
+- Candidata exclui IDs semanticamente identificados como sugestão/histórico e só confirma resultado se teclado/sugestões sumiram e controle Pausar estiver visível. Caso contrário interrompe sem novo clique na lupa e sem alegar seleção/playback. CAMCORDER obrigatório; não captar nem armazenar áudio/transcrição. Vídeo foi examinado visualmente; não analisado áudio.
+- Build embutido + 665 testes web/33 arquivos e 37 testes Python focados passaram. CI Android/JUnit, manifesto/diff final, publicação 0.105.68 pendentes; stable 0.105.67. Reteste no aparelho atualizado ainda necessário.
+
 ## Publicação Android 0.105.67 — comandos amplos para gêneros e sets (2026-12-28)
 - Ampliação permite pedir “tocar mega funk”, “tocar o set dos casados”, “coloca pra tocar mega funk” sem frase longa “colocar música ...”. A consulta é preservada sem o verbo/partícula (“mega funk”, “set dos casados”); os prefixos compostos devem ser verificados antes de prefixos curtos como `coloca`, ou o extrator deixa “pra tocar” na consulta. JUnit detectou isso e CI posterior passou.
 - Inclui a descoberta do botão de busca por rótulo/ID semântico único, fail-closed para alvo ausente/ambíguo, sem coordenadas. Filtro continua no contexto de conversa YouTube validada; não inferir que qualquer conversa aleatória é pedido de mídia. CAMCORDER segue obrigatório e inalterado.
