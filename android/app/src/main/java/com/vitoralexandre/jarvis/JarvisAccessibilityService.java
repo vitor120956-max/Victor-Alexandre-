@@ -235,6 +235,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         instancia = this;
+        VoiceDiagnosticJournal.record(this, "acessibilidade", "servico_conectado",
+                "Android chamou onServiceConnected para o serviço JARVIS.");
         prepararExpiracaoDiagnosticoGoogle();
 
         AccessibilityServiceInfo info = getServiceInfo();
@@ -335,6 +337,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        VoiceDiagnosticJournal.record(this, "acessibilidade", "servico_desconectado",
+                "Android chamou onDestroy para o serviço JARVIS.");
         synchronized (googleProjectSessionLock) {
             if (googleProjectCurrentSession > 0) {
                 googleProjectCancelledSession = googleProjectCurrentSession;
@@ -1631,7 +1635,11 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     }
 
     private void executarComandoMediaNaUi(String comando, String requestId) {
-        if (!modoConversa || !estaAtiva() || !pacoteAlvo.equals(pacoteEmPrimeiroPlano())) {
+        VoiceDiagnosticJournal.record(this, "acessibilidade", "comando_midia_recebido",
+                "A camada de Acessibilidade começou a validar o alvo; texto do comando omitido.");
+        if (!modoConversa || !estaAtiva() || pacoteAlvo == null || !pacoteAlvo.equals(pacoteEmPrimeiroPlano())) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "alvo_nao_validado",
+                    "Conversa, sessão ou app em primeiro plano não corresponde ao alvo permitido.");
             JarvisListeningService.reportMediaResult(false);
             NativeVoiceBridge.emitirInteracao(requestId, "comando-midia", false,
                     "O app de mídia não está em foco; não executei o pedido.", "", "");
@@ -1640,6 +1648,13 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         pedidoMediaId = requestId;
         resultadoMedia = "Não reconheci um comando de mídia seguro; não acionei controles.";
         String chave = normalizar(comando);
+        String categoria = contemAlgum(chave, "pausar", "pausa", "pause") ? "pausar"
+                : contemAlgum(chave, "proxima", "próxima", "avancar", "avançar", "next") ? "proxima"
+                : contemAlgum(chave, "anterior", "voltar faixa", "previous") ? "anterior"
+                : contemAlgum(chave, "abrir musica", "categoria musica", "mostrar musica") ? "categoria_musica"
+                : "buscar_midia";
+        VoiceDiagnosticJournal.record(this, "acessibilidade", "intent_" + categoria,
+                "Intenção classificada localmente; termo/conteúdo omitido.");
         if (contemAlgum(chave, "pausar", "pausa", "pause")) controlarReproducao(false);
         else if (contemAlgum(chave, "continuar", "retomar", "reproduzir", "play", "tocar", "ouvir", "escutar", "assistir", "ver video")) {
             String termo = extrairConsultaDeMidia(comando);
@@ -1693,6 +1708,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         }
         AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
         if (raiz == null) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "arvore_indisponivel",
+                    "O app alvo não forneceu uma árvore de Acessibilidade legível nesta tentativa.");
             concluirComandoMedia(requestId, false, "Enviei a busca, mas não consegui ler os resultados; não iniciei uma faixa.", comandoOriginal);
             return;
         }
@@ -1702,6 +1719,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         } finally {
             raiz.recycle();
         }
+        VoiceDiagnosticJournal.record(this, "acessibilidade", "resultados_visiveis_" + correspondencias.size(),
+                "Contagem de resultados acessíveis que correspondem ao termo; nenhum texto foi registrado.");
         if (correspondencias.isEmpty() && tentativa < 5) {
             principal.postDelayed(() -> selecionarResultadoDaBusca(termo, comandoOriginal, requestId, tentativa + 1), 600L);
             return;
@@ -1717,6 +1736,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         AccessibilityNodeInfo resultado = correspondencias.get(0);
         boolean tocado = resultado.performAction(AccessibilityNodeInfo.ACTION_CLICK);
         resultado.recycle();
+        VoiceDiagnosticJournal.record(this, "acessibilidade", tocado ? "toque_aceito" : "toque_recusado",
+                "Resultado único foi acionado por ACTION_CLICK; título omitido.");
         if (!tocado) {
             concluirComandoMedia(requestId, false, "Encontrei o resultado de ‘" + limitar(termo, 60) + "’, mas o app recusou o toque; a música não foi iniciada.", comandoOriginal);
             return;
@@ -2730,24 +2751,30 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     }
 
     private void pesquisarMusica(String consulta, boolean podeAbrirBusca, Consumer<Boolean> aoEnviarBusca, int tentativaCampoBusca) {
+        VoiceDiagnosticJournal.record(this, "acessibilidade_busca", "tentativa", "Busca solicitada; termo omitido; tentativa de campo=" + tentativaCampoBusca + ".");
         if (!exigirReVancedConfirmado()) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade_busca", "alvo_nao_confirmado", "A proteção do app-alvo bloqueou a busca.");
             if (aoEnviarBusca != null) aoEnviarBusca.accept(false);
             return;
         }
         String termo = consulta == null ? "" : consulta.trim();
         if (termo.isEmpty() || termo.length() > 100) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade_busca", "termo_vazio_ou_longo", "Validação local recusou termo vazio ou acima do limite; texto omitido.");
             definirEstado("Diga um gênero ou termo curto, por exemplo: ‘tocar sertanejo’. Nada foi pesquisado.");
             if (aoEnviarBusca != null) aoEnviarBusca.accept(false);
             return;
         }
         AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
         if (raiz == null) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade_busca", "arvore_indisponivel", "Não foi possível obter a árvore acessível do app-alvo.");
             if (aoEnviarBusca != null) aoEnviarBusca.accept(false);
             return;
         }
         try {
             List<AccessibilityNodeInfo> campos = new ArrayList<>();
             coletarCamposDeBusca(raiz, campos, new int[]{0}, 0);
+            VoiceDiagnosticJournal.record(this, "acessibilidade_busca", "campos_encontrados_" + campos.size(),
+                    "Contagem de campos de busca acessíveis; nenhum rótulo nem valor foi salvo.");
             if (campos.size() != 1) {
                 boolean nenhumCampo = campos.isEmpty();
                 reciclar(campos);
@@ -2761,6 +2788,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                         AccessibilityNodeInfo botao = botoesBusca.get(0);
                         boolean abriu = botao.performAction(AccessibilityNodeInfo.ACTION_CLICK);
                         botao.recycle();
+                        VoiceDiagnosticJournal.record(this, "acessibilidade_busca", abriu ? "botao_busca_aberto" : "botao_busca_recusado",
+                                "Ação semântica no botão único de abrir busca; rótulo omitido.");
                         if (abriu) {
                             definirEstado("Abri a busca. Vou procurar o campo de texto; ainda não enviei nem iniciei música.");
                             principal.postDelayed(() -> pesquisarMusica(termo, false, aoEnviarBusca), 650L);
@@ -2783,15 +2812,21 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             AccessibilityNodeInfo campo = campos.get(0);
             boolean submetido = false;
             try {
-                campo.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+                boolean foco = campo.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+                VoiceDiagnosticJournal.record(this, "acessibilidade_busca", foco ? "foco_aceito" : "foco_recusado",
+                        "Resultado de ACTION_FOCUS no único campo de busca; valor omitido.");
                 Bundle argumentos = new Bundle();
                 argumentos.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, termo);
                 if (!campo.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, argumentos)) {
+                    VoiceDiagnosticJournal.record(this, "acessibilidade_busca", "set_text_recusado", "ACTION_SET_TEXT foi recusado pelo campo único.");
                     definirEstado("O campo de busca não aceitou o termo; nada foi enviado.");
                     if (aoEnviarBusca != null) aoEnviarBusca.accept(false);
                     return;
                 }
+                VoiceDiagnosticJournal.record(this, "acessibilidade_busca", "set_text_aceito", "ACTION_SET_TEXT aceitou termo; valor não registrado.");
                 submetido = acionarBotaoDeBusca(raiz);
+                VoiceDiagnosticJournal.record(this, "acessibilidade_busca", submetido ? "busca_enviada" : "buscar_nao_acionado",
+                        "Resultado do acionamento do botão Buscar após preenchimento.");
             } finally {
                 campo.recycle();
             }

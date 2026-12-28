@@ -3,6 +3,8 @@ package com.vitoralexandre.jarvis;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.media.AudioDeviceInfo;
@@ -24,6 +26,7 @@ import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -150,11 +153,16 @@ public final class NativeVoiceBridge {
 
     static void deliverServiceEvent(JSONObject event) {
         if (event == null) return;
+        String type = event.optString("tipo", "evento");
         NativeVoiceBridge bridge = atual;
         if (bridge != null && !bridge.activity.isFinishing() && !bridge.activity.isDestroyed()) {
+            VoiceDiagnosticJournal.record(bridge.activity, "ponte_nativa", "recebeu_" + type,
+                    "O evento do serviço chegou à Activity; o texto de fala não foi registrado.");
             bridge.onServiceEvent(event);
             return;
         }
+        VoiceDiagnosticJournal.record(bridge == null ? null : bridge.activity, "ponte_nativa", "evento_sem_activity_" + type,
+                "Não havia Activity utilizável para despachar o evento; a fila temporária foi usada se aplicável.");
         enfileirarEventoDeServico(event);
     }
 
@@ -240,6 +248,48 @@ public final class NativeVoiceBridge {
         });
     }
 
+    /** Start an explicit, local-only trace of the real voice/action pipeline. */
+    @JavascriptInterface
+    public boolean iniciarDiagnosticoVozAndroid() {
+        VoiceDiagnosticJournal.reset(activity);
+        VoiceDiagnosticJournal.record(activity, "acessibilidade", "estado_inicial",
+                "Conectado=" + JarvisAccessibilityService.servicoConectado());
+        return true;
+    }
+
+    /** Copy a user-requested report; this is the only path that exposes the local journal. */
+    @JavascriptInterface
+    public boolean copiarDiagnosticoVozAndroid() {
+        String report = VoiceDiagnosticJournal.report(activity);
+        main.post(() -> {
+            ClipboardManager clipboard = (ClipboardManager) activity.getSystemService(Activity.CLIPBOARD_SERVICE);
+            if (clipboard == null) {
+                Toast.makeText(activity, "Não consegui copiar o relatório local.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            clipboard.setPrimaryClip(ClipData.newPlainText("Diagnóstico local do JARVIS", report));
+            Toast.makeText(activity, "Relatório copiado. Revise e cole na conversa do suporte.", Toast.LENGTH_LONG).show();
+        });
+        return true;
+    }
+
+    @JavascriptInterface
+    public void apagarDiagnosticoVozAndroid() {
+        VoiceDiagnosticJournal.clear(activity);
+    }
+
+    /** Record only fixed stage codes supplied by the app UI; never transcript text. */
+    @JavascriptInterface
+    public void registrarDiagnosticoVozAndroid(String stage, String code) {
+        if (!VoiceDiagnosticJournal.isEnabled(activity)) return;
+        String safeStage = stage == null ? "" : stage.trim();
+        String safeCode = code == null ? "" : code.trim();
+        if (!safeStage.matches("(web_event|web_callback|conversa|acao_app)")
+                || !safeCode.matches("[a-z0-9_-]{1,48}")) return;
+        VoiceDiagnosticJournal.record(activity, safeStage, safeCode,
+                "Evento de etapa recebido pela interface JARVIS; sem conteúdo de fala.");
+    }
+
     /** Opens Android's file picker so JARVIS can transcribe a user-selected media file locally. */
     @JavascriptInterface
     public void transcreverMidia() {
@@ -266,6 +316,8 @@ public final class NativeVoiceBridge {
         main.post(() -> {
             boolean alvoPermitido = "youtube".equals(appId) || "youtube-revanced".equals(appId) || "whatsapp".equals(appId);
             boolean ativo = alvoPermitido && activity.acessibilidadeDoJarvisAtivaAgora();
+            VoiceDiagnosticJournal.record(activity, "verificacao_acessibilidade", ativo ? "ativa_e_conectada" : "indisponivel",
+                    "Verificação anterior à abertura de app permitido.");
             JSONObject event = new JSONObject();
             put(event, "tipo", "verificacao-app");
             put(event, "requestId", id);
@@ -369,6 +421,9 @@ public final class NativeVoiceBridge {
     static void emitirInteracao(String requestId, String acao, boolean ok, String mensagem, String contato, String texto) {
         NativeVoiceBridge bridge = atual;
         if (bridge == null) return;
+        String codigoAcao = ok ? "acao_reportada_como_sucesso" : "acao_reportada_como_falha";
+        VoiceDiagnosticJournal.record(bridge.activity, "acao_app", codigoAcao,
+                ok ? "A camada de Acessibilidade reportou sucesso; conteúdo/contato omitido." : "A camada de Acessibilidade reportou falha; conteúdo/contato omitido.");
         JSONObject event = new JSONObject();
         bridge.put(event, "tipo", "interacao-app");
         bridge.put(event, "requestId", requestId);
@@ -421,14 +476,20 @@ public final class NativeVoiceBridge {
             }
         }
         if (launch == null) {
+            VoiceDiagnosticJournal.record(activity, "abertura_app", "pacote_nao_encontrado", "O app solicitado não retornou uma intent de lançamento.");
             emitResultadoApp(requestId, app, "nao-encontrado", "Não encontrei " + nome + " instalado; nada foi aberto.", "");
             return;
         }
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         boolean backgroundMicReady = JarvisListeningService.startConversation(activity, nome);
+        VoiceDiagnosticJournal.record(activity, "pos_abertura", backgroundMicReady ? "servico_conversa_solicitado" : "servico_conversa_nao_iniciado",
+                "Resultado do pedido ao serviço foreground de conversa, antes de iniciar o app.");
         try {
             activity.startActivity(launch);
+            VoiceDiagnosticJournal.record(activity, "abertura_app", "intent_iniciada", "Android recebeu startActivity para o app confirmado.");
             boolean accessibilitySessionRequested = JarvisAccessibilityService.iniciarConversa(app, packageId);
+            VoiceDiagnosticJournal.record(activity, "acessibilidade", accessibilitySessionRequested ? "sessao_solicitada" : "sessao_nao_iniciada",
+                    "Resultado do pedido de sessão de Acessibilidade após a abertura do app.");
             emitResultadoApp(requestId, app, "aberto", "App aberto após a confirmação.", packageId, backgroundMicReady, accessibilitySessionRequested);
         } catch (RuntimeException error) {
             JarvisListeningService.stopFromUser(activity);
@@ -459,6 +520,10 @@ public final class NativeVoiceBridge {
     }
 
     private void emitResultadoApp(String requestId, String app, String result, String message, String packageId, boolean conversaSolicitada, boolean controleTelaSolicitado) {
+        VoiceDiagnosticJournal.record(activity, "abertura_app", result == null ? "resultado_indefinido" : result,
+                "Resultado da intent de abertura; app=" + (app == null ? "não informado" : app)
+                        + "; serviço de conversa=" + conversaSolicitada
+                        + "; sessão de Acessibilidade solicitada=" + controleTelaSolicitado + ".");
         JSONObject event = new JSONObject();
         put(event, "tipo", "acao-app");
         put(event, "requestId", requestId);
@@ -984,6 +1049,12 @@ public final class NativeVoiceBridge {
     private void emit(JSONObject detail) {
         if (detail == null) return;
         if (!detail.has("entregaId")) put(detail, "entregaId", NEXT_EVENT_ID.incrementAndGet());
+        String type = detail.optString("tipo", "evento");
+        if (!"nivel".equals(type) && !"parcial".equals(type)) {
+            VoiceDiagnosticJournal.record(activity, "webview", (activity.isFinishing() || activity.isDestroyed() || !webPageReady)
+                            ? "enfileirado_" + type : "despacho_iniciado_" + type,
+                    "Estado do despacho Android para WebView; conteúdo de fala omitido.");
+        }
         if (activity.isFinishing() || activity.isDestroyed() || !webPageReady) {
             enfileirarEventoDeServico(detail);
             return;

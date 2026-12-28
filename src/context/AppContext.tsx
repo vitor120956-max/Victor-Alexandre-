@@ -644,6 +644,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (evento.tipo !== 'interacao-app') return;
     const atual = conversaAppAndroidRef.current;
     if (!atual || atual.requestId !== evento.requestId) return;
+    try { ponteDeVozAndroid()?.registrarDiagnosticoVozAndroid?.('acao_app', `resultado_${evento.acao}_${evento.ok ? 'ok' : 'falha'}`); } catch { /* diagnóstico local opcional */ }
     const limpa = { ...atual, requestId: undefined };
     if (evento.acao === 'selecionar-contato') {
       if (evento.ok) {
@@ -1955,6 +1956,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const texto = rawText.trim();
     const conversa = conversaAppAndroidRef.current;
     if (!texto || !conversa || conversa.requestId) return;
+    try { ponteDeVozAndroid()?.registrarDiagnosticoVozAndroid?.('conversa', `entrada_${conversa.fase}`); } catch { /* diagnóstico não pode interromper o comando */ }
     pedidoPorVoz.current = true;
     vozDoProximo.current = false;
     setMessages((current) => [...current, {
@@ -1985,6 +1987,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       proximo: Partial<ConversaAppAndroid>,
     ) => {
       const requestId = createId('interacao-app');
+      try { bridge?.registrarDiagnosticoVozAndroid?.('acao_app', `solicitada_${fase}`); } catch { /* diagnóstico local opcional */ }
       definirConversaAppAndroid({ ...conversa, ...proximo, fase, requestId });
       appendJarvisMessage(progresso);
       try { chamar(requestId); } catch {

@@ -75,12 +75,16 @@ final class CamcorderSpeechCapture {
 
     void start(String requestedLanguage) {
         if (active) return;
+        VoiceDiagnosticJournal.record(context, "captura", "tentativa_iniciada",
+                "Iniciada nova tentativa com fonte CAMCORDER solicitada e idioma local pt-BR.");
         if (Build.VERSION.SDK_INT < 33 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
+            VoiceDiagnosticJournal.record(context, "reconhecedor", "offline_indisponivel", "A API ou o serviço de ASR offline não está disponível.");
             fail("offline-recognizer-unavailable", "O Android não oferece reconhecimento offline no aparelho; não usei reconhecimento online.");
             return;
         }
         if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                 != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            VoiceDiagnosticJournal.record(context, "captura", "permissao_negada", "Android não concedeu RECORD_AUDIO à tentativa.");
             fail("microphone-permission-denied", "A permissão de microfone não está concedida; a captura CAMCORDER não começou.");
             return;
         }
@@ -110,11 +114,16 @@ final class CamcorderSpeechCapture {
             pipeOutput = new ParcelFileDescriptor.AutoCloseOutputStream(outputPipe);
             recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context);
             recognizer.setRecognitionListener(new RecognitionListener() {
-                @Override public void onReadyForSpeech(Bundle params) { }
-                @Override public void onBeginningOfSpeech() { }
+                @Override public void onReadyForSpeech(Bundle params) {
+                    VoiceDiagnosticJournal.record(CamcorderSpeechCapture.this.context, "reconhecedor", "pronto_para_fala", "Callback onReadyForSpeech recebido.");
+                }
+                @Override public void onBeginningOfSpeech() {
+                    VoiceDiagnosticJournal.record(CamcorderSpeechCapture.this.context, "reconhecedor", "fala_detectada", "Callback onBeginningOfSpeech recebido.");
+                }
                 @Override public void onRmsChanged(float rmsdB) { }
                 @Override public void onBufferReceived(byte[] buffer) { }
                 @Override public void onEndOfSpeech() {
+                    VoiceDiagnosticJournal.record(CamcorderSpeechCapture.this.context, "reconhecedor", "fim_de_fala_detectado", "Callback onEndOfSpeech recebido; aguardando resultado final.");
                     main.post(() -> {
                         if (!active) return;
                         closeAudioInput();
@@ -123,6 +132,8 @@ final class CamcorderSpeechCapture {
                     });
                 }
                 @Override public void onError(int error) {
+                    VoiceDiagnosticJournal.record(CamcorderSpeechCapture.this.context, "reconhecedor", "callback_erro_" + error,
+                            "SpeechRecognizer devolveu código de erro Android.");
                     main.post(() -> {
                         if (active) fail("recognizer-" + error, errorMessage(error));
                     });
@@ -136,6 +147,7 @@ final class CamcorderSpeechCapture {
             if (recorder.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
                 throw new IllegalStateException("AudioRecord não iniciou gravação pela rota CAMCORDER.");
             }
+            VoiceDiagnosticJournal.record(context, "captura", "audio_record_ativo", "AudioRecord iniciou com CAMCORDER e PCM mono 16 kHz.");
             active = true;
             pumpingAudio = true;
             Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
@@ -149,6 +161,7 @@ final class CamcorderSpeechCapture {
             intent.putExtra(EXTRA_AUDIO_SOURCE_ENCODING, PCM_ENCODING);
             intent.putExtra(EXTRA_AUDIO_SOURCE_SAMPLING_RATE, SAMPLE_RATE);
             recognizer.startListening(intent);
+            VoiceDiagnosticJournal.record(context, "reconhecedor", "start_listening_aceito", "Android aceitou startListening com fonte PCM em pipe local.");
 
             AudioRecord activeRecorder = recorder;
             OutputStream destination = pipeOutput;
@@ -221,6 +234,8 @@ final class CamcorderSpeechCapture {
         if (!active) return;
         String text = firstResult(bundle);
         if (text.isEmpty()) return;
+        VoiceDiagnosticJournal.record(context, "reconhecedor", "resultado_parcial",
+                "ASR devolveu " + text.length() + " caracteres; transcrição omitida.");
         JSONObject event = new JSONObject();
         put(event, "tipo", "parcial");
         put(event, "texto", text);
@@ -231,9 +246,12 @@ final class CamcorderSpeechCapture {
         if (!active) return;
         String text = firstResult(bundle);
         if (text.isEmpty()) {
+            VoiceDiagnosticJournal.record(context, "reconhecedor", "resultado_final_vazio", "Callback final sem texto reconhecido.");
             fail("no-match", "O reconhecedor offline não transcreveu fala nesta tentativa CAMCORDER.");
             return;
         }
+        VoiceDiagnosticJournal.record(context, "reconhecedor", "resultado_final",
+                "ASR devolveu " + text.length() + " caracteres; transcrição omitida.");
         JSONObject event = new JSONObject();
         put(event, "tipo", "resultado");
         put(event, "texto", text);
@@ -249,6 +267,7 @@ final class CamcorderSpeechCapture {
     }
 
     private void fail(String code, String message) {
+        VoiceDiagnosticJournal.record(context, "captura_falha", code, "Tentativa CAMCORDER encerrada sem resultado final.");
         release(true);
         JSONObject event = new JSONObject();
         put(event, "tipo", "erro");

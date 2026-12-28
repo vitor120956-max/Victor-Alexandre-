@@ -375,6 +375,42 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
               Transcrever MP4 offline
             </button>
           )}
+          {temAplicativoAndroidNativo() && (
+            <>
+              <button
+                type="button"
+                title="Ativa um registro local por até 24 horas das etapas de captura, reconhecimento, entrega e Acessibilidade. Não salva áudio, transcrição, tela ou texto de mensagens."
+                onClick={() => {
+                  const iniciou = ponteDeVozAndroid()?.iniciarDiagnosticoVozAndroid?.() ?? false;
+                  pushToast(iniciou ? 'Diagnóstico local iniciado' : 'Não consegui iniciar o diagnóstico', iniciou
+                    ? 'O registro está ativo por até 24 horas. Quando fizer o próximo comando que falha depois de abrir o app, volte aqui e copie o relatório; ele guarda etapas e códigos, sem áudio ou texto falado.'
+                    : 'Esta ação está disponível somente no app Android do JARVIS.', iniciou ? 'success' : 'warning');
+                }}
+              >
+                Iniciar diagnóstico
+              </button>
+              <button
+                type="button"
+                title="Copia um resumo técnico local para você revisar e enviar nesta conversa."
+                onClick={() => {
+                  const copiou = ponteDeVozAndroid()?.copiarDiagnosticoVozAndroid?.() ?? false;
+                  if (!copiou) pushToast('Relatório indisponível', 'Abra esta conversa no app Android do JARVIS.', 'warning');
+                }}
+              >
+                Copiar relatório
+              </button>
+              <button
+                type="button"
+                title="Apaga imediatamente o relatório local deste aparelho."
+                onClick={() => {
+                  ponteDeVozAndroid()?.apagarDiagnosticoVozAndroid?.();
+                  pushToast('Relatório apagado', 'O registro local foi removido deste aparelho.', 'success');
+                }}
+              >
+                Apagar diagnóstico
+              </button>
+            </>
+          )}
         </div>
         {escuta.ativa && (
           <div className={classNames('escuta-status', escuta.estado === 'ouvindo' && 'ouvindo')} role="status">

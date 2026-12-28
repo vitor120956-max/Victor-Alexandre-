@@ -56,6 +56,10 @@ export interface PonteDeVozAndroid {
   cancelarEnvioWhatsApp?: (requestId: string) => void;
   executarComandoMedia?: (texto: string, requestId: string) => void;
   abrirConfiguracoesAcessibilidade?: () => void;
+  iniciarDiagnosticoVozAndroid?: () => boolean;
+  copiarDiagnosticoVozAndroid?: () => boolean;
+  apagarDiagnosticoVozAndroid?: () => void;
+  registrarDiagnosticoVozAndroid?: (stage: 'web_event' | 'web_callback' | 'conversa' | 'acao_app', code: string) => void;
   /** Opens Android's picker and transcribes a selected MP4 with on-device ASR. */
   transcreverMidia?: () => void;
   /** One-shot RAM-only text shared through Android's share sheet. */

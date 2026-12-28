@@ -292,6 +292,9 @@ export function useSpeechInput() {
   }, [medirEClassificar]);
 
   const iniciarVozNativa = useCallback((onFinal?: (text: string) => void) => {
+    const trace = (stage: 'web_event' | 'web_callback', code: string) => {
+      try { nativeBridge?.registrarDiagnosticoVozAndroid?.(stage, code); } catch { /* diagnóstico nunca bloqueia a fala */ }
+    };
     if (!nativeBridge) return;
     if (!nativeReady) {
       setError(
@@ -338,12 +341,14 @@ export function useSpeechInput() {
             setNativeStatus('Pedido parcial de abertura reconhecido; aguardando sua confirmação antes de abrir o app.');
             // A allowlist do Android só cria um pedido de confirmação; não abre
             // o app até o usuário confirmar explicitamente.
+            trace('web_callback', 'pedido_abertura_recuperado');
             onFinalRef.current?.(texto);
             return;
           }
           if (onRecoverablePartialRef.current && parcialPodeResponderConfirmacaoApp(texto, codigoDeErro)) {
             setError('');
             setNativeStatus('Resposta curta reconhecida em parcial; aplicando a confirmação explícita.');
+            trace('web_callback', 'confirmacao_recuperada_parcial');
             onRecoverablePartialRef.current(texto);
             return;
           }
@@ -351,6 +356,7 @@ export function useSpeechInput() {
               && parcialPodeExecutarComandoMidia(texto, codigoDeErro)) {
             setError('');
             setNativeStatus('Comando de mídia explícito recuperado do parcial após silêncio/timeout; executando no app em foco.');
+            trace('web_callback', 'comando_midia_recuperado_parcial');
             onRecoverablePartialRef.current(texto);
             return;
           }
@@ -362,8 +368,10 @@ export function useSpeechInput() {
               : `Transcrição parcial preservada; não enviada. ${mensagemDeErro}`);
           return;
         }
+        trace('web_callback', mensagemDeErro ? 'resultado_recuperado' : 'resultado_final_entregue');
         onFinalRef.current?.(texto);
       } else {
+        trace('web_callback', mensagemDeErro ? 'falha_sem_transcricao' : 'resultado_vazio');
         const recuperavel = !mensagemDeErro || erroReconhecedorEhRecuperavel(codigoDeErro);
         if (recuperavel) {
           setError('');
@@ -377,7 +385,11 @@ export function useSpeechInput() {
     };
 
     nativeRemoveListenerRef.current = ouvirEventosDeVozAndroid((evento: EventoDeVozAndroid) => {
-      if (!nativeActiveRef.current) return;
+      if (!nativeActiveRef.current) {
+        trace('web_event', `ignorado_${evento.tipo}`);
+        return;
+      }
+      trace('web_event', `recebido_${evento.tipo}`);
       if (evento.tipo === 'pronto') {
         const rota = evento.rota ? ` · rota reportada: ${evento.rota}` : '';
         const microfones = evento.microfones?.length ? ` · microfones: ${evento.microfones.join(', ')}` : '';
