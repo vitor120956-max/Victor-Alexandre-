@@ -1,6 +1,14 @@
 # Registro de implementações dos APKs
 
-## Release assinada Android 0.105.63 — publicada; reteste físico aguardando o usuário
+## Candidato Android 0.105.64 — diagnóstico/guardas pós-reteste; release ainda não publicada
+
+- Motivação observada no reteste 0.105.63: T05 teve final vazio/no-match e parcial recuperado, mas a intenção chegou à Acessibilidade; `campos_encontrados_0` e falha da ação sucederam. O usuário viu a barra/opções do ReVanced, sem seleção ou reprodução comprovadas. O diário não tinha evento suficiente para reconciliar a observação com o caminho interno.
+- Inspeção do código: a busca só preenche um controle editável visível, habilitado, não-password cujo hint/descrição/view-ID identifica semanticamente Buscar/Search; botões de abrir busca também exigem rótulo acessível único. O código falha fechado quando esses sinais faltam. Não relaxei o filtro para preencher campo arbitrário nem escolher sugestão/resultado ambíguo.
+- Mudanças candidatas: cada evento de comando/busca de mídia transita para `acao_midia`; relatório conta controles editáveis visíveis (sem rótulos/valores), botões por rótulo e ausência/ambiguidade/recusa; continua registrando envio da busca, contagem de resultados acessíveis e toque aceito/recusado. Resumo usa evidência de Acessibilidade independente da fase e explica que recuperação de parcial não é resultado ASR final. Cancelamento atrasado da WebView não inicia serviço novo e não encerra sessão foreground contínua.
+- Privacidade/regra mantidas: diário opt-in local e limitado; sem áudio, transcrição, tela ou conteúdo de busca. CAMCORDER permanece única fonte; nenhum fallback. A política fail-closed de não clicar quando campo/resultado não é unívoco permanece.
+- Validação local inicial: contratos Android direcionados passaram (32 testes), diff-check passou; build Android exige CI. Ainda sem publicação, assinatura ou reteste físico para 0.105.64; não inferir que o bug funcional foi corrigido.
+
+## Release assinada Android 0.105.63 — publicada; reteste físico concluído, sem reprodução confirmada
 
 - Motivação: o relatório da 0.105.62 registrou recuperação parcial e abertura do ReVanced, seguidas por no-match após abertura, mas o resumo misturou fases e os `stop` não tinham origem. A 0.105.63 melhora o diagnóstico; não altera ASR nem declara o no-match corrigido.
 - Implementação: ID curto de sessão, número sequencial do evento, fase allowlisted e ID de tentativa; nível/pico/zeros PCM por tentativa além do total de janela; resumo específico para “abertura registrada + falha ASR pós-abertura sem final/encaminhamento”, que não culpa Acessibilidade. `stop`/cancel e `onDestroy` indicam origem/categoria quando conhecida; causa não explícita fica como não determinada. Nenhum áudio, transcrição ou tela; CAMCORDER continua obrigatório.

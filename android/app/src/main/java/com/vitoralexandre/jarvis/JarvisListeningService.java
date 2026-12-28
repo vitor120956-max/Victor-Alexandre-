@@ -124,9 +124,34 @@ public final class JarvisListeningService extends Service implements CamcorderSp
         sendServiceCommand(context, ACTION_RECOGNITION_STOP, "reconhecimento_parar");
     }
 
-    /** Cancels the foreground-owned attempt; persistent sessions immediately recover. */
+    /** Cancel only an existing service-owned attempt; never resurrect a destroyed service for late WebView cleanup. */
     static void cancelRecognition(Context context) {
-        sendServiceCommand(context, ACTION_RECOGNITION_CANCEL, "ponte_cancelamento");
+        JarvisListeningService service = activeService;
+        if (service == null) {
+            VoiceDiagnosticJournal.record(context, "servico_comando", "cancel_ignorado_servico_inativo",
+                    "Cancelamento tardio da ponte ignorado; nenhum serviço ativo foi iniciado.");
+            return;
+        }
+        service.main.post(() -> service.handleRecognitionCancel("ponte_cancelamento"));
+    }
+
+    private void handleRecognitionCancel(String origin) {
+        if (activeService != this) {
+            VoiceDiagnosticJournal.record(this, "servico", "cancel_ignorado_servico_encerrado",
+                    "Cancelamento da ponte chegou após o serviço deixar de ser o proprietário ativo.");
+            return;
+        }
+        VoiceDiagnosticJournal.record(this, "servico", "cancelamento_processado",
+                "Cancelamento recebido; origem=" + origin + ".");
+        if (conversationMode) {
+            // A conversa foreground é dona da captura e não pode ser encerrada por cleanup da WebView.
+            VoiceDiagnosticJournal.record(this, "servico", "cancel_ignorado_conversa_ativa",
+                    "A sessão contínua foreground permanece ativa; cancelamento da WebView não a interrompe.");
+            return;
+        }
+        recognitionRequested = false;
+        if (capture != null) capture.cancel("recognition_cancel", origin);
+        stopSelf();
     }
 
     /** Pause capture while Android TTS speaks, so the recognizer cannot treat JARVIS's reply as a user order. */
@@ -301,13 +326,7 @@ public final class JarvisListeningService extends Service implements CamcorderSp
             return conversationMode ? START_STICKY : START_NOT_STICKY;
         }
         if (ACTION_RECOGNITION_CANCEL.equals(action)) {
-            if (!conversationMode) {
-                recognitionRequested = false;
-                if (capture != null) capture.cancel("recognition_cancel", diagnosticOrigin);
-                stopSelf(startId);
-            } else if (capture != null && !capture.isActive()) {
-                scheduleRestart();
-            }
+            handleRecognitionCancel(diagnosticOrigin);
             return conversationMode ? START_STICKY : START_NOT_STICKY;
         }
 

@@ -476,6 +476,24 @@ def test_diagnostico_local_rastreia_etapas_sem_gravar_audio_transcricao_ou_tela(
     assert "resultado_final_vazio" in diario and "partialResult" in diario
     assert "resultado final utilizável" in diario
     assert "containsStageCodePrefix(events, \"acao_app\", \"resultado_\")" in diario
+    assert "appOpenReported && postOpenFailure && !postOpenFinal && !postOpenAction && !accessibilityRequested" in diario
+    assert "partialRecoveryOnly" in diario
+    assert "não converte o parcial em final ASR" in diario
+    assert "editaveis_visiveis_" in acessibilidade
+    assert "botao_busca_nao_encontrado" in acessibilidade and "botao_busca_ambiguo" in acessibilidade
+    assert "resultados_visiveis_" in acessibilidade and "toque_aceito" in acessibilidade
+
+
+def test_cancelamento_tardio_da_webview_nao_recria_servico_ou_interrompe_conversa():
+    servico = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java").read_text(encoding="utf-8")
+    inicio = servico.index("static void cancelRecognition(Context context)")
+    fim = servico.index("/** Pause capture while Android TTS speaks,", inicio)
+    cancelamento = servico[inicio:fim]
+    assert "activeService" in cancelamento
+    assert "cancel_ignorado_servico_inativo" in cancelamento
+    assert "service.main.post" in cancelamento
+    assert "context.startService" not in cancelamento
+    assert "cancel_ignorado_conversa_ativa" in cancelamento
 
 
 def test_diagnostico_local_correlaciona_fase_tentativa_e_origem_sem_fala():

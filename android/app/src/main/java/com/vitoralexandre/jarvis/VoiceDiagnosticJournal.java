@@ -329,7 +329,7 @@ final class VoiceDiagnosticJournal {
         if (peak < 0.02 && !asrCallback) {
             return String.format(Locale.ROOT, "foram medidos blocos PCM, mas o pico máximo foi baixo (%.1f%%) e ainda não há callback do reconhecedor. Isso não prova se houve fala; conferir a tentativa e o sinal CAMCORDER.", peak * 100.0) + captureContext;
         }
-        if (appOpenReported && postOpenFailure && !postOpenFinal && !postOpenAction) {
+        if (appOpenReported && postOpenFailure && !postOpenFinal && !postOpenAction && !accessibilityRequested) {
             return "o fluxo de abertura do app foi registrado. Depois da abertura, CAMCORDER/ASR teve falha sem resultado final utilizável; não há pedido pós-abertura confirmado para Acessibilidade. A falha observável desta fase é anterior ao roteamento, portanto não atribua a ausência de ação à Acessibilidade. Confira os IDs de sessão/tentativa, fase e origem do encerramento abaixo." + captureContext;
         }
         if (partialResult && !finalResult && !webCallbackSucceeded
@@ -360,6 +360,15 @@ final class VoiceDiagnosticJournal {
                 return "há callback de recuperação de parcial allowlisted, mas isso não prova resultado ASR final nem ação concluída. Verifique separadamente se a abertura foi aceita e se houve um resultado final na fase seguinte; não classifique a falta de Acessibilidade como falha de roteamento sem um pedido final correspondente.";
             }
             return "há confirmação positiva de resultado no callback/conversa, mas não há etapa de Acessibilidade; verifique primeiro a fase e a categoria da intenção. A ausência de etapa não prova roteamento incorreto se a intenção não exigia Acessibilidade.";
+        }
+        boolean partialRecoveryOnly = !finalResult && (containsCode(events, "pedido_abertura_recuperado")
+                || containsCode(events, "confirmacao_recuperada_parcial")
+                || containsCode(events, "comando_midia_recuperado_parcial"));
+        if (accessibilityRequested && partialRecoveryOnly && (emptyFinal || noMatch || webCallbackFailed)) {
+            if (actionFailed) {
+                return "o ASR não registrou resultado final utilizável (final vazio/no-match); um parcial recuperável foi aceito como rota limitada e há confirmação independente de que um pedido chegou à Acessibilidade. A ação falhou depois desse encaminhamento, conforme os eventos; isso não converte o parcial em final ASR nem prova seleção/reprodução. Investigue separadamente a recuperação allowlisted e a árvore/ação acessível.";
+            }
+            return "o ASR não registrou resultado final utilizável (final vazio/no-match); um parcial recuperável foi aceito como rota limitada e há confirmação independente de que um pedido chegou à Acessibilidade. Isso localiza o avanço do fluxo, mas não converte o parcial em final ASR nem prova ação concluída. Verifique os eventos da busca e do resultado separadamente.";
         }
         if (accessibilityRequested && !actionFinished) {
             return "o pedido chegou à Acessibilidade, mas não há resultado final registrado; investigar espera, foco do app ou término da ação.";
