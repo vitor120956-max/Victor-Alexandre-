@@ -1,5 +1,12 @@
 # Palácio de memória do JARVIS
 
+## Relato pós-atualização 0.105.66 — comando chegou à intenção de mídia, busca inacessível; candidata 0.105.67
+- Usuário quer poder dizer “tocar J Vila” (faixa aleatória do artista), “tocar 300 no set”, ou pedir música/vídeo sem frase fixa “Jarvis, colocar música…”. O código já aceita prefixo `tocar` no classificador final e na recuperação parcial, mas a busca ainda pode falhar depois do roteamento. Diário não guarda transcrição; não afirmar que ASR recebeu qualquer uma dessas frases literalmente.
+- Diagnóstico `b89ce361`, versão `0.105.66-auto-update`, API 36: serviço de escuta desligado após relatório; Acessibilidade habilitada/conectada; 294 intervalos PCM não-zero, pico 100%; rota física não informada, microfones ativos listados=0.
+- T15 e T16 tiveram parciais (2→23/32→38 caracteres) e final vazio/no-match. T17 também teve final vazio após parciais; `comando_midia_recuperado_parcial` → `entrada_midia` → `intent_buscar_midia` provam que um parcial roteou como pedido de mídia, mas não revelam o texto exato.
+- T17 falhou antes de preencher/submeter consulta: `campos_encontrados_0`, `editaveis_visiveis_0`, rótulos exatos Buscar/Pesquisar/Search todos zero e `botao_busca_nao_encontrado`. Nenhuma correspondência, seleção ou reprodução registrada. T18 parou por `target_app_changed`/`chat_end` antes do resultado final.
+- Candidata 0.105.67 alarga allowlist de formas explícitas sem wake word, e a descoberta de busca aceita rótulo/ID semântico conhecido, sempre requerendo um único botão seguro. Se nenhum ou mais de um, não clica. Build web e 37 testes Python focados passaram; manifesto 1.144 arquivos e `git diff --check` passaram. CI Android/JUnit e reteste físico ainda pendentes. CAMCORDER imutável.
+
 ## Reteste Android 0.105.65 e publicação 0.105.66 — reteste físico novo pendente (2026-12-28)
 - O usuário compartilhou captura em que o campo mostra `300 no sete de J Vila` e o teclado segue aberto com lupa de pesquisa na tecla inferior direita. Isso confirma que o termo apareceu no campo, não que a busca foi submetida.
 - Relatório local `b89ce361`, app `0.105.65-auto-update`, API 36: serviço de escuta desligado ao gerar; permissão concedida; Acessibilidade habilitada/conectada; 119 intervalos PCM não-zero, pico 72%; rota física não informada, microfones ativos listados=0. Não inferir qual aparelho/microfone físico captou o PCM.

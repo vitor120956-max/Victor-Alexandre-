@@ -2868,19 +2868,10 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 boolean nenhumCampo = campos.isEmpty();
                 reciclar(campos);
                 if (nenhumCampo && podeAbrirBusca) {
-                    List<AccessibilityNodeInfo> botoesBusca = new ArrayList<>();
-                    for (String rotulo : new String[]{"Buscar", "Pesquisar", "Search"}) {
-                        List<AccessibilityNodeInfo> encontrados = encontrarBotoesPorRotulo(raiz, rotulo);
-                        VoiceDiagnosticJournal.record(this, "acessibilidade_busca",
-                                "botoes_rotulo_" + rotulo.toLowerCase(Locale.ROOT) + "_" + encontrados.size(),
-                                "Contagem de botões visíveis, únicos e acessíveis para abrir busca; rótulo/árvore omitidos.");
-                        if (!encontrados.isEmpty()) {
-                            reciclar(botoesBusca);
-                            botoesBusca = encontrados;
-                            break;
-                        }
-                        reciclar(encontrados);
-                    }
+                    List<AccessibilityNodeInfo> botoesBusca = encontrarBotoesDeBusca(raiz);
+                    VoiceDiagnosticJournal.record(this, "acessibilidade_busca",
+                            "botoes_semanticos_busca_" + botoesBusca.size(),
+                            "Contagem de controles clicáveis identificados por rótulo ou ID semântico de busca; conteúdo omitido.");
                     if (botoesBusca.size() == 1) {
                         AccessibilityNodeInfo botao = botoesBusca.get(0);
                         boolean abriu = botao.performAction(AccessibilityNodeInfo.ACTION_CLICK);
@@ -3022,21 +3013,48 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         }, 500L);
     }
 
-    private boolean acionarBotaoDeBusca(AccessibilityNodeInfo raiz) {
-        for (String rotulo : new String[]{"Buscar", "Pesquisar", "Search"}) {
-            List<AccessibilityNodeInfo> botoes = encontrarBotoesPorRotulo(raiz, rotulo);
-            if (botoes.size() == 1) {
-                AccessibilityNodeInfo botao = botoes.get(0);
-                boolean acionado = botao.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-                botao.recycle();
-                return acionado;
-            }
-            if (botoes.size() > 1) {
-                reciclar(botoes);
-                return false;
+    private List<AccessibilityNodeInfo> encontrarBotoesDeBusca(AccessibilityNodeInfo raiz) {
+        List<AccessibilityNodeInfo> encontrados = new ArrayList<>();
+        coletarBotoesDeBusca(raiz, encontrados, new int[]{0}, 0);
+        return encontrados;
+    }
+
+    private void coletarBotoesDeBusca(AccessibilityNodeInfo no, List<AccessibilityNodeInfo> encontrados,
+                                      int[] contagem, int profundidade) {
+        if (no == null || contagem[0]++ >= MAX_NOS || profundidade > 40 || encontrados.size() > 2) return;
+        if (no.isVisibleToUser() && no.isEnabled() && no.isClickable()
+                && !no.isEditable() && !no.isPassword() && rotuloOuIdIndicaAcaoDeBusca(no)) {
+            adicionarNoUnico(encontrados, no);
+        }
+        for (int i = 0; i < no.getChildCount() && encontrados.size() <= 2; i++) {
+            AccessibilityNodeInfo filho = no.getChild(i);
+            if (filho == null) continue;
+            try {
+                coletarBotoesDeBusca(filho, encontrados, contagem, profundidade + 1);
+            } finally {
+                filho.recycle();
             }
         }
-        return false;
+    }
+
+    private boolean rotuloOuIdIndicaAcaoDeBusca(AccessibilityNodeInfo no) {
+        String rotulo = normalizar(rotuloDoNo(no));
+        boolean rotuloBusca = rotulo.matches("^(buscar|pesquisar|search|busca|pesquisa)( no youtube| youtube| videos| video| musica| music)?$");
+        String id = normalizar(no.getViewIdResourceName());
+        boolean idBusca = id.matches("(.* )?(search|buscar|pesquisar)( button| btn| icon| view| menu| action| box)?$");
+        return rotuloBusca || idBusca;
+    }
+
+    private boolean acionarBotaoDeBusca(AccessibilityNodeInfo raiz) {
+        List<AccessibilityNodeInfo> botoes = encontrarBotoesDeBusca(raiz);
+        if (botoes.size() != 1) {
+            reciclar(botoes);
+            return false;
+        }
+        AccessibilityNodeInfo botao = botoes.get(0);
+        boolean acionado = botao.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        botao.recycle();
+        return acionado;
     }
 
     private void coletarCamposDeBusca(AccessibilityNodeInfo no, List<AccessibilityNodeInfo> campos,

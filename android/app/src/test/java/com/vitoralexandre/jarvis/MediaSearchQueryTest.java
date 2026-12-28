@@ -31,6 +31,15 @@ public class MediaSearchQueryTest {
         assertTrue(MediaSearchSubmission.wasObserved(true, true, false));
     }
 
+    @Test public void recognizesNaturalMediaRequestsWithoutWakeWord() {
+        assertTrue(JarvisListeningService.isMediaRequest("tocar j vila"));
+        assertTrue(JarvisListeningService.isMediaRequest("tocar 300 no set"));
+        assertTrue(JarvisListeningService.isMediaRequest("musica de j vila"));
+        assertTrue(JarvisListeningService.isMediaRequest("video do j vila"));
+        assertTrue(JarvisListeningService.isMediaRequest("jarvis tocar j vila"));
+        assertFalse(JarvisListeningService.isMediaRequest("j vila"));
+    }
+
     @Test public void preservesPlainArtistOrTitleQueries() {
         assertEquals("MC J Vila", JarvisAccessibilityService.extrairConsultaDeMidia("MC J Vila"));
         assertEquals("300 no 7", JarvisAccessibilityService.extrairConsultaDeMidia("300 no 7"));

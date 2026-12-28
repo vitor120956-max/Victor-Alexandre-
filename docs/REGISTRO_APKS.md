@@ -1,5 +1,12 @@
 # Registro de implementações dos APKs
 
+## Candidata Android 0.105.67 — comandos naturais e botão de busca por semântica; não publicada
+
+- Evidência 0.105.66: T17 parcial recuperado alcançou `intent_buscar_midia`, mas a camada Acessibilidade não encontrou campo editável nem botão de busca acessível (`campos_encontrados_0`, `editaveis_visiveis_0`, Buscar/Pesquisar/Search=0, `botao_busca_nao_encontrado`). Não foi preenchida consulta nem selecionado resultado. O relatório omite texto ASR; não confirmar qual frase foi dita.
+- O fluxo final já tinha prefixo `tocar`, mas cobertura de parciais e descoberta de botão era estreita. Candidata amplia allowlist de verbos/formas semânticas e aceita variantes seguras de rótulo/ID de busca; ainda exige um único nó visível, habilitado, clicável e não editável. Sem fallback de coordenadas.
+- Testes cobrem `tocar J Vila`, `tocar 300 no set`, pedidos de vídeo, artista e variações ASR `colcar/colque`; nome isolado não dispara mídia em conversa comum. CAMCORDER permanece obrigatório e inalterado.
+- Build embutido e testes web 665/33 passaram; Python focado 37; manifesto 1.144 arquivos e `git diff --check` conferidos. Android CI/JUnit pendentes. 0.105.67 não publicada nem retestada; estável continua 0.105.66.
+
 ## Release assinada Android 0.105.66 — submissão observável; reteste físico pendente
 
 - Reteste da 0.105.65: captura mostra `300 no sete de J Vila` preenchido, teclado e lupa ainda visíveis. Relatório `b89ce361`: T04 parciais/final vazio e rota de mídia por parcial; `ACTION_SET_TEXT` aceito; `busca_enviada` antigo foi emitido, mas zero resultados acessíveis; nenhuma opção selecionada. T05 sem opção; T06 final vazio; T07/T08 erro ASR 7; T09 parada por mudança de alvo/fim da conversa. Nada prova reprodução.
