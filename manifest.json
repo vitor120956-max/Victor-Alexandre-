@@ -1,6 +1,6 @@
 {
  "versao": "0.105.70",
- "gerado": "2026-12-28T23:33:11+00:00",
+ "gerado": "2026-12-28T23:43:15+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -2937,6 +2937,10 @@
   "server/tests/test_ocr.py": {
    "sha256": "37725851629754e48a1dee2a250586fbc56b2952f9d6280e301323006e73b709",
    "bytes": 6183
+  },
+  "server/tests/test_ocr_skill.py": {
+   "sha256": "95ff25d8daa029a8fa8177128a70598bb895a7de0dd5c136c24a2bfff2d0547b",
+   "bytes": 2753
   },
   "server/tests/test_openrouter_api.py": {
    "sha256": "3c97b48a4de05811d7f0b8560aeea3145d1efe86efefa2c3c511d5d0c3d3c8b2",
