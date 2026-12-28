@@ -1,11 +1,15 @@
 # Registro de implementações dos APKs
 
-## Candidata Android 0.105.65 — busca por IME e seleção por ordem visual; publicação pendente
+## Release assinada Android 0.105.65 — busca por IME; reteste físico pendente
 
 - Relato 0.105.64: usuário viu “Arraso” dentro da barra ReVanced sem a pesquisa ser submetida. Diagnostic journal T18–T20 registra parciais e final vazio/no-match; T21 encerra por troca de alvo/chat. Rota física não informada; sem transcrição; eventos de busca não constam na janela de 300.
 - Mudança de busca: acionar IME_ENTER se botão semântico único não submeter. Busca por artista/gênero escolhe primeira correspondência visível; “pula/troca” reenvia consulta guardada somente em RAM e tenta próxima opção. Sem opção acessível, parar sem toque genérico. Isso implementa a preferência explícita do usuário, mas pode escolher uma faixa diferente do que ele pretendia; clique não comprova playback.
 - Instrumentação amostra eventos repetitivos de nível/parcial/bridge/dispatch a cada 1,5 s por fase/código/tentativa; valores de fala, tela e consulta permanecem fora do diário. Corrige o resumo para não atribuir “falha antes do roteamento” se houver solicitação registrada à Acessibilidade. CAMCORDER não foi alterado.
-- Validação local após bump: `npm run build:embutido` passou (1.753 módulos, 118 chunks, 179 arquivos/2,21 MB; maior JS 499.295 bytes); `npm run test:web` 665/33; Python focado 37 (32 contratos Android + 5 regras); manifesto 1.139 arquivos conferido; `git diff --check` passou. Build Android CI, merge, assinatura/publicação e teste físico ainda pendentes.
+- Validação local após bump: `npm run build:embutido` passou (1.753 módulos, 118 chunks, 179 arquivos/2,21 MB; maior JS 499.295 bytes); `npm run test:web` 665/33; Python focado 37 (32 contratos Android + 5 regras); manifesto atualizado para 1.140 arquivos e conferido; `git diff --check` passou.
+- A primeira tentativa Android CI falhou porque `AccessibilityNodeInfo.ACTION_IME_ENTER` não existe nesse SDK. Corrigido usando `AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId()` no commit `1f05689`; build Android [52345147362](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52345147362) passou.
+- PR [#44](https://github.com/vitor120956-max/Victor-Alexandre-/pull/44) mesclado em `37f9e65a61a99388072a2b7ec7d07d6166b06bdd`. Publicação assinada [52345729880](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52345729880) passou build Full/BankSafe, identidade/versão, continuidade do certificado, release e canal estável.
+- Release [android-v0.105.65-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.65-auto-update), versionCode `105065`: Full `jarvis-android.apk` 51.446.399 bytes; BankSafe `jarvis-android-banksafe.apk` 51.445.179 bytes; manifesto 244 bytes. `android-latest` atualizado. APKs não baixados ao sandbox para hash local.
+- Reteste físico ainda pendente: instalação publicada não comprova submissão IME, seleção ou reprodução. Retestar conforme instruções desta nota, verificando os estados separadamente.
 
 ## Release assinada Android 0.105.64 — publicada; reteste físico desta versão pendente
 
