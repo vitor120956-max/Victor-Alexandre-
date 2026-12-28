@@ -1,6 +1,6 @@
 {
  "versao": "0.105.67",
- "gerado": "2026-12-28T18:50:44+00:00",
+ "gerado": "2026-12-28T18:57:26+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -291,8 +291,8 @@
    "bytes": 4152
   },
   "NOVO-0.105.67.md": {
-   "sha256": "bf2bc5ab2d04b56980c3329d2bd9e5c9938a48ddeae265beb5bc6f151f4f502a",
-   "bytes": 3139
+   "sha256": "6e16c2c8c97d7611d484ddfd56b3062016e09e85d53fd655723f293a5d1ad524",
+   "bytes": 3618
   },
   "NOVO-0.49.0.md": {
    "sha256": "fe82f7d8d25033c8b4e063023807d3b0c0c1e048b13d66687be4fd783708638d",
@@ -1583,8 +1583,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "c0f892caff560530c98e41fdec26fe831f533190cc3f1bc144662abe6c01997a",
-   "bytes": 173143
+   "sha256": "72016660a5ca55f5b3af1014053aa9ecfa6814cd5eefd51c079a1a2dcf7a911d",
+   "bytes": 174625
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1615,8 +1615,8 @@
    "bytes": 7491
   },
   "docs/REGISTRO_APKS.md": {
-   "sha256": "9288c61c51ea2a48e7d34ee641bbaa1e49b286eb9d7d58084ad139c72c6907eb",
-   "bytes": 83340
+   "sha256": "d1c16972473bdeccc5291b9742a5c975d055654715baf6d67e06bcde17dd5541",
+   "bytes": 83758
   },
   "docs/REPOSITORIOS.md": {
    "sha256": "60c34004e7e39e663a8dec168085082dae85848c883290553a4bcbccf3a46f1a",
@@ -1651,8 +1651,8 @@
    "bytes": 13847
   },
   "docs/TESTES.md": {
-   "sha256": "dcde8317fbf7bdc0119948dcfe56eae8432f590f41a51bf7e644882f78c34247",
-   "bytes": 151983
+   "sha256": "7957169764e6e2a6ba0fa0dbcf2caff3fcd1483ab0351937d5f9b1f474da16e9",
+   "bytes": 152498
   },
   "docs/VIDEO-BAIXAR.md": {
    "sha256": "8f34fc057c40655a1559d2656c6672bee3041a79dde75de297daa40048ea0550",

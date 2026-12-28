@@ -1,10 +1,11 @@
 # Testes de regressão — a regra do projeto
 
-## Android 0.105.67 — formas naturais e descoberta semântica da busca
+## Android 0.105.67 — consultas naturais amplas, release assinada
 
-- Evidência da 0.105.66: T17 parcial chegou a `intent_buscar_midia`, mas zero campos editáveis e zero botões acessíveis Buscar/Pesquisar/Search; falha antes de digitar, buscar ou selecionar. A transcrição não foi guardada e a frase exata é desconhecida.
-- `vozAndroid.test.ts` + `MediaSearchQueryTest.java` cobrem `tocar J Vila`, `tocar 300 no set`, pedido de vídeo, artista, `colcar/colque` e filtro que não dispara por nome isolado. Contrato Python verifica ação de busca com botão/rótulo/ID semântico único e fail-closed quando não houver alvo.
-- Build embutido/web passaram; 37 testes Python focados; manifesto 1.144 arquivos e `git diff --check` passaram. Candidata não publicada; build debug e JUnit passaram na CI do PR #49 (run 52361722663); reteste físico pendente.
+- Evidência da 0.105.66: T17 parcial chegou a `intent_buscar_midia`, mas zero campos editáveis e zero botões acessíveis Buscar/Pesquisar/Search; falhou antes de digitar, buscar ou selecionar. A transcrição não foi guardada e a frase exata é desconhecida.
+- `vozAndroid.test.ts` + `MediaSearchQueryTest.java` cobrem “tocar mega funk”, “tocar o set dos casados”, “coloca pra tocar mega funk”, “tocar J Vila”, “tocar 300 no set”, vídeo/artista e `colcar/colque`. Extração remove o prefixo composto inteiro para preservar a consulta; nome isolado não dispara mídia em conversa comum.
+- Build embutido e 665 testes web/33 arquivos passaram; Python focado 37; manifesto 1.144 arquivos e `git diff --check` passaram. Build debug + JUnit CI [52362158938](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52362158938) passou.
+- PR #49 mesclado e release assinada [android-v0.105.67-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.67-auto-update) publicada pelo run [52362780773](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52362780773); versionCode 105067, `android-latest` atualizado. Reteste físico pendente: não alegar pesquisa submetida, resultado escolhido ou reprodução iniciada sem evidência.
 
 ## Android 0.105.66 — reteste 0.105.65 e correção de envio da busca
 
