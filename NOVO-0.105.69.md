@@ -1,4 +1,4 @@
-# Candidata Android 0.105.69 — atualizar a árvore antes de enviar a busca
+# Android 0.105.69 — atualizar a árvore antes de enviar a busca
 
 ## Diagnóstico do reteste 0.105.68
 
@@ -19,5 +19,6 @@
 
 - Regressão estática nova em `server/tests/test_android_contratos.py` garante a espera e releitura da árvore após preencher o campo, submissão com árvore atual, caminhos semânticos e ausência de gestos por coordenadas.
 - `npm run test:web`: 665 testes em 33 arquivos passaram. `.venv/bin/python -m pytest server/tests/test_android_contratos.py server/tests/test_regras_do_projeto.py -q`: 38 passaram. `npm run build:embutido`: 1.753 módulos, 118 chunks/179 arquivos, 2,21 MB; maior JS 499.688 bytes. `git diff --check` passou; manifesto de atualização com 1.147 arquivos conferido.
-- Java/JDK não está instalado no sandbox (`java: not found`), portanto o build Android/JUnit local não rodou. A compilação Android e JUnit precisam ser aprovados na CI antes da integração/publicação.
-- Ainda não há reteste físico desta candidata. Não afirmar que busca foi submetida, resultado escolhido ou reprodução iniciada até obter eventos distintos no aparelho. O próximo diagnóstico deve separar busca enviada, resultado correto selecionado e playback iniciado.
+- Java/JDK não está instalado no sandbox (`java: not found`), portanto o build Android/JUnit local não rodou. Build debug Android 13+ e JUnit passaram na CI do PR #52: [run 52378438428](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52378438428). PR [#52](https://github.com/vitor120956-max/Victor-Alexandre-/pull/52) foi mesclado em `b0d5e7bfcdab00a6fa46d33762b33cc8e6c43b35`.
+- Release assinada [android-v0.105.69-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.69-auto-update) publicada pelo workflow [52378979618](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52378979618): versionCode 105069, Full 51.454.467 bytes, BankSafe 51.453.763 bytes. Identidade/versão e continuidade da assinatura passaram; manifesto do `android-latest` atualizado. A publicação confirma artefatos e assinatura, não teste no aparelho.
+- Ainda não há reteste físico da 0.105.69. Não afirmar que busca foi submetida, resultado escolhido ou reprodução iniciada até obter eventos distintos no aparelho. O próximo diagnóstico deve separar busca enviada, resultado correto selecionado e playback iniciado.

@@ -1,12 +1,13 @@
 # Registro de implementações dos APKs
 
-## Candidata Android 0.105.69 — busca de mídia pós-`ACTION_SET_TEXT` (ainda não integrada/publicada)
+## Release assinada Android 0.105.69 — reler árvore e IME antes de submeter busca
 
 - Relatório físico da 0.105.68: T09 parcial allowlisted chegou à busca; um campo foi identificado, `ACTION_FOCUS` recusado, `ACTION_SET_TEXT` e ação IME aceitos, mas não houve transição observável de submissão. T10 não encontrou campo nem botão. Nenhum evento confirma faixa selecionada ou reprodução. Não há texto ASR no diário.
-- Mudança proposta: depois de preencher, esperar 300 ms e reler a árvore de Acessibilidade antes de submeter; amostrar o estado inicial do teclado imediatamente antes do submit, não antes de focar/preencher. Usa somente botão semântico inequívoco; fallback semântico no IME e `ACTION_IME_ENTER` no campo único atualizado. Sem coordenadas e sem seleção se a submissão não for observada.
-- CAMCORDER obrigatório, sem fallback, e escopo Android. A correção não prova que o usuário foi entendido nem que uma faixa tocará.
-- Regressão Python adicionada. Web 665/33, Python focado 38, build embutido 1.753 módulos/118 chunks/179 arquivos/2,21 MB (maior JS 499.688 bytes), manifesto 1.147 e diff check passaram. Java não está disponível localmente; CI Android/JUnit pendente.
-- Não há reteste físico da candidata. Somente após CI/integração a versão poderá ser distribuída; busca, seleção e playback devem continuar como eventos distintos.
+- Correção: depois de preencher, esperar 300 ms e reler a árvore de Acessibilidade; amostrar o teclado imediatamente antes de submeter, não antes de focar/preencher. Usa somente botão semântico inequívoco; fallback semântico no IME e `ACTION_IME_ENTER` no campo único atualizado. Sem coordenadas e sem seleção se a submissão não for observada.
+- CAMCORDER obrigatório, sem fallback, escopo Android. Não prova que a fala foi entendida nem que uma faixa tocará.
+- Validação local: web 665/33, Python focado 38, build embutido 1.753 módulos/118 chunks/179 arquivos/2,21 MB (maior JS 499.688 bytes), manifesto 1.147 e diff check passaram. CI debug Android 13+/JUnit [52378438428](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52378438428) passou. PR #52 mesclado em `b0d5e7bfcdab00a6fa46d33762b33cc8e6c43b35`.
+- Release assinada [android-v0.105.69-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.69-auto-update), versionCode 105069, publicada no workflow [52378979618](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52378979618): Full 51.454.467 bytes; BankSafe 51.453.763 bytes. Identidade/versão e continuidade da assinatura passaram, `android-latest` atualizado.
+- Reteste físico da 0.105.69 ainda pendente. Não afirmar busca submetida, resultado correto selecionado ou reprodução iniciada sem eventos separados.
 
 ## Release assinada Android 0.105.68 — verbo parcial “colocar” e seleção fail-closed de resultados
 
