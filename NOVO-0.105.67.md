@@ -8,10 +8,10 @@ Isso localiza a falha observada depois do roteamento ao comando de mídia — na
 
 ## Alterações candidatas
 
-- Expandir allowlist de parciais recuperáveis para formas explícitas: `tocar/toca/toque`, `colocar/coloca/coloque`, variantes ASR `colcar/colque`, `assistir/ver vídeo`, `música de`, `vídeo de/do` e outras músicas. Mantém exigência de verbo/intenção; um nome isolado não dispara busca em conversa comum.
+- Expandir allowlist de parciais recuperáveis para formas explícitas: `tocar/toca/toque`, `colocar/coloca/coloque`, variantes ASR `colcar/colque`, `assistir/ver vídeo`, `música de`, `vídeo de/do` e outras músicas. Incluídas construções `coloca pra tocar`/`colocar pra tocar` para pedidos de gêneros e nomes de sets, como “tocar mega funk”, “tocar o set dos casados” e “coloca pra tocar mega funk”. Mantém intenção explícita; um nome isolado não dispara busca em conversa comum.
 - Final classifier de mídia reconhece essas formas sem exigir a palavra JARVIS, somente dentro da conversa YouTube já validada.
 - Descoberta do botão de abrir/enviar busca aceita um conjunto controlado de rótulos e IDs de recurso semanticamente inequívocos. Continua exigindo alvo único, visível, clicável, habilitado e não editável; ambiguidade/ausência para sem ação. Nenhum toque por coordenadas.
-- JUnit/TypeScript/Python regression tests para os exemplos e segurança.
+- JUnit/TypeScript/Python regression tests para os exemplos e segurança; busca mantém como consulta exata “mega funk”/“set dos casados” depois de remover a forma de comando.
 - CAMCORDER obrigatório e inalterado; sem captura de áudio, transcript, tela ou consulta no diário. Seleção e playback continuam sendo evidências separadas.
 
 ## Validação/publicação

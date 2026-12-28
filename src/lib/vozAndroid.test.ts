@@ -137,6 +137,7 @@ describe('recuperação da fala parcial do reconhecedor Android', () => {
   it('resgata comando de mídia explícito se a fala terminou em silêncio/no-match ou timeout', () => {
     for (const texto of [
       'abrir música', 'botar música', 'colocar música', 'tocar música', 'tocar samba',
+      'tocar mega funk', 'tocar o set dos casados', 'coloca pra tocar mega funk',
       'tocar J Vila', 'tocar 300 no set', 'tocar vídeo do J Vila', 'música de J Vila',
       'coloque 300 no set', 'colcar 300 no set', 'outras músicas do J Vila',
       'próxima música', 'pausar', 'Jarvis, botar uma música',

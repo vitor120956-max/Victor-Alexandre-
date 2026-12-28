@@ -184,7 +184,7 @@ export function parcialPodeExecutarComandoMidia(texto: string, codigo: string): 
   if (comandosSemArgumento.has(comando)) return true;
 
   const prefixosComArgumento = [
-    'tocar ', 'toca ', 'toque ', 'buscar musica ', 'buscar ',
+    'tocar ', 'toca ', 'toque ', 'colocar pra tocar ', 'coloca pra tocar ', 'coloque pra tocar ', 'bota pra tocar ', 'bote pra tocar ', 'buscar musica ', 'buscar ',
     'pesquisar musica ', 'pesquisar ', 'procurar musica ', 'procurar ',
     'botar uma musica ', 'bota uma musica ', 'botar musica ', 'bota musica ',
     'colocar uma musica ', 'coloca uma musica ', 'colocar musica ', 'coloca musica ',

@@ -3,7 +3,7 @@
 ## Candidata Android 0.105.67 — comandos naturais e botão de busca por semântica; não publicada
 
 - Evidência 0.105.66: T17 parcial recuperado alcançou `intent_buscar_midia`, mas a camada Acessibilidade não encontrou campo editável nem botão de busca acessível (`campos_encontrados_0`, `editaveis_visiveis_0`, Buscar/Pesquisar/Search=0, `botao_busca_nao_encontrado`). Não foi preenchida consulta nem selecionado resultado. O relatório omite texto ASR; não confirmar qual frase foi dita.
-- O fluxo final já tinha prefixo `tocar`, mas cobertura de parciais e descoberta de botão era estreita. Candidata amplia allowlist de verbos/formas semânticas e aceita variantes seguras de rótulo/ID de busca; ainda exige um único nó visível, habilitado, clicável e não editável. Sem fallback de coordenadas.
+- O fluxo final já tinha prefixo `tocar`, mas cobertura de parciais e descoberta de botão era estreita. Candidata amplia allowlist incluindo gêneros e nomes de sets (“tocar mega funk”, “tocar o set dos casados”, “coloca pra tocar mega funk”) e aceita variantes seguras de rótulo/ID de busca; ainda exige um único nó visível, habilitado, clicável e não editável. Sem fallback de coordenadas.
 - Testes cobrem `tocar J Vila`, `tocar 300 no set`, pedidos de vídeo, artista e variações ASR `colcar/colque`; nome isolado não dispara mídia em conversa comum. CAMCORDER permanece obrigatório e inalterado.
 - Build embutido e testes web 665/33 passaram; Python focado 37; manifesto 1.144 arquivos e `git diff --check` conferidos. Build debug Android passou na CI do PR #49 (run 52359336715). 0.105.67 não publicada nem retestada; estável continua 0.105.66.
 

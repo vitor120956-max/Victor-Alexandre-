@@ -1616,6 +1616,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 "quero música de ", "quero musica de ", "quero vídeo ", "quero video ", "quero ", "queria ",
                 "queria ouvir ", "queria escutar ", "quero uma música ", "quero uma musica ", "quero música ", "quero musica ",
                 "gostaria de ouvir ", "gostaria de assistir ", "colocar ", "coloca ", "colque ", "colcar ", "coloque ", "botar ", "bota ", "bote ",
+                "toca o ", "tocar o ", "toque o ", "toca um ", "tocar um ", "toque um ",
+                "colocar pra tocar ", "coloca pra tocar ", "coloque pra tocar ", "bota pra tocar ", "bote pra tocar ",
                 "toca ", "toque ", "tocar ", "ouvir ", "escutar ", "assistir ", "ver ", "reproduzir ",
                 "buscar ", "pesquisar ", "procure por ", "procura por ", "procura só ", "pesquisa só ", "pesquisar só ", "busca só "
         };
