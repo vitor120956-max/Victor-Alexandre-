@@ -3,7 +3,7 @@
 ## Android 0.105.70 — perguntar antes de selecionar entre vários resultados
 
 - Reteste 0.105.69 confirmou submissão e quatro resultados acessíveis, mas houve clique automático no primeiro e a tela não confirmou seleção/reprodução. O diário não guarda o texto ASR.
-- JUnit `asksBeforeClickingWhenSeveralResultsExistAndParsesExplicitOrdinalChoices` protege que lista múltipla não acione item sem escolha, reconhece ordem 1–4 e não roteia fala solta “primeira” sem contexto. Contrato Python garante pergunta antes do clique, snapshot efêmero, expiração e falha sem ação se a lista mudar. Teste web cobre recuperação só de instrução ordinal explícita.
+- JUnit `asksBeforeClickingWhenSeveralResultsExistAndParsesExplicitOrdinalChoices` protege que lista múltipla não acione item sem escolha, reconhece ordem 1–4 e não roteia fala solta “primeira” sem contexto. Contrato Python garante pergunta antes do clique, snapshot efêmero, expiração e falha sem ação se a lista mudar. Teste web cobre recuperação só de instrução ordinal explícita, incluindo “coloque a primeira opção”; após essa instrução não existe confirmação sim/não intermediária.
 - Web 665/33; Python focado 39; build embutido 1.753 módulos/119 chunks/180 arquivos/2,21 MB; maior JS 492.777 bytes. Build Android debug + `testFullDebugUnitTest` CI [52386173176](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52386173176) passaram; reteste físico e publicação ainda pendentes.
 
 ## Android 0.105.69 — reler árvore e submeter busca com controles semânticos

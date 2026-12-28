@@ -78,6 +78,10 @@ public class MediaSearchQueryTest {
         assertEquals(1, MediaResultChoice.requestedIndex("escolha a segunda opcao"));
         assertEquals(2, MediaResultChoice.requestedIndex("opcao numero 3"));
         assertEquals(3, MediaResultChoice.requestedIndex("toque na quarta opcao"));
+        assertEquals(0, MediaResultChoice.requestedIndex("coloque a primeira opcao"));
+        assertEquals(1, MediaResultChoice.requestedIndex("bota a segunda opcao"));
+        assertTrue(MediaResultChoice.isSelectionCommand("coloque a primeira opcao"));
+        assertTrue(JarvisListeningService.isMediaRequest("coloque a primeira opcao"));
         assertEquals(0, MediaResultChoice.requestedIndex("primeira"));
         assertFalse(MediaResultChoice.isSelectionCommand("primeira"));
         assertTrue(JarvisListeningService.isMediaRequest("selecione a primeira opcao"));

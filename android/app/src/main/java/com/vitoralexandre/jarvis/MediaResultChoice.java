@@ -13,7 +13,7 @@ final class MediaResultChoice {
     static boolean isSelectionCommand(String normalizedCommand) {
         if (normalizedCommand == null) return false;
         String command = normalizedCommand.trim().toLowerCase(Locale.ROOT);
-        boolean explicitVerb = command.matches("^(?:por favor )?(?:selecione|selecionar|escolha|escolher|toque|tocar)\\s+.*$");
+        boolean explicitVerb = command.matches("^(?:por favor )?(?:selecione|selecionar|escolha|escolher|toque|tocar|coloque|coloca|colocar|bota|bote|botar|poe|ponha)\\s+.*$");
         boolean namesOption = command.matches(".*\\b(?:opcao|resultado|faixa)\\b.*");
         return requestedIndex(command) >= 0 && (explicitVerb || namesOption);
     }
@@ -22,7 +22,7 @@ final class MediaResultChoice {
     static int requestedIndex(String normalizedCommand) {
         if (normalizedCommand == null) return -1;
         String command = normalizedCommand.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
-        command = command.replaceFirst("^(?:por favor )?(?:selecione|selecionar|escolha|escolher|toque|tocar)\\s+", "");
+        command = command.replaceFirst("^(?:por favor )?(?:selecione|selecionar|escolha|escolher|toque|tocar|coloque|coloca|colocar|bota|bote|botar|poe|ponha)\\s+", "");
         command = command.replaceFirst("^(?:a|o|na|no)\\s+", "");
         command = command.replaceFirst("^(?:opcao|resultado|faixa)\\s+(?:numero\\s+)?", "");
         command = command.replaceFirst("\\s+(?:opcao|resultado|faixa)$", "");

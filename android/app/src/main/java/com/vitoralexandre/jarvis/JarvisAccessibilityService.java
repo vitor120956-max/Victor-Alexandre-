@@ -1906,7 +1906,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         StringBuilder instrucoes = new StringBuilder();
         for (int i = 0; i < quantidade && i < ordinais.length; i++) {
             if (i > 0) instrucoes.append(i == quantidade - 1 ? " ou " : ", ");
-            instrucoes.append("‘selecione a ").append(ordinais[i]).append(" opção’");
+            instrucoes.append("‘coloque a ").append(ordinais[i]).append(" opção’");
         }
         String mensagem = "Encontrei " + quantidade + " resultados acessíveis. Qual você quer? Diga "
                 + instrucoes + ". Ainda não selecionei nenhuma faixa.";

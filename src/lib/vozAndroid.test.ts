@@ -143,6 +143,7 @@ describe('recuperação da fala parcial do reconhecedor Android', () => {
       'coloque 300 no set', 'colcar 300 no set', 'outras músicas do J Vila',
       'próxima música', 'pausar', 'Jarvis, botar uma música',
       'selecione a primeira opção', 'escolher segunda opção', 'opção número 3',
+      'coloque a primeira opção', 'bota a segunda opção',
     ]) {
       for (const codigo of ['recognizer-timeout', 'capture-timeout', 'recognizer-6', 'recognizer-7', 'no-match', 'no-speech']) {
         expect(parcialPodeExecutarComandoMidia(texto, codigo)).toBe(true);

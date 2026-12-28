@@ -172,8 +172,9 @@ export function parcialPodeExecutarComandoMidia(texto: string, codigo: string): 
     .replace(/^(?:(?:ei|oi|jarvis|assistente|chat)\s+)+/, '')
     .trim();
   const ordinal = '(?:primeira|segunda|terceira|quarta|[1-4])';
-  const escolhaOrdinal = new RegExp(`^(?:(?:selecione|selecionar|escolha|escolher) )?(?:a )?${ordinal}(?: opcao| resultado)?$|^(?:opcao|resultado) (?:numero )?${ordinal}$`).test(comando);
-  const instrucaoDeEscolha = /^(?:selecione|selecionar|escolha|escolher) /.test(comando)
+  const verbosDeEscolha = '(?:selecione|selecionar|escolha|escolher|coloque|coloca|colocar|bota|bote|botar|poe|ponha)';
+  const escolhaOrdinal = new RegExp(`^(?:${verbosDeEscolha} )?(?:a )?${ordinal}(?: opcao| resultado)?$|^(?:opcao|resultado) (?:numero )?${ordinal}$`).test(comando);
+  const instrucaoDeEscolha = new RegExp(`^${verbosDeEscolha} `).test(comando)
     || /\b(?:opcao|resultado)\b/.test(comando);
   if (escolhaOrdinal && instrucaoDeEscolha) return true;
   const comandosSemArgumento = new Set([

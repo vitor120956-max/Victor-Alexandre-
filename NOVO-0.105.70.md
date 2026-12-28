@@ -10,14 +10,14 @@
 
 ## Mudança 0.105.70
 
-- Se houver mais de um resultado acessível, JARVIS não clica em nenhum por conta própria. Fala quantos resultados encontrou e pergunta qual opção o usuário quer, instruindo respostas ordinais (“selecione a primeira opção”, segunda, terceira ou quarta).
+- Se houver mais de um resultado acessível, JARVIS não clica em nenhum por conta própria. Fala quantos resultados encontrou e pergunta qual opção o usuário quer, sugerindo respostas ordinais naturais (“coloque a primeira opção”, segunda, terceira ou quarta). Não pede confirmação sim/não depois dessa escolha.
 - A escolha ordinal é roteada como comando de mídia mesmo se o ASR terminar no-match, mas só é aceita enquanto existir uma lista pendente da conversa ReVanced atual. A lista expira em 90 segundos e fica apenas em memória; guardar apenas assinatura efêmera de rótulo/ID/posição para confirmar que os mesmos resultados e a mesma ordem continuam na tela. Nenhum título/texto de tela vai ao diário.
 - Depois de uma escolha explícita, o JARVIS relê os resultados, compara a assinatura e clica somente no índice solicitado. Se a lista mudou, a escolha expirou ou índice não existe, falha sem clique. Não reabre a busca nem manda o usuário selecionar manualmente. O gate independente de IME/sugestões ausentes + controle Pausar continua exigido para confirmar reprodução; se não for observado, informa que não confirmou e não toca outro item automaticamente.
 - Uma busca com exatamente um resultado acessível pode continuar com seleção automática daquele único candidato, sempre sujeita ao gate posterior. `pula/troca` após escolha confirmada continua representando pedido explícito de próximo resultado da mesma busca. CAMCORDER obrigatório e inalterado; sem fallback e PC fora do escopo.
 
 ## Validação e entrega
 
-- Regressões: teste puro Android de múltiplos resultados/ordinais; contratos estáticos para pergunta antes de clique, snapshots temporários e roteamento de resposta; teste web de recuperação parcial apenas para frases ordinais explícitas.
+- Regressões: teste puro Android de múltiplos resultados/ordinais; contratos estáticos para pergunta antes de clique, snapshots temporários e roteamento de resposta; teste web de recuperação parcial apenas para frases ordinais explícitas, incluindo “coloque a primeira opção”.
 - `npm run test:web`: 665 testes em 33 arquivos; Python focado Android + regras: 39 testes; build embutido: 1.753 módulos, 119 chunks/180 arquivos, 2,21 MB; maior JS 492.777 bytes; `git diff --check` passou.
 - Build Android debug + `testFullDebugUnitTest` passaram na CI [52386173176](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52386173176). O primeiro run falhou por expectativa errada no teste: `requestedIndex` interpreta o ordinal nu, enquanto `isSelectionCommand` corretamente o rejeita sem instrução/contexto explícito. Ajustada a asserção; o run seguinte passou.
 - PR #54 aberta: https://github.com/vitor120956-max/Victor-Alexandre-/pull/54. Não há reteste físico de 0.105.70 ainda. Provar separadamente busca submetida, opção escolhida e reprodução iniciada.
