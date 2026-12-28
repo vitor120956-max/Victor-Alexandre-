@@ -432,7 +432,12 @@ def test_pedido_de_faixa_especifica_pesquisa_seleciona_e_nao_finge_confirmacao()
     assert '"busca_envio_observado"' in fonte and '"busca_envio_nao_confirmado"' in fonte
     assert '"busca_enviada"' not in fonte
     assert "buscarProximaOpcaoMedia(requestId, comando)" in comando
-    assert "String[] skipPrefixes = {\"pula\", \"pular\", \"pule\", \"troca\", \"trocar\", \"troque\"}" in (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java").read_text(encoding="utf-8")
+    listener = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java").read_text(encoding="utf-8")
+    assert "static boolean isMediaRequest(String normalized)" in listener
+    assert '"tocar "' in listener and '"assistir "' in listener and '"musica de "' in listener
+    assert "encontrarBotoesDeBusca(raiz)" in fonte
+    assert "rotuloOuIdIndicaAcaoDeBusca(no)" in fonte
+    assert "String[] skipPrefixes = {\"pula\", \"pular\", \"pule\", \"troca\", \"trocar\", \"troque\"}" in listener
     assert "pula" in fonte and "troca" in fonte
     assert "primeira_opcao_selecionada" in busca and "opcao_seguinte_selecionada_" in busca
     assert "ordenarResultadosDaBusca(correspondencias)" in busca
