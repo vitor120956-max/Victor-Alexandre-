@@ -2911,7 +2911,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 VoiceDiagnosticJournal.record(this, "acessibilidade_busca", "set_text_aceito", "ACTION_SET_TEXT aceitou termo; valor não registrado.");
                 submetido = acionarBotaoDeBusca(raiz);
                 if (!submetido) {
-                    boolean imeAceito = campo.performAction(AccessibilityNodeInfo.ACTION_IME_ENTER);
+                    boolean imeAceito = campo.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
                     VoiceDiagnosticJournal.record(this, "acessibilidade_busca", imeAceito ? "ime_busca_aceito" : "ime_busca_recusado",
                             "Tentativa de enviar pelo action IME_ENTER no campo semântico único; valor omitido.");
                     submetido = imeAceito;
