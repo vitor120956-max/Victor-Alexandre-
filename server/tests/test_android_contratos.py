@@ -241,6 +241,7 @@ def test_ordem_de_midia_falada_no_youtube_em_background_vai_direto_a_acessibilid
     assert "boolean conversaMidia = isYouTubeMediaConversation();" in listener
     assert "boolean pedidoMidia = isMediaRequest(normalized);" in listener
     assert "if (conversaMidia && pedidoMidia)" in listener
+    assert 'String[] skipPrefixes = {"pula", "pular", "pule", "troca", "trocar", "troque"}' in listener
     assert "JarvisAccessibilityService.executarComandoMedia(text, requestId)" in listener
     assert "if (JarvisAccessibilityService.executarComandoMedia(text, requestId)) return;" in listener
     assert 'return target.contains("youtube");' in listener
@@ -419,11 +420,17 @@ def test_pedido_de_faixa_especifica_pesquisa_seleciona_e_nao_finge_confirmacao()
     comando = fonte[fonte.index("private void executarComandoMediaNaUi"):fonte.index("private boolean estaAtiva()")]
     busca = fonte[fonte.index("private void buscarEIniciarMusica"):fonte.index("private void concluirComandoMedia")]
     assert "buscarEIniciarMusica(termo, requestId, comando)" in comando
-    assert "pesquisarMusica(termo, true, enviado ->" in busca
-    assert "selecionarResultadoDaBusca(termo, comandoOriginal, requestId, 0)" in busca
+    assert "consultaMediaAtual = termo.trim()" in busca
+    assert '"uma musica do "' in fonte and '"musica do "' in fonte
+    assert "ACTION_IME_ENTER" in fonte
+    assert "buscarProximaOpcaoMedia(requestId, comando)" in comando
+    assert "String[] skipPrefixes = {\"pula\", \"pular\", \"pule\", \"troca\", \"trocar\", \"troque\"}" in (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java").read_text(encoding="utf-8")
+    assert "pula" in fonte and "troca" in fonte
+    assert "primeira_opcao_selecionada" in busca and "opcao_seguinte_selecionada_" in busca
+    assert "ordenarResultadosDaBusca(correspondencias)" in busca
     assert "ACTION_CLICK" in busca and "controlePausarVisivel()" in busca
     assert "!no.isEditable()" in busca and "!candidato.isEditable()" in busca
-    assert "Não tentarei outro resultado automaticamente." in busca
+    assert "Se quiser outra opção desta busca, diga ‘pula’ ou ‘troca’." in busca
     assert "emitirInteracao(requestId, \"comando-midia\", sucesso" in fonte
 
 
@@ -478,6 +485,9 @@ def test_diagnostico_local_rastreia_etapas_sem_gravar_audio_transcricao_ou_tela(
     assert "containsStageCodePrefix(events, \"acao_app\", \"resultado_\")" in diario
     assert "appOpenReported && postOpenFailure && !postOpenFinal && !postOpenAction && !accessibilityRequested" in diario
     assert "partialRecoveryOnly" in diario
+    assert "!webCallbackSucceeded && !accessibilityRequested" in diario
+    assert "!webCallbackSucceeded && !conversationHandled && !accessibilityRequested" in diario
+    assert "PROGRESS_EVENT_SAMPLE_MS" in diario and "isProgressEvent" in diario
     assert "não converte o parcial em final ASR" in diario
     assert "editaveis_visiveis_" in acessibilidade
     assert "botao_busca_nao_encontrado" in acessibilidade and "botao_busca_ambiguo" in acessibilidade

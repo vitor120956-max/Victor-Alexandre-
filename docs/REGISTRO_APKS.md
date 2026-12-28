@@ -1,5 +1,12 @@
 # Registro de implementações dos APKs
 
+## Candidata Android 0.105.65 — busca por IME e seleção por ordem visual; publicação pendente
+
+- Relato 0.105.64: usuário viu “Arraso” dentro da barra ReVanced sem a pesquisa ser submetida. Diagnostic journal T18–T20 registra parciais e final vazio/no-match; T21 encerra por troca de alvo/chat. Rota física não informada; sem transcrição; eventos de busca não constam na janela de 300.
+- Mudança de busca: acionar IME_ENTER se botão semântico único não submeter. Busca por artista/gênero escolhe primeira correspondência visível; “pula/troca” reenvia consulta guardada somente em RAM e tenta próxima opção. Sem opção acessível, parar sem toque genérico. Isso implementa a preferência explícita do usuário, mas pode escolher uma faixa diferente do que ele pretendia; clique não comprova playback.
+- Instrumentação amostra eventos repetitivos de nível/parcial/bridge/dispatch a cada 1,5 s por fase/código/tentativa; valores de fala, tela e consulta permanecem fora do diário. Corrige o resumo para não atribuir “falha antes do roteamento” se houver solicitação registrada à Acessibilidade. CAMCORDER não foi alterado.
+- Validação local após bump: `npm run build:embutido` passou (1.753 módulos, 118 chunks, 179 arquivos/2,21 MB; maior JS 499.295 bytes); `npm run test:web` 665/33; Python focado 37 (32 contratos Android + 5 regras); manifesto 1.139 arquivos conferido; `git diff --check` passou. Build Android CI, merge, assinatura/publicação e teste físico ainda pendentes.
+
 ## Release assinada Android 0.105.64 — publicada; reteste físico desta versão pendente
 
 - Motivação observada no reteste 0.105.63: T05 teve final vazio/no-match e parcial recuperado, mas a intenção chegou à Acessibilidade; `campos_encontrados_0` e falha da ação sucederam. O usuário viu a barra/opções do ReVanced, sem seleção ou reprodução comprovadas. O diário não tinha evento suficiente para reconciliar a observação com o caminho interno.

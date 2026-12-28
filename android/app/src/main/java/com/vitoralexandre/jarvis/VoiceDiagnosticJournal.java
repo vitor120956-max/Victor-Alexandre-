@@ -16,6 +16,7 @@ import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.TimeZone;
 import java.util.UUID;
@@ -47,7 +48,10 @@ final class VoiceDiagnosticJournal {
     private static final long RETENTION_MS = TimeUnit.HOURS.toMillis(24);
     private static final int MAX_EVENTS = 300;
     private static final int MAX_EVENT_TEXT = 140;
+    private static final long PROGRESS_EVENT_SAMPLE_MS = 1_500L;
+    private static final int MAX_PROGRESS_KEYS = 128;
     private static final Object LOCK = new Object();
+    private static final LinkedHashMap<String, Long> PROGRESS_EVENT_LAST_AT = new LinkedHashMap<>();
     private static final Handler EXPIRY_HANDLER = new Handler(Looper.getMainLooper());
     private static Runnable expiryTask;
 
@@ -55,6 +59,7 @@ final class VoiceDiagnosticJournal {
 
     static void reset(Context context) {
         synchronized (LOCK) {
+            PROGRESS_EVENT_LAST_AT.clear();
             long now = System.currentTimeMillis();
             Context appContext = context.getApplicationContext();
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear()
@@ -83,8 +88,29 @@ final class VoiceDiagnosticJournal {
     static void record(Context context, String stage, String code, String detail) {
         if (context == null) return;
         synchronized (LOCK) {
+            android.content.SharedPreferences prefs = activePrefs(context);
+            if (prefs == null) return;
+            if (isProgressEvent(stage, code)) {
+                long now = System.currentTimeMillis();
+                String key = prefs.getString(KEY_SESSION_ID, "") + ":"
+                        + prefs.getString(KEY_ATTEMPT_ID, "") + ":" + stage + ":" + code;
+                Long previous = PROGRESS_EVENT_LAST_AT.get(key);
+                if (previous != null && now - previous < PROGRESS_EVENT_SAMPLE_MS) return;
+                PROGRESS_EVENT_LAST_AT.put(key, now);
+                while (PROGRESS_EVENT_LAST_AT.size() > MAX_PROGRESS_KEYS) {
+                    PROGRESS_EVENT_LAST_AT.remove(PROGRESS_EVENT_LAST_AT.keySet().iterator().next());
+                }
+            }
             appendLocked(context, stage, code, detail);
         }
+    }
+
+    private static boolean isProgressEvent(String stage, String code) {
+        if (stage == null || code == null) return false;
+        return ("captura_pcm".equals(stage) && "nivel".equals(code))
+                || ("reconhecedor".equals(stage) && ("resultado_parcial".equals(code) || "texto_parcial".equals(code)))
+                || ("ponte_nativa".equals(stage) && ("recebeu_nivel".equals(code) || "recebeu_parcial".equals(code)))
+                || ("webview".equals(stage) && code.startsWith("despacho_iniciado_"));
     }
 
     static void setPhase(Context context, String phase, String reasonCode) {
@@ -332,12 +358,12 @@ final class VoiceDiagnosticJournal {
         if (appOpenReported && postOpenFailure && !postOpenFinal && !postOpenAction && !accessibilityRequested) {
             return "o fluxo de abertura do app foi registrado. Depois da abertura, CAMCORDER/ASR teve falha sem resultado final utilizável; não há pedido pós-abertura confirmado para Acessibilidade. A falha observável desta fase é anterior ao roteamento, portanto não atribua a ausência de ação à Acessibilidade. Confira os IDs de sessão/tentativa, fase e origem do encerramento abaixo." + captureContext;
         }
-        if (partialResult && !finalResult && !webCallbackSucceeded
+        if (partialResult && !finalResult && !webCallbackSucceeded && !accessibilityRequested
                 && (emptyFinal || noMatch || webCallbackFailed)) {
             return "CAMCORDER entregou PCM e o ASR enviou um ou mais resultados parciais, mas não há resultado final utilizável; o diário também registra final vazio/no-match ou callback sem transcrição. A falha observável está na finalização/entrega do texto ASR, antes da interpretação e do roteamento. Parciais não foram tratados como comando final." + captureContext;
         }
         if ((emptyFinal || noMatch || webCallbackFailed) && !finalResult
-                && !webCallbackSucceeded && !conversationHandled) {
+                && !webCallbackSucceeded && !conversationHandled && !accessibilityRequested) {
             return "há evidência de falha sem transcrição final utilizável (final vazio/no-match/callback sem transcrição); não há confirmação de texto encaminhado à interpretação. A primeira etapa a investigar é a finalização do ASR." + captureContext;
         }
         if (!asrCallback) {
