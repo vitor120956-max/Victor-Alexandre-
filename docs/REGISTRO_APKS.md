@@ -1,11 +1,11 @@
 # Registro de implementações dos APKs
 
-## Candidata Android 0.105.61 — diário local de diagnóstico de voz/ações
+## Release assinada Android 0.105.61 — publicada; teste físico pendente
 
-- A interface Android oferece início explícito, cópia e exclusão do relatório. O diário acompanha a tentativa real pós-abertura: serviço/retomada, CAMCORDER, amostras PCM agregadas, callbacks ASR, bridge/WebView/JS, fase do diálogo e etapas de busca/Acessibilidade (`ACTION_FOCUS`, `ACTION_SET_TEXT`, quantidade de resultados e clique único).
-- Armazenamento privado local, até 300 eventos/24 h, exclusão automática em 24 h e botão de remoção imediata. Não registra áudio, texto reconhecido, termos de busca, tela, contatos, mensagens, tokens, cookies ou identificadores do aparelho. O envio para esta conversa não é automático: usuário solicita cópia e escolhe onde colar.
-- Validação local: `npm run test:web` 665/33; `npm run build:embutido` (1.753 módulos, 118 chunks, 179 arquivos/2,20 MB; maior JS 499.295 bytes); 29 contratos Android passaram; TypeScript build e `git diff --check` passaram. Suíte Python completa executada: 5.381 passaram, 8 ignorados e 1 falha no teste do selo do `.bat` por ainda dizer 0.105.60; selo corrigido para 0.105.61 e teste específico + contratos Android + regras passaram depois. A suíte completa não foi repetida após a correção. JDK ausente; build/JUnit Android e teste físico aguardam CI/aparelho. Ainda não há relatório real do telefone nem causa raiz confirmada.
-- Não publicada. Não orientar atualização do aparelho até o build Android assinado e o canal estável serem confirmados.
+- PR [#37](https://github.com/vitor120956-max/Victor-Alexandre-/pull/37) mesclado em `main`, merge `a317fe9e6594a41bba0a129b780e698febeca65f`. CI Android [52162770966](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52162770966) passou `testFullDebugUnitTest` e builds Debug/Release unsigned Full/BankSafe.
+- Publicação assinada workflow [52227860005](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52227860005) passou assinatura, identidade/versionCode/versionName, continuidade do certificado, publicação e atualização do canal estável. Release [android-v0.105.61-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.61-auto-update), `versionCode=105061`; Full `jarvis-android.apk` 51.419.959 bytes; BankSafe 51.419.411 bytes; manifesto 244 bytes. APKs não baixados ao sandbox, sem hashes locais.
+- O diário local opt-in registra etapas observáveis CAMCORDER → ASR → bridge/WebView/JS → roteamento → Acessibilidade/ação; no máximo 300 eventos/24 h, sem áudio, transcrições, tela ou mensagens. Há ações explícitas para copiar e apagar.
+- Validação local: 665 testes web, build embutido, 29 contratos Android; suíte Python 5.381 passaram/8 ignorados. A única falha inicial (selo do `.bat` ainda em 0.105.60) foi corrigida e aprovada no teste isolado; suíte completa não repetida. CI/JUnit passou como acima. A release e o canal estão publicados, mas não houve teste físico nem relatório do telefone; a causa real permanece sem confirmação.
 
 ## Android 0.105.60 — aguardando CI
 
