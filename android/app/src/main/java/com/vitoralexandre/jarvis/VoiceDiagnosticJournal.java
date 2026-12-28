@@ -18,6 +18,7 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 import java.util.TimeZone;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -35,6 +36,14 @@ final class VoiceDiagnosticJournal {
     private static final String KEY_PCM_SAMPLES = "pcm_samples";
     private static final String KEY_PCM_ZERO = "pcm_zero_samples";
     private static final String KEY_LEVEL_LOGGED_AT = "level_logged_at";
+    private static final String KEY_SESSION_ID = "session_id";
+    private static final String KEY_EVENT_SEQUENCE = "event_sequence";
+    private static final String KEY_PHASE = "phase";
+    private static final String KEY_ATTEMPT_COUNTER = "attempt_counter";
+    private static final String KEY_ATTEMPT_ID = "attempt_id";
+    private static final String KEY_ATTEMPT_PCM_PEAK = "attempt_pcm_peak";
+    private static final String KEY_ATTEMPT_PCM_SAMPLES = "attempt_pcm_samples";
+    private static final String KEY_ATTEMPT_PCM_ZERO = "attempt_pcm_zero";
     private static final long RETENTION_MS = TimeUnit.HOURS.toMillis(24);
     private static final int MAX_EVENTS = 300;
     private static final int MAX_EVENT_TEXT = 140;
@@ -49,7 +58,10 @@ final class VoiceDiagnosticJournal {
             long now = System.currentTimeMillis();
             Context appContext = context.getApplicationContext();
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear()
-                    .putBoolean(KEY_ENABLED, true).putLong(KEY_STARTED_AT, now).apply();
+                    .putBoolean(KEY_ENABLED, true).putLong(KEY_STARTED_AT, now)
+                    .putString(KEY_SESSION_ID, UUID.randomUUID().toString().substring(0, 8))
+                    .putString(KEY_PHASE, "inicial")
+                    .apply();
             appendLocked(context, "diagnostico", "iniciado", "Registro local iniciado; áudio e conteúdo de fala não são salvos.");
             if (expiryTask != null) EXPIRY_HANDLER.removeCallbacks(expiryTask);
             expiryTask = () -> {
@@ -75,6 +87,55 @@ final class VoiceDiagnosticJournal {
         }
     }
 
+    static void setPhase(Context context, String phase, String reasonCode) {
+        if (context == null) return;
+        String safePhase = phase == null ? "indefinida" : phase.trim();
+        if (!safePhase.matches("(inicial|solicitacao_abertura|confirmacao|abertura_app|pos_abertura|acao_midia|encerramento|indefinida)")) {
+            safePhase = "indefinida";
+        }
+        synchronized (LOCK) {
+            android.content.SharedPreferences prefs = activePrefs(context);
+            if (prefs == null) return;
+            String previous = prefs.getString(KEY_PHASE, "inicial");
+            if (safePhase.equals(previous)) return;
+            prefs.edit().putString(KEY_PHASE, safePhase).apply();
+            appendLocked(context, "fase", safePhase, "Transição da fase do fluxo; motivo=" + safeCode(reasonCode) + ".");
+        }
+    }
+
+    static void beginAttempt(Context context) {
+        if (context == null) return;
+        synchronized (LOCK) {
+            android.content.SharedPreferences prefs = activePrefs(context);
+            if (prefs == null) return;
+            int number = prefs.getInt(KEY_ATTEMPT_COUNTER, 0) + 1;
+            String attemptId = String.format(Locale.ROOT, "T%02d", number);
+            prefs.edit().putInt(KEY_ATTEMPT_COUNTER, number)
+                    .putString(KEY_ATTEMPT_ID, attemptId)
+                    .putFloat(KEY_ATTEMPT_PCM_PEAK, 0.0f)
+                    .putLong(KEY_ATTEMPT_PCM_SAMPLES, 0L)
+                    .putLong(KEY_ATTEMPT_PCM_ZERO, 0L)
+                    .apply();
+            appendLocked(context, "tentativa", "iniciada", "Nova tentativa correlacionada; PCM por tentativa reiniciado.");
+        }
+    }
+
+    static void endAttempt(Context context, String outcome, String origin) {
+        if (context == null) return;
+        synchronized (LOCK) {
+            android.content.SharedPreferences prefs = activePrefs(context);
+            if (prefs == null) return;
+            String attemptId = prefs.getString(KEY_ATTEMPT_ID, "");
+            if (attemptId.isEmpty()) return;
+            double peak = prefs.getFloat(KEY_ATTEMPT_PCM_PEAK, 0.0f);
+            long samples = prefs.getLong(KEY_ATTEMPT_PCM_SAMPLES, 0L);
+            long zero = prefs.getLong(KEY_ATTEMPT_PCM_ZERO, 0L);
+            appendLocked(context, "tentativa", safeCode(outcome), String.format(Locale.ROOT,
+                    "Tentativa %s encerrada; origem=%s; PCM pico=%.1f%%, intervalos=%d, zeros=%d.",
+                    attemptId, safeCode(origin), peak * 100.0, samples, zero));
+        }
+    }
+
     /** Keep PCM evidence useful without writing hundreds of level events per attempt. */
     static void recordPcmLevel(Context context, double peak) {
         if (context == null) return;
@@ -86,16 +147,23 @@ final class VoiceDiagnosticJournal {
             double previousMax = prefs.getFloat(KEY_PEAK_MAX, 0.0f);
             long samples = prefs.getLong(KEY_PCM_SAMPLES, 0L) + 1L;
             long zero = prefs.getLong(KEY_PCM_ZERO, 0L) + (safePeak <= 0.0 ? 1L : 0L);
+            double attemptPreviousMax = prefs.getFloat(KEY_ATTEMPT_PCM_PEAK, 0.0f);
+            long attemptSamples = prefs.getLong(KEY_ATTEMPT_PCM_SAMPLES, 0L) + 1L;
+            long attemptZero = prefs.getLong(KEY_ATTEMPT_PCM_ZERO, 0L) + (safePeak <= 0.0 ? 1L : 0L);
             prefs.edit()
                     .putFloat(KEY_PEAK_MAX, (float) Math.max(previousMax, safePeak))
                     .putLong(KEY_PCM_SAMPLES, samples)
                     .putLong(KEY_PCM_ZERO, zero)
+                    .putFloat(KEY_ATTEMPT_PCM_PEAK, (float) Math.max(attemptPreviousMax, safePeak))
+                    .putLong(KEY_ATTEMPT_PCM_SAMPLES, attemptSamples)
+                    .putLong(KEY_ATTEMPT_PCM_ZERO, attemptZero)
                     .apply();
             if (now - prefs.getLong(KEY_LEVEL_LOGGED_AT, 0L) >= 2000L) {
                 prefs.edit().putLong(KEY_LEVEL_LOGGED_AT, now).apply();
                 appendLocked(context, "captura_pcm", "nivel", String.format(Locale.ROOT,
-                        "pico=%.1f%%; máximo da sessão=%.1f%%; amostras=%d; intervalos zero=%d",
-                        safePeak * 100.0, Math.max(previousMax, safePeak) * 100.0, samples, zero));
+                        "pico=%.1f%%; tentativa pico=%.1f%%, intervalos=%d, zeros=%d; sessão pico=%.1f%%, intervalos=%d, zeros=%d",
+                        safePeak * 100.0, Math.max(attemptPreviousMax, safePeak) * 100.0,
+                        attemptSamples, attemptZero, Math.max(previousMax, safePeak) * 100.0, samples, zero));
             }
         }
     }
@@ -124,6 +192,8 @@ final class VoiceDiagnosticJournal {
                     .append("Serviço de Acessibilidade conectado: ").append(JarvisAccessibilityService.servicoConectado() ? "sim" : "não").append('\n')
                     .append(String.format(Locale.ROOT, "PCM observado nesta janela: pico máximo %.1f%%; %d intervalos medidos; %d intervalos em zero.\n",
                             peak * 100.0, samples, zero))
+                    .append("Sessão local: ").append(safe(prefs.getString(KEY_SESSION_ID, "indisponível")))
+                    .append(" · sequência, fase e tentativa associados quando disponíveis.\n")
                     .append("Retenção: até 24 h no armazenamento privado do app. Áudio, transcrições, tela e mensagens não são incluídos.\n")
                     .append("Análise automática: ").append(analisar(events, peak, samples)).append("\n")
                     .append("Eventos (mais antigo primeiro):\n");
@@ -132,10 +202,12 @@ final class VoiceDiagnosticJournal {
                 JSONObject event = events.optJSONObject(i);
                 if (event == null) continue;
                 long at = event.optLong("at", 0L);
-                out.append(timestamp(at)).append(" | ")
-                        .append(event.optString("stage", "?")).append(" | ")
-                        .append(event.optString("code", "?")).append(" | ")
-                        .append(event.optString("detail", "")).append('\n');
+                out.append(timestamp(at)).append(" | #").append(event.optInt("seq", 0))
+                        .append(" | fase=").append(event.optString("phase", "?"))
+                        .append(" | tentativa=").append(event.optString("attempt", "—"))
+                        .append(" | ").append(event.optString("stage", "?"))
+                        .append(" | ").append(event.optString("code", "?"))
+                        .append(" | ").append(event.optString("detail", "")).append('\n');
             }
             return out.toString();
         }
@@ -167,7 +239,13 @@ final class VoiceDiagnosticJournal {
         JSONArray events = readAndPruneLocked(context);
         JSONObject event = new JSONObject();
         try {
+            int sequence = prefs.getInt(KEY_EVENT_SEQUENCE, 0) + 1;
+            prefs.edit().putInt(KEY_EVENT_SEQUENCE, sequence).apply();
             event.put("at", System.currentTimeMillis());
+            event.put("seq", sequence);
+            event.put("session", safe(prefs.getString(KEY_SESSION_ID, "")));
+            event.put("phase", safe(prefs.getString(KEY_PHASE, "inicial")));
+            event.put("attempt", safe(prefs.getString(KEY_ATTEMPT_ID, "")));
             event.put("stage", safe(stage));
             event.put("code", safe(code));
             event.put("detail", safe(detail));
@@ -228,6 +306,16 @@ final class VoiceDiagnosticJournal {
                 || containsCode(events, "acao_midia_concluida")
                 || containsCode(events, "acao_reportada_como_sucesso")
                 || containsCode(events, "toque_aceito") || actionFailed;
+        boolean appOpenReported = contains(events, "abertura_app", "aberto");
+        boolean postOpenFailure = containsPhaseCode(events, "pos_abertura", "resultado_final_vazio")
+                || containsPhaseCode(events, "pos_abertura", "no-match")
+                || containsPhaseCode(events, "pos_abertura", "falha_sem_transcricao");
+        boolean postOpenFinal = containsPhaseCode(events, "pos_abertura", "resultado_final")
+                || containsPhaseCode(events, "pos_abertura", "texto_final")
+                || containsPhaseCode(events, "pos_abertura", "resultado_final_entregue");
+        boolean postOpenAction = containsPhaseCode(events, "pos_abertura", "pedido_encaminhado")
+                || containsPhaseCode(events, "pos_abertura", "comando_midia_recebido")
+                || containsPhaseCode(events, "pos_abertura", "acao_midia_concluida");
 
         if (samples == 0L) {
             return captureStarted
@@ -240,6 +328,9 @@ final class VoiceDiagnosticJournal {
         }
         if (peak < 0.02 && !asrCallback) {
             return String.format(Locale.ROOT, "foram medidos blocos PCM, mas o pico máximo foi baixo (%.1f%%) e ainda não há callback do reconhecedor. Isso não prova se houve fala; conferir a tentativa e o sinal CAMCORDER.", peak * 100.0) + captureContext;
+        }
+        if (appOpenReported && postOpenFailure && !postOpenFinal && !postOpenAction) {
+            return "o fluxo de abertura do app foi registrado. Depois da abertura, CAMCORDER/ASR teve falha sem resultado final utilizável; não há pedido pós-abertura confirmado para Acessibilidade. A falha observável desta fase é anterior ao roteamento, portanto não atribua a ausência de ação à Acessibilidade. Confira os IDs de sessão/tentativa, fase e origem do encerramento abaixo." + captureContext;
         }
         if (partialResult && !finalResult && !webCallbackSucceeded
                 && (emptyFinal || noMatch || webCallbackFailed)) {
@@ -262,7 +353,13 @@ final class VoiceDiagnosticJournal {
             return "a interface recebeu evento/resultado, mas não há confirmação positiva de callback nem entrada na conversa; conferir os códigos do callback antes de atribuir a falha ao roteamento.";
         }
         if ((webCallbackSucceeded || conversationHandled) && !accessibilityRequested && !actionFinished) {
-            return "há confirmação positiva de resultado no callback/conversa, mas não há etapa de Acessibilidade; investigar a classificação e o roteamento da intenção.";
+            boolean onlyPartialRecovery = containsCode(events, "pedido_abertura_recuperado")
+                    || containsCode(events, "confirmacao_recuperada_parcial")
+                    || containsCode(events, "comando_midia_recuperado_parcial");
+            if (onlyPartialRecovery && !finalResult) {
+                return "há callback de recuperação de parcial allowlisted, mas isso não prova resultado ASR final nem ação concluída. Verifique separadamente se a abertura foi aceita e se houve um resultado final na fase seguinte; não classifique a falta de Acessibilidade como falha de roteamento sem um pedido final correspondente.";
+            }
+            return "há confirmação positiva de resultado no callback/conversa, mas não há etapa de Acessibilidade; verifique primeiro a fase e a categoria da intenção. A ausência de etapa não prova roteamento incorreto se a intenção não exigia Acessibilidade.";
         }
         if (accessibilityRequested && !actionFinished) {
             return "o pedido chegou à Acessibilidade, mas não há resultado final registrado; investigar espera, foco do app ou término da ação.";
@@ -284,6 +381,15 @@ final class VoiceDiagnosticJournal {
         for (int i = 0; i < events.length(); i++) {
             JSONObject event = events.optJSONObject(i);
             if (event != null && stage.equals(event.optString("stage")) && code.equals(event.optString("code"))) return true;
+        }
+        return false;
+    }
+
+    private static boolean containsPhaseCode(JSONArray events, String phase, String code) {
+        for (int i = 0; i < events.length(); i++) {
+            JSONObject event = events.optJSONObject(i);
+            if (event != null && phase.equals(event.optString("phase"))
+                    && code.equals(event.optString("code"))) return true;
         }
         return false;
     }
@@ -332,6 +438,11 @@ final class VoiceDiagnosticJournal {
             if (expected.equals(actual)) return true;
         }
         return false;
+    }
+
+    private static String safeCode(String value) {
+        if (value == null || !value.matches("[a-z0-9_-]{1,48}")) return "origem_nao_classificada";
+        return value;
     }
 
     private static String safe(String value) {

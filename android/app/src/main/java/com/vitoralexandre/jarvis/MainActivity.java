@@ -441,7 +441,7 @@ public final class MainActivity extends Activity {
                 .setItems(new String[]{"Ligar escuta", "Desligar escuta", "Ver diagnóstico local"}, (dialog, item) -> {
                     if (item == 0) solicitarPermissoesEIniciarEscuta();
                     else if (item == 1) {
-                        JarvisListeningService.stopFromUser(this);
+                        JarvisListeningService.stopFromUser(this, "controle_escuta_manual");
                         Toast.makeText(this, "Solicitação para desligar a escuta enviada.", Toast.LENGTH_SHORT).show();
                     } else mostrarDiagnosticoEscuta();
                 })
@@ -1166,7 +1166,7 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         // If the user exits JARVIS (Back/close), stop its foreground microphone
         // session. Merely switching to an approved external app does not finish this Activity.
-        if (isFinishing() && JarvisListeningService.isRunning(this)) JarvisListeningService.stopFromUser(this);
+        if (isFinishing() && JarvisListeningService.isRunning(this)) JarvisListeningService.stopFromUser(this, "activity_exit");
         if (ponteDeVoz != null) ponteDeVoz.destruir();
         if (webView != null) {
             webView.stopLoading();

@@ -319,7 +319,7 @@ def test_conversa_android_pausa_captura_durante_tts_e_ignora_callbacks_antigos()
     ponte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java").read_text(encoding="utf-8")
     chat = (ROOT / "src/components/ChatPanel.tsx").read_text(encoding="utf-8")
     assert "ACTION_ASSISTANT_SPEECH_START" in servico and "ACTION_ASSISTANT_SPEECH_END" in servico
-    assert "assistantSpeaking = true;" in servico and "capture.cancel();" in servico
+    assert "assistantSpeaking = true;" in servico and 'capture.cancel("tts_pause", diagnosticOrigin)' in servico
     assert "|| assistantSpeaking || mediaCommandInProgress) return;" in servico
     assert "pauseForAssistantSpeech(activity)" in ponte
     assert "resumeAfterAssistantSpeech(activity)" in ponte
@@ -339,7 +339,7 @@ def test_remover_jarvis_dos_recents_encerra_microfone_e_ignora_callback_cancelad
     assert "recognitionRequested = false;" in removida
     assert "conversationMode = false;" in removida
     assert "main.removeCallbacks(restartCapture);" in removida
-    assert "capture.cancel();" in removida
+    assert 'capture.cancel("task_removed", "tarefa_removida")' in removida
     assert "JarvisAccessibilityService.pararSessao();" in removida
     assert 'recordScreenDiagnostic(this, "Desligada"' in removida
     assert "stopSelf();" in removida
@@ -349,7 +349,7 @@ def test_remover_jarvis_dos_recents_encerra_microfone_e_ignora_callback_cancelad
     assert "Switching to an approved target app" in removida
     atividade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
     destruir = atividade[atividade.index("protected void onDestroy()"):atividade.index("private int dp(")]
-    assert "if (isFinishing() && JarvisListeningService.isRunning(this)) JarvisListeningService.stopFromUser(this);" in destruir
+    assert 'if (isFinishing() && JarvisListeningService.isRunning(this)) JarvisListeningService.stopFromUser(this, "activity_exit");' in destruir
 
 
 def test_prontidao_servidor_integrado_exige_identidade_e_sessao_da_instalacao():
@@ -476,6 +476,25 @@ def test_diagnostico_local_rastreia_etapas_sem_gravar_audio_transcricao_ou_tela(
     assert "resultado_final_vazio" in diario and "partialResult" in diario
     assert "resultado final utilizável" in diario
     assert "containsStageCodePrefix(events, \"acao_app\", \"resultado_\")" in diario
+
+
+def test_diagnostico_local_correlaciona_fase_tentativa_e_origem_sem_fala():
+    diario = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/VoiceDiagnosticJournal.java").read_text(encoding="utf-8")
+    servico = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java").read_text(encoding="utf-8")
+    captura = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/CamcorderSpeechCapture.java").read_text(encoding="utf-8")
+
+    # O relatório 0.105.62 misturou recuperação de parcial/abertura com no-match depois da abertura.
+    assert "KEY_SESSION_ID" in diario and "KEY_EVENT_SEQUENCE" in diario
+    assert "KEY_PHASE" in diario and "KEY_ATTEMPT_ID" in diario
+    assert "tentativa pico=" in diario and "intervalos=%d, zeros=%d" in diario
+    assert "postOpenFailure" in diario and "appOpenReported" in diario
+    assert "não há pedido pós-abertura confirmado para Acessibilidade" in diario
+    assert "beginAttempt(context)" in captura and "endAttempt(context, code, \"captura_ou_asr\")" in captura
+    assert "diagnostic_origin" in servico and "stop_aceito" in servico
+    assert "on_destroy_sem_stop_explicito" in servico
+    assert "sem_stop_explicito" in servico
+    assert "PCM mono 16 kHz" in captura and "MediaRecorder.AudioSource.CAMCORDER" in captura
+    assert "áudio" in diario and "transcrições" in diario
 
 
 def test_conversa_externa_deixa_o_servico_camcorder_ser_o_unico_dono_dos_retries():

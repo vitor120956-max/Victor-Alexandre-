@@ -379,11 +379,11 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
             <>
               <button
                 type="button"
-                title="Ativa um registro local por até 24 horas das etapas de captura, reconhecimento, entrega e Acessibilidade. Não salva áudio, transcrição, tela ou texto de mensagens."
+                title="Ativa por até 24 horas um diário local com IDs de sessão/tentativa, fase, métricas PCM por tentativa e origem dos pedidos de parada. Não salva áudio, transcrição, tela ou mensagem."
                 onClick={() => {
                   const iniciou = ponteDeVozAndroid()?.iniciarDiagnosticoVozAndroid?.() ?? false;
                   pushToast(iniciou ? 'Diagnóstico local iniciado' : 'Não consegui iniciar o diagnóstico', iniciou
-                    ? 'O registro está ativo por até 24 horas. Quando fizer o próximo comando que falha depois de abrir o app, volte aqui e copie o relatório; ele guarda etapas e códigos, sem áudio ou texto falado.'
+                    ? 'O registro local está ativo por até 24 horas. Faça uma abertura e uma única ordem pós-abertura; depois volte aqui, toque em Copiar relatório e envie o texto. Ele separa tentativas/fases e origem da parada, sem áudio ou transcrição.'
                     : 'Esta ação está disponível somente no app Android do JARVIS.', iniciou ? 'success' : 'warning');
                 }}
               >
