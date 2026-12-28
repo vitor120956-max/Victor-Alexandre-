@@ -5,7 +5,7 @@
 - Relatório físico da 0.105.69 confirma `busca_envio_observado` e quatro resultados acessíveis. O serviço clicou automaticamente o primeiro candidato, mas depois registrou `selecao_nao_confirmada`; não houve prova de faixa escolhida ou reprodução. O ASR final foi vazio/no-match; o texto da fala permanece omitido.
 - Alteração: com mais de um resultado, pergunta qual opção e não clica. A resposta ordinal (por exemplo, “coloque a primeira opção”) só pode acionar a lista pendente da mesma conversa, que expira em 90 s; não há confirmação sim/não após a escolha. Antes do toque, relê candidatos e valida assinatura temporária da lista/ordem. Lista alterada, resposta fora do prazo ou opção inexistente falha sem toque. Não repetir busca nem instruir seleção manual.
 - Após escolha explícita, mantém gate independente de seleção/playback; a API aceitar `ACTION_CLICK` não é prova. Item único ainda pode ser selecionado automaticamente. CAMCORDER obrigatório, sem fallback; PC fora do escopo.
-- Testes web 665/33 e Python focado 39 passaram; build Android debug/JUnit CI [52386173176](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52386173176) passou. PR #54 aberta; release e reteste físico desta candidata ainda pendentes.
+- Testes web 665/33 e Python focado 39 passaram; build Android debug/JUnit CI [52387914756](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52387914756) passou. PR #54 aberta; release e reteste físico desta candidata ainda pendentes.
 
 ## Release assinada Android 0.105.69 — reler árvore e IME antes de submeter busca
 
