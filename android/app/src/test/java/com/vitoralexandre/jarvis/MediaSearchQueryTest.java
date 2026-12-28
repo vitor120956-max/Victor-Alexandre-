@@ -1,0 +1,38 @@
+package com.vitoralexandre.jarvis;
+
+import org.junit.Test;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+public class MediaSearchQueryTest {
+    @Test public void extractsAskedTrackAcrossCommonSpeechVariants() {
+        assertEquals("300 no set de J Vila",
+                JarvisAccessibilityService.extrairConsultaDeMidia("colcar 300 no set de J Vila"));
+        assertEquals("300 no sete de J Vila",
+                JarvisAccessibilityService.extrairConsultaDeMidia("colocar 300 no sete de J Vila"));
+    }
+
+    @Test public void supportsArtistOnlyAndOtherArtistMediaRequests() {
+        assertEquals("J Vila", JarvisAccessibilityService.extrairConsultaDeMidia("música de J Vila"));
+        assertEquals("J Vila", JarvisAccessibilityService.extrairConsultaDeMidia("músicas de J Vila"));
+        assertEquals("J Vila", JarvisAccessibilityService.extrairConsultaDeMidia("pesquisar só o artista J Vila"));
+        assertEquals("J Vila", JarvisAccessibilityService.extrairConsultaDeMidia("coloque outras músicas do J Vila"));
+        assertEquals("J Vila", JarvisAccessibilityService.extrairConsultaDeMidia("quero outras músicas do J Vila"));
+        assertEquals("J Vila", JarvisAccessibilityService.extrairConsultaDeMidia("colocar vídeo do J Vila"));
+        assertEquals("J Vila", JarvisAccessibilityService.extrairConsultaDeMidia("quero outro vídeo do J Vila"));
+    }
+
+    @Test public void acceptedAccessibilityActionDoesNotProveSearchSubmissionWhileImeRemainsOpen() {
+        assertFalse(MediaSearchSubmission.wasObserved(true, true, true));
+        assertFalse(MediaSearchSubmission.wasObserved(false, true, false));
+        assertFalse(MediaSearchSubmission.wasObserved(true, false, false));
+        assertTrue(MediaSearchSubmission.wasObserved(true, true, false));
+    }
+
+    @Test public void preservesPlainArtistOrTitleQueries() {
+        assertEquals("MC J Vila", JarvisAccessibilityService.extrairConsultaDeMidia("MC J Vila"));
+        assertEquals("300 no 7", JarvisAccessibilityService.extrairConsultaDeMidia("300 no 7"));
+    }
+}

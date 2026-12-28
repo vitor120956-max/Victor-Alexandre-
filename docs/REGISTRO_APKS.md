@@ -1,6 +1,14 @@
 # Registro de implementações dos APKs
 
-## Release assinada Android 0.105.65 — busca por IME; reteste físico pendente
+## Candidata Android 0.105.66 — submissão observável e variantes de busca; não publicada
+
+- Reteste da 0.105.65: captura mostra `300 no sete de J Vila` preenchido, teclado e lupa ainda visíveis. Relatório `b89ce361`: T04 parciais/final vazio e rota de mídia por parcial; `ACTION_SET_TEXT` aceito; `busca_enviada` antigo foi emitido, mas zero resultados acessíveis; nenhuma opção selecionada. T05 sem opção; T06 final vazio; T07/T08 erro ASR 7; T09 parada por mudança de alvo/fim da conversa. Nada prova reprodução.
+- Instrumentação antiga chamava qualquer ação aceita de “busca enviada”, ainda que screenshot e evento não comprovassem submissão. A candidata separa solicitação, resposta da API e envio observado; exige teclado IME visível antes e fechado depois de ação aceita, e falha fechada sem selecionar resultado se a transição não aparecer.
+- Procura por controle semântico de busca na janela do teclado como opção, antes do fallback ACTION_IME_ENTER; sem gestos por coordenadas. Parser/testes cobrem “colcar/colque 300 no set(e) de J Vila”, “música de J Vila”, artista isolado, outras músicas, vídeo e só o artista.
+- Build embutido passou (1.753 módulos, 118 chunks, 179 arquivos, 2,21 MB; JS maior 499.295 bytes); testes web 665/33; Python focado 37; manifesto 1.143 arquivos conferido; `git diff --check` limpo. CI Android/JUnit ainda não executado nesta sessão.
+- Não publicada nem testada fisicamente. CAMCORDER sem alteração; sem áudio/transcrição/tela/consulta no diário. Sem resultado acessível, não clicar.
+
+## Release assinada Android 0.105.65 — busca por IME; reteste demonstrou envio não confirmado
 
 - Relato 0.105.64: usuário viu “Arraso” dentro da barra ReVanced sem a pesquisa ser submetida. Diagnostic journal T18–T20 registra parciais e final vazio/no-match; T21 encerra por troca de alvo/chat. Rota física não informada; sem transcrição; eventos de busca não constam na janela de 300.
 - Mudança de busca: acionar IME_ENTER se botão semântico único não submeter. Busca por artista/gênero escolhe primeira correspondência visível; “pula/troca” reenvia consulta guardada somente em RAM e tenta próxima opção. Sem opção acessível, parar sem toque genérico. Isso implementa a preferência explícita do usuário, mas pode escolher uma faixa diferente do que ele pretendia; clique não comprova playback.
@@ -9,7 +17,7 @@
 - A primeira tentativa Android CI falhou porque `AccessibilityNodeInfo.ACTION_IME_ENTER` não existe nesse SDK. Corrigido usando `AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId()` no commit `1f05689`; build Android [52345147362](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52345147362) passou.
 - PR [#44](https://github.com/vitor120956-max/Victor-Alexandre-/pull/44) mesclado em `37f9e65a61a99388072a2b7ec7d07d6166b06bdd`. Publicação assinada [52345729880](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52345729880) passou build Full/BankSafe, identidade/versão, continuidade do certificado, release e canal estável.
 - Release [android-v0.105.65-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.65-auto-update), versionCode `105065`: Full `jarvis-android.apk` 51.446.399 bytes; BankSafe `jarvis-android-banksafe.apk` 51.445.179 bytes; manifesto 244 bytes. `android-latest` atualizado. APKs não baixados ao sandbox para hash local.
-- Reteste físico ainda pendente: instalação publicada não comprova submissão IME, seleção ou reprodução. Retestar conforme instruções desta nota, verificando os estados separadamente.
+- Reteste 0.105.65: screenshot mostrou o texto no campo e teclado/lupa ainda visíveis; o relatório mostrou zero resultados acessíveis e nenhuma seleção. O evento antigo `busca_enviada` não provava submit porque representava apenas ação API aceita; a correção está sendo preparada na candidata 0.105.66. Reprodução não confirmada.
 
 ## Release assinada Android 0.105.64 — publicada; reteste físico desta versão pendente
 
