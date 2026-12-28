@@ -12,5 +12,7 @@
 ## Alterações e validação
 
 - Candidata 0.105.68: TypeScript/Python cobrem “colocar 300 no set”, exclusão de sugestões/histórico e gate fail-closed. JUnit cobre IDs semânticos e evidência de fechamento do teclado, remoção de sugestões e controle Pausar. Sem fallback de coordenadas; CAMCORDER intocado.
-- Build embutido passou (1.753 módulos, 118 chunks/179 arquivos; maior JS 499.688 bytes) e 665 testes web/33 arquivos passaram; 37 testes Python focados passaram. Build Android/JUnit CI, manifesto/diff final e publicação ainda pendentes.
-- 0.105.67 continua estável. Mesmo depois da candidata, reteste do usuário no aparelho será necessário para confirmar se comando sem wake word foi roteado e se o player realmente abriu; o app não declarará sucesso quando sugestões/teclado persistirem.
+- Build embutido passou (1.753 módulos, 118 chunks/179 arquivos; maior JS 499.688 bytes), 665 testes web/33 arquivos e 37 testes Python focados passaram; manifesto 1.146 arquivos conferido e `git diff --check` limpo.
+- Build debug e `testFullDebugUnitTest` passaram na CI [52366861352](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52366861352); PR #50 mesclado em `52f1dcbce2298b641eaa25fda6add3fb4ba03599`.
+- Publicação assinada passou no run [52367402443](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52367402443), com verificação de versão/identidade e continuidade do certificado. Release [android-v0.105.68-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.68-auto-update), `versionCode=105068`: Full 51.453.359 bytes; BankSafe 51.452.195 bytes; `android-latest` atualizado.
+- Ainda não houve reteste após instalar 0.105.68 no aparelho. O vídeo anterior demonstra a falha na 0.105.67; não declara a correção funcional até o próximo relatório. O app agora falha fechado sem confirmar seleção/playback se busca/sugestões persistirem.

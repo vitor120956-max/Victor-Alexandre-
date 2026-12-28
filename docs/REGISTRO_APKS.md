@@ -1,11 +1,13 @@
 # Registro de implementações dos APKs
 
-## Candidata Android 0.105.68 — verbo parcial “colocar” e seleção fail-closed de resultados
+## Release assinada Android 0.105.68 — verbo parcial “colocar” e seleção fail-closed de resultados
 
 - No relatório 0.105.67 T03–T05, ASR final vazio/no-match; frases exatas omitidas. T05 avançou por parcial, abriu busca, preencheu o campo, observou fechamento do IME, clicou candidato compatível; isso não prova qual nó recebeu clique.
 - O vídeo visual mostra sugestões/teclado ainda ativos e um player miniaturizado. Causa provável da ação errada: correspondência de texto ampla poderia escolher linha de histórico/typeahead. Candidata exclui nós sob IDs de sugestão e só confirma seleção/playback quando sugestões e IME desaparecem e o player oferece Pausar. Falha sem repetir botão de busca.
 - Allowlist parcial agora aceita `colocar/coloca/botar/bota/bote <consulta>` sem “Jarvis” ou “música”, na conversa YouTube validada. CAMCORDER continua única fonte.
-- Build embutido/testes web 665/33 e 37 testes Python focados passaram. Candidata 0.105.68 ainda aguarda manifesto/diff final, Android CI/JUnit, merge/publicação assinada; 0.105.67 permanece estável. Reteste físico continua essencial.
+- Build embutido/web 665/33, Python 37, manifesto 1.146 e `git diff --check` passaram. Build debug/JUnit CI [52366861352](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52366861352), PR #50 e release assinada [52367402443](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52367402443) passaram.
+- Release [android-v0.105.68-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.68-auto-update), versionCode 105068: Full 51.453.359 bytes, BankSafe 51.452.195 bytes; continuidade do certificado validada, `android-latest` atualizado. É a versão estável atual.
+- 0.105.68 ainda não foi retestada no aparelho; a gravação enviada documenta busca/sugestões persistindo em 0.105.67, não resultado da nova versão.
 
 ## Release assinada Android 0.105.67 — consultas naturais amplas; reteste físico pendente
 
