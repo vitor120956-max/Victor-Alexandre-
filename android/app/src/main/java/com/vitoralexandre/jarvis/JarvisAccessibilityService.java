@@ -2952,8 +2952,6 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 return;
             }
             AccessibilityNodeInfo campo = campos.get(0);
-            boolean acaoAceita = false;
-            boolean tecladoVisivelAntes = tecladoDeBuscaVisivel();
             try {
                 boolean foco = campo.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
                 VoiceDiagnosticJournal.record(this, "acessibilidade_busca", foco ? "foco_aceito" : "foco_recusado",
@@ -2967,28 +2965,11 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     return;
                 }
                 VoiceDiagnosticJournal.record(this, "acessibilidade_busca", "set_text_aceito", "ACTION_SET_TEXT aceitou termo; valor não registrado.");
-                acaoAceita = acionarBotaoDeBusca(raiz);
-                if (!acaoAceita) {
-                    boolean teclaImeAceita = acionarAcaoDeBuscaDoIme();
-                    VoiceDiagnosticJournal.record(this, "acessibilidade_busca", teclaImeAceita ? "tecla_ime_busca_aceita" : "tecla_ime_busca_indisponivel",
-                            "Tentativa semântica na janela do teclado, limitada à tecla de busca/ir; nenhum toque por coordenadas.");
-                    acaoAceita = teclaImeAceita;
-                }
-                if (!acaoAceita) {
-                    boolean imeAceito = campo.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
-                    VoiceDiagnosticJournal.record(this, "acessibilidade_busca", imeAceito ? "ime_busca_acao_aceita" : "ime_busca_acao_recusada",
-                            "ACTION_IME_ENTER retornou estado de ação; isso ainda não comprova que a tela submeteu a pesquisa.");
-                    acaoAceita = imeAceito;
-                }
-                VoiceDiagnosticJournal.record(this, "acessibilidade_busca", acaoAceita ? "acao_submissao_aceita" : "acao_submissao_recusada",
-                        "Ação solicitada ao botão de busca/teclado; a submissão será confirmada somente observando o fechamento do teclado.");
+                definirEstado("O termo foi colocado no campo; aguardando a interface atualizar antes de solicitar a pesquisa.");
+                principal.postDelayed(() -> submeterBuscaAposAtualizarCampo(aoEnviarBusca), 300L);
             } finally {
                 campo.recycle();
             }
-            definirEstado(acaoAceita
-                    ? "O termo está no campo e solicitei a pesquisa; vou conferir se o teclado fechou antes de procurar resultados."
-                    : "O termo está no campo, mas nenhuma ação de pesquisa foi aceita. Não vou escolher resultado; confira a lupa de pesquisa.");
-            confirmarEnvioDaBusca(tecladoVisivelAntes, acaoAceita, aoEnviarBusca);
         } finally {
             raiz.recycle();
         }
@@ -3044,6 +3025,64 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             for (AccessibilityWindowInfo janela : janelas) janela.recycle();
         }
         return false;
+    }
+
+    private void submeterBuscaAposAtualizarCampo(Consumer<Boolean> aoEnviarBusca) {
+        if (!exigirReVancedConfirmado()) {
+            if (aoEnviarBusca != null) aoEnviarBusca.accept(false);
+            return;
+        }
+        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz == null) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade_busca", "arvore_indisponivel_apos_texto",
+                    "A árvore não estava disponível após atualizar o campo; a pesquisa não foi presumida como enviada.");
+            if (aoEnviarBusca != null) aoEnviarBusca.accept(false);
+            return;
+        }
+
+        boolean tecladoVisivelAntes = tecladoDeBuscaVisivel();
+        boolean acaoAceita = false;
+        try {
+            // O campo e os botões podem ser substituídos quando o app processa ACTION_SET_TEXT.
+            // Releia a árvore e só ative uma ação de busca inequívoca.
+            acaoAceita = acionarBotaoDeBusca(raiz);
+            if (!acaoAceita) {
+                boolean teclaImeAceita = acionarAcaoDeBuscaDoIme();
+                VoiceDiagnosticJournal.record(this, "acessibilidade_busca",
+                        teclaImeAceita ? "tecla_ime_busca_aceita" : "tecla_ime_busca_indisponivel",
+                        "Tentativa semântica após atualização do campo; nenhum toque por coordenadas.");
+                acaoAceita = teclaImeAceita;
+            }
+            if (!acaoAceita) {
+                List<AccessibilityNodeInfo> camposAtuais = new ArrayList<>();
+                coletarCamposDeBusca(raiz, camposAtuais, new int[]{0}, 0);
+                if (camposAtuais.size() == 1) {
+                    try {
+                        boolean imeAceito = camposAtuais.get(0).performAction(
+                                AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
+                        VoiceDiagnosticJournal.record(this, "acessibilidade_busca",
+                                imeAceito ? "ime_busca_acao_aceita" : "ime_busca_acao_recusada",
+                                "ACTION_IME_ENTER no campo atualizado; ainda não confirma submissão.");
+                        acaoAceita = imeAceito;
+                    } finally {
+                        reciclar(camposAtuais);
+                    }
+                } else {
+                    reciclar(camposAtuais);
+                    VoiceDiagnosticJournal.record(this, "acessibilidade_busca", "campo_alterado_ou_ambiguo",
+                            "O campo deixou de ser único após a atualização; nenhuma ação foi tentada.");
+                }
+            }
+        } finally {
+            raiz.recycle();
+        }
+        VoiceDiagnosticJournal.record(this, "acessibilidade_busca",
+                acaoAceita ? "acao_submissao_aceita" : "acao_submissao_recusada",
+                "Ação solicitada após atualização do campo; a busca só será confirmada por transição observável.");
+        definirEstado(acaoAceita
+                ? "Solicitei a pesquisa após atualizar o campo; vou conferir a transição antes de procurar resultados."
+                : "O termo está no campo, mas a interface não aceitou uma ação de pesquisa. Nada foi selecionado.");
+        confirmarEnvioDaBusca(tecladoVisivelAntes, acaoAceita, aoEnviarBusca);
     }
 
     private void confirmarEnvioDaBusca(boolean tecladoVisivelAntes, boolean acaoAceita,
