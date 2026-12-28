@@ -17,5 +17,5 @@ Isso localiza a falha observada depois do roteamento ao comando de mídia — na
 ## Validação/publicação
 
 - Candidata 0.105.67; build embutido e 665 testes web/33 arquivos passaram.
-- Python focado (`test_android_contratos.py` + `test_regras_do_projeto.py`): 37 passaram. Manifesto 1.144 arquivos gerado/conferido; `git diff --check` passou. Build Android/JUnit local indisponível sem Java; build debug Android passou na CI do PR #49 (run 52359336715). Reteste físico e publicação ainda pendentes.
+- Python focado (`test_android_contratos.py` + `test_regras_do_projeto.py`): 37 passaram. Manifesto 1.144 arquivos gerado/conferido; `git diff --check` passou. Build local indisponível sem Java; build debug e `testFullDebugUnitTest` passaram na CI do PR #49 (run 52361722663). O JUnit exigiu priorizar os prefixos compostos antes de `coloca/colocar`; ajuste aplicado e validado. Reteste físico e publicação ainda pendentes.
 - Não publicada nem retestada fisicamente. A 0.105.66 segue como versão estável até CI, integração e publicação assinada.
