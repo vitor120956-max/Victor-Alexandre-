@@ -291,7 +291,7 @@ export function useSpeechInput() {
     void medirEClassificar(atual.codigo, DURACAO_DA_MEDICAO_MANUAL_MS);
   }, [medirEClassificar]);
 
-  const iniciarVozNativa = useCallback((onFinal?: (text: string) => void) => {
+  const iniciarVozNativa = useCallback((onFinal?: (text: string) => void, conversaGerenciadaPeloServico = false) => {
     const trace = (stage: 'web_event' | 'web_callback', code: string) => {
       try { nativeBridge?.registrarDiagnosticoVozAndroid?.(stage, code); } catch { /* diagnóstico nunca bloqueia a fala */ }
     };
@@ -323,10 +323,47 @@ export function useSpeechInput() {
     const concluir = (textoBruto: string, mensagemDeErro = '', codigoDeErro = '') => {
       if (!nativeActiveRef.current) return;
       const texto = resolverTranscricaoNativa(textoBruto, finalTextRef.current, interimRef.current);
-      limparSessaoNativa();
-      marcarOuvindo(false);
-      setNivelAoVivo(0);
-      soltar();
+      const erroRecuperavel = Boolean(mensagemDeErro) && erroReconhecedorEhRecuperavel(codigoDeErro);
+      const encerrarLigacaoNativa = () => {
+        limparSessaoNativa();
+        marcarOuvindo(false);
+        setNivelAoVivo(0);
+        soltar();
+      };
+
+      // Na conversa com um app externo, o foreground service é o único dono
+      // dos retries CAMCORDER. Manter o listener evita um segundo start JS no
+      // mesmo instante do retry nativo e não perde os eventos da próxima tentativa.
+      if (conversaGerenciadaPeloServico && erroRecuperavel) {
+        if (texto) {
+          finalTextRef.current = texto;
+          interimRef.current = texto;
+          setTranscript(texto);
+          const parcialSeguro = parcialPodePedirConfirmacaoDeApp(texto, codigoDeErro)
+            || Boolean(onRecoverablePartialRef.current && parcialPodeResponderConfirmacaoApp(texto, codigoDeErro))
+            || Boolean(aceitarComandoMidiaParcialRef.current && onRecoverablePartialRef.current
+              && parcialPodeExecutarComandoMidia(texto, codigoDeErro));
+          if (parcialSeguro) {
+            encerrarLigacaoNativa();
+            // O caminho existente abaixo aplica a allowlist e confirmações.
+          } else {
+            trace('web_callback', 'parcial_preservado_sem_envio');
+            setError('');
+            setNativeStatus('O ASR trouxe apenas um parcial; não enviei como comando. Mantendo a conversa e aguardando a próxima tentativa CAMCORDER.');
+            finalTextRef.current = '';
+            interimRef.current = '';
+            return;
+          }
+        } else {
+          trace('web_callback', 'falha_sem_transcricao');
+          setError('');
+          setNativeStatus('O ASR não fechou uma transcrição nesta tentativa; o serviço CAMCORDER está preparando outra.');
+          return;
+        }
+      } else {
+        encerrarLigacaoNativa();
+      }
+
       if (texto) {
         finalTextRef.current = texto;
         interimRef.current = texto;
@@ -360,6 +397,7 @@ export function useSpeechInput() {
             onRecoverablePartialRef.current(texto);
             return;
           }
+          trace('web_callback', 'parcial_preservado_sem_envio');
           setError(recuperavel ? '' : mensagemDeErro);
           setNativeStatus(ocupado
             ? 'Reconhecedor ocupado; aguardando para tentar novamente…'
@@ -391,6 +429,11 @@ export function useSpeechInput() {
       }
       trace('web_event', `recebido_${evento.tipo}`);
       if (evento.tipo === 'pronto') {
+        if (conversaGerenciadaPeloServico) {
+          finalTextRef.current = '';
+          interimRef.current = '';
+          setTranscript('');
+        }
         const rota = evento.rota ? ` · rota reportada: ${evento.rota}` : '';
         const microfones = evento.microfones?.length ? ` · microfones: ${evento.microfones.join(', ')}` : '';
         const reconhecimento = evento.reconhecimento === 'dispositivo' ? 'offline no aparelho' : 'local solicitado';
@@ -429,6 +472,10 @@ export function useSpeechInput() {
     });
 
     marcarOuvindo(true);
+    if (conversaGerenciadaPeloServico) {
+      setNativeStatus('Listener conectado à conversa CAMCORDER; o serviço foreground controla a captura e os retries.');
+      return;
+    }
     try {
       nativeBridge.iniciar('pt-BR');
     } catch {
@@ -582,7 +629,7 @@ export function useSpeechInput() {
     if (texto) onFinalRef.current?.(texto);
   }, [abortar, cancelarSessaoNativa, marcarOuvindo, soltar]);
 
-  const start = useCallback((onFinal?: (text: string) => void, onRecoverablePartial?: (text: string) => void, onSpeechDetected?: () => void, aceitarComandoMidiaParcial = false): boolean => {
+  const start = useCallback((onFinal?: (text: string) => void, onRecoverablePartial?: (text: string) => void, onSpeechDetected?: () => void, aceitarComandoMidiaParcial = false, conversaGerenciadaPeloServico = false): boolean => {
     // Durante o teste do microfone não dá para abrir o reconhecedor: no Android
     // os dois disputam o mesmo microfone.
     if (ouvindoRef.current || medindoRef.current || nativeActiveRef.current) return false;
@@ -593,7 +640,7 @@ export function useSpeechInput() {
     perdidoRef.current = false;
     tentativasRef.current = 1;
     if (modoNativo) {
-      iniciarVozNativa(onFinal);
+      iniciarVozNativa(onFinal, conversaGerenciadaPeloServico);
       return nativeReady;
     }
     if (!supported) {

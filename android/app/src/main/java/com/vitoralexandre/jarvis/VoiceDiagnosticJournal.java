@@ -201,13 +201,22 @@ final class VoiceDiagnosticJournal {
 
     private static String analisar(JSONArray events, double peak, long samples) {
         boolean captureStarted = contains(events, "captura", "tentativa_iniciada");
+        boolean partialResult = containsCode(events, "resultado_parcial") || containsCode(events, "texto_parcial");
         boolean asrCallback = containsStage(events, "reconhecedor")
-                && (containsCode(events, "resultado_parcial") || containsCode(events, "resultado_final")
+                && (partialResult || containsCode(events, "resultado_final")
                 || containsCode(events, "callback_erro_"));
         boolean finalResult = containsCode(events, "resultado_final") || containsCode(events, "texto_final");
-        boolean bridgeDelivered = containsCodePrefix(events, "recebeu_");
-        boolean webReceived = containsCodePrefix(events, "recebido_");
-        boolean webCallback = containsStage(events, "web_callback");
+        boolean emptyFinal = containsCode(events, "resultado_final_vazio");
+        boolean noMatch = containsCode(events, "no-match") || containsCode(events, "callback_erro_7");
+        boolean bridgeFinalDelivered = containsCode(events, "recebeu_resultado");
+        boolean webFinalReceived = containsCode(events, "recebido_resultado");
+        boolean webCallbackFailed = containsCode(events, "falha_sem_transcricao")
+                || containsCode(events, "resultado_vazio");
+        boolean webCallbackSucceeded = containsCode(events, "resultado_final_entregue")
+                || containsCode(events, "resultado_recuperado")
+                || containsCode(events, "pedido_abertura_recuperado")
+                || containsCode(events, "confirmacao_recuperada_parcial")
+                || containsCode(events, "comando_midia_recuperado_parcial");
         boolean conversationHandled = containsCodePrefix(events, "entrada_");
         boolean accessibilityRequested = containsCode(events, "pedido_encaminhado")
                 || containsCode(events, "comando_midia_recebido");
@@ -215,34 +224,45 @@ final class VoiceDiagnosticJournal {
                 || containsCode(events, "acao_reportada_como_falha")
                 || containsCode(events, "toque_recusado") || containsCode(events, "alvo_nao_validado")
                 || containsCode(events, "arvore_indisponivel") || containsCode(events, "set_text_recusado");
-        boolean actionFinished = containsStage(events, "acao_app")
+        boolean actionFinished = containsStageCodePrefix(events, "acao_app", "resultado_")
                 || containsCode(events, "acao_midia_concluida")
                 || containsCode(events, "acao_reportada_como_sucesso")
                 || containsCode(events, "toque_aceito") || actionFailed;
 
-        if (!captureStarted || samples == 0L) {
-            return "não há amostras PCM registradas nesta janela; a tentativa não começou ou CAMCORDER não entregou blocos ao monitor. O primeiro ponto a conferir é a captura/retomada, não o clique.";
+        if (samples == 0L) {
+            return captureStarted
+                    ? "uma tentativa CAMCORDER foi marcada, mas nenhum bloco PCM foi medido nesta janela; a captura não chegou a fornecer amostras ao monitor."
+                    : "não há blocos PCM nem marcador de tentativa nesta janela; o diagnóstico não consegue dizer se a escuta começou. Não conclua falha do microfone sem uma tentativa observada.";
         }
+        String captureContext = captureStarted ? "" : " O marcador de início não está nesta janela; o diário pode ter começado depois da tentativa, embora tenha medido PCM.";
         if (peak <= 0.0) {
-            return "AudioRecord foi monitorado, mas todos os intervalos medidos estavam em zero; investigar sinal/rota CAMCORDER antes do ASR.";
+            return "há blocos PCM medidos, mas todos os intervalos observados estavam em zero; investigar o sinal CAMCORDER antes do ASR." + captureContext;
         }
-        if (peak < 0.02) {
-            return String.format(Locale.ROOT, "chegaram amostras PCM, mas o pico máximo foi baixo (%.1f%%); isso não confirma fala inteligível. A captura/ganho é o primeiro suspeito.", peak * 100.0);
+        if (peak < 0.02 && !asrCallback) {
+            return String.format(Locale.ROOT, "foram medidos blocos PCM, mas o pico máximo foi baixo (%.1f%%) e ainda não há callback do reconhecedor. Isso não prova se houve fala; conferir a tentativa e o sinal CAMCORDER.", peak * 100.0) + captureContext;
+        }
+        if (partialResult && !finalResult && !webCallbackSucceeded
+                && (emptyFinal || noMatch || webCallbackFailed)) {
+            return "CAMCORDER entregou PCM e o ASR enviou um ou mais resultados parciais, mas não há resultado final utilizável; o diário também registra final vazio/no-match ou callback sem transcrição. A falha observável está na finalização/entrega do texto ASR, antes da interpretação e do roteamento. Parciais não foram tratados como comando final." + captureContext;
+        }
+        if ((emptyFinal || noMatch || webCallbackFailed) && !finalResult
+                && !webCallbackSucceeded && !conversationHandled) {
+            return "há evidência de falha sem transcrição final utilizável (final vazio/no-match/callback sem transcrição); não há confirmação de texto encaminhado à interpretação. A primeira etapa a investigar é a finalização do ASR." + captureContext;
         }
         if (!asrCallback) {
-            return "há sinal PCM, porém nenhum callback de fala parcial/final/erro foi registrado; o próximo ponto isolado é a ponte PCM/ASR offline.";
+            return "há blocos PCM chegando, porém nenhum callback parcial/final/erro do reconhecedor foi registrado nesta janela; investigar a ligação do PCM ao ASR offline." + captureContext;
         }
-        if (finalResult && !bridgeDelivered && !webReceived && !conversationHandled) {
-            return "o ASR produziu resultado final, mas não há confirmação de entrega à ponte; investigar o despacho do serviço foreground.";
+        if (finalResult && !bridgeFinalDelivered && !webFinalReceived && !conversationHandled) {
+            return "o ASR produziu resultado final, mas não há confirmação de entrega desse resultado à ponte; níveis/parciais recebidos não contam como entrega do resultado final.";
         }
-        if (bridgeDelivered && !webReceived && !conversationHandled) {
-            return "o evento chegou à ponte nativa, mas a interface WebView não confirmou o recebimento; investigar página pronta, Activity e listener JS.";
+        if (bridgeFinalDelivered && !webFinalReceived && !conversationHandled) {
+            return "o resultado final chegou à ponte nativa, mas a WebView não confirmou recebimento do evento final; investigar Activity e listener JS.";
         }
-        if ((webReceived || finalResult) && !webCallback && !conversationHandled && !accessibilityRequested) {
-            return "a interface recebeu ou o ASR finalizou, mas não há confirmação de callback do comando; investigar estado/escopo da conversa após abrir o app.";
+        if ((webFinalReceived || finalResult) && !webCallbackSucceeded && !conversationHandled && !accessibilityRequested) {
+            return "a interface recebeu evento/resultado, mas não há confirmação positiva de callback nem entrada na conversa; conferir os códigos do callback antes de atribuir a falha ao roteamento.";
         }
-        if ((webCallback || conversationHandled) && !accessibilityRequested && !actionFinished) {
-            return "o texto chegou ao callback da conversa, mas não há etapa de Acessibilidade registrada; investigar interpretação/roteamento da intenção.";
+        if ((webCallbackSucceeded || conversationHandled) && !accessibilityRequested && !actionFinished) {
+            return "há confirmação positiva de resultado no callback/conversa, mas não há etapa de Acessibilidade; investigar a classificação e o roteamento da intenção.";
         }
         if (accessibilityRequested && !actionFinished) {
             return "o pedido chegou à Acessibilidade, mas não há resultado final registrado; investigar espera, foco do app ou término da ação.";
@@ -254,6 +274,9 @@ final class VoiceDiagnosticJournal {
             return "a tela foi lida, mas não houve toque aceito; verificar quantidade/identificação do resultado. Nenhum toque cego foi tentado.";
         }
         if (actionFinished) return "há conclusão da etapa de ação registrada; conferir os códigos finais para ver se o controle confirmou sucesso ou falha.";
+        if (!captureStarted) {
+            return "há sinal PCM e callbacks registrados, mas o marcador de início CAMCORDER não está nesta janela; o diário pode ter começado depois da tentativa. Use os timestamps e códigos abaixo, sem concluir que a captura não ocorreu.";
+        }
         return "a trilha chegou ao ASR, mas ainda não contém marcadores suficientes para localizar uma única causa; os eventos abaixo delimitam a próxima etapa.";
     }
 
@@ -269,6 +292,15 @@ final class VoiceDiagnosticJournal {
         for (int i = 0; i < events.length(); i++) {
             JSONObject event = events.optJSONObject(i);
             if (event != null && stage.equals(event.optString("stage"))) return true;
+        }
+        return false;
+    }
+
+    private static boolean containsStageCodePrefix(JSONArray events, String stage, String prefix) {
+        for (int i = 0; i < events.length(); i++) {
+            JSONObject event = events.optJSONObject(i);
+            if (event != null && stage.equals(event.optString("stage"))
+                    && event.optString("code", "").startsWith(prefix)) return true;
         }
         return false;
     }

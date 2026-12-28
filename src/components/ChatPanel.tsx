@@ -173,7 +173,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
         setInput('');
         responderConversaAppAndroid(texto);
       };
-      conversationVoice.start(responder, responder, interromperFala, conversaAppAndroid.fase === 'midia');
+      conversationVoice.start(responder, responder, interromperFala, conversaAppAndroid.fase === 'midia', true);
     }, 450);
     return () => window.clearTimeout(iniciar);
   }, [androidActionBusy, conversaAppAndroid?.fase, conversaAppAndroid?.id, conversaAppAndroid?.requestId, conversationVoice.cancel, conversationVoice.listening, conversationVoice.start, falando, interromperFala, pendingAndroidApp, processing, responderConversaAppAndroid, vozSilenciada]);
@@ -197,7 +197,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
           setInput('');
           responderConversaAppAndroid(texto);
         };
-        conversationVoice.start(responder, responder, interromperFala, conversaAppAndroid.fase === 'midia');
+        conversationVoice.start(responder, responder, interromperFala, conversaAppAndroid.fase === 'midia', true);
       }
     }, atrasoMs);
     return () => window.clearTimeout(retry);

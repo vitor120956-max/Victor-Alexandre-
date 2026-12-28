@@ -1,5 +1,12 @@
 # Registro de implementações dos APKs
 
+## Candidata Android 0.105.62 — retry foreground serializado + análise corrigida do no-match
+
+- Evidência que motivou a mudança: relatório físico 0.105.61 registrou CAMCORDER com 310 intervalos PCM/0 em zero, callbacks `onBeginningOfSpeech` e parciais (até 21 caracteres), mas `resultado_final_vazio`/`no-match` em tentativas repetidas; nenhum texto final chegou ao roteamento. Acessibilidade estava conectada. Rota física continuou desconhecida.
+- Correção de arquitetura para conversa contextual pós-abertura: o serviço foreground, dono da captura CAMCORDER, controla os retries. WebView fica inscrita durante `no-match`/timeout e não envia outro `RECOGNITION_START` em paralelo. Parciais continuam sem envio, exceto pelas allowlists de recuperação já existentes; agora o relatório identifica parcial preservado sem execução segura.
+- Correção do resumo: PCM observado não é descrito como zero só porque faltou marcador de início na janela; eventos `web_callback` distinguem falha sem transcrição de resultados positivos; recebimento de nível/parcial não prova entrega do resultado final; solicitação de ação não prova conclusão. CAMCORDER, ASR offline e ausência de gravação/fallback online foram preservados.
+- Validação local: 665 testes web, `npm run build:embutido` (118 chunks, 179 arquivos/2,21 MB) e 30 contratos Android passaram; `git diff --check` limpo. CI/JUnit/compilação Android e release assinada aguardam. A mudança ainda precisa de reteste físico; não declarar a falha original resolvida apenas por build.
+
 ## Release assinada Android 0.105.61 — publicada; teste físico pendente
 
 - PR [#37](https://github.com/vitor120956-max/Victor-Alexandre-/pull/37) mesclado em `main`, merge `a317fe9e6594a41bba0a129b780e698febeca65f`. CI Android [52162770966](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52162770966) passou `testFullDebugUnitTest` e builds Debug/Release unsigned Full/BankSafe.

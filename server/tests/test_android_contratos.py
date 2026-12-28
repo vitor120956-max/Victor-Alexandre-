@@ -472,6 +472,25 @@ def test_diagnostico_local_rastreia_etapas_sem_gravar_audio_transcricao_ou_tela(
     assert "recebeu_" in ponte and "copiarDiagnosticoVozAndroid" in ponte
     assert "arvore_indisponivel" in acessibilidade and "toque_recusado" in acessibilidade
     assert "Iniciar diagnóstico" in ui and "Copiar relatório" in ui and "Apagar diagnóstico" in ui
+    assert "webCallbackSucceeded" in diario and "webCallbackFailed" in diario
+    assert "resultado_final_vazio" in diario and "partialResult" in diario
+    assert "resultado final utilizável" in diario
+    assert "containsStageCodePrefix(events, \"acao_app\", \"resultado_\")" in diario
+
+
+def test_conversa_externa_deixa_o_servico_camcorder_ser_o_unico_dono_dos_retries():
+    hook = (ROOT / "src/hooks/useSpeechInput.ts").read_text(encoding="utf-8")
+    painel = (ROOT / "src/components/ChatPanel.tsx").read_text(encoding="utf-8")
+    servico = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java").read_text(encoding="utf-8")
+    captura = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/CamcorderSpeechCapture.java").read_text(encoding="utf-8")
+
+    assert "conversaGerenciadaPeloServico" in hook
+    assert "Listener conectado à conversa CAMCORDER; o serviço foreground controla a captura e os retries." in hook
+    assert "parcial_preservado_sem_envio" in hook
+    assert painel.count("conversationVoice.start(responder, responder, interromperFala, conversaAppAndroid.fase === 'midia', true)") == 2
+    assert "scheduleRestart()" in servico
+    assert "MediaRecorder.AudioSource.CAMCORDER" in captura
+    assert "android.speech.extra.AUDIO_SOURCE" in captura
 
 
 def test_painel_de_notificacoes_e_teclados_nao_encerram_conversa_com_app():
