@@ -1,6 +1,6 @@
 # Registro de implementações dos APKs
 
-## Release assinada Android 0.105.71 — seleção genérica autorizada + fluxo Reproduzir tudo; reteste físico pendente
+## Release assinada Android 0.105.71 — escolha genérica, Reproduzir tudo e relato de erro ordinal
 
 - Sintoma de origem na 0.105.70: busca de mídia, lista visível, repetição inesperada, JARVIS negou a lista e não respondeu a “pesquisar novamente”. Sem diário daquela sessão, não atribuir causa específica.
 - Mudanças: repetição explícita repete consulta anterior; lista não acessível gera mensagem honesta sem segundo clique. Pedido inequívoco “tocar qualquer música” permite escolher automaticamente o primeiro resultado musical acessível; consulta específica com vários resultados ainda pergunta e espera ordinal. Depois de abrir um resultado, se houver um único botão semântico “Reproduzir tudo”, tenta acioná-lo; só confirma playback se Pausar aparecer. Nenhuma coordenada.
@@ -8,7 +8,7 @@
 - Diagnóstico opt-in ampliado: transcrições ASR parcial/final, títulos de resultados YouTube e até 1 MiB (aprox. 32,8 s) de PCM CAMCORDER local por sessão; texto até 300 registros/512 KiB; retenção máxima declarada 24 h. “Copiar relatório” inclui fala/títulos. “Compartilhar diagnóstico” abre chooser Android com ZIP/áudio somente após toque explícito; sem envio automático. Apagar diagnóstico remove relatório e arquivos locais.
 - Testes: 34 contratos Python passaram; web 665/33 e build web passaram. Android CI [52404153489](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52404153489) passou `testFullDebugUnitTest` e builds Full/BankSafe.
 - Publicada e assinada no canal estável como [android-v0.105.71-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.71-auto-update), versionCode `105071`; workflow [52406619485](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52406619485) passou assinatura, continuidade do certificado, identidade/versão, release e manifesto `android-latest`. Full 51.493.135 bytes; BankSafe 51.492.051 bytes. PR #56 continua aberta.
-- **Ainda sem reteste físico.** O usuário testa no canal estável; não sugerir APK debug/“JARVIS (teste)” em nenhum caso sem pedido explícito. Após o usuário confirmar comportamento, atualizar o resultado aqui; não confundir CI/publicação com sucesso no aparelho.
+- **Reteste físico relatado:** usuário informa que houve um momento em que o fluxo funcionou, mas ao pedir para colocar a segunda opção, JARVIS acionou a primeira. Vídeo compartilhado como referência: https://drive.google.com/file/d/1zBGXM5J9gdTwQ_rAbTpZcS4jSxUxaay5/view?usp=drivesdk. Ainda não há causa isolada nem verificação independente do vídeo. Pedir gravação curta mostrando lista/ordem, fala exata e o item que abriu; comparar essa sequência antes de alterar o seletor. O usuário testa no canal estável; não sugerir APK debug/“JARVIS (teste)” sem pedido explícito.
 
 ## Release assinada Android 0.105.70 — escolha ordinal falada sem confirmação adicional
 
