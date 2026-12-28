@@ -1,6 +1,6 @@
 {
  "versao": "0.105.67",
- "gerado": "2026-12-28T18:45:59+00:00",
+ "gerado": "2026-12-28T18:48:13+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -1155,8 +1155,8 @@
    "bytes": 7272
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java": {
-   "sha256": "bf580a01058228a1e86d8710d5a9f2f7cf9eb031c825e12de60a4dbaa62cdb05",
-   "bytes": 227472
+   "sha256": "9947ef52feb985a58d75fb123890370c0d2012bd05dba3d091ad9fff81137377",
+   "bytes": 227488
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisBackendService.java": {
    "sha256": "45c3f30823818c0131923fb55daf5a702fb57cf822ef5048213f60d1df352d8e",
