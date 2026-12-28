@@ -1,13 +1,19 @@
 # Registro de implementações dos APKs
 
+## Candidata Android 0.105.69 — busca de mídia pós-`ACTION_SET_TEXT` (ainda não integrada/publicada)
+
+- Relatório físico da 0.105.68: T09 parcial allowlisted chegou à busca; um campo foi identificado, `ACTION_FOCUS` recusado, `ACTION_SET_TEXT` e ação IME aceitos, mas não houve transição observável de submissão. T10 não encontrou campo nem botão. Nenhum evento confirma faixa selecionada ou reprodução. Não há texto ASR no diário.
+- Mudança proposta: depois de preencher, esperar 300 ms e reler a árvore de Acessibilidade antes de submeter; amostrar o estado inicial do teclado imediatamente antes do submit, não antes de focar/preencher. Usa somente botão semântico inequívoco; fallback semântico no IME e `ACTION_IME_ENTER` no campo único atualizado. Sem coordenadas e sem seleção se a submissão não for observada.
+- CAMCORDER obrigatório, sem fallback, e escopo Android. A correção não prova que o usuário foi entendido nem que uma faixa tocará.
+- Regressão Python adicionada. Web 665/33, Python focado 38, build embutido 1.753 módulos/118 chunks/179 arquivos/2,21 MB (maior JS 499.688 bytes), manifesto 1.147 e diff check passaram. Java não está disponível localmente; CI Android/JUnit pendente.
+- Não há reteste físico da candidata. Somente após CI/integração a versão poderá ser distribuída; busca, seleção e playback devem continuar como eventos distintos.
+
 ## Release assinada Android 0.105.68 — verbo parcial “colocar” e seleção fail-closed de resultados
 
-- No relatório 0.105.67 T03–T05, ASR final vazio/no-match; frases exatas omitidas. T05 avançou por parcial, abriu busca, preencheu o campo, observou fechamento do IME, clicou candidato compatível; isso não prova qual nó recebeu clique.
-- O vídeo visual mostra sugestões/teclado ainda ativos e um player miniaturizado. Causa provável da ação errada: correspondência de texto ampla poderia escolher linha de histórico/typeahead. Candidata exclui nós sob IDs de sugestão e só confirma seleção/playback quando sugestões e IME desaparecem e o player oferece Pausar. Falha sem repetir botão de busca.
-- Allowlist parcial agora aceita `colocar/coloca/botar/bota/bote <consulta>` sem “Jarvis” ou “música”, na conversa YouTube validada. CAMCORDER continua única fonte.
+- A candidata 0.105.68 permitiu verbos parciais sem wake word e filtrou sugestões/histórico antes de uma seleção. O relatório do aparelho posterior, porém, confirma que o caminho de T09 não submeteu a busca observavelmente: ACTION_SET_TEXT/IME retornaram aceitos, mas a interface não mostrou transição. T10 não identificou campo/botão.
+- Nenhum evento confirma faixa selecionada ou início de reprodução. O teste da 0.105.68 falhou no estágio de submissão; a publicação não pode ser considerada correção funcional.
 - Build embutido/web 665/33, Python 37, manifesto 1.146 e `git diff --check` passaram. Build debug/JUnit CI [52366861352](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52366861352), PR #50 e release assinada [52367402443](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52367402443) passaram.
-- Release [android-v0.105.68-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.68-auto-update), versionCode 105068: Full 51.453.359 bytes, BankSafe 51.452.195 bytes; continuidade do certificado validada, `android-latest` atualizado. É a versão estável atual.
-- 0.105.68 ainda não foi retestada no aparelho; a gravação enviada documenta busca/sugestões persistindo em 0.105.67, não resultado da nova versão.
+- Release [android-v0.105.68-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.68-auto-update), versionCode 105068: Full 51.453.359 bytes, BankSafe 51.452.195 bytes; continuidade do certificado validada, `android-latest` atualizado. Estável publicada, mas reteste observado falhou antes de comprovar submissão/seleção/reprodução.
 
 ## Release assinada Android 0.105.67 — consultas naturais amplas; reteste físico pendente
 

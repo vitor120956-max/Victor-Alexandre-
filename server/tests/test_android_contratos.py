@@ -559,6 +559,29 @@ def test_conversa_externa_deixa_o_servico_camcorder_ser_o_unico_dono_dos_retries
     assert "android.speech.extra.AUDIO_SOURCE" in captura
 
 
+def test_busca_musical_espera_atualizacao_e_rele_a_arvore_antes_de_submeter():
+    fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    inicio = fonte.index("private void pesquisarMusica(String consulta, boolean podeAbrirBusca, Consumer<Boolean> aoEnviarBusca, int tentativaCampoBusca)")
+    fim = fonte.index("private boolean tecladoDeBuscaVisivel()", inicio)
+    busca = fonte[inicio:fim]
+    inicio_submissao = fonte.index("private void submeterBuscaAposAtualizarCampo")
+    fim_submissao = fonte.index("private void confirmarEnvioDaBusca", inicio_submissao)
+    submissao = fonte[inicio_submissao:fim_submissao]
+
+    assert "ACTION_SET_TEXT" in busca
+    assert "principal.postDelayed(() -> submeterBuscaAposAtualizarCampo(aoEnviarBusca), 300L)" in busca
+    assert busca.index("ACTION_SET_TEXT") < busca.index("submeterBuscaAposAtualizarCampo")
+    assert "tecladoDeBuscaVisivel()" not in busca
+    assert submissao.index("tecladoDeBuscaVisivel()") < submissao.index("acionarBotaoDeBusca(raiz)")
+    assert "obterRaizDoAppAlvo()" in submissao
+    assert "acionarBotaoDeBusca(raiz)" in submissao
+    assert "acionarAcaoDeBuscaDoIme()" in submissao
+    assert "ACTION_IME_ENTER" in submissao
+    assert "confirmarEnvioDaBusca(tecladoVisivelAntes, acaoAceita, aoEnviarBusca)" in submissao
+    assert "dispatchGesture" not in busca + submissao
+    assert "coordenadas" in submissao
+
+
 def test_painel_de_notificacoes_e_teclados_nao_encerram_conversa_com_app():
     fonte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
     conferir = fonte[fonte.index("private void conferirAppAlvo()"):fonte.index("private boolean pacoteDeJanelaTransitoria")]
