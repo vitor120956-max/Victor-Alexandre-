@@ -197,9 +197,35 @@ def auto_ligado(projeto: Path | None = None) -> bool:
     return os.environ.get(AMBIENTE_AUTO, "0").strip() == "1"
 
 
+def _carregar_env(raiz: Path | None = None) -> None:
+    '''Carrega `.env` do projeto para o ambiente do processo.
+
+    O updater é um subprocesso próprio (`python -m server.atualizacao --auto`,
+    disparado pelo `iniciar-jarvis.bat` antes da API subir). Esse processo
+    **não** passa por `create_app`, que é o único lugar que carregava `.env`.
+    Sem este carregamento, uma variável como `JARVIS_ATUALIZACAO_URL` gravada
+    em `.env` nunca chegaria ao `_base()`: o checker usaria `main` mesmo que o
+    `.env` aponte para uma fonte customizada (fork), e o `auto_atualizar` não
+    respeitaria `JARVIS_AUTO_ATUALIZAR=0`. `load_dotenv` não sobrescreve
+    variável já definida no ambiente — a variável do `.bat`/shell ganha.
+    '''
+    try:
+        from dotenv import load_dotenv
+    except ImportError:
+        return
+    caminho = (raiz if raiz is not None else Path(__file__).resolve().parents[1]) / ".env"
+    if caminho.is_file():
+        load_dotenv(caminho)
+
+
 def _base() -> str:
     configurada = (os.environ.get("JARVIS_ATUALIZACAO_URL", "") or "").strip().rstrip("/")
-    if not configurada or configurada == BASE_ANTIGA:
+    # 0.105.66 — a migração da branch arquivada não pode depender de igualdade
+    # exata de string: o `.env` pode ter a URL com case diferente ou barra
+    # final. Normaliza ambos os lados antes de comparar, para que a branch
+    # arquivada `arena/cb946edc-victor-alexandre` seja neutralizada de verdade
+    # e o updater sirva `main` (a fonte atual) em vez de 404.
+    if not configurada or configurada.lower() == BASE_ANTIGA.lower():
         return BASE_PADRAO
     return configurada
 
@@ -1115,6 +1141,7 @@ def auto_atualizar(
     que mostrar mesmo quando não havia nada a fazer.
     """
     raiz_projeto = Path(projeto) if projeto is not None else Path(__file__).resolve().parents[1]
+    _carregar_env(raiz_projeto)
     if not auto_ligado(raiz_projeto):
         return {
             "automatico": False,
@@ -1217,6 +1244,8 @@ def auto_atualizar(
 
 def _cli(argv: list[str] | None = None) -> int:
     import argparse  # noqa: PLC0415
+
+    _carregar_env()
 
     parser = argparse.ArgumentParser(description="Atualização delta do JARVIS (só o que mudou).")
     parser.add_argument("--verificar", action="store_true")

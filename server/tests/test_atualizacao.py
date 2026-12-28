@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -1031,6 +1032,77 @@ def test_url_customizada_do_fork_continua_respeitada(monkeypatch):
     customizada = "https://example.test/meu-fork/branch"
     monkeypatch.setenv("JARVIS_ATUALIZACAO_URL", customizada)
     assert atualizacao._base() == customizada
+
+
+def test_url_antiga_com_case_diferente_ainda_migra_para_main(monkeypatch):
+    """0.105.66 — a branch arquivada pode vir do .env com case diferente.
+
+    O usuário reportou o updater apontando para `arena/cb946edc-victor-alexandre`
+    e servindo 404. A migração de `BASE_ANTIGA` → `main` não pode depender de
+    igualdade exata de string: o `.env` do Windows pode ter a URL com case
+    alterado. Normaliza-se antes da comparação para neutralizar a branch
+    arquivada de verdade.
+    """
+    monkeypatch.setenv("JARVIS_ATUALIZACAO_URL", atualizacao.BASE_ANTIGA.upper())
+    assert atualizacao._base() == atualizacao.BASE_PADRAO
+
+
+def test_url_antiga_com_barra_final_ainda_migra_para_main(monkeypatch):
+    """Mesma lógica para a barra final: `_base()` já a remove, mas a prova
+    garante que a normalização continua capturando a branch arquivada."""
+    monkeypatch.setenv("JARVIS_ATUALIZACAO_URL", atualizacao.BASE_ANTIGA + "/")
+    assert atualizacao._base() == atualizacao.BASE_PADRAO
+
+
+def test_base_nao_migra_url_de_fork_que_parece_antiga(monkeypatch):
+    """Um fork que escolheu uma branch com nome parecido não é neutralizado:
+    só a URL exata da branch arquivada do JARVIS (normalizada) migra."""
+    semelhante = "https://raw.githubusercontent.com/outro/repo/arena/cb946edc-victor-alexandre"
+    monkeypatch.setenv("JARVIS_ATUALIZACAO_URL", semelhante)
+    assert atualizacao._base() == semelhante
+
+
+def test_carregar_env_do_atualizador_carrega_url_do_dotenv(tmp_path, monkeypatch):
+    """0.105.66 — o updater é um subprocesso próprio (`--auto`) que não passa
+    por `create_app`. Sem carregar `.env`, uma `JARVIS_ATUALIZACAO_URL` gravada
+    em `.env` nunca chegaria ao `_base()`. Prova que `_carregar_env` importa a
+    variável do `.env` para o ambiente do processo."""
+    projeto = tmp_path / "jarvis"
+    projeto.mkdir()
+    custom = "https://example.test/fork/branch"
+    (projeto / ".env").write_text(f"JARVIS_ATUALIZACAO_URL={custom}\n", encoding="utf-8")
+    monkeypatch.delenv("JARVIS_ATUALIZACAO_URL", raising=False)
+    atualizacao._carregar_env(projeto)
+    assert os.environ.get("JARVIS_ATUALIZACAO_URL") == custom
+    assert atualizacao._base() == custom
+
+
+def test_carregar_env_do_atualizador_nao_sobrescreve_variavel_do_shell(tmp_path, monkeypatch):
+    """Variável já definida no shell/`.bat` ganha: `load_dotenv` não sobrescreve,
+    e o `iniciar-jarvis.bat` pode exportar `JARVIS_ATUALIZACAO_URL` próprio."""
+    projeto = tmp_path / "jarvis"
+    projeto.mkdir()
+    (projeto / ".env").write_text(
+        "JARVIS_ATUALIZACAO_URL=https://example.test/do-env\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("JARVIS_ATUALIZACAO_URL", "https://example.test/do-shell")
+    atualizacao._carregar_env(projeto)
+    assert os.environ.get("JARVIS_ATUALIZACAO_URL") == "https://example.test/do-shell"
+
+
+def test_auto_atualizar_carrega_env_antes_de_checar(tmp_path, monkeypatch):
+    """`auto_atualizar` (o caminho do `--auto`) também precisa do `.env` para
+    respeitar `JARVIS_AUTO_ATUALIZAR=0`. Prova que ele carrega o env antes da
+    trava do automático."""
+    projeto = tmp_path / "jarvis"
+    projeto.mkdir()
+    (projeto / "package.json").write_text('{"version":"0.105.66"}', encoding="utf-8")
+    (projeto / ".env").write_text("JARVIS_AUTO_ATUALIZAR=0\n", encoding="utf-8")
+    monkeypatch.delenv("JARVIS_AUTO_ATUALIZAR", raising=False)
+    monkeypatch.setattr(atualizacao, "auto_ligado", lambda _raiz: False)
+    resultado = atualizacao.auto_atualizar(projeto=projeto)
+    assert resultado["automatico"] is False
+    assert "desligado" in resultado["motivo"]
 
 
 def test_verificar_bloqueia_manifesto_de_versao_mais_antiga(tmp_path):
