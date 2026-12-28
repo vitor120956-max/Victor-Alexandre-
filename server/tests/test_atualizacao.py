@@ -859,6 +859,101 @@ def test_reiniciar_avisa_se_encerrou_mas_nao_subiu(tmp_path):
     assert resultado["plano"]["se_falhar"]
 
 
+def test_reiniciar_desacoplado_dispara_filho_sem_matar_em_processo(tmp_path, monkeypatch):
+    """A skill roda na API: o reinício deve ser por filho desacoplado, não taskkill em processo.
+
+    Chamar `reiniciar()` em processo faria `taskkill /F` na própria API (que
+    serve a resposta HTTP), cortando a resposta e sem subir a nova. `reiniciar_desacoplado()`
+    só spawn um filho separado e devolve a resposta — nada é morto em processo.
+    """
+    from server import atualizacao
+
+    popen_chamadas: dict = {}
+
+    def popen_falso(comando, cwd=None, creationflags=0, close_fds=True, **kw):
+        popen_chamadas["comando"] = list(comando)
+        popen_chamadas["cwd"] = cwd
+        popen_chamadas["flags"] = creationflags
+
+        class _Processo:
+            pid = 99999
+
+        return _Processo()
+
+    monkeypatch.setattr(subprocess, "Popen", popen_falso)
+    resultado = atualizacao.reiniciar_desacoplado(porta=8000, projeto=tmp_path, espera=2.0)
+    assert resultado["reiniciado"] is True
+    assert resultado["desacoplado"] is True
+    assert resultado["espera"] == 2.0
+
+    comando = popen_chamadas["comando"]
+    assert "-m" in comando
+    assert "server.atualizacao" in comando
+    assert "--reiniciar" in comando
+    assert "--espera" in comando
+    assert "2.0" in comando
+    assert "--porta" in comando
+    assert "8000" in comando
+    # O filho é desacoplado no Windows (não prende a janela do pai da API).
+    if __import__("sys").platform == "win32":
+        assert popen_chamadas["flags"] & 0x00000008, "DETACHED_PROCESS"
+
+
+def test_reiniciar_desacoplado_reporta_falha_ao_lancar_filho(tmp_path, monkeypatch):
+    """Se não consegue spawn o filho, diz que não reiniciou — não mente."""
+    from server import atualizacao
+
+    def popen_que_falha(*_a, **_k):
+        raise OSError("python.exe não encontrado")
+
+    monkeypatch.setattr(subprocess, "Popen", popen_que_falha)
+    resultado = atualizacao.reiniciar_desacoplado(projeto=tmp_path)
+    assert resultado["reiniciado"] is False
+    assert resultado["desacoplado"] is True
+    assert "não consegui lançar" in resultado["motivo"].lower()
+    assert resultado["plano"], "sem plano B quando o lançamento falha"
+
+
+def test_aplicar_skill_reinicia_por_processo_desacoplado(tmp_path, monkeypatch):
+    """O handler da skill não chama reiniciar() em processo — usa reiniciar_desacoplado().
+
+    O bug antigo: `aplicar` com `reiniciar=True` chamava `reiniciar()` em processo,
+    que faz `taskkill /F` na própria API (corta a resposta HTTP e a nova não sobe).
+    O handler deve disparar o filho desacoplado e repassa o resultado.
+    """
+    from server import atualizacao
+
+    monkeypatch.setattr(
+        atualizacao, "aplicar",
+        lambda *a, **k: {"aplicado": True, "versao": "9.9.9", "substituidos": [],
+                         "adicionados": [], "reiniciar": "mensagem"},
+    )
+    chamado: dict = {}
+
+    def desacoplado_falso(*, porta=8000, projeto=None, espera=2.0):
+        chamado["sim"] = True
+        return {"reiniciado": True, "desacoplado": True, "resposta": "ok"}
+
+    monkeypatch.setattr(atualizacao, "reiniciar_desacoplado", desacoplado_falso)
+
+    def reiniciar_em_processo_nao_deve_ser_chamado(*_a, **_k):
+        raise AssertionError("a skill deve usar reiniciar_desacoplado(), não reiniciar() em processo")
+
+    monkeypatch.setattr(atualizacao, "reiniciar", reiniciar_em_processo_nao_deve_ser_chamado)
+
+    cliente = TestClient(create_app(registry=build_registry(tmp_path / "files")))
+    with cliente:
+        resposta = cliente.post(
+            "/api/skills/atualizacao.aplicar/execute",
+            json={"parameters": {"reiniciar": True}, "confirmed": True},
+        )
+    assert resposta.status_code == 200
+    corpo = resposta.json()
+    assert corpo["ok"] is True
+    assert corpo["result"]["reinicio"]["reiniciado"] is True
+    assert chamado.get("sim"), "o handler não disparou reiniciar_desacoplado()"
+
+
 def test_pedido_de_atualizar_chega_na_skill_de_atualizacao():
     """A tela mostrou "Procurando a skill certa" por 2 min: o pedido não achava.
 

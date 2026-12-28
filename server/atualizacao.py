@@ -1258,6 +1258,18 @@ def _cli(argv: list[str] | None = None) -> int:
         help="Depois de aplicar, encerra a API antiga e sobe a nova (sem fechar janela).",
     )
     parser.add_argument(
+        "--porta",
+        type=int,
+        default=8000,
+        help="Porta da API (para o reinício saber quem encerrar).",
+    )
+    parser.add_argument(
+        "--espera",
+        type=float,
+        default=0.0,
+        help="Segundos a esperar antes de matar a API antiga (usado pelo reinício desacoplado).",
+    )
+    parser.add_argument(
         "--auto",
         action="store_true",
         help="Atualizar sozinho, sem perguntar (usado pelo iniciar-jarvis.bat antes de subir).",
@@ -1294,7 +1306,7 @@ def _cli(argv: list[str] | None = None) -> int:
                     return 0
             dados = aplicar(confirmado=True)
             if args.reiniciar:
-                dados["reinicio"] = reiniciar()
+                dados["reinicio"] = reiniciar(porta=args.porta, espera=args.espera)
         else:
             dados = estado()
     except Exception as exc:
@@ -1379,6 +1391,7 @@ def reiniciar(
     *,
     porta: int = 8000,
     projeto: Path | None = None,
+    espera: float = 0.0,
     encerrar: Callable[..., dict[str, Any]] | None = None,
     abrir: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
@@ -1386,11 +1399,17 @@ def reiniciar(
 
     `encerrar` e `abrir` são injetáveis porque o teste não pode matar o processo
     que roda a suíte — e porque no Linux (aqui) `taskkill` não existe.
+
+    `espera` é o tempo que se dorme **antes** de matar a API antiga. O
+    `reiniciar_desacoplado()` usa um valor positivo para deixar a resposta HTTP
+    sair antes do `taskkill`; o CLI (`--reiniciar`, processo separado) usa 0.
     """
     import sys  # noqa: PLC0415
 
     raiz = Path(projeto) if projeto is not None else Path(__file__).resolve().parents[1]
     plano = plano_de_reinicio(porta=porta, projeto=raiz)
+    if espera > 0:
+        time.sleep(espera)
     if encerrar is None or abrir is None:
         try:
             from . import instancia  # noqa: PLC0415
@@ -1431,6 +1450,60 @@ def reiniciar(
         "resposta": (
             "Encerrei a API antiga e subi a nova. A tela reconecta em alguns segundos — "
             "se ela pedir para recarregar, o F5 resolve."
+        ),
+    }
+
+
+def reiniciar_desacoplado(
+    *,
+    porta: int = 8000,
+    projeto: Path | None = None,
+    espera: float = 2.0,
+) -> dict[str, Any]:
+    """Reinicia a API por um **processo desacoplado** — seguro para chamar de dentro da API.
+
+    O problema de chamar `reiniciar()` em processo: a skill roda **no próprio
+    processo da API**, e `encerrar()` faz `taskkill /F` nesse processo — corta a
+    resposta HTTP que está sendo servida e, como o processo morre, `abrir()`
+    (sobrar a nova) nem chega a rodar. A API fica morta sem ninguém subir.
+
+    O jeito seguro é disparar um **filho separado** (`python -m
+    server.atualizacao --reiniciar --espera N`), que espera a resposta HTTP sair,
+    só então mata a API antiga e sobe a nova. A skill devolve a resposta
+    normalmente; o reinício acontece depois, sozinho. É o mesmo mecanismo que o
+    CLI `--reiniciar` já usa, só que acionado de dentro, sem tocar na resposta.
+    """
+    import subprocess  # noqa: PLC0415
+    import sys  # noqa: PLC0415
+
+    raiz = Path(projeto) if projeto is not None else Path(__file__).resolve().parents[1]
+    plano = plano_de_reinicio(porta=porta, projeto=raiz)
+    comando = [
+        sys.executable, "-m", "server.atualizacao",
+        "--reiniciar", "--espera", str(espera), "--porta", str(porta),
+    ]
+    flags = 0
+    if sys.platform == "win32":
+        flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | NEW_PROCESS_GROUP
+    try:
+        subprocess.Popen(
+            comando, cwd=str(raiz), creationflags=flags, close_fds=True,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        return {
+            "reiniciado": False,
+            "desacoplado": True,
+            "motivo": f"Não consegui lançar o processo de reinício: {exc}",
+            "plano": plano,
+        }
+    return {
+        "reiniciado": True,
+        "desacoplado": True,
+        "espera": espera,
+        "resposta": (
+            f"Reinício lançado: em ~{espera:.0f}s a API antiga é encerrada e a nova "
+            "sobe. A tela reconecta sozinha — se pedir recarregar, o F5 resolve."
         ),
     }
 
