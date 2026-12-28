@@ -11,7 +11,16 @@ const apiProxy = {
 export default defineConfig({
   worker: { format: 'es' },
   optimizeDeps: { esbuildOptions: { target: 'esnext' } },
-  build: { target: 'esnext' },
+  build: {
+    target: 'esnext',
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (/[\\/]src[\\/]lib[\\/]vozAndroid\.ts$/.test(id)) return 'vozAndroid';
+        },
+      },
+    },
+  },
   resolve: {
     alias: [{
       find: /^onnxruntime-web$/,

@@ -142,6 +142,7 @@ describe('recuperação da fala parcial do reconhecedor Android', () => {
       'tocar J Vila', 'tocar 300 no set', 'tocar vídeo do J Vila', 'música de J Vila',
       'coloque 300 no set', 'colcar 300 no set', 'outras músicas do J Vila',
       'próxima música', 'pausar', 'Jarvis, botar uma música',
+      'selecione a primeira opção', 'escolher segunda opção', 'opção número 3',
     ]) {
       for (const codigo of ['recognizer-timeout', 'capture-timeout', 'recognizer-6', 'recognizer-7', 'no-match', 'no-speech']) {
         expect(parcialPodeExecutarComandoMidia(texto, codigo)).toBe(true);
@@ -153,6 +154,8 @@ describe('recuperação da fala parcial do reconhecedor Android', () => {
     expect(parcialPodeExecutarComandoMidia('abrir WhatsApp', 'recognizer-7')).toBe(false);
     expect(parcialPodeExecutarComandoMidia('uma frase qualquer', 'recognizer-7')).toBe(false);
     expect(parcialPodeExecutarComandoMidia('uma frase qualquer', 'capture-timeout')).toBe(false);
+    expect(parcialPodeExecutarComandoMidia('primeira', 'no-match')).toBe(false);
+    expect(parcialPodeExecutarComandoMidia('selecione a primeira opção', 'no-match')).toBe(true);
   });
 
   it('resgata parcial recuperável somente quando for resposta curta explícita à confirmação de app', () => {

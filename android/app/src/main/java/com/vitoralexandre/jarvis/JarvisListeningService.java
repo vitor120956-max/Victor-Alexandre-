@@ -250,6 +250,22 @@ public final class JarvisListeningService extends Service implements CamcorderSp
         });
     }
 
+    /** Resume listening after asking the user to choose; this is pending input, not a failed action. */
+    static void reportMediaChoicePending() {
+        JarvisListeningService service = activeService;
+        if (service == null) return;
+        VoiceDiagnosticJournal.record(service, "acao_midia", "aguardando_escolha_resultado",
+                "A busca retornou múltiplos candidatos; aguardando escolha explícita sem clicar em nenhum.");
+        service.main.post(() -> {
+            if (!service.conversationMode) return;
+            service.main.removeCallbacks(service.mediaCommandTimeout);
+            service.mediaCommandInProgress = false;
+            recordScreenDiagnostic(service, "Aguardando escolha", "Há vários resultados; nenhum foi selecionado.");
+            service.updateNotification("Aguardando sua escolha de resultado…");
+            service.scheduleRestart();
+        });
+    }
+
     private void reportMediaRequestReceived() {
         VoiceDiagnosticJournal.record(this, "acao_midia", "comando_aceito_pelo_filtro",
                 "O resultado final correspondeu ao filtro de mídia do app alvo.");
@@ -452,6 +468,7 @@ public final class JarvisListeningService extends Service implements CamcorderSp
 
     static boolean isMediaRequest(String normalized) {
         String command = normalized == null ? "" : normalized.trim().replaceFirst("^jarvis\\s+", "");
+        if (MediaResultChoice.isSelectionCommand(command)) return true;
         String[] prefixes = {
                 "toca ", "toque ", "tocar ", "coloca pra tocar ", "colocar pra tocar ", "coloque pra tocar ", "bota pra tocar ", "bote pra tocar ", "coloca ", "coloque ", "colocar ", "colque ", "colcar ", "botar ", "bota ",
                 "reproduzir ", "reproduza ", "assistir ", "ver video ", "quero ouvir ", "quero escutar ", "queria ouvir ", "queria escutar ",

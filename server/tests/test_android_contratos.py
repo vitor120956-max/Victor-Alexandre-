@@ -446,7 +446,7 @@ def test_pedido_de_faixa_especifica_pesquisa_seleciona_e_nao_finge_confirmacao()
     assert "sugestoesDeBuscaVisiveis()" in busca
     assert "isSearchSuggestionResourceId(no.getViewIdResourceName())" in busca
     assert "!no.isEditable()" in busca and "!candidato.isEditable()" in busca
-    assert "Não vou acionar Buscar outra vez" in busca
+    assert "Não repetirei a busca nem tocarei outra opção sem você pedir" in busca
     resultado_selecao = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MediaResultSelection.java").read_text(encoding="utf-8")
     assert "clickAccepted && !imeVisible && !searchSuggestionsVisible && playerPauseVisible" in resultado_selecao
     assert "isSearchSuggestionResourceId" in fonte and "search_history" in fonte
@@ -580,6 +580,36 @@ def test_busca_musical_espera_atualizacao_e_rele_a_arvore_antes_de_submeter():
     assert "confirmarEnvioDaBusca(tecladoVisivelAntes, acaoAceita, aoEnviarBusca)" in submissao
     assert "dispatchGesture" not in busca + submissao
     assert "coordenadas" in submissao
+
+
+def test_resultados_musicais_ambiguos_perguntam_e_so_clicam_escolha_ordinal():
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    listener = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java").read_text(encoding="utf-8")
+    choice = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MediaResultChoice.java").read_text(encoding="utf-8")
+    unidade = (ANDROID / "src/test/java/com/vitoralexandre/jarvis/MediaSearchQueryTest.java").read_text(encoding="utf-8")
+    voz = (ROOT / "src/lib/vozAndroid.ts").read_text(encoding="utf-8")
+
+    inicio = acessibilidade.index("private void selecionarResultadoDaBusca(")
+    fim = acessibilidade.index("private List<String> assinaturaDosResultados", inicio)
+    selecionar = acessibilidade[inicio:fim]
+    inicio_pergunta = acessibilidade.index("private void solicitarEscolhaResultado(")
+    fim_pergunta = acessibilidade.index("private void limparEscolhaResultadoPendente", inicio_pergunta)
+    pergunta = acessibilidade[inicio_pergunta:fim_pergunta]
+    assert "MediaResultChoice.shouldAskBeforeClick(correspondencias.size(), escolhaExplicita)" in selecionar
+    assert selecionar.index("solicitarEscolhaResultado") < selecionar.index("performAction(AccessibilityNodeInfo.ACTION_CLICK)")
+    assert "consultaMediaAguardandoEscolha = termo" in pergunta
+    assert "assinaturasResultadosAguardandoEscolha = new ArrayList<>(assinaturas)" in pergunta
+    assert "Ainda não selecionei nenhuma faixa." in pergunta
+    assert "reportMediaChoicePending()" in pergunta
+    assert "performAction(AccessibilityNodeInfo.ACTION_CLICK)" not in pergunta
+    assert "lista_mudou_apos_pergunta" in selecionar
+    assert "requestedIndex(chave)" in acessibilidade
+    assert "isSelectionCommand(command)" in listener
+    assert "aguardando_escolha_resultado" in listener
+    assert "requestedIndex" in choice and "shouldAskBeforeClick" in choice
+    assert "asksBeforeClickingWhenSeveralResultsExistAndParsesExplicitOrdinalChoices" in unidade
+    assert "selecione|selecionar|escolha|escolher" in voz
+    assert "instrucaoDeEscolha" in voz
 
 
 def test_painel_de_notificacoes_e_teclados_nao_encerram_conversa_com_app():
