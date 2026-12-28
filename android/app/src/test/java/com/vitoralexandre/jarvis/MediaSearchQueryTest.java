@@ -69,6 +69,16 @@ public class MediaSearchQueryTest {
         assertFalse(JarvisListeningService.isMediaRequest("j vila"));
     }
 
+    @Test public void recognizesGenericAnyMusicRequestsAsExplicitAutomaticChoiceAuthorization() {
+        assertTrue(MediaResultChoice.isAnyMusicRequest("tocar qualquer música"));
+        assertTrue(MediaResultChoice.isAnyMusicRequest("Jarvis, bota uma música aleatória"));
+        assertTrue(MediaResultChoice.isAnyMusicRequest("qualquer faixa"));
+        assertFalse(MediaResultChoice.isAnyMusicRequest("tocar qualquer música do MC J Vila"));
+        assertFalse(MediaResultChoice.isAnyMusicRequest("tocar 300 no 7"));
+        assertTrue(JarvisListeningService.isMediaRequest("tocar qualquer música"));
+        assertTrue(JarvisListeningService.isMediaRequest("qualquer música"));
+    }
+
     @Test public void asksBeforeClickingWhenSeveralResultsExistAndParsesExplicitOrdinalChoices() {
         assertTrue(MediaResultChoice.shouldAskBeforeClick(4, false));
         assertTrue(MediaResultChoice.shouldAskBeforeClick(2, false));

@@ -14,6 +14,11 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.LinkedHashMap;
@@ -21,12 +26,16 @@ import java.util.Locale;
 import java.util.TimeZone;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /**
- * Local, bounded event journal for diagnosing the Android voice/action pipeline.
- * It deliberately stores no audio, recognized words, screen text, contact names,
- * message bodies, tokens, cookies, or device identifiers. The owner can copy the
- * report from the in-app diagnostic control; nothing is uploaded automatically.
+ * Local, bounded opt-in journal for diagnosing the Android voice/action pipeline.
+ * During an explicitly started session it stores recognized speech, visible media
+ * result titles, and up to 1 MiB of CAMCORDER PCM in app-private files. It does not
+ * scrape screen dumps, contacts, messages, tokens, cookies, or device IDs; recognized
+ * speech itself can of course contain private words. Nothing is uploaded automatically;
+ * clearing diagnostics deletes the session files.
  */
 final class VoiceDiagnosticJournal {
     private static final String PREFS = "jarvis-voice-diagnostics";
@@ -45,9 +54,18 @@ final class VoiceDiagnosticJournal {
     private static final String KEY_ATTEMPT_PCM_PEAK = "attempt_pcm_peak";
     private static final String KEY_ATTEMPT_PCM_SAMPLES = "attempt_pcm_samples";
     private static final String KEY_ATTEMPT_PCM_ZERO = "attempt_pcm_zero";
+    private static final String KEY_DETAILED_CAPTURE = "detailed_capture";
+    private static final String KEY_AUDIO_BYTES = "detailed_audio_bytes";
+    private static final String KEY_TEXT_BYTES = "detailed_text_bytes";
+    private static final String KEY_TEXT_RECORDS = "detailed_text_records";
     private static final long RETENTION_MS = TimeUnit.HOURS.toMillis(24);
     private static final int MAX_EVENTS = 300;
     private static final int MAX_EVENT_TEXT = 140;
+    private static final int MAX_DETAILED_TEXT_RECORDS = 300;
+    private static final long MAX_DETAILED_TEXT_BYTES = 512L * 1024L;
+    private static final long MAX_DETAILED_AUDIO_BYTES = 1L * 1024L * 1024L;
+    private static final int MAX_CAPTURE_TEXT_CHARS = 800;
+    private static AudioCapture activeAudioCapture;
     private static final long PROGRESS_EVENT_SAMPLE_MS = 1_500L;
     private static final int MAX_PROGRESS_KEYS = 128;
     private static final Object LOCK = new Object();
@@ -60,19 +78,36 @@ final class VoiceDiagnosticJournal {
     static void reset(Context context) {
         synchronized (LOCK) {
             PROGRESS_EVENT_LAST_AT.clear();
-            long now = System.currentTimeMillis();
             Context appContext = context.getApplicationContext();
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear()
-                    .putBoolean(KEY_ENABLED, true).putLong(KEY_STARTED_AT, now)
-                    .putString(KEY_SESSION_ID, UUID.randomUUID().toString().substring(0, 8))
+            android.content.SharedPreferences previous = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            closeActiveAudioLocked();
+            deleteAllSessionFiles(context);
+            deleteShareArchives(context);
+            long now = System.currentTimeMillis();
+            String sessionId = UUID.randomUUID().toString().substring(0, 8);
+            previous.edit().clear()
+                    .putBoolean(KEY_ENABLED, true)
+                    .putBoolean(KEY_DETAILED_CAPTURE, true)
+                    .putLong(KEY_STARTED_AT, now)
+                    .putString(KEY_SESSION_ID, sessionId)
                     .putString(KEY_PHASE, "inicial")
+                    .putLong(KEY_AUDIO_BYTES, 0L)
+                    .putLong(KEY_TEXT_BYTES, 0L)
+                    .putInt(KEY_TEXT_RECORDS, 0)
                     .apply();
-            appendLocked(context, "diagnostico", "iniciado", "Registro local iniciado; áudio e conteúdo de fala não são salvos.");
+            ensureSessionDirectory(context, sessionId);
+            appendLocked(context, "diagnostico", "iniciado_detalhado",
+                    "Registro local detalhado consentido: transcrições, títulos de mídia e trechos de áudio CAMCORDER; retenção máxima 24 h, envio manual apenas.");
             if (expiryTask != null) EXPIRY_HANDLER.removeCallbacks(expiryTask);
             expiryTask = () -> {
                 synchronized (LOCK) {
                     android.content.SharedPreferences prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-                    if (prefs.getLong(KEY_STARTED_AT, 0L) == now) prefs.edit().clear().apply();
+                    if (prefs.getLong(KEY_STARTED_AT, 0L) == now) {
+                        closeActiveAudioLocked();
+                        deleteSessionFiles(appContext, sessionId);
+                        deleteShareArchives(appContext);
+                        prefs.edit().clear().apply();
+                    }
                     expiryTask = null;
                 }
             };
@@ -102,6 +137,99 @@ final class VoiceDiagnosticJournal {
                 }
             }
             appendLocked(context, stage, code, detail);
+        }
+    }
+
+    /** Store recognized words only during an explicitly enabled diagnostic session. */
+    static void recordRecognizedSpeech(Context context, String source, String recognizedText) {
+        if (context == null || recognizedText == null || recognizedText.trim().isEmpty()) return;
+        synchronized (LOCK) {
+            android.content.SharedPreferences prefs = activePrefs(context);
+            if (prefs == null || !prefs.getBoolean(KEY_DETAILED_CAPTURE, false)) return;
+            String safeSource = sanitize(source, 40);
+            String text = sanitize(recognizedText.trim(), MAX_CAPTURE_TEXT_CHARS);
+            appendLocked(context, "fala_reconhecida", safeSource, "Texto: " + text);
+            appendDetailedTextLocked(context, "fala_reconhecida", safeSource, text);
+        }
+    }
+
+    /** Store visible result titles, not page contents, while detailed diagnostics are enabled. */
+    static void recordMediaTitles(Context context, String source, java.util.List<String> titles) {
+        if (context == null || titles == null || titles.isEmpty()) return;
+        synchronized (LOCK) {
+            android.content.SharedPreferences prefs = activePrefs(context);
+            if (prefs == null || !prefs.getBoolean(KEY_DETAILED_CAPTURE, false)) return;
+            StringBuilder detail = new StringBuilder();
+            JSONArray titleArray = new JSONArray();
+            for (int i = 0; i < titles.size() && i < 20; i++) {
+                String title = sanitize(titles.get(i), 180);
+                if (title.isEmpty()) continue;
+                titleArray.put(title);
+                if (detail.length() > 0) detail.append(" | ");
+                detail.append(titleArray.length()).append(". ").append(title);
+            }
+            if (detail.length() == 0) return;
+            String safeSource = sanitize(source, 40);
+            appendLocked(context, "titulos_midia", safeSource, detail.toString());
+            appendDetailedTextLocked(context, "titulos_midia", safeSource, titleArray.toString());
+        }
+    }
+
+    /** Start a bounded local PCM excerpt; input is written only during this diagnostic session. */
+    static void beginAudioCapture(Context context, String source) {
+        if (context == null) return;
+        synchronized (LOCK) {
+            android.content.SharedPreferences prefs = activePrefs(context);
+            if (prefs == null || !prefs.getBoolean(KEY_DETAILED_CAPTURE, false)) return;
+            closeActiveAudioLocked();
+            File directory = ensureSessionDirectory(context, prefs.getString(KEY_SESSION_ID, ""));
+            if (directory == null) return;
+            try {
+                File audioFile = new File(directory, "speech-audio.pcm");
+                activeAudioCapture = new AudioCapture(audioFile, sanitize(source, 40));
+                appendLocked(context, "audio_diagnostico", "cattura_iniziata",
+                        "Estratto PCM local temporário; limite total aproximado de 30 s em 16 kHz mono; sem envio automático.");
+            } catch (IOException ignored) {
+                activeAudioCapture = null;
+                appendLocked(context, "audio_diagnostico", "cattura_indisponivel", "Não foi possível iniciar o arquivo de áudio local.");
+            }
+        }
+    }
+
+    static void appendAudioCapture(Context context, byte[] data, int offset, int length) {
+        if (context == null || data == null || length <= 0 || offset < 0 || offset + length > data.length) return;
+        synchronized (LOCK) {
+            android.content.SharedPreferences prefs = activePrefs(context);
+            if (prefs == null || !prefs.getBoolean(KEY_DETAILED_CAPTURE, false) || activeAudioCapture == null) return;
+            long current = Math.max(prefs.getLong(KEY_AUDIO_BYTES, 0L), activeAudioCapture.file.length());
+            long remaining = MAX_DETAILED_AUDIO_BYTES - current;
+            if (remaining <= 0L) {
+                closeActiveAudioLocked();
+                return;
+            }
+            int writeLength = (int) Math.min((long) length, remaining);
+            try {
+                activeAudioCapture.write(data, offset, writeLength);
+                long total = current + writeLength;
+                prefs.edit().putLong(KEY_AUDIO_BYTES, total).apply();
+                if (writeLength < length || total >= MAX_DETAILED_AUDIO_BYTES) closeActiveAudioLocked();
+            } catch (IOException ignored) {
+                closeActiveAudioLocked();
+                appendLocked(context, "audio_diagnostico", "erro_gravacao", "Falha ao gravar áudio temporário local.");
+            }
+        }
+    }
+
+    static void endAudioCapture(Context context, String reason) {
+        if (context == null) return;
+        synchronized (LOCK) {
+            if (activeAudioCapture == null) return;
+            String source = activeAudioCapture.source;
+            closeActiveAudioLocked();
+            if (activePrefs(context) != null) {
+                appendLocked(context, "audio_diagnostico", "cattura_finalizada",
+                        sanitize(source + "; motivo=" + sanitize(reason, 60), MAX_EVENT_TEXT));
+            }
         }
     }
 
@@ -220,7 +348,11 @@ final class VoiceDiagnosticJournal {
                             peak * 100.0, samples, zero))
                     .append("Sessão local: ").append(safe(prefs.getString(KEY_SESSION_ID, "indisponível")))
                     .append(" · sequência, fase e tentativa associados quando disponíveis.\n")
-                    .append("Retenção: até 24 h no armazenamento privado do app. Áudio, transcrições, tela e mensagens não são incluídos.\n")
+                    .append("Retenção: até 24 h no armazenamento privado do app; falas reconhecidas e títulos ficam no relatório, e há um trecho PCM local limitado a 1 MiB (~30 s; 16 bits com sinal, little-endian, mono, 16 kHz). Nada é enviado automaticamente.\n")
+                    .append("Áudio local: ").append(prefs.getLong(KEY_AUDIO_BYTES, 0L)).append(" bytes PCM em files/voice-diagnostics/")
+                    .append(safe(prefs.getString(KEY_SESSION_ID, ""))).append("/speech-audio.pcm (se houve captura).\n")
+                    .append("Transcrições reconhecidas e títulos de resultados (conteúdo opt-in):\n")
+                    .append(readDetailedText(context, prefs))
                     .append("Análise automática: ").append(analisar(events, peak, samples)).append("\n")
                     .append("Eventos (mais antigo primeiro):\n");
             if (events.length() == 0) out.append("(nenhum evento registrado)\n");
@@ -239,13 +371,173 @@ final class VoiceDiagnosticJournal {
         }
     }
 
+    static File createShareArchive(Context context) {
+        if (context == null) return null;
+        synchronized (LOCK) {
+            android.content.SharedPreferences prefs = activePrefs(context);
+            if (prefs == null) return null;
+            String sessionId = prefs.getString(KEY_SESSION_ID, "");
+            File sessionDir = sessionDirectory(context, sessionId);
+            if (sessionDir == null) return null;
+            File audio = new File(sessionDir, "speech-audio.pcm");
+            deleteShareArchives(context);
+            File shareDirectory = new File(context.getCacheDir(), "diagnostic-shares");
+            if (!shareDirectory.isDirectory() && !shareDirectory.mkdirs()) return null;
+            File archive = new File(shareDirectory, "jarvis-diagnostico-" + sessionId + ".zip");
+            try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(archive))) {
+                zip.putNextEntry(new ZipEntry("relatorio.txt"));
+                zip.write(report(context).getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
+                if (audio.isFile() && audio.length() > 0L) {
+                    zip.putNextEntry(new ZipEntry("speech-audio.pcm"));
+                    try (FileInputStream input = new FileInputStream(audio)) {
+                        byte[] buffer = new byte[8192];
+                        int read;
+                        while ((read = input.read(buffer)) != -1) zip.write(buffer, 0, read);
+                    }
+                    zip.closeEntry();
+                }
+                return archive;
+            } catch (IOException ignored) {
+                archive.delete();
+                return null;
+            }
+        }
+    }
+
     static void clear(Context context) {
         if (context == null) return;
         synchronized (LOCK) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply();
+            android.content.SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            closeActiveAudioLocked();
+            deleteAllSessionFiles(context);
+            deleteShareArchives(context);
+            prefs.edit().clear().apply();
             if (expiryTask != null) EXPIRY_HANDLER.removeCallbacks(expiryTask);
             expiryTask = null;
         }
+    }
+
+    private static void appendDetailedTextLocked(Context context, String kind, String source, String text) {
+        android.content.SharedPreferences prefs = activePrefs(context);
+        if (prefs == null || prefs.getInt(KEY_TEXT_RECORDS, 0) >= MAX_DETAILED_TEXT_RECORDS) return;
+        byte[] bytes = (timestamp(System.currentTimeMillis()) + " | " + sanitize(kind, 40)
+                + " | " + sanitize(source, 40) + " | " + sanitizeText(text, MAX_CAPTURE_TEXT_CHARS) + "\n")
+                .getBytes(StandardCharsets.UTF_8);
+        long current = prefs.getLong(KEY_TEXT_BYTES, 0L);
+        if (current + bytes.length > MAX_DETAILED_TEXT_BYTES) return;
+        File directory = ensureSessionDirectory(context, prefs.getString(KEY_SESSION_ID, ""));
+        if (directory == null) return;
+        File details = new File(directory, "recognized-text.txt");
+        try (FileOutputStream stream = new FileOutputStream(details, true)) {
+            stream.write(bytes);
+            prefs.edit().putLong(KEY_TEXT_BYTES, current + bytes.length)
+                    .putInt(KEY_TEXT_RECORDS, prefs.getInt(KEY_TEXT_RECORDS, 0) + 1).apply();
+        } catch (IOException ignored) {
+            appendLocked(context, "diagnostico", "texto_detalhado_indisponivel", "Não foi possível guardar mais um registro detalhado local.");
+        }
+    }
+
+    private static String readDetailedText(Context context, android.content.SharedPreferences prefs) {
+        File directory = sessionDirectory(context, prefs.getString(KEY_SESSION_ID, ""));
+        File details = directory == null ? null : new File(directory, "recognized-text.txt");
+        if (details == null || !details.isFile()) return "(nenhuma fala/título detalhado foi registrado)\n";
+        byte[] buffer = new byte[(int) Math.min(MAX_DETAILED_TEXT_BYTES, details.length())];
+        try (FileInputStream stream = new FileInputStream(details)) {
+            int offset = 0;
+            while (offset < buffer.length) {
+                int read = stream.read(buffer, offset, buffer.length - offset);
+                if (read < 0) break;
+                offset += read;
+            }
+            return new String(buffer, 0, offset, StandardCharsets.UTF_8);
+        } catch (IOException ignored) {
+            return "(não foi possível ler os detalhes locais)\n";
+        }
+    }
+
+    private static File ensureSessionDirectory(Context context, String sessionId) {
+        File directory = sessionDirectory(context, sessionId);
+        if (directory == null) return null;
+        return directory.isDirectory() || directory.mkdirs() ? directory : null;
+    }
+
+    private static File sessionDirectory(Context context, String sessionId) {
+        if (context == null || sessionId == null || !sessionId.matches("[a-f0-9]{8}")) return null;
+        return new File(new File(context.getFilesDir(), "voice-diagnostics"), sessionId);
+    }
+
+    private static void deleteSessionFiles(Context context, String sessionId) {
+        File directory = sessionDirectory(context, sessionId);
+        if (directory == null || !directory.exists()) return;
+        File[] files = directory.listFiles();
+        if (files != null) for (File file : files) {
+            if (file.isFile()) file.delete();
+        }
+        directory.delete();
+        File parent = directory.getParentFile();
+        if (parent != null && parent.isDirectory()) {
+            File[] remaining = parent.listFiles();
+            if (remaining != null && remaining.length == 0) parent.delete();
+        }
+    }
+
+    private static void deleteAllSessionFiles(Context context) {
+        if (context == null) return;
+        File root = new File(context.getFilesDir(), "voice-diagnostics");
+        File[] sessions = root.listFiles();
+        if (sessions != null) for (File session : sessions) {
+            if (!session.isDirectory()) {
+                session.delete();
+                continue;
+            }
+            File[] files = session.listFiles();
+            if (files != null) for (File file : files) if (file.isFile()) file.delete();
+            session.delete();
+        }
+        root.delete();
+    }
+
+    private static void deleteShareArchives(Context context) {
+        if (context == null) return;
+        File directory = new File(context.getCacheDir(), "diagnostic-shares");
+        File[] archives = directory.listFiles();
+        if (archives != null) for (File archive : archives) if (archive.isFile()) archive.delete();
+        directory.delete();
+    }
+
+    private static void closeActiveAudioLocked() {
+        if (activeAudioCapture == null) return;
+        try { activeAudioCapture.close(); } catch (IOException ignored) { }
+        activeAudioCapture = null;
+    }
+
+    private static String sanitize(String value, int maximum) {
+        if (value == null) return "";
+        String clean = value.replaceAll("[\\r\\n\\t\\p{Cntrl}]", " ").replaceAll("\\s+", " ").trim();
+        clean = clean.replaceAll("(?i)(bearer\\s+)[a-z0-9._~+/-]+=*", "$1[REDACTED]")
+                .replaceAll("(?i)(api[_ -]?key|access[_ -]?token|refresh[_ -]?token|password|senha|otp|mfa)(\\s*[:=]\\s*)[^ ,;]+", "$1$2[REDACTED]");
+        return clean.length() > maximum ? clean.substring(0, maximum) : clean;
+    }
+
+    private static String sanitizeText(String value, int maximum) {
+        return sanitize(value, maximum);
+    }
+
+    private static final class AudioCapture {
+        final File file;
+        final FileOutputStream output;
+        final String source;
+        AudioCapture(File file, String source) throws IOException {
+            this.file = file;
+            this.output = new FileOutputStream(file, true);
+            this.source = source;
+        }
+        void write(byte[] data, int offset, int length) throws IOException {
+            output.write(data, offset, length);
+            output.flush();
+        }
+        void close() throws IOException { output.close(); }
     }
 
     private static android.content.SharedPreferences activePrefs(Context context) {
@@ -253,7 +545,13 @@ final class VoiceDiagnosticJournal {
         long started = prefs.getLong(KEY_STARTED_AT, 0L);
         if (!prefs.getBoolean(KEY_ENABLED, false) || started <= 0L
                 || System.currentTimeMillis() - started >= RETENTION_MS) {
-            if (prefs.getBoolean(KEY_ENABLED, false)) prefs.edit().clear().apply();
+            if (prefs.getBoolean(KEY_ENABLED, false)) {
+                String expiredSession = prefs.getString(KEY_SESSION_ID, "");
+                closeActiveAudioLocked();
+                deleteSessionFiles(context, expiredSession);
+                deleteShareArchives(context);
+                prefs.edit().clear().apply();
+            }
             return null;
         }
         return prefs;
@@ -483,8 +781,8 @@ final class VoiceDiagnosticJournal {
     private static String safe(String value) {
         if (value == null) return "";
         String clean = value.replaceAll("[\\r\\n\\t\\p{Cntrl}]", " ").replaceAll("\\s+", " ").trim();
-        // Redact common credential-like values defensively; call sites should still
-        // pass only fixed diagnostic labels/codes and never transcript or screen text.
+        // Redact common credential-like values defensively. Detailed transcript/title
+        // text is written only by the explicit diagnostic capture methods above.
         clean = clean.replaceAll("(?i)(bearer\\s+)[a-z0-9._~+/-]+=*", "$1[REDACTED]")
                 .replaceAll("(?i)(api[_ -]?key|access[_ -]?token|refresh[_ -]?token|password|senha|otp|mfa)(\\s*[:=]\\s*)[^ ,;]+", "$1$2[REDACTED]");
         return clean.length() > MAX_EVENT_TEXT ? clean.substring(0, MAX_EVENT_TEXT) : clean;
