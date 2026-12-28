@@ -300,7 +300,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         if (eraConversa) {
             String motivo = "A conversa por voz foi encerrada ao abrir um app financeiro; nenhum texto foi enviado.";
             NativeVoiceBridge.emitirConversaEncerrada(motivo);
-            JarvisListeningService.stopFromUser(this);
+            JarvisListeningService.stopFromUser(this, "protected_app_policy");
         }
         JarvisBackendService.parar(this);
         disableSelf();
@@ -1891,7 +1891,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             encerrarSessaoNaUi(motivo);
             if (eraConversa) {
                 NativeVoiceBridge.emitirConversaEncerrada(motivo);
-                JarvisListeningService.stopFromUser(this);
+                JarvisListeningService.stopFromUser(this, "target_app_changed");
             }
             return;
         }

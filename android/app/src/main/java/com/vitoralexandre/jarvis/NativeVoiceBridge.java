@@ -243,7 +243,7 @@ public final class NativeVoiceBridge {
             TextToSpeech engine = textToSpeech;
             if (engine != null) engine.stop();
             JarvisAccessibilityService.pararSessao();
-            JarvisListeningService.stopFromUser(activity);
+            JarvisListeningService.stopFromUser(activity, "mute_ui");
             emitTts("concluida", "", "");
         });
     }
@@ -286,6 +286,15 @@ public final class NativeVoiceBridge {
         String safeCode = code == null ? "" : code.trim();
         if (!safeStage.matches("(web_event|web_callback|conversa|acao_app)")
                 || !safeCode.matches("[a-z0-9_-]{1,48}")) return;
+        if ("web_callback".equals(safeStage)) {
+            if ("pedido_abertura_recuperado".equals(safeCode)) {
+                VoiceDiagnosticJournal.setPhase(activity, "solicitacao_abertura", "callback_parcial_allowlisted");
+            } else if ("confirmacao_recuperada_parcial".equals(safeCode)) {
+                VoiceDiagnosticJournal.setPhase(activity, "confirmacao", "callback_confirmacao_allowlisted");
+            } else if ("comando_midia_recuperado_parcial".equals(safeCode)) {
+                VoiceDiagnosticJournal.setPhase(activity, "acao_midia", "callback_midia_allowlisted");
+            }
+        }
         VoiceDiagnosticJournal.record(activity, safeStage, safeCode,
                 "Evento de etapa recebido pela interface JARVIS; sem conteúdo de fala.");
     }
@@ -411,7 +420,7 @@ public final class NativeVoiceBridge {
     @JavascriptInterface
     public void encerrarConversaApp() {
         JarvisAccessibilityService.pararConversa();
-        JarvisListeningService.stopFromUser(activity);
+        JarvisListeningService.stopFromUser(activity, "chat_end");
     }
 
     private boolean idValido(String id) {
@@ -445,6 +454,7 @@ public final class NativeVoiceBridge {
     }
 
     private void abrirAppAndroidNaUi(String app, String requestId) {
+        VoiceDiagnosticJournal.setPhase(activity, "abertura_app", "pedido_de_abertura_confirmado");
         String nome;
         String[] pacotes;
         if ("youtube".equals(app)) {
@@ -487,12 +497,13 @@ public final class NativeVoiceBridge {
         try {
             activity.startActivity(launch);
             VoiceDiagnosticJournal.record(activity, "abertura_app", "intent_iniciada", "Android recebeu startActivity para o app confirmado.");
+            VoiceDiagnosticJournal.setPhase(activity, "pos_abertura", "start_activity_retornou");
             boolean accessibilitySessionRequested = JarvisAccessibilityService.iniciarConversa(app, packageId);
             VoiceDiagnosticJournal.record(activity, "acessibilidade", accessibilitySessionRequested ? "sessao_solicitada" : "sessao_nao_iniciada",
                     "Resultado do pedido de sessão de Acessibilidade após a abertura do app.");
             emitResultadoApp(requestId, app, "aberto", "App aberto após a confirmação.", packageId, backgroundMicReady, accessibilitySessionRequested);
         } catch (RuntimeException error) {
-            JarvisListeningService.stopFromUser(activity);
+            JarvisListeningService.stopFromUser(activity, "app_open_failed");
             JarvisAccessibilityService.pararConversa();
             emitResultadoApp(requestId, app, "erro", "O Android recusou a intent de abertura.", packageId);
         }

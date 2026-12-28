@@ -75,6 +75,7 @@ final class CamcorderSpeechCapture {
 
     void start(String requestedLanguage) {
         if (active) return;
+        VoiceDiagnosticJournal.beginAttempt(context);
         VoiceDiagnosticJournal.record(context, "captura", "tentativa_iniciada",
                 "Iniciada nova tentativa com fonte CAMCORDER solicitada e idioma local pt-BR.");
         if (Build.VERSION.SDK_INT < 33 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
@@ -190,7 +191,13 @@ final class CamcorderSpeechCapture {
     }
 
     void cancel() {
+        cancel("cancelled", "origem_nao_classificada");
+    }
+
+    void cancel(String outcome, String origin) {
         if (!active && recorder == null && recognizer == null && inputPipe == null) return;
+        VoiceDiagnosticJournal.record(context, "captura", "cancelamento", "Tentativa cancelada; origem=" + origin + ".");
+        VoiceDiagnosticJournal.endAttempt(context, outcome, origin);
         release(true);
         listener.onCaptureEnded(false);
     }
@@ -252,6 +259,7 @@ final class CamcorderSpeechCapture {
         }
         VoiceDiagnosticJournal.record(context, "reconhecedor", "resultado_final",
                 "ASR devolveu " + text.length() + " caracteres; transcrição omitida.");
+        VoiceDiagnosticJournal.endAttempt(context, "resultado_final", "asr");
         JSONObject event = new JSONObject();
         put(event, "tipo", "resultado");
         put(event, "texto", text);
@@ -268,6 +276,7 @@ final class CamcorderSpeechCapture {
 
     private void fail(String code, String message) {
         VoiceDiagnosticJournal.record(context, "captura_falha", code, "Tentativa CAMCORDER encerrada sem resultado final.");
+        VoiceDiagnosticJournal.endAttempt(context, code, "captura_ou_asr");
         release(true);
         JSONObject event = new JSONObject();
         put(event, "tipo", "erro");
