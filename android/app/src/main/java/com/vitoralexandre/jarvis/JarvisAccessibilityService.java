@@ -1646,6 +1646,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             return;
         }
         pedidoMediaId = requestId;
+        VoiceDiagnosticJournal.setPhase(this, "acao_midia", "comando_midia_recebido");
         resultadoMedia = "Não reconheci um comando de mídia seguro; não acionei controles.";
         String chave = normalizar(comando);
         String categoria = contemAlgum(chave, "pausar", "pausa", "pause") ? "pausar"
@@ -2751,6 +2752,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     }
 
     private void pesquisarMusica(String consulta, boolean podeAbrirBusca, Consumer<Boolean> aoEnviarBusca, int tentativaCampoBusca) {
+        VoiceDiagnosticJournal.setPhase(this, "acao_midia", "busca_midia_iniciada");
         VoiceDiagnosticJournal.record(this, "acessibilidade_busca", "tentativa", "Busca solicitada; termo omitido; tentativa de campo=" + tentativaCampoBusca + ".");
         if (!exigirReVancedConfirmado()) {
             VoiceDiagnosticJournal.record(this, "acessibilidade_busca", "alvo_nao_confirmado", "A proteção do app-alvo bloqueou a busca.");
@@ -2773,16 +2775,27 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         try {
             List<AccessibilityNodeInfo> campos = new ArrayList<>();
             coletarCamposDeBusca(raiz, campos, new int[]{0}, 0);
+            int editaveisVisiveis = contarCamposEditaveisVisiveis(raiz, new int[]{0}, 0);
             VoiceDiagnosticJournal.record(this, "acessibilidade_busca", "campos_encontrados_" + campos.size(),
-                    "Contagem de campos de busca acessíveis; nenhum rótulo nem valor foi salvo.");
+                    "Contagem de campos de busca acessíveis identificados semanticamente; nenhum rótulo nem valor foi salvo.");
+            VoiceDiagnosticJournal.record(this, "acessibilidade_busca", "editaveis_visiveis_" + editaveisVisiveis,
+                    "Contagem ampla de controles editáveis visíveis (não garante que sejam campos de busca); rótulos e valores omitidos.");
             if (campos.size() != 1) {
                 boolean nenhumCampo = campos.isEmpty();
                 reciclar(campos);
                 if (nenhumCampo && podeAbrirBusca) {
                     List<AccessibilityNodeInfo> botoesBusca = new ArrayList<>();
                     for (String rotulo : new String[]{"Buscar", "Pesquisar", "Search"}) {
-                        botoesBusca = encontrarBotoesPorRotulo(raiz, rotulo);
-                        if (!botoesBusca.isEmpty()) break;
+                        List<AccessibilityNodeInfo> encontrados = encontrarBotoesPorRotulo(raiz, rotulo);
+                        VoiceDiagnosticJournal.record(this, "acessibilidade_busca",
+                                "botoes_rotulo_" + rotulo.toLowerCase(Locale.ROOT) + "_" + encontrados.size(),
+                                "Contagem de botões visíveis, únicos e acessíveis para abrir busca; rótulo/árvore omitidos.");
+                        if (!encontrados.isEmpty()) {
+                            reciclar(botoesBusca);
+                            botoesBusca = encontrados;
+                            break;
+                        }
+                        reciclar(encontrados);
                     }
                     if (botoesBusca.size() == 1) {
                         AccessibilityNodeInfo botao = botoesBusca.get(0);
@@ -2796,6 +2809,9 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                             return;
                         }
                     } else {
+                        VoiceDiagnosticJournal.record(this, "acessibilidade_busca",
+                                botoesBusca.isEmpty() ? "botao_busca_nao_encontrado" : "botao_busca_ambiguo",
+                                "Não foi possível abrir a busca de forma inequívoca; nenhuma alternativa por coordenadas foi usada.");
                         reciclar(botoesBusca);
                     }
                 }
@@ -2881,6 +2897,21 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 filho.recycle();
             }
         }
+    }
+
+    private int contarCamposEditaveisVisiveis(AccessibilityNodeInfo no, int[] contagem, int profundidade) {
+        if (no == null || contagem[0]++ >= MAX_NOS || profundidade > 40) return 0;
+        int encontrados = no.isVisibleToUser() && no.isEnabled() && no.isEditable() && !no.isPassword() ? 1 : 0;
+        for (int i = 0; i < no.getChildCount(); i++) {
+            AccessibilityNodeInfo filho = no.getChild(i);
+            if (filho == null) continue;
+            try {
+                encontrados += contarCamposEditaveisVisiveis(filho, contagem, profundidade + 1);
+            } finally {
+                filho.recycle();
+            }
+        }
+        return encontrados;
     }
 
     private void voltarFaixaMusical() {

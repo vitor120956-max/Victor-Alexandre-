@@ -1,6 +1,6 @@
 {
- "versao": "0.105.63",
- "gerado": "2026-12-28T16:19:18+00:00",
+ "versao": "0.105.64",
+ "gerado": "2026-12-28T16:39:13+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -1139,16 +1139,16 @@
    "bytes": 7272
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java": {
-   "sha256": "4c04b6b3befc55486db3817ab15b3e27e3e4f03ead0c38c9aeb16b7f5ffa2c42",
-   "bytes": 214462
+   "sha256": "bd582ea79076ae3830b74dcd3328bef5857b4975382c456aaf42f7f2d0aea862",
+   "bytes": 216598
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisBackendService.java": {
    "sha256": "45c3f30823818c0131923fb55daf5a702fb57cf822ef5048213f60d1df352d8e",
    "bytes": 6414
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java": {
-   "sha256": "d05f147d83e76d3ef2f210a4227bc8e36146297e85f69cb5ad04f4132f575cce",
-   "bytes": 36963
+   "sha256": "57a3a013f89d052559da0e19f1a6989b87bd1e8ed74ce371f0a43c8d0c2cbcaa",
+   "bytes": 38038
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisVoiceInteractionService.java": {
    "sha256": "daa131156ad1ea8af5a319f4e4e298dbf92bcf848c99c4c6beed758d0ceb83bd",
@@ -1179,8 +1179,8 @@
    "bytes": 51055
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/VoiceDiagnosticJournal.java": {
-   "sha256": "e1bb5c6a965bb2cabdbdbe507b441143f573da5fab7b53fdca0731a5d3eb2cfc",
-   "bytes": 28635
+   "sha256": "507a9d5618cc8bfa2fc83208f1cd1d4be87a83a24445cf285de1bef083eeaea1",
+   "bytes": 29929
   },
   "android/app/src/main/python/jarvis_android.py": {
    "sha256": "e3d26225ecf014510480e98dd86b7a353f492ed127045e8caa27c6f3794f992c",
@@ -1559,8 +1559,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "fffe5be13b5b61ff1f875a3bc416b4ce2240f0209e37cded8e1e03d0ab0efb29",
-   "bytes": 159383
+   "sha256": "26d7f68afc4f3228ae2c9b0d2dc894750e3abfca3473c30368032bf9f8366cd2",
+   "bytes": 163150
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1591,8 +1591,8 @@
    "bytes": 7491
   },
   "docs/REGISTRO_APKS.md": {
-   "sha256": "6c0e792194b6e0e0b3f65b8f6ed6fcb4e749320742defbf79bf69e8cd9913a3b",
-   "bytes": 72836
+   "sha256": "a2d957d8df2ef83641d8e4d4e3a119f1214e204bafdedb193286c1a00972b9c9",
+   "bytes": 74764
   },
   "docs/REPOSITORIOS.md": {
    "sha256": "60c34004e7e39e663a8dec168085082dae85848c883290553a4bcbccf3a46f1a",
@@ -1627,8 +1627,8 @@
    "bytes": 13847
   },
   "docs/TESTES.md": {
-   "sha256": "5e0e62d63900b3e90151f42cce03f9546f7452d6f785956dc807d1c80b4b0a55",
-   "bytes": 145523
+   "sha256": "a0330c5fceacc72d330ff804e8a4d9ec2e27ef727b2ac4f48b1620919a0b424f",
+   "bytes": 145990
   },
   "docs/VIDEO-BAIXAR.md": {
    "sha256": "8f34fc057c40655a1559d2656c6672bee3041a79dde75de297daa40048ea0550",
@@ -1795,11 +1795,11 @@
    "bytes": 13450
   },
   "package-lock.json": {
-   "sha256": "f401c2428049046ff699cf3bb3d861e90cae96d003b06750e2e4301f466582f2",
+   "sha256": "429924a0bcfafaedb3bae719fe6ca62680006c7314563bb125eccaef1ce25fa8",
    "bytes": 88915
   },
   "package.json": {
-   "sha256": "73cfbf4fd61556a99551d179fb6e17542d2b1f3916934b4e69854f964026e2eb",
+   "sha256": "327a15d6bdd96ef31ac34b70d19331adc21c4a1015ba34c5514dbda22598b05e",
    "bytes": 1497
   },
   "parar-jarvis.bat": {
@@ -2471,8 +2471,8 @@
    "bytes": 21181
   },
   "server/tests/test_android_contratos.py": {
-   "sha256": "5549da8fa28404ecd46ccd0fda25a2aa8500a7357df91f7e91890fef2bbd2b18",
-   "bytes": 32981
+   "sha256": "a37dcfa12244be497dbd7a555995310f57e334c882ef5ab105efdda44f055242",
+   "bytes": 34119
   },
   "server/tests/test_api.py": {
    "sha256": "223adfbaf9215b023f8068c617ab11879969da75730ba8232320faa83a090922",
@@ -4551,7 +4551,7 @@
    "bytes": 645
   },
   "web-dist/versao.json": {
-   "sha256": "9e85daf23e8d0b800831b6ccd1049f841d68b1e744e26c30c5eeb660eccb92f0",
+   "sha256": "16f35f9ea6c1fdb92d8a6965611471f0e22095d954d0ee6c5aff125257bdef9d",
    "bytes": 69
   }
  }
