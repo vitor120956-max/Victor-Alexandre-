@@ -18,5 +18,6 @@
 ## Validação e entrega
 
 - Regressões: teste puro Android de múltiplos resultados/ordinais; contratos estáticos para pergunta antes de clique, snapshots temporários e roteamento de resposta; teste web de recuperação parcial apenas para frases ordinais explícitas.
-- `npm run test:web`: 665 testes em 33 arquivos; Python focado Android + regras: 39 testes; build embutido: 1.753 módulos, 119 chunks/180 arquivos, 2,21 MB; maior JS 492.777 bytes; `git diff --check` e manifesto a conferir após staging.
-- Java/JDK não está disponível no sandbox, portanto JUnit/build Android local precisam ser conferidos na CI. Não há reteste físico de 0.105.70 ainda. Provar separadamente busca submetida, opção escolhida e reprodução iniciada.
+- `npm run test:web`: 665 testes em 33 arquivos; Python focado Android + regras: 39 testes; build embutido: 1.753 módulos, 119 chunks/180 arquivos, 2,21 MB; maior JS 492.777 bytes; `git diff --check` passou.
+- Build Android debug + `testFullDebugUnitTest` passaram na CI [52386173176](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52386173176). O primeiro run falhou por expectativa errada no teste: `requestedIndex` interpreta o ordinal nu, enquanto `isSelectionCommand` corretamente o rejeita sem instrução/contexto explícito. Ajustada a asserção; o run seguinte passou.
+- PR #54 aberta: https://github.com/vitor120956-max/Victor-Alexandre-/pull/54. Não há reteste físico de 0.105.70 ainda. Provar separadamente busca submetida, opção escolhida e reprodução iniciada.
