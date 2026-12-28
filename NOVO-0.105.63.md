@@ -12,12 +12,17 @@ O relatório físico 0.105.62 mostrava duas fases misturadas: uma recuperação 
 - Cada cancelamento/encerramento da captura registra categoria e origem; os pedidos de parada conhecidos distinguem notificação, botão/mudo, fim do chat, saída da Activity, política de app protegido e troca de app-alvo. `onDestroy` sem solicitação explícita é descrito como causa ainda não determinada, não como “parada do Android” presumida.
 - A interface atualiza a orientação de diagnóstico: iniciar o diário, fazer uma abertura e uma única ordem pós-abertura e copiar o relatório. CAMCORDER permanece obrigatório; nenhuma gravação, transcrição, tela, envio remoto, ADB ou pareamento é introduzido. Retenção local continua limitada a 24 h e 300 eventos.
 
-## Validação
+## Validação local e CI
 
 - `npm run test:web`: 665 testes/33 arquivos passaram. `.venv/bin/python -m pytest server/tests/test_android_contratos.py server/tests/test_regras_do_projeto.py -q`: 36 testes passaram.
 - `npm run build:embutido`: TypeScript + 1.753 módulos, 118 chunks/179 arquivos, 2,21 MB; maior JS 499.295 bytes, abaixo do limite de 500.000.
-- `python scripts/gerar-manifesto.py`: gerou 1.138 entradas para 0.105.63; `python scripts/gerar-manifesto.py --conferir`, `git diff --cached --check` e `git diff --check` passaram após a documentação final.
-- A compilação Android e a assinatura dependem do GitHub Actions. Até CI e publicação assinada passarem, não instalar no telefone.
+- `python scripts/gerar-manifesto.py`: gerou 1.138 entradas para 0.105.63; `--conferir`, `git diff --cached --check` e `git diff --check` passaram.
+- Build Android CI [52334144939](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52334144939) passou JUnit `testFullDebugUnitTest` e as variantes Full/BankSafe Debug + Release unsigned. PR [#40](https://github.com/vitor120956-max/Victor-Alexandre-/pull/40) foi mesclado em `7af1090d36721af8d3b4bd3e7463042823e799d0`.
+
+## Publicação assinada
+
+- Workflow [52334715574](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52334715574) passou builds Release assinadas Full/BankSafe, validação de applicationId/versionCode/versionName, continuidade do certificado estável, publicação versionada e atualização do canal `android-latest`.
+- Release [android-v0.105.63-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.63-auto-update), versionCode `105063`. APK Full: 51.440.347 bytes, SHA-256 `1cddf61006ac11ac87374e55841614956e4f4342328f57830b997b0169f24882`; BankSafe: 51.440.243 bytes, SHA-256 `ceabf06e7eec7a088155c2901ee60162000addd79a8a2e1bb2ab67d29fc700f6`; manifesto 244 bytes, SHA-256 `e1691e1e2ea5dec22c37997cdd5ae91b8babef03502dd196035efc74f82c4257`. A API confirma que `android-latest` tem o mesmo digest do manifesto versionado.
 - A versão melhora observabilidade e classificação; **não altera o reconhecedor, parâmetros acústicos ou fonte CAMCORDER** e não corrige por si só o `no-match` pós-abertura.
 
 ## Passo a passo de reteste físico após a release assinada
