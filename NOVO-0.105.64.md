@@ -22,9 +22,13 @@ O diário físico da 0.105.63 mostra PCM, parciais ASR e final vazio/no-match em
 O diário segue opt-in local, com máximo de 300 eventos/24 h. Não grava nem transcreve áudio; não armazena tela, rótulos, títulos, valores nem mensagens. A instrumentação melhora a evidência da próxima tentativa, mas não garante que o ReVanced exponha um campo acessível e não constitui correção física confirmada.
 
 - Testes locais: ver `docs/TESTES.md` e `server/tests/test_android_contratos.py` (contratos estáticos, não substituem build nativo).
-- Build/CI Android, integração e assinatura: pendentes no momento desta nota.
-- Teste em telefone: não executado nesta candidata. A release assinada 0.105.63 continua sendo a última versão comprovadamente publicada.
+- Android CI: [52338963020](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52338963020) passou build Android. PR [#42](https://github.com/vitor120956-max/Victor-Alexandre-/pull/42) mesclado em `a730416e8c70698a5ad79ecc1771642b2055d0ac`.
+- Publicação assinada: workflow [52339503443](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52339503443) passou secrets, build assinado, identidade, certificado, release e atualização do canal estável. APKs publicados em [android-v0.105.64-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.64-auto-update), versionCode 105064: Full 51.443.583 bytes; BankSafe 51.443.023 bytes. O canal `android-latest` foi atualizado. Não baixei APK para calcular SHA local.
+- Teste em telefone: ainda não executado na 0.105.64. A publicação confirma build/assinatura/canal, não correção funcional.
 
-## Reteste controlado após uma futura publicação real
+## Reteste controlado agora que a publicação está disponível
 
-Somente depois de CI e workflow de assinatura/publicação bem-sucedidos, instale a nova versão pelo atualizador normal do JARVIS e confirme a versão no relatório. Sem ADB, pareamento ou gravação. Ative o diagnóstico opt-in, abra uma conversa normal no YouTube ReVanced com Acessibilidade conectada, use um pedido curto e específico com título e artista e aguarde. Observe separadamente se a busca abriu, se o texto foi enviado, se resultados apareceram e se uma faixa começou; não confirme reprodução só porque a barra abriu. Se ficar ambíguo, não peça ao JARVIS para escolher uma faixa. Copie o relatório local pelo botão do app e compartilhe; apague-o depois se desejado. Informe a rota física do microfone apenas se o Android a mostrar. Desative a conversa ao final.
+1. No JARVIS já instalado, aceite o aviso normal de atualização, confirme a instalação do Android e confira no relatório a versão 0.105.64. Não use ADB, pareamento, APK Debug nem instalação manual.
+2. Ative o diagnóstico opt-in; inicie conversa com YouTube ReVanced em foco e Acessibilidade conectada; use uma busca curta e específica por título + artista.
+3. Observe e anote separadamente: barra aberta; campo semanticamente acessível; busca enviada; resultados acessíveis/quantidade; faixa escolhida; estado de reprodução. A barra abrir não prova envio, e toque não prova playback. Se a seleção for ambígua, não peça ao JARVIS que escolha; selecione manualmente se quiser continuar.
+4. Copie o relatório pelo botão do app e compartilhe-o; apague-o depois se desejar. Não grave nem transcreva áudio. Informe a rota física do microfone apenas se o Android a exibir. Desative a conversa ao final.
