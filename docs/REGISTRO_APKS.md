@@ -1,11 +1,13 @@
 # Registro de implementações dos APKs
 
-## Candidata Android 0.105.66 — submissão observável e variantes de busca; não publicada
+## Release assinada Android 0.105.66 — submissão observável; reteste físico pendente
 
 - Reteste da 0.105.65: captura mostra `300 no sete de J Vila` preenchido, teclado e lupa ainda visíveis. Relatório `b89ce361`: T04 parciais/final vazio e rota de mídia por parcial; `ACTION_SET_TEXT` aceito; `busca_enviada` antigo foi emitido, mas zero resultados acessíveis; nenhuma opção selecionada. T05 sem opção; T06 final vazio; T07/T08 erro ASR 7; T09 parada por mudança de alvo/fim da conversa. Nada prova reprodução.
 - Instrumentação antiga chamava qualquer ação aceita de “busca enviada”, ainda que screenshot e evento não comprovassem submissão. A candidata separa solicitação, resposta da API e envio observado; exige teclado IME visível antes e fechado depois de ação aceita, e falha fechada sem selecionar resultado se a transição não aparecer.
 - Procura por controle semântico de busca na janela do teclado como opção, antes do fallback ACTION_IME_ENTER; sem gestos por coordenadas. Parser/testes cobrem “colcar/colque 300 no set(e) de J Vila”, “música de J Vila”, artista isolado, outras músicas, vídeo e só o artista.
-- Build embutido passou (1.753 módulos, 118 chunks, 179 arquivos, 2,21 MB; JS maior 499.295 bytes); testes web 665/33; Python focado 37; manifesto 1.143 arquivos conferido; `git diff --check` limpo. CI Android/JUnit ainda não executado nesta sessão.
+- Build embutido passou (1.753 módulos, 118 chunks, 179 arquivos, 2,21 MB; JS maior 499.295 bytes); testes web 665/33; Python focado 37; manifesto 1.143 arquivos conferido; `git diff --check` limpo. Android CI/JUnit [52350295999](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52350295999) passou; PR [#46](https://github.com/vitor120956-max/Victor-Alexandre-/pull/46) mesclado em `241f38d6b20443c7fef49df3ffed5adbd4ede070`.
+- Publicação assinada [52350765410](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52350765410) passou build, identidade/versão, continuidade do certificado, release e canal estável. Release [android-v0.105.66-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.66-auto-update), versionCode `105066`: Full 51.448.603 bytes; BankSafe 51.448.047 bytes; manifesto 244 bytes. `android-latest` atualizado; APKs não baixados para hash local.
+- Reteste físico 0.105.66 ainda pendente; build e publicação não provam busca submetida, resultado selecionado ou playback.
 - Não publicada nem testada fisicamente. CAMCORDER sem alteração; sem áudio/transcrição/tela/consulta no diário. Sem resultado acessível, não clicar.
 
 ## Release assinada Android 0.105.65 — busca por IME; reteste demonstrou envio não confirmado

@@ -16,10 +16,11 @@ O relatório também separa ASR e execução: T04/T06 terminaram com resultado f
 
 ## Validação e publicação
 
-- Candidata 0.105.66; build embutido passou (1.753 módulos, 118 chunks, 179 arquivos/2,21 MB; maior JS 499.295 bytes); testes web: 665/33 arquivos.
+- Build embutido passou (1.753 módulos, 118 chunks, 179 arquivos/2,21 MB; maior JS 499.295 bytes); testes web: 665/33 arquivos.
 - Python focado (`test_android_contratos.py` + `test_regras_do_projeto.py`): 37 passaram. Manifesto gerado e conferido em 1.143 arquivos; `git diff --check` limpo.
-- Testes Android/JUnit e compilação Android dependem do CI (sandbox sem Java); reteste físico não ocorreu.
-- **Não publicada e não testada fisicamente ainda.** Não tratar mudança local como solução confirmada. Após CI, integração e publicação assinada, atualizar pelo aviso normal do JARVIS; não usar ADB, pareamento ou APK debug.
+- Android CI/JUnit [52350295999](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52350295999) passou. PR [#46](https://github.com/vitor120956-max/Victor-Alexandre-/pull/46) mesclado em `241f38d6b20443c7fef49df3ffed5adbd4ede070`.
+- Publicação assinada [52350765410](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52350765410) passou build Full/BankSafe, identidade/versão, continuidade do certificado e canal estável. Release [android-v0.105.66-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.66-auto-update), `versionCode=105066`; Full 51.448.603 bytes, BankSafe 51.448.047 bytes; manifesto 244 bytes. `android-latest` atualizado. APKs não baixados para hash local.
+- **Reteste físico da 0.105.66 ainda pendente.** Atualizar pelo aviso normal do app; sem ADB, pareamento ou instalação manual. A publicação não prova envio de busca nem playback.
 
 ## Reteste após publicação
 
