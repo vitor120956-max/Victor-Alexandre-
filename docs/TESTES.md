@@ -3,6 +3,13 @@
 > **Toda vez que um defeito for corrigido, entra um teste que reproduz aquele
 > defeito.**
 
+## Registro de validação — Android 0.105.65 (2026-12-28)
+
+- Correção: submissão de busca pelo `ACTION_IME_ENTER` do framework quando o botão semântico de busca não submete; seleções e “pula/troca” limitadas a resultados acessíveis que correspondem à consulta.
+- `.venv/bin/python -m pytest server/tests/test_android_contratos.py server/tests/test_regras_do_projeto.py -q`: **37 passaram** após a correção de API Java. Manifesto gerado e conferido: **1.140 arquivos**; `git diff --check` limpo.
+- Build Android CI [52345147362](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52345147362): passou. Publicação assinada [52345729880](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52345729880): passou. PR #44 mesclado; versão 0.105.65 publicada e canal `android-latest` atualizado.
+- Testes web/build embutido desta candidata passaram antes do ajuste Java; o ajuste Java foi compilado/validado pelo CI Android. Reteste físico da 0.105.65 ainda não ocorreu; não declarar busca enviada ou playback comprovado no aparelho.
+
 Pedido do dono, 15/11/2026: *“toda vez q corrigir um bug crie um teste de
 regressao”*. Este arquivo é a regra, e o teste
 `server/tests/test_regras_do_projeto.py` confere que ela está sendo cumprida.

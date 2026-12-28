@@ -21,13 +21,15 @@ O resumo automático atribui a falha ao ASR antes do roteamento porque não enco
 
 CAMCORDER permanece obrigatório. Nenhum áudio, fala/transcrição, termo, título, tela ou conteúdo de resultado é guardado pelo diário; consulta de busca vive só em memória até terminar a conversa. A seleção automática agora é explicitamente autorizada para a primeira opção acessível; “pula/troca” passa à próxima da mesma busca. O aplicativo pode não expor os resultados à Acessibilidade; nesse caso o JARVIS deve parar sem clicar às cegas. A escolha de primeira opção não garante que seja a gravação desejada nem que playback começou; a interface deve relatar se o controle Pausar foi visto.
 
-## Status
+## Status da entrega
 
-- Versão de candidato: 0.105.65 (versionCode 105065 quando compilada).
-- Local: build embutido passou (1.753 módulos, 118 chunks, 179 arquivos/2,21 MB; JS maior 499.295 bytes); `npm run test:web` passou 665 testes/33 arquivos; Python focado passou 37 testes (32 contratos Android + 5 regras); manifesto 1.139 arquivos gerado/conferido; `git diff --check` limpo.
-- Build Android CI, merge e assinatura/publicação: pendentes até seus workflows concluírem.
-- Teste físico da candidata: pendente. O relato atual é da 0.105.64 e não confirma que a mudança funcione.
+- Versão publicada: **0.105.65**, versionCode `105065`.
+- Local: build embutido passou (1.753 módulos, 118 chunks, 179 arquivos/2,21 MB; JS maior 499.295 bytes); `npm run test:web` passou 665 testes/33 arquivos; Python focado passou 37 testes (32 contratos Android + 5 regras); manifesto 1.140 arquivos conferido; `git diff --check` limpo.
+- O primeiro build Android CI falhou porque `ACTION_IME_ENTER` foi referenciado como constante direta inexistente. Corrigido para `AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId()`. O build Android [52345147362](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52345147362) passou depois da correção.
+- PR [#44](https://github.com/vitor120956-max/Victor-Alexandre-/pull/44) mesclado em `37f9e65a61a99388072a2b7ec7d07d6166b06bdd`. Workflow assinado [52345729880](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52345729880) passou segredos, build, identidade, certificado, release e canal estável.
+- APK Full 51.446.399 bytes; BankSafe 51.445.179 bytes; manifesto 244 bytes. Release [android-v0.105.65-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.65-auto-update); `android-latest` atualizado. Não baixei APK para calcular SHA local.
+- Reteste físico da 0.105.65: **pendente**. Build e publicação não provam o envio pela ação IME nem a seleção/playback no telefone.
 
-## Reteste físico após publicação real
+## Reteste físico agora que a publicação está disponível
 
-Depois de confirmar workflow Android e publicação assinada, atualize pelo aviso normal do JARVIS (sem ADB, pareamento, APK debug ou instalação manual) e confira 0.105.65 no relatório. Ative o diagnóstico opt-in. Com ReVanced em foco, peça “coloque uma música do J Vila” ou “toque funk”; confira busca submetida, primeira opção, ação e estado do player separadamente. Se a música não servir, diga “pula” uma vez e observe se a próxima opção da mesma pesquisa é selecionada. Não conclua playback só pelo clique. Copie o relatório pelo botão do app; não grave nem transcreva áudio. Informe a rota só se o Android a mostrar; encerre a conversa no final.
+Atualize pelo aviso normal do JARVIS (sem ADB, pareamento, APK debug ou instalação manual) e confira 0.105.65 no relatório. Ative o diagnóstico opt-in. Com ReVanced em foco, diga “coloque uma música do J Vila” ou “toque funk”; observe se o campo recebe texto, a busca é enviada, a primeira opção acessível é selecionada e o player confirma Pausar. Se quiser a próxima opção da mesma busca, diga “pula” ou “troca” e veja se o JARVIS reenvia a busca. Se não achar resultado acessível, ele deve parar sem toque genérico. Clique não basta para confirmar reprodução. Copie o relatório pelo botão do app; não grave nem transcreva áudio. Informe a rota só se o Android a mostrar; encerre a conversa no final.
