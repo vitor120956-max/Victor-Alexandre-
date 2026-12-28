@@ -197,9 +197,35 @@ def auto_ligado(projeto: Path | None = None) -> bool:
     return os.environ.get(AMBIENTE_AUTO, "0").strip() == "1"
 
 
+def _carregar_env(raiz: Path | None = None) -> None:
+    '''Carrega `.env` do projeto para o ambiente do processo.
+
+    O updater é um subprocesso próprio (`python -m server.atualizacao --auto`,
+    disparado pelo `iniciar-jarvis.bat` antes da API subir). Esse processo
+    **não** passa por `create_app`, que é o único lugar que carregava `.env`.
+    Sem este carregamento, uma variável como `JARVIS_ATUALIZACAO_URL` gravada
+    em `.env` nunca chegaria ao `_base()`: o checker usaria `main` mesmo que o
+    `.env` aponte para uma fonte customizada (fork), e o `auto_atualizar` não
+    respeitaria `JARVIS_AUTO_ATUALIZAR=0`. `load_dotenv` não sobrescreve
+    variável já definida no ambiente — a variável do `.bat`/shell ganha.
+    '''
+    try:
+        from dotenv import load_dotenv
+    except ImportError:
+        return
+    caminho = (raiz if raiz is not None else Path(__file__).resolve().parents[1]) / ".env"
+    if caminho.is_file():
+        load_dotenv(caminho)
+
+
 def _base() -> str:
     configurada = (os.environ.get("JARVIS_ATUALIZACAO_URL", "") or "").strip().rstrip("/")
-    if not configurada or configurada == BASE_ANTIGA:
+    # 0.105.66 — a migração da branch arquivada não pode depender de igualdade
+    # exata de string: o `.env` pode ter a URL com case diferente ou barra
+    # final. Normaliza ambos os lados antes de comparar, para que a branch
+    # arquivada `arena/cb946edc-victor-alexandre` seja neutralizada de verdade
+    # e o updater sirva `main` (a fonte atual) em vez de 404.
+    if not configurada or configurada.lower() == BASE_ANTIGA.lower():
         return BASE_PADRAO
     return configurada
 
@@ -1115,6 +1141,7 @@ def auto_atualizar(
     que mostrar mesmo quando não havia nada a fazer.
     """
     raiz_projeto = Path(projeto) if projeto is not None else Path(__file__).resolve().parents[1]
+    _carregar_env(raiz_projeto)
     if not auto_ligado(raiz_projeto):
         return {
             "automatico": False,
@@ -1218,6 +1245,8 @@ def auto_atualizar(
 def _cli(argv: list[str] | None = None) -> int:
     import argparse  # noqa: PLC0415
 
+    _carregar_env()
+
     parser = argparse.ArgumentParser(description="Atualização delta do JARVIS (só o que mudou).")
     parser.add_argument("--verificar", action="store_true")
     parser.add_argument("--preparar", action="store_true")
@@ -1227,6 +1256,18 @@ def _cli(argv: list[str] | None = None) -> int:
         "--reiniciar",
         action="store_true",
         help="Depois de aplicar, encerra a API antiga e sobe a nova (sem fechar janela).",
+    )
+    parser.add_argument(
+        "--porta",
+        type=int,
+        default=8000,
+        help="Porta da API (para o reinício saber quem encerrar).",
+    )
+    parser.add_argument(
+        "--espera",
+        type=float,
+        default=0.0,
+        help="Segundos a esperar antes de matar a API antiga (usado pelo reinício desacoplado).",
     )
     parser.add_argument(
         "--auto",
@@ -1265,7 +1306,7 @@ def _cli(argv: list[str] | None = None) -> int:
                     return 0
             dados = aplicar(confirmado=True)
             if args.reiniciar:
-                dados["reinicio"] = reiniciar()
+                dados["reinicio"] = reiniciar(porta=args.porta, espera=args.espera)
         else:
             dados = estado()
     except Exception as exc:
@@ -1350,6 +1391,7 @@ def reiniciar(
     *,
     porta: int = 8000,
     projeto: Path | None = None,
+    espera: float = 0.0,
     encerrar: Callable[..., dict[str, Any]] | None = None,
     abrir: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
@@ -1357,11 +1399,17 @@ def reiniciar(
 
     `encerrar` e `abrir` são injetáveis porque o teste não pode matar o processo
     que roda a suíte — e porque no Linux (aqui) `taskkill` não existe.
+
+    `espera` é o tempo que se dorme **antes** de matar a API antiga. O
+    `reiniciar_desacoplado()` usa um valor positivo para deixar a resposta HTTP
+    sair antes do `taskkill`; o CLI (`--reiniciar`, processo separado) usa 0.
     """
     import sys  # noqa: PLC0415
 
     raiz = Path(projeto) if projeto is not None else Path(__file__).resolve().parents[1]
     plano = plano_de_reinicio(porta=porta, projeto=raiz)
+    if espera > 0:
+        time.sleep(espera)
     if encerrar is None or abrir is None:
         try:
             from . import instancia  # noqa: PLC0415
@@ -1402,6 +1450,60 @@ def reiniciar(
         "resposta": (
             "Encerrei a API antiga e subi a nova. A tela reconecta em alguns segundos — "
             "se ela pedir para recarregar, o F5 resolve."
+        ),
+    }
+
+
+def reiniciar_desacoplado(
+    *,
+    porta: int = 8000,
+    projeto: Path | None = None,
+    espera: float = 2.0,
+) -> dict[str, Any]:
+    """Reinicia a API por um **processo desacoplado** — seguro para chamar de dentro da API.
+
+    O problema de chamar `reiniciar()` em processo: a skill roda **no próprio
+    processo da API**, e `encerrar()` faz `taskkill /F` nesse processo — corta a
+    resposta HTTP que está sendo servida e, como o processo morre, `abrir()`
+    (sobrar a nova) nem chega a rodar. A API fica morta sem ninguém subir.
+
+    O jeito seguro é disparar um **filho separado** (`python -m
+    server.atualizacao --reiniciar --espera N`), que espera a resposta HTTP sair,
+    só então mata a API antiga e sobe a nova. A skill devolve a resposta
+    normalmente; o reinício acontece depois, sozinho. É o mesmo mecanismo que o
+    CLI `--reiniciar` já usa, só que acionado de dentro, sem tocar na resposta.
+    """
+    import subprocess  # noqa: PLC0415
+    import sys  # noqa: PLC0415
+
+    raiz = Path(projeto) if projeto is not None else Path(__file__).resolve().parents[1]
+    plano = plano_de_reinicio(porta=porta, projeto=raiz)
+    comando = [
+        sys.executable, "-m", "server.atualizacao",
+        "--reiniciar", "--espera", str(espera), "--porta", str(porta),
+    ]
+    flags = 0
+    if sys.platform == "win32":
+        flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | NEW_PROCESS_GROUP
+    try:
+        subprocess.Popen(
+            comando, cwd=str(raiz), creationflags=flags, close_fds=True,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        return {
+            "reiniciado": False,
+            "desacoplado": True,
+            "motivo": f"Não consegui lançar o processo de reinício: {exc}",
+            "plano": plano,
+        }
+    return {
+        "reiniciado": True,
+        "desacoplado": True,
+        "espera": espera,
+        "resposta": (
+            f"Reinício lançado: em ~{espera:.0f}s a API antiga é encerrada e a nova "
+            "sobe. A tela reconecta sozinha — se pedir recarregar, o F5 resolve."
         ),
     }
 

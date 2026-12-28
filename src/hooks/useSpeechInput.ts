@@ -16,6 +16,7 @@ import {
 import { medirMicrofone, type AnalisadorDeAudio, type MedicaoDoMicrofone } from '../lib/medirMicrofone';
 import { liberarMicrofone, novoNomeDeMicrofone, pedirMicrofone } from '../lib/microfone';
 import { juntarPassos, limparMarcacao, mereceLeituraDoAparelho, relatorioDaFalha, type RelatorioDaFalha } from '../lib/vozDiagnostico';
+import { registrarEvento } from '../lib/vozAgenteDiagnostico';
 
 interface RecognitionResultLike {
   isFinal: boolean;
@@ -539,6 +540,12 @@ export function useSpeechInput() {
         onSpeechDetectedRef.current?.();
       }
       setTranscript(texto.trim());
+      // Agente de diagnóstico: o navegador reconheceu texto (parcial ou final).
+      registrarEvento('reconhecimento', 'useSpeechInput.recognition.onresult', final.trim() ? 'ok' : 'aguardando', {
+        detalhe: final.trim() ? 'texto final reconhecido' : 'só texto provisório',
+        texto: texto.trim(),
+        origem: 'falado',
+      });
     };
     recognition.onaudiostart = () => armar();
     recognition.onspeechstart = () => armar();
@@ -569,6 +576,10 @@ export function useSpeechInput() {
       armar();
       if (codigo === 'no-speech' && pedirNovaTentativa()) return;
       falhaRef.current = codigo;
+      registrarEvento('falha', 'useSpeechInput.recognition.onerror', 'falhou', {
+        detalhe: `reconhecedor do navegador encerrou com "${codigo}"`,
+        origem: 'falado',
+      });
       void encerrarComFalha(codigo);
     };
 
@@ -587,6 +598,11 @@ export function useSpeechInput() {
         soltar();
         marcarOuvindo(false);
         onFinalRef.current?.(texto);
+        registrarEvento('envio', 'useSpeechInput.recognition.onend', 'ok', {
+          detalhe: 'texto final entregue ao callback',
+          texto,
+          origem: 'falado',
+        });
         return;
       }
       if (pedirNovaTentativa()) {
@@ -601,7 +617,14 @@ export function useSpeechInput() {
       recognition.start();
       marcarOuvindo(true);
       armar();
+      // Agente de diagnóstico: a tentativa de reconhecimento começou.
+      registrarEvento('ativacao', 'useSpeechInput.iniciarTentativa', 'ok', {
+        detalhe: 'Web Speech API do navegador iniciada (pt-BR)',
+      });
     } catch {
+      registrarEvento('ativacao', 'useSpeechInput.iniciarTentativa', 'falhou', {
+        detalhe: 'o navegador não iniciou o reconhecimento',
+      });
       void encerrarComFalha('sem-resposta');
     }
   }, [abortar, encerrarComFalha, limparTimers, marcarOuvindo, perder, soltar]);

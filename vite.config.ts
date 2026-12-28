@@ -15,8 +15,14 @@ export default defineConfig({
     target: 'esnext',
     rollupOptions: {
       output: {
+        // vozAndroid (Android bridge) e o agente de diagnóstico da voz saem
+        // do chunk principal, que já está no limite de 500 KB. Sem isso, o
+        // bundle do PC ultrapassa o limite e o build de produção falha.
         manualChunks(id) {
           if (/[\\/]src[\\/]lib[\\/]vozAndroid\.ts$/.test(id)) return 'vozAndroid';
+          if (/[\\/]src[\\/]lib[\\/]vozAgenteDiagnostico\.ts$/.test(id)) return 'voz-diagnostico';
+          if (/[\\/]src[\\/]hooks[\\/]useAgenteDiagnostico\.ts$/.test(id)) return 'voz-diagnostico';
+          return undefined;
         },
       },
     },

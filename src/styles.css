@@ -1418,3 +1418,38 @@ kbd { display: inline-flex; align-items: center; gap: 2px; padding: 3px 5px; bor
 .ia-badge-ok > svg { color: var(--accent); }
 .ia-badge-sem-chave > svg, .ia-badge-desligada > svg { color: #e0a53a; }
 .ia-badge-desligada { border-color: rgba(224, 165, 58, .3); }
+
+/* 0.105.66 — agente de diagnóstico da voz (PC).
+   Painel observador: registra o fluxo de voz/comando e analisa o que
+   funcionou, o que não, a rota de cada etapa e onde a rota saiu de
+   contexto ou se perdeu. Escopo PC; não toca o CAMCORDER do celular. */
+.agente-diagnostico { margin-top: 14px; border: 1px solid var(--line); border-radius: 11px; background: rgba(0, 0, 0, .18); padding: 12px 14px; }
+.agente-diagnostico__header { display: flex; flex-direction: column; gap: 3px; margin-bottom: 10px; }
+.agente-diagnostico__header strong { font-size: .82rem; letter-spacing: .02em; color: var(--text); }
+.agente-diagnostico__hint { font-size: .72rem; color: var(--muted); line-height: 1.4; }
+.agente-diagnostico__controles { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 10px; }
+.agente-diagnostico__controles button { font-size: .74rem; padding: 6px 11px; border-radius: 7px; border: 1px solid var(--line); background: rgba(255, 255, 255, .04); color: var(--text); cursor: pointer; }
+.agente-diagnostico__controles button:hover:not(:disabled) { border-color: rgba(var(--accent-rgb), .5); }
+.agente-diagnostico__controles button:disabled { opacity: .45; cursor: not-allowed; }
+.agente-diagnostico__eventos h4 { font-size: .74rem; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
+.agente-diagnostico__eventos ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.agente-ev { display: grid; grid-template-columns: auto auto 1fr auto; gap: 4px 10px; align-items: center; font-size: .72rem; padding: 5px 8px; border-radius: 7px; background: rgba(255, 255, 255, .03); border: 1px solid rgba(255, 255, 255, .05); }
+.agente-ev__t { font-family: var(--mono); color: var(--muted); font-size: .68rem; }
+.agente-ev__etapa { color: var(--accent); font-weight: 600; }
+.agente-ev__rota { color: var(--text); font-family: var(--mono); font-size: .69rem; }
+.agente-ev__estado { font-size: .68rem; padding: 1px 6px; border-radius: 5px; background: rgba(var(--accent-rgb), .14); color: var(--accent); }
+.agente-ev--falhou .agente-ev__estado, .agente-ev--perdeu .agente-ev__estado { background: rgba(224, 90, 90, .16); color: #e07a7a; }
+.agente-ev--fora-contexto .agente-ev__estado { background: rgba(224, 165, 58, .16); color: #e0a53a; }
+.agente-ev__texto, .agente-ev__detalhe { grid-column: 2 / -1; color: var(--muted); font-size: .69rem; }
+.agente-ev__texto { font-family: var(--mono); }
+.agente-relatorio { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.agente-resumo { font-size: .78rem; line-height: 1.5; margin: 0 0 10px; }
+.agente-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.agente-col { border: 1px solid rgba(255, 255, 255, .06); border-radius: 9px; padding: 8px 10px; }
+.agente-col h4 { font-size: .74rem; margin: 0 0 6px; color: var(--text); }
+.agente-col ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.agente-col li { font-size: .72rem; line-height: 1.4; color: var(--muted); }
+.agente-col li strong { color: var(--accent); }
+.agente-vazio { color: var(--muted); font-style: italic; }
+.agente-alerta { margin-top: 10px; padding: 8px 10px; border-radius: 9px; background: rgba(224, 165, 58, .08); border: 1px solid rgba(224, 165, 58, .25); }
+.agente-alerta p { font-size: .74rem; line-height: 1.5; margin: 3px 0; color: var(--text); }

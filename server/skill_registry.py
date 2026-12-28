@@ -6851,7 +6851,12 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         # 0.95.15 — "atualizar sem precisar fechar o servidor": a troca de
         # arquivos termina em 0,01 s; o que faltava era o processo novo assumir.
         if getattr(entrada, "reiniciar", False):
-            resultado["reinicio"] = atualizacao_local.reiniciar()
+            # 0.105.67 — o reinício vai por **processo desacoplado**. Chamar
+            # `reiniciar()` em processo faria `taskkill /F` na própria API (que
+            # está servindo a resposta HTTP): corta a resposta e, como o processo
+            # morre, a nova nem sobe. O filho separado espera a resposta sair,
+            # mata a antiga e sobe a nova — a skill devolve a resposta normal.
+            resultado["reinicio"] = atualizacao_local.reiniciar_desacoplado()
             if resultado["reinicio"].get("reiniciado"):
                 resultado["resposta"] = (
                     f"Versão {resultado.get('versao') or ''} aplicada. {resultado['reinicio']['resposta']}"
@@ -6859,8 +6864,8 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
             else:
                 resultado["resposta"] = (
                     f"Versão {resultado.get('versao') or ''} aplicada no disco, mas o reinício "
-                    f"não completou: {resultado['reinicio'].get('motivo')}. "
-                    "O código novo vale no próximo início."
+                    f"não pôde ser lançado: {resultado['reinicio'].get('motivo')}. "
+                    "O código novo vale no próximo início (rode atualizar.bat)."
                 )
         return resultado
 

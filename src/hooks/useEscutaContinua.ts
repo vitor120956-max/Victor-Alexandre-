@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { liberarMicrofone, novoNomeDeMicrofone, pedirMicrofone } from '../lib/microfone';
 import { encontrarAtivacao, ehComandoDeMudo } from '../lib/palavraDeAtivacao';
 import { temAplicativoAndroidNativo } from '../lib/vozAndroid';
+import { registrarEvento } from '../lib/vozAgenteDiagnostico';
 
 /**
  * 0.103.0 — escuta contínua com palavra de ativação.
@@ -141,6 +142,12 @@ export function useEscutaContinua({ aoComando, falando, ocupado, aoSilenciar }: 
     const comando = pendenteRef.current;
     if (!comando || ocupadoRef.current) return;
     pendenteRef.current = '';
+    // Agente de diagnóstico: o comando foi efetivamente enviado.
+    registrarEvento('envio', 'useEscutaContinua.despachar', 'ok', {
+      detalhe: 'comando despachado para o JARVIS',
+      texto: comando,
+      origem: 'falado',
+    });
     aoComandoRef.current(comando);
   }, []);
 
@@ -207,6 +214,7 @@ export function useEscutaContinua({ aoComando, falando, ocupado, aoSilenciar }: 
   }, [fecharJanela, marcar]);
 
   const desligar = useCallback(() => {
+    const tinhaPendente = Boolean(pendenteRef.current);
     ativaRef.current = false;
     liberarMicrofone(nomeRef.current);
     adiadoRef.current = false;
@@ -221,6 +229,13 @@ export function useEscutaContinua({ aoComando, falando, ocupado, aoSilenciar }: 
     recognitionRef.current = null;
     setErro('');
     marcar('desligada');
+    if (tinhaPendente) {
+      // O comando estava guardado e a escuta parou antes de enviá-lo: a rota
+      // saiu de contexto sem cumprir a ordem pedida.
+      registrarEvento('contexto', 'useEscutaContinua.desligar', 'fora-contexto', {
+        detalhe: 'escuta encerrada com comando pendente: a ordem foi perdida',
+      });
+    }
   }, [fecharJanela, marcar]);
 
   const ligar = useCallback(() => {
@@ -298,6 +313,12 @@ export function useEscutaContinua({ aoComando, falando, ocupado, aoSilenciar }: 
         fecharJanela();
         marcar('dormindo');
         pendenteRef.current = comando;
+        // Agente de diagnóstico: reconheceu o comando e vai despachar.
+        registrarEvento('reconhecimento', 'useEscutaContinua.recognition.onresult', 'ok', {
+          detalhe: 'palavra de ativação + comando reconhecidos',
+          texto: comando,
+          origem: 'falado',
+        });
         despachar();
       }
     };
@@ -342,9 +363,15 @@ export function useEscutaContinua({ aoComando, falando, ocupado, aoSilenciar }: 
     marcar('dormindo');
     try {
       recognition.start();
+      registrarEvento('ativacao', 'useEscutaContinua.ligar', 'ok', {
+        detalhe: 'escuta contínua iniciada (palavra de ativação)',
+      });
     } catch {
       setErro('Não foi possível iniciar o microfone agora.');
       desligar();
+      registrarEvento('ativacao', 'useEscutaContinua.ligar', 'falhou', {
+        detalhe: 'o navegador não iniciou a escuta contínua',
+      });
     }
   }, [abrirJanela, campainha, despachar, desligar, fecharJanela, marcar, modoNativo, tentarReiniciar]);
 

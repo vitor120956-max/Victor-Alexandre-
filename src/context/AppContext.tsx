@@ -12,6 +12,7 @@ import { ApiError, ensinarAgente, esquecerAgente, executePythonSkill, getAIStatu
 import { dividirParaFalar } from '../lib/fala';
 import { ehComandoDeMudo } from '../lib/palavraDeAtivacao';
 import { juntarPassos, limparMarcacao } from '../lib/vozDiagnostico';
+import { registrarEvento, registrarPedido } from '../lib/vozAgenteDiagnostico';
 import { falarCom, mereceLeituraDoAparelho as mereceLeituraDaVoz, relatorioDaVoz, type RelatorioDaVoz } from '../lib/vozSaida';
 import { ponteDeVozAndroid, ouvirEventosDeVozAndroid } from '../lib/vozAndroid';
 import { transcreverPcmWhisper } from '../lib/transcricaoWhisper';
@@ -317,6 +318,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const falaIdRef = useRef(0);
   const pedidoPorVoz = useRef(false);
   const vozDoProximo = useRef(false);
+  // Agente de diagnóstico: texto do último pedido (falado/digitado), para
+  // associar a resposta que o JARVIS der a ele.
+  const ultimoTextoDePedidoRef = useRef('');
   const [falando, setFalando] = useState(false);
   const falandoRef = useRef(falando);
   falandoRef.current = falando;
@@ -454,6 +458,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       timestamp: new Date().toISOString(),
     };
     setMessages((current) => [...current, message].slice(-120));
+    // Agente de diagnóstico: o JARVIS respondeu ao último pedido.
+    const textoDoPedido = ultimoTextoDePedidoRef.current;
+    registrarEvento('resposta', 'AppContext.appendJarvisMessage', 'ok', {
+      detalhe: `resposta do JARVIS (${source}) entregue`,
+      texto: textoDoPedido,
+    });
+    if (textoDoPedido) ultimoTextoDePedidoRef.current = '';
     speak(content);
   }, [setMessages, speak]);
 
@@ -1141,6 +1152,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const sendMessage = useCallback((rawText: string) => {
     const text = rawText.trim();
     if (!text) return;
+    // Agente de diagnóstico: registra o pedido na ordem em que chegou. A
+    // origem é "falado" quando veio da voz (enviarPorVoz) e "digitado"
+    // quando veio do campo de texto.
+    const veioPorVoz = Boolean(vozDoProximo.current) || Boolean(pedidoPorVoz.current);
+    registrarPedido(text, veioPorVoz ? 'falado' : 'digitado');
+    registrarEvento('envio', veioPorVoz ? 'AppContext.enviarPorVoz' : 'AppContext.sendMessage', 'ok', {
+      detalhe: veioPorVoz ? 'pedido falado enviado' : 'pedido digitado enviado',
+      texto: text,
+      origem: veioPorVoz ? 'falado' : 'digitado',
+    });
     setAccessibilitySettingsVisible(false);
     if (pendingAndroidApp) {
       const resposta = respostaConfirmacaoAberturaApp(text);
@@ -1224,6 +1245,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       timestamp: new Date().toISOString(),
     };
     setMessages((current) => [...current, userMessage].slice(-120));
+    // Agente de diagnóstico: o pedido entrou no processamento (skill/IA).
+    ultimoTextoDePedidoRef.current = text;
+    registrarEvento('processamento', 'AppContext.sendMessage.processamento', 'ok', {
+      detalhe: 'pedido encaminhado para skill/IA',
+      texto: text,
+      origem: veioPorVoz ? 'falado' : 'digitado',
+    });
 
     if (ambienteAndroid && pedidoAbrirAppAndroid) {
       confirmacaoPendente.current = null;

@@ -1,9 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, AudioLines, CheckSquare2, Clock3, Mic, Sparkles } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { useSpeechInput } from '../hooks/useSpeechInput';
 import { BlocoDaChamadaDoMicrofone, RelatorioDeVoz } from './RelatorioDeVoz';
+// O painel do agente de diagnóstico carrega sob demanda: mantém o chunk
+// principal do PC abaixo do limite (ele não é usado em todo fluxo).
+const AgenteDeDiagnosticoVoz = lazy(() =>
+  import('./AgenteDeDiagnosticoVoz').then((m) => ({ default: m.AgenteDeDiagnosticoVoz })),
+);
 import { motivoDoNavegador } from '../lib/vozDiagnostico';
 import { skills } from '../data/skills';
 import { classNames } from '../lib/utils';
@@ -202,6 +207,9 @@ export function CommandCenter() {
           })}
         </div>
       )}
+      <Suspense fallback={null}>
+        <AgenteDeDiagnosticoVoz />
+      </Suspense>
       <footer className="console-actions">
         <button onClick={() => sendMessage('Resumo do dia')}><Sparkles size={15} /><span>Resumo do dia</span></button>
         <button onClick={openTaskModal}><CheckSquare2 size={15} /><span>Nova tarefa</span></button>
