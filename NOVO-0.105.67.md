@@ -16,6 +16,7 @@ Isso localiza a falha observada depois do roteamento ao comando de mídia — na
 
 ## Validação/publicação
 
-- Candidata 0.105.67; build embutido e 665 testes web/33 arquivos passaram.
-- Python focado (`test_android_contratos.py` + `test_regras_do_projeto.py`): 37 passaram. Manifesto 1.144 arquivos gerado/conferido; `git diff --check` passou. Build local indisponível sem Java; build debug e `testFullDebugUnitTest` passaram na CI do PR #49 (run 52361722663). O JUnit exigiu priorizar os prefixos compostos antes de `coloca/colocar`; ajuste aplicado e validado. Reteste físico e publicação ainda pendentes.
-- Não publicada nem retestada fisicamente. A 0.105.66 segue como versão estável até CI, integração e publicação assinada.
+- Build embutido e 665 testes web/33 arquivos passaram; 37 testes Python focados passaram; manifesto com 1.144 arquivos gerado e conferido; `git diff --check` passou.
+- PR #49 mesclado. Build debug e `testFullDebugUnitTest` passaram na CI [52362158938](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52362158938). Um primeiro JUnit identificou precedência incorreta entre `coloca pra tocar` e `coloca`; prefixo composto foi priorizado e a CI subsequente passou.
+- Publicação assinada concluída no run [52362780773](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52362780773); release [android-v0.105.67-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.67-auto-update), `versionCode=105067`. Full 51.450.687 bytes; BankSafe 51.450.519 bytes. Verificação de identidade/versão e continuidade de assinatura passaram; canal `android-latest` atualizado.
+- Ainda sem reteste físico: o app publicado não foi instalado/testado no aparelho nesta tarefa; nenhuma busca enviada, resultado selecionado ou reprodução foi comprovada.

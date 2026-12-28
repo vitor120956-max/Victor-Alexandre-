@@ -24,6 +24,25 @@ public class MediaSearchQueryTest {
         assertEquals("J Vila", JarvisAccessibilityService.extrairConsultaDeMidia("quero outro vídeo do J Vila"));
     }
 
+    @Test public void excludesSearchHistoryAndSuggestionRowsFromVideoResultCandidates() {
+        assertTrue(JarvisAccessibilityService.isSearchSuggestionResourceId(
+                "com.google.android.youtube:id/search_suggestion_item"));
+        assertTrue(JarvisAccessibilityService.isSearchSuggestionResourceId(
+                "com.google.android.youtube:id/search_history_row"));
+        assertTrue(JarvisAccessibilityService.isSearchSuggestionResourceId(
+                "com.google.android.youtube:id/typeahead_result"));
+        assertFalse(JarvisAccessibilityService.isSearchSuggestionResourceId(
+                "com.google.android.youtube:id/video_title"));
+    }
+
+    @Test public void doesNotConfirmPlaybackWhileSearchOrKeyboardRemainsVisible() {
+        assertFalse(MediaResultSelection.wasConfirmed(true, true, false, true));
+        assertFalse(MediaResultSelection.wasConfirmed(true, false, true, true));
+        assertFalse(MediaResultSelection.wasConfirmed(true, false, false, false));
+        assertFalse(MediaResultSelection.wasConfirmed(false, false, false, true));
+        assertTrue(MediaResultSelection.wasConfirmed(true, false, false, true));
+    }
+
     @Test public void acceptedAccessibilityActionDoesNotProveSearchSubmissionWhileImeRemainsOpen() {
         assertFalse(MediaSearchSubmission.wasObserved(true, true, true));
         assertFalse(MediaSearchSubmission.wasObserved(false, true, false));
@@ -43,6 +62,7 @@ public class MediaSearchQueryTest {
     @Test public void recognizesNaturalMediaRequestsWithoutWakeWord() {
         assertTrue(JarvisListeningService.isMediaRequest("tocar j vila"));
         assertTrue(JarvisListeningService.isMediaRequest("tocar 300 no set"));
+        assertTrue(JarvisListeningService.isMediaRequest("colocar 300 no set"));
         assertTrue(JarvisListeningService.isMediaRequest("musica de j vila"));
         assertTrue(JarvisListeningService.isMediaRequest("video do j vila"));
         assertTrue(JarvisListeningService.isMediaRequest("jarvis tocar j vila"));

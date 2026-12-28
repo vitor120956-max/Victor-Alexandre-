@@ -1,11 +1,20 @@
 # Registro de implementações dos APKs
 
-## Candidata Android 0.105.67 — comandos naturais e botão de busca por semântica; não publicada
+## Candidata Android 0.105.68 — verbo parcial “colocar” e seleção fail-closed de resultados
 
-- Evidência 0.105.66: T17 parcial recuperado alcançou `intent_buscar_midia`, mas a camada Acessibilidade não encontrou campo editável nem botão de busca acessível (`campos_encontrados_0`, `editaveis_visiveis_0`, Buscar/Pesquisar/Search=0, `botao_busca_nao_encontrado`). Não foi preenchida consulta nem selecionado resultado. O relatório omite texto ASR; não confirmar qual frase foi dita.
-- O fluxo final já tinha prefixo `tocar`, mas cobertura de parciais e descoberta de botão era estreita. Candidata amplia allowlist incluindo gêneros e nomes de sets (“tocar mega funk”, “tocar o set dos casados”, “coloca pra tocar mega funk”) e aceita variantes seguras de rótulo/ID de busca; ainda exige um único nó visível, habilitado, clicável e não editável. Sem fallback de coordenadas.
-- Testes cobrem `tocar J Vila`, `tocar 300 no set`, pedidos de vídeo, artista e variações ASR `colcar/colque`; nome isolado não dispara mídia em conversa comum. CAMCORDER permanece obrigatório e inalterado.
-- Build embutido e testes web 665/33 passaram; Python focado 37; manifesto 1.144 arquivos e `git diff --check` conferidos. Build debug e `testFullDebugUnitTest` passaram na CI do PR #49 (run 52361722663). 0.105.67 não publicada nem retestada; estável continua 0.105.66.
+- No relatório 0.105.67 T03–T05, ASR final vazio/no-match; frases exatas omitidas. T05 avançou por parcial, abriu busca, preencheu o campo, observou fechamento do IME, clicou candidato compatível; isso não prova qual nó recebeu clique.
+- O vídeo visual mostra sugestões/teclado ainda ativos e um player miniaturizado. Causa provável da ação errada: correspondência de texto ampla poderia escolher linha de histórico/typeahead. Candidata exclui nós sob IDs de sugestão e só confirma seleção/playback quando sugestões e IME desaparecem e o player oferece Pausar. Falha sem repetir botão de busca.
+- Allowlist parcial agora aceita `colocar/coloca/botar/bota/bote <consulta>` sem “Jarvis” ou “música”, na conversa YouTube validada. CAMCORDER continua única fonte.
+- Build embutido/testes web 665/33 e 37 testes Python focados passaram. Candidata 0.105.68 ainda aguarda manifesto/diff final, Android CI/JUnit, merge/publicação assinada; 0.105.67 permanece estável. Reteste físico continua essencial.
+
+## Release assinada Android 0.105.67 — consultas naturais amplas; reteste físico pendente
+
+- Evidência anterior 0.105.66: T17 parcial recuperado alcançou `intent_buscar_midia`, mas Acessibilidade não encontrou campo editável nem botão de busca (`campos_encontrados_0`, `editaveis_visiveis_0`, Buscar/Pesquisar/Search=0). Não houve digitação, busca ou seleção; texto ASR não foi guardado.
+- A 0.105.67 aceita frases explícitas e consultas não limitadas a catálogo fixo: “tocar mega funk”, “tocar o set dos casados”, “coloca pra tocar mega funk”, artistas, títulos e pedidos de vídeo. As variantes de comando são removidas mantendo a consulta, e nome isolado não dispara mídia em conversa comum.
+- Descoberta do controle de busca por rótulo/ID semântico, único, visível, habilitado e clicável; sem fallback de coordenadas. CAMCORDER obrigatório e inalterado. Não afirma envio de busca, seleção ou playback sem evidência independente.
+- Build embutido; testes web 665/33; Python focado 37; manifesto 1.144 arquivos e `git diff --check` passaram. PR #49 mesclado; build debug e `testFullDebugUnitTest` CI [52362158938](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52362158938) passou.
+- Publicação assinada [52362780773](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52362780773) validou versão/identidade e continuidade da assinatura. Release [android-v0.105.67-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.67-auto-update), `versionCode=105067`: Full 51.450.687 bytes; BankSafe 51.450.519 bytes. `android-latest` atualizado.
+- Reteste físico ainda não feito; publicação não prova consulta submetida, resultado selecionado ou reprodução. A versão estável agora é 0.105.67.
 
 ## Release assinada Android 0.105.66 — submissão observável; reteste físico pendente
 

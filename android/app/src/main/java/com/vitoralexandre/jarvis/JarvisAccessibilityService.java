@@ -1764,7 +1764,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         }
         List<AccessibilityNodeInfo> correspondencias = new ArrayList<>();
         try {
-            coletarResultadosCorrespondentes(raiz, normalizar(termo), correspondencias, new int[]{0}, 0);
+            coletarResultadosCorrespondentes(raiz, normalizar(termo), correspondencias, new int[]{0}, 0, false);
         } finally {
             raiz.recycle();
         }
@@ -1790,26 +1790,35 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         boolean tocado = resultado.performAction(AccessibilityNodeInfo.ACTION_CLICK);
         if (tocado) {
             VoiceDiagnosticJournal.record(this, "acessibilidade", "toque_aceito",
-                    "ACTION_CLICK aceito pelo resultado selecionado; título omitido.");
-            VoiceDiagnosticJournal.record(this, "acessibilidade",
-                    indiceDesejado == 0 ? "primeira_opcao_selecionada" : "opcao_seguinte_selecionada_" + indiceDesejado,
-                    "Opção escolhida pela ordem visual da busca; conteúdo/título omitido.");
+                    "ACTION_CLICK solicitado no candidato de resultado; seleção ainda não confirmada.");
         } else {
             VoiceDiagnosticJournal.record(this, "acessibilidade", "toque_recusado",
-                    "O app recusou o ACTION_CLICK do resultado; título omitido.");
+                    "O app recusou o ACTION_CLICK do candidato; título omitido.");
         }
         reciclar(correspondencias);
         if (tocado) indiceResultadoMediaAtual = indiceDesejado;
         if (!tocado) {
-            concluirComandoMedia(requestId, false, "Encontrei o resultado de ‘" + limitar(termo, 60) + "’, mas o app recusou o toque; a música não foi iniciada.", comandoOriginal);
+            concluirComandoMedia(requestId, false, "Encontrei um candidato à faixa, mas o app recusou o toque; não confirmei seleção nem reprodução.", comandoOriginal);
             return;
         }
         principal.postDelayed(() -> {
             if (!requestId.equals(pedidoMediaId)) return;
+            boolean tecladoVisivel = tecladoDeBuscaVisivel();
+            boolean sugestoesVisiveis = sugestoesDeBuscaVisiveis();
+            boolean playerAtivo = controlePausarVisivel();
+            if (!MediaResultSelection.wasConfirmed(tocado, tecladoVisivel, sugestoesVisiveis, playerAtivo)) {
+                VoiceDiagnosticJournal.record(this, "acessibilidade", "selecao_nao_confirmada",
+                        "O clique foi aceito, mas a tela ainda mostra busca/sugestões ou não expõe Pausar; não declarei seleção nem playback.");
+                concluirComandoMedia(requestId, false,
+                        "O toque foi aceito, mas não confirmei que abriu a faixa: a busca/sugestões continuaram visíveis ou o player não mostrou Pausar. Não vou acionar Buscar outra vez; confira a tela e escolha um resultado manualmente.", comandoOriginal);
+                return;
+            }
+            VoiceDiagnosticJournal.record(this, "acessibilidade",
+                    indiceDesejado == 0 ? "primeira_opcao_selecionada" : "opcao_seguinte_selecionada_" + indiceDesejado,
+                    "A busca/sugestões fecharam e o player mostrou Pausar após o clique; título omitido.");
             String escolha = indiceDesejado == 0 ? "primeira opção acessível" : "opção acessível número " + (indiceDesejado + 1);
-            String mensagem = controlePausarVisivel()
-                    ? "Pesquisei ‘" + limitar(termo, 60) + "’ e selecionei a " + escolha + ". O player exibiu o controle Pausar, indicando que a reprodução foi iniciada."
-                    : "Pesquisei ‘" + limitar(termo, 60) + "’ e selecionei a " + escolha + ". Não consegui confirmar a reprodução pela tela; confira o player. Se quiser outra opção desta busca, diga ‘pula’ ou ‘troca’.";
+            String mensagem = "Pesquisei ‘" + limitar(termo, 60) + "’, selecionei a " + escolha
+                    + " e o player exibiu Pausar, indicando que a reprodução foi iniciada.";
             concluirComandoMedia(requestId, true, mensagem, comandoOriginal);
         }, 1100L);
     }
@@ -1836,6 +1845,41 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         encontrados.add(AccessibilityNodeInfo.obtain(candidato));
     }
 
+    static boolean isSearchSuggestionResourceId(String resourceId) {
+        String id = resourceId == null ? "" : resourceId.toLowerCase(Locale.ROOT);
+        String[] marcadoresDeSugestao = {
+                "search_suggestion", "suggestion_item", "query_suggestion",
+                "search_history", "recent_search", "typeahead"
+        };
+        for (String marcador : marcadoresDeSugestao) if (id.contains(marcador)) return true;
+        return false;
+    }
+
+    private boolean sugestoesDeBuscaVisiveis() {
+        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz == null) return true;
+        try {
+            return contemSugestaoVisivel(raiz, new int[]{0}, 0);
+        } finally {
+            raiz.recycle();
+        }
+    }
+
+    private boolean contemSugestaoVisivel(AccessibilityNodeInfo no, int[] contagem, int profundidade) {
+        if (no == null || contagem[0]++ >= MAX_NOS || profundidade > 40) return false;
+        if (no.isVisibleToUser() && isSearchSuggestionResourceId(no.getViewIdResourceName())) return true;
+        for (int i = 0; i < no.getChildCount(); i++) {
+            AccessibilityNodeInfo filho = no.getChild(i);
+            if (filho == null) continue;
+            try {
+                if (contemSugestaoVisivel(filho, contagem, profundidade + 1)) return true;
+            } finally {
+                filho.recycle();
+            }
+        }
+        return false;
+    }
+
     private boolean resultadoContemConsulta(String rotulo, String termo) {
         String chaveRotulo = normalizar(rotulo);
         String chaveTermo = normalizar(termo);
@@ -1848,9 +1892,12 @@ public final class JarvisAccessibilityService extends AccessibilityService {
 
     private void coletarResultadosCorrespondentes(AccessibilityNodeInfo no, String termo,
                                                     List<AccessibilityNodeInfo> encontrados,
-                                                    int[] contagem, int profundidade) {
+                                                    int[] contagem, int profundidade,
+                                                    boolean dentroDeSugestao) {
         if (no == null || contagem[0]++ >= MAX_NOS || profundidade > 40 || encontrados.size() > 3) return;
-        if (no.isVisibleToUser() && !no.isEditable() && !no.isPassword() && !termo.isEmpty()
+        boolean dentroDeSugestaoAtual = dentroDeSugestao
+                || isSearchSuggestionResourceId(no.getViewIdResourceName());
+        if (!dentroDeSugestaoAtual && no.isVisibleToUser() && !no.isEditable() && !no.isPassword() && !termo.isEmpty()
                 && resultadoContemConsulta(rotuloDoNo(no), termo)) {
             AccessibilityNodeInfo candidato = AccessibilityNodeInfo.obtain(no);
             try {
@@ -1874,7 +1921,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             AccessibilityNodeInfo filho = no.getChild(i);
             if (filho == null) continue;
             try {
-                coletarResultadosCorrespondentes(filho, termo, encontrados, contagem, profundidade + 1);
+                coletarResultadosCorrespondentes(filho, termo, encontrados, contagem, profundidade + 1,
+                        dentroDeSugestaoAtual);
             } finally {
                 filho.recycle();
             }

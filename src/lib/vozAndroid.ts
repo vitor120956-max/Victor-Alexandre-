@@ -188,6 +188,7 @@ export function parcialPodeExecutarComandoMidia(texto: string, codigo: string): 
     'pesquisar musica ', 'pesquisar ', 'procurar musica ', 'procurar ',
     'botar uma musica ', 'bota uma musica ', 'botar musica ', 'bota musica ',
     'colocar uma musica ', 'coloca uma musica ', 'colocar musica ', 'coloca musica ',
+    'colocar ', 'coloca ', 'botar ', 'bota ', 'bote ',
     'coloque uma musica ', 'coloque musica ', 'coloque ', 'colcar musica ', 'colcar ', 'colque musica ', 'colque ',
     'reproduzir ', 'reproduza ', 'assistir ', 'ver video ', 'ouvir ', 'escutar ',
     'poe uma musica ', 'por uma musica ', 'poe musica ', 'por musica ',
