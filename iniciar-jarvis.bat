@@ -139,6 +139,16 @@ REM Marca que a checagem ja foi feita aqui: o iniciar.py nao repete (sem baixar 
 set JARVIS_AUTO_FEITO=1
 if "%AUTO%"=="4" goto deps_mudaram
 if "%AUTO%"=="1" goto auto_falhou
+REM 0.105.74 - o --auto pode devolver 0 tanto quando atualizou (sem deps),
+REM quando ja era a ultima, quanto quando FALHOU (delta recusado por sha256).
+REM Antes, o .bat confiava s no code e, com updater velho (que devolve 0
+REM mesmo na falha), nao fazia o plano B do zip. Agora, se o code for 0,
+REM pergunta ao --verificar: 0 = ha versao nova disponivel. Se ha, o --auto
+REM nao atualizou de verdade -> cai no zip. 3 = ja ultima; 5 = fonte mais
+REM antiga (nao faz zip, que poderia trazer versao velha).
+".venv\Scripts\python.exe" -m server.atualizacao --verificar >nul 2>nul
+set VERIF=%errorlevel%
+if "%VERIF%"=="0" goto auto_falhou
 goto subir
 
 :deps_mudaram
