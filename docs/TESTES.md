@@ -5,7 +5,7 @@
 - `MediaRouteSimulationTest` acrescenta 8 replays determinísticos baseados nas rotas e falhas registradas: pedido de faixa → envio de busca observado → lista ambígua → anúncio offline com pausa/retomada → ordinal → releitura da lista atual sem nova busca → confirmação do player.
 - Os casos negativos cobrem escuta indisponível, TTS ausente/falho, teclado ainda aberto (busca não enviada), consulta expirada, ordinal que não existe na lista atual e toque aceito sem prova do player.
 - O replay chama os parsers/gates de produção (`extrairConsultaDeMidia`, `MediaSearchSubmission`, `MediaResultChoice`, `MediaResultSelection`); não toca no aparelho, não usa microfone/conta/rede e não automatiza a interface real do ReVanced.
-- Executa junto dos testes Android/JUnit pelo `testFullDebugUnitTest` no CI. É uma camada automatizada para reduzir retestes manuais repetitivos, **não** substitui um teste Android instrumentado nem comprova comportamento físico; ainda não há emulador Android configurado neste fluxo.
+- Executa junto dos testes Android/JUnit pelo `testFullDebugUnitTest` no CI; se houver falha, o workflow agora inclui classe, caso, mensagem e trecho do XML JUnit no resumo/annotation para permitir correção sem depender de baixar o log do runner. É uma camada automatizada para reduzir retestes manuais repetitivos, **não** substitui um teste Android instrumentado nem comprova comportamento físico; ainda não há emulador Android configurado neste fluxo.
 
 ## Android 0.105.74 publicada — anunciar lista e confirmar escuta antes do ordinal
 

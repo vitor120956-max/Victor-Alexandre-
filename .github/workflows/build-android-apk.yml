@@ -86,8 +86,36 @@ jobs:
               tail -n 60 "$RUNNER_TEMP/jarvis-gradle-build.log"
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
+            failed_tests=$(python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          failures = []
+          for path in glob.glob("app/build/test-results/testFullDebugUnitTest/TEST-*.xml"):
+              try:
+                  root = ET.parse(path).getroot()
+              except (ET.ParseError, OSError):
+                  continue
+              for case in root.iter("testcase"):
+                  for failure in list(case.findall("failure")) + list(case.findall("error")):
+                      name = f"{case.get('classname', '')}.{case.get('name', '')}"
+                      message = failure.get("message", "")
+                      detail = (failure.text or "").strip().splitlines()
+                      excerpt = " | ".join(([message] if message else []) + detail[:4])
+                      failures.append(f"{name}: {excerpt[:1400]}")
+          print("\n".join(failures[:20]))
+          PY
+            )
+            if [[ -n "$failed_tests" ]]; then
+              {
+                echo '### Failing Android/JUnit test cases'
+                echo '```text'
+                printf '%s\n' "$failed_tests"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
             diagnostic=$(grep -n -i -m 1 -A 24 -B 3 -E 'ERROR:|error:|no matching distribution|not supported|unsupported|failed to|failed building|could not|unable to|What went wrong:' "$RUNNER_TEMP/jarvis-gradle-build.log")
             if [[ -z "$diagnostic" ]]; then diagnostic=$(tail -n 20 "$RUNNER_TEMP/jarvis-gradle-build.log"); fi
+            if [[ -n "$failed_tests" ]]; then diagnostic="${failed_tests}"$'\n'"$diagnostic"; fi
             diagnostic=$(printf '%s' "$diagnostic" | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e ':a;N;$!ba;s/\n/%0A/g')
             echo "::error title=Gradle build failed::$diagnostic"
             exit "$gradle_status"
