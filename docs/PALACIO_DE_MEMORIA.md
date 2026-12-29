@@ -606,6 +606,15 @@ Baixei 2 e falharam 68: o palco não é confiável. android/app/build.gradle: sh
 - **Correção (`server/atualizacao.py`, commit pendente):** `_base()` agora neutraliza **qualquer rota** (raw, API, codeload) do **repositório do JARVIS** que **contém** a branch arquivada `arena/cb946edc-victor-alexandre` — vira `main`. Um **fork** (outro repositório) com branch de nome igual **não** é tocado (escolha do usuário). Isso resolve sem o dono editar o `.env`: o updater serve a fonte atual mesmo com a URL antiga gravada.
 - **O que o dono faz no PC:** deixe a cópia do zip inteiro **terminar**; depois rode **`atualizar.bat` de novo**. A cópia trouxe o `server/atualizacao.py` do main; o próximo `atualizar.bat` já traz a correção, neutraliza a URL antiga do `.env`, e faz o **delta** para a 0.105.70 (só o que falta), sem mais falha de sha256.
 
+## `iniciar-jarvis.bat` auto-corrige o `.env` antes da varredura delta (2026-12-29)
+
+O dono pediu: em vez de depender do `atualizar.bat`, que o **`iniciar-jarvis.bat`** já faça a varredura delta no começar (o que já existia via `--auto`), e que **basta ele substituir só esse `.bat`** para tudo funcionar automaticamente.
+
+- **Problema:** a varredura delta do `--auto` falhava porque o `.env` trazia `JARVIS_ATUALIZACAO_URL` apontando para a branch antiga — e o `server/atualizacao.py` local ainda era o antigo (sem a correção da neutralização).
+- **Solução no `iniciar-jarvis.bat` (0.105.71):** **antes** de rodar `--auto`, um PowerShell **remove do `.env` a linha `JARVIS_ATUALIZACAO_URL` que contém a branch arquivada** `arena/cb946edc-victor-alexandre`. O updater passa a usar `main` sozinho — **nem depende do `atualizacao.py` local estar corrigido**. Só toca nessa linha; o resto do `.env` (chaves, storage, `.env` do Drive) fica intocado.
+- **O dono faz:** baixa **só o `iniciar-jarvis.bat`**, substitui o do `D:\JARVIS`, e abre ele. O `.bat` auto-corrige o `.env` e faz a varredura delta (pega só o que não tem e o que mudou) antes de subir. A verificação da lógica (replica em Python) confirma que só a linha da branch antiga sai.
+- **Validação:** o `.bat` fica **ASCII** (regra do projeto); a lógica do PowerShell foi verificada com um `.env` de exemplo (remove só a linha problemática).
+
 ## Como atualizar este palácio
 
 Acrescente apenas fatos úteis em sessões futuras: problema observado, causa confirmada, correção/commit, validações e o que ainda falta. Se o aparelho confirmar que funciona, atualize o estado aberto acima e anote as condições do teste. Se uma regressão reaparecer, registre o sintoma e o teste que a impede — não apenas a aparência desejada.
