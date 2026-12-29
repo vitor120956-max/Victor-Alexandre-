@@ -14,10 +14,12 @@ hash é a prova, e o que roda em memória não é tocado até você mandar.*
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import shutil
 import subprocess
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -486,6 +488,58 @@ def test_auto_nao_aplica_palco_com_falha_de_hash(projeto_zip: Path, dados: Path,
     assert resultado["pulou"] is True
     assert resultado["falhou"] is True
     assert (projeto_zip / "server" / "app.py").read_bytes() == b"print('app')\n"
+
+
+def _montar_zip(projeto: Path, mudancas: dict[str, bytes]) -> bytes:
+    """Zip válido como o codeload entrega: uma pasta superior com o projeto."""
+    temp = projeto.parent / "zip-fonte"
+    if temp.exists():
+        shutil.rmtree(temp)
+    (temp / "Victor-Alexandre-teste").mkdir(parents=True)
+    for arquivo in projeto.rglob("*"):
+        if not arquivo.is_file():
+            continue
+        relativo = arquivo.relative_to(projeto)
+        destino = temp / "Victor-Alexandre-teste" / relativo
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(arquivo, destino)
+    for caminho, conteudo in mudancas.items():
+        alvo = temp / "Victor-Alexandre-teste" / caminho
+        alvo.parent.mkdir(parents=True, exist_ok=True)
+        alvo.write_bytes(conteudo)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+        for arquivo in (temp / "Victor-Alexandre-teste").rglob("*"):
+            if arquivo.is_file():
+                zf.write(arquivo, arquivo.relative_to(temp).as_posix())
+    shutil.rmtree(temp)
+    return buffer.getvalue()
+
+
+def test_auto_cai_no_zip_quando_o_delta_falha_por_hash(projeto_zip: Path, dados: Path, monkeypatch: pytest.MonkeyPatch):
+    """0.105.74 — o delta recusado por sha256 cai no zip inteiro (plano B).
+
+    Reproduz o caso do dono: a rota serve conteúdo que não bate com o
+    manifesto, o `preparar` falha, e antes o `auto_atualizar` desistia. Agora
+    o zip do codeload (conteúdo autoconsistente) aplica e o arquivo vira novo.
+    """
+    _ligar_auto(projeto_zip, monkeypatch)
+    _, fonte = _remoto_alterando(projeto_zip, {"server/app.py": b"print('novo')\n"})
+    fonte["server/app.py"] = b"outro conteudo"  # delta falha: sha não confere
+    zip_bytes = _montar_zip(projeto_zip, {"server/app.py": b"print('novo')\n"})
+    base = atualizacao._base()
+    rede = _rede(fonte)
+
+    def baixar(url: str) -> bytes:
+        if url == atualizacao.BASE_CODELOAD:
+            return zip_bytes
+        return rede(url)
+
+    resultado = atualizacao.auto_atualizar(projeto=projeto_zip, baixar=baixar)
+    assert resultado["atualizou"] is True
+    assert resultado.get("via") == "zip-codeload"
+    assert (projeto_zip / "server" / "app.py").read_bytes() == b"print('novo')\n"
+    assert "zip" in resultado["resumo"].lower()
 
 
 def test_auto_sem_internet_sobe_com_a_versao_atual(projeto_zip: Path, dados: Path, monkeypatch: pytest.MonkeyPatch):

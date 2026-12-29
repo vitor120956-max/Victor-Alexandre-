@@ -633,7 +633,18 @@ O dono rodou o `.bat` 0.105.72 no PC e o terminal explodiu: `'nto' não é recon
 - **Causa 2 (`--forcar` rejeitado):** o updater local do PC ainda é **0.105.16**, que não tem o flag `--forcar` → argparse erra e o `--auto` nem roda.
 - **Solução no `iniciar-jarvis.bat` (0.105.73):** o arquivo foi **reescrito em ASCII puro + CRLF** (sem acentos, sem LF solitário). E o `--forcar` agora é **condicional**: `findstr /c:"--forcar" "server\atualizacao.py"` detecta se o updater local suporta o flag — se sim, passa `--auto --forcar`; se não (updater velho), passa só `--auto`. O `--forcar` é o **trava dupla**; no updater velho a força já vem do `.env` forçado a `=1`.
 - **Validação:** `grep -P '[^\x00-\x7F]'` vazio (ASCII puro); LF solitários = 0; `server/tests/test_atualizacao.py` verde; manifesto regenerado.
-- **O dono faz:** baixar **só o `iniciar-jarvis.bat`** novamente, substituir o do `D:\JARVIS`, e abrir. Agora não dá mais os erros de parse e o updater roda (com ou sem `--forcar`, conforme a versão local).
+- **O dono faz:** baixar **só o `iniciar-jarvis.bat`** novamente, substituir o do `D:\JARVIS`, e abrir. Agora não dá mais os erros de parse e o updater roda (com `--forcar` se o updater local for novo, só `--auto` se for velho).
+
+### 0.105.74 — delta falha por sha256; plano B do zip inteiro (2026-12-28)
+
+O dono rodou o `.bat` 0.105.73 e o updater **rodou** (sem erro de parse, sem `--forcar` rejeitado), mas **falhava no sha256**: `A atualização não veio inteira — seguindo com a versão atual. (android/app/build.gradle: sha256 não confere com o manifesto (e mais 67))`. 68 arquivos.
+
+- **Causa:** o delta (`preparar`) depende de a rota (`raw`/API) servir **conteúdo que bate com o manifesto**. No PC, a rota servia conteúdo diferente (cache, `raw` bloqueado caindo num caminho que entrega JSON, branch errada no `.env`). O sha256 de 68 arquivos não conferia, o `preparar` recusava, e o `auto_atualizar` **apenas desistia** — não tinha plano B para o zip inteiro (só o `atualizar.bat` manual tinha). O PC ficava na versão velha.
+- **Solução no `server/atualizacao.py` (0.105.74):** nova função `_atualizar_zip()` — baixa o **zip inteiro do codeload** (conteúdo autoconsistente, sem manifesto intermediário), extrai, copia só os arquivos **gerenciados** (`.env`, `.venv`, `storage`, `node_modules`, `.git` intocados), confere a árvore e desfaz se não fechar. O `auto_atualizar` agora, ao falhar no delta, **cai no plano B** automaticamente.
+- **`_cli --auto`:** retorna **1** quando o `auto_atualizar` falha (antes retornava 0, e o `.bat` não sabia da falha).
+- **Solução no `iniciar-jarvis.bat` (0.105.74):** o label `:auto_falhou` (code 1) agora faz o **zip inteiro via PowerShell** (o mesmo bloco do `atualizar.bat`: codeload + robocopy com `/XF .env /XD .venv storage node_modules .git`). Isso garante a atualização **mesmo com updater velho** (0.105.73, sem o plano B Python) — o `.bat` não depende da versão do updater para ter o plano B.
+- **Teste:** `test_auto_cai_no_zip_quando_o_delta_falha_por_hash` — delta falha por sha, o zip aplica e o arquivo vira novo. `server/tests/test_atualizacao.py`: **109 passed**.
+- **O dono faz:** baixar **só o `iniciar-jarvis.bat`** novamente, substituir o do `D:\JARVIS`, e abrir. Se o delta falhar, o `.bat` faz o zip inteiro sozinho e a página abre na versão atual.
 
 ## Como atualizar este palácio
 

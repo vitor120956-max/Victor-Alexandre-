@@ -51,12 +51,15 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import io
 import json
 import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -1132,6 +1135,126 @@ def conferir_arvore(projeto: Path | None = None) -> dict[str, Any]:
 _ARQUIVOS_DE_DEPENDENCIA = ("requirements.txt", "requirements-dev.txt", "requirements-rapido.txt")
 
 
+def _atualizar_zip(
+    *,
+    raiz: Path | None = None,
+    projeto: Path | None = None,
+    baixar: Callable[[str], bytes] | None = None,
+) -> dict[str, Any]:
+    """Plano B: baixa o **zip inteiro** do codeload e aplica por cima.
+
+    O `auto_atualizar` faz o delta (só o que mudou), que é barato. Mas o delta
+    depende do `raw`/API servirem **conteúdo que bate com o manifesto**. Quando
+    o dono tem uma rota que serve conteúdo diferente (cache, `raw` bloqueado
+    que cai num caminho que entrega JSON, branch errada no `.env`), o sha256 de
+    N arquivos não confere e o delta recusado — o JARVIS fica na versão velha
+    **sem nunca tentar o caminho que sempre funciona**.
+
+    O zip do `codeload` é o **repositório inteiro** de uma branch: conteúdo
+    autoconsistente, sem manifesto intermediário. É o mesmo plano B que o
+    `atualizar.bat` usa de mão, mas aqui roda sozinho, antes da API subir.
+
+    Copia só os arquivos **gerenciados** (o mesmo filtro do `aplicar`): `.env`,
+    `.venv`, `storage`, `node_modules` e `.git` do dono ficam intocados. Depois
+    confere a árvore e, se não fechar, desfaz o backup — nunca aplica meio.
+    """
+    raiz_projeto = Path(projeto) if projeto is not None else Path(__file__).resolve().parents[1]
+    _carregar_env(raiz_projeto)
+    obter = baixar or _baixar_url
+    try:
+        zip_bytes = obter(BASE_CODELOAD)
+    except Exception as exc:  # noqa: BLE001 - plano B, a falha é o resultado
+        return {
+            "aplicado": False,
+            "motivo": f"zip: {type(exc).__name__}: {exc}",
+            "resumo": "Não deu para baixar o zip inteiro — seguindo com a versão atual.",
+        }
+    if not zip_bytes or zip_bytes[:2] != b"PK":
+        return {
+            "aplicado": False,
+            "motivo": "o zip do codeload não é um arquivo ZIP válido.",
+            "resumo": "O zip inteiro veio corrompido — seguindo com a versão atual.",
+        }
+
+    temp = Path(tempfile.mkdtemp(prefix="jarvis-zip-"))
+    try:
+        with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+            zf.extractall(temp)
+        # O codeload empacota tudo numa pasta superior `<repo>-<sha>/`. Quando
+        # há uma única subpasta, é ela a raiz do projeto; senão, o temp é a raiz.
+        subdirs = [d for d in temp.iterdir() if d.is_dir()]
+        raiz_zip = subdirs[0] if len(subdirs) == 1 else temp
+
+        base_dados = Path(raiz) if raiz is not None else Path(dados_locais.raiz())
+        pasta_raiz = base_dados / "atualizacao"
+        carimbo = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+        backup = pasta_raiz / f"backup-{carimbo}"
+        aplicados: list[str] = []
+        novos: list[str] = []
+        recusados: list[str] = []
+        falharam: list[dict[str, str]] = []
+        # `arquivos_gerenciaveis` devolve caminhos **relativos** à raiz.
+        for relativo in arquivos_gerenciaveis(raiz=raiz_zip, apenas_rastreados=False):
+            if not gerenciado(relativo):
+                continue
+            origem = raiz_zip / relativo
+            destino = raiz_projeto / relativo
+            try:
+                if destino.exists():
+                    alvo = backup / relativo
+                    alvo.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(destino, alvo)
+                    aplicados.append(relativo.as_posix())
+                else:
+                    novos.append(relativo.as_posix())
+                destino.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(origem, destino)
+            except OSError as exc:
+                chave = relativo.as_posix()
+                if chave in aplicados:
+                    aplicados.remove(chave)
+                if chave in novos:
+                    novos.remove(chave)
+                falharam.append({"caminho": chave, "motivo": f"{type(exc).__name__}: {exc}"})
+    finally:
+        shutil.rmtree(temp, ignore_errors=True)
+
+    mexidos = aplicados + novos
+    conferencia = conferir_arvore(raiz_projeto)
+    if mexidos and not conferencia.get("ok"):
+        volta = desfazer(raiz=raiz, projeto=raiz_projeto)
+        return {
+            "aplicado": False,
+            "desfeito": bool(volta.get("desfeito")),
+            "motivo": conferencia.get("resumo"),
+            "resumo": (
+                f"O zip veio incompleto ({conferencia.get('resumo')})."
+                + (
+                    f" Voltei {len(volta.get('restaurados') or [])} arquivo(s) e segue a versão atual."
+                    if volta.get("desfeito")
+                    else " Nao consegui voltar sozinho; rode consertar-arquivos.bat."
+                )
+            ),
+        }
+
+    dependencias = any(caminho in _ARQUIVOS_DE_DEPENDENCIA for caminho in mexidos)
+    return {
+        "aplicado": True,
+        "via": "zip-codeload",
+        "substituidos": aplicados,
+        "adicionados": novos,
+        "recusados": recusados,
+        "falharam": falharam,
+        "backup": str(backup) if aplicados else "",
+        "conferencia": conferencia,
+        "instalar_dependencias": dependencias,
+        "resumo": (
+            f"Atualizado pelo zip inteiro ({len(mexidos)} arquivo(s))."
+            + (" Dependências mudaram: rodando pip install." if dependencias else "")
+        ),
+    }
+
+
 def auto_atualizar(
     *,
     raiz: Path | None = None,
@@ -1197,11 +1320,32 @@ def auto_atualizar(
 
     estagio = preparar(raiz=raiz, projeto=raiz_projeto, baixar=baixar)
     if not estagio.get("preparado"):
+        # 0.105.74 — o delta falhou (sha256 que não bate, rota servindo conteúdo
+        # diferente, etc.). Antes, desistia e o JARVIS subia na versão velha.
+        # Agora cai no **plano B**: o zip inteiro do codeload, que é o mesmo
+        # caminho confiável do `atualizar.bat`, rodando sozinho antes da API
+        # subir. Se o zip também falhar, aí sim segue com a versão atual.
+        plano_b = _atualizar_zip(raiz=raiz, projeto=raiz_projeto, baixar=baixar)
+        if plano_b.get("aplicado"):
+            mexidos = list(plano_b.get("substituidos") or []) + list(plano_b.get("adicionados") or [])
+            dependencias = any(caminho in _ARQUIVOS_DE_DEPENDENCIA for caminho in mexidos)
+            return {
+                "automatico": True,
+                "pulou": False,
+                "atualizou": True,
+                "via": "zip-codeload",
+                "de": checagem.get("local"),
+                "para": plano_b.get("resumo"),
+                "arquivos": mexidos,
+                "backup": plano_b.get("backup", ""),
+                "instalar_dependencias": dependencias,
+                "resumo": plano_b.get("resumo", ""),
+            }
         return {
             "automatico": True,
             "pulou": True,
             "falhou": True,
-            "motivo": estagio.get("motivo") or "o download não fechou",
+            "motivo": plano_b.get("motivo") or estagio.get("motivo") or "o download não fechou",
             "falhas": estagio.get("falhas") or [],
             "resumo": "A atualização não veio inteira — seguindo com a versão atual.",
         }
@@ -1317,6 +1461,11 @@ def _cli(argv: list[str] | None = None) -> int:
             # 4 = atualizou e as dependências mudaram: o .bat roda pip antes de subir.
             if dados_auto.get("atualizou"):
                 return 4 if dados_auto.get("instalar_dependencias") else 0
+            # 0.105.74 — o delta falhou (sha256 que não bate, etc.) e o plano B
+            # do zip também não resolveu. Se o `.bat` só visse o 0, ele subiria
+            # na versão velha sem tentar o zip. 1 = o `.bat` faz o zip inteiro.
+            if dados_auto.get("falhou"):
+                return 1
             return 0
         if args.verificar:
             dados: dict[str, Any] = verificar(forcar=True)

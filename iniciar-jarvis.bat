@@ -149,9 +149,23 @@ echo   pronto.
 goto subir
 
 :auto_falhou
+REM 0.105.74 - o delta do updater falhou (sha256 que no bate, rota servindo
+REM contedo diferente). Se s seguisse para subir, o PC ficava na verso
+REM velha. Faz o **zip inteiro** pelo codeload (o mesmo plano B do
+REM atualizar.bat), que  contedo autoconsistente e no depende do manifesto.
+REM A copia preserva .env, .venv, storage, node_modules e .git do dono.
 echo.
-echo   A atualizacao automatica nao terminou. Sigo com a versao atual.
-echo   Para tentar de novo na mao: feche esta janela e rode atualizar.bat.
+echo   [3/4] Delta recusado. Vou pelo zip inteiro (plano B)...
+set JARVIS_DESTINO=%CD%
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $z=$env:TEMP+'\jarvis-novo.zip'; $d=$env:TEMP+'\jarvis-novo'; Write-Host '  baixando...' -NoNewline; Invoke-WebRequest -Uri 'https://codeload.github.com/vitor120956-max/Victor-Alexandre-/zip/refs/heads/main' -OutFile $z; if(Test-Path $d){Remove-Item $d -Recurse -Force}; Expand-Archive -LiteralPath $z -DestinationPath $d -Force; $r=(Get-ChildItem -LiteralPath $d -Directory | Select-Object -First 1).FullName; Write-Host '  copiando...' -NoNewline; robocopy $r $env:JARVIS_DESTINO /E /XF .env /XD .venv storage node_modules .git /NFL /NDL /NJH /NJS; if($LASTEXITCODE -ge 8){exit 1}else{exit 0}"
+if errorlevel 1 goto auto_zip_falhou
+echo   zip aplicado.
+goto subir
+
+:auto_zip_falhou
+echo.
+echo   A atualizacao automatica nao terminou, nem o zip inteiro.
+echo   Sigo com a versao atual. Para tentar de novo na mao: rode atualizar.bat.
 
 :subir
 echo.
