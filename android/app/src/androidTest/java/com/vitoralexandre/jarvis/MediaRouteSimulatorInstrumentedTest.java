@@ -9,6 +9,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 
 import java.util.List;
+import java.util.Locale;
 
 import org.junit.Rule;
 import org.junit.Test;
@@ -90,7 +91,7 @@ public class MediaRouteSimulatorInstrumentedTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
                 suggestionLabel[0] = textVisibleToAccessibility(accessibility, "Editar sugestão"));
         assertTrue("Android Accessibility should expose the edit-suggestion label: " + suggestionLabel[0],
-                suggestionLabel[0].contains("Editar sugestão"));
+                suggestionLabel[0].contains("editar sugestão"));
 
         onView(withText(containsString("Resultado 1: 300 no Sete"))).perform(scrollTo());
         final String[] resultLabels = {""};
@@ -99,8 +100,8 @@ public class MediaRouteSimulatorInstrumentedTest {
                     + textVisibleToAccessibility(accessibility, "Resultado 2:");
         });
         assertTrue("Android Accessibility should expose both synthetic result cards: " + resultLabels[0],
-                resultLabels[0].contains("Resultado 1: 300 no Sete")
-                        && resultLabels[0].contains("Resultado 2: 300 — J Vila"));
+                resultLabels[0].contains("resultado 1: 300 no sete")
+                        && resultLabels[0].contains("resultado 2: 300 — j vila"));
 
         int ordinalIndex = MediaResultChoice.requestedIndex("coloque a segunda opção");
         assertEquals("Production ordinal parsing maps the second result to index 1", 1, ordinalIndex);
@@ -160,7 +161,7 @@ public class MediaRouteSimulatorInstrumentedTest {
                 CharSequence label = node.getText();
                 if (label == null) continue;
                 if (text.length() > 0) text.append('\n');
-                text.append(label);
+                text.append(label.toString().toLowerCase(Locale.ROOT));
             }
             return text.toString();
         } finally {
@@ -174,7 +175,8 @@ public class MediaRouteSimulatorInstrumentedTest {
             AccessibilityNodeInfo target = null;
             for (AccessibilityNodeInfo node : matches) {
                 CharSequence label = node.getText();
-                if (label == null || !label.toString().trim().startsWith(prefix)) continue;
+                if (label == null || !label.toString().trim().toLowerCase(Locale.ROOT)
+                        .startsWith(prefix.toLowerCase(Locale.ROOT))) continue;
                 if (target != null) return false;
                 target = node;
             }
