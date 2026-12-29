@@ -206,7 +206,7 @@ jobs:
           disable-animations: true
           emulator-options: '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim'
           working-directory: android
-          script: ./gradlew --no-daemon --stacktrace --console=plain connectedFullDebugAndroidTest
+          script: bash scripts/run_instrumented_media_tests.sh
 
       - name: Upload emulator test reports
         if: always()
