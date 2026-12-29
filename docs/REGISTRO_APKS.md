@@ -1,5 +1,12 @@
 # Registro de implementações dos APKs
 
+## Candidata Android 0.105.74 — anunciar lista ordinal e verificar escuta
+
+- A usuária esclareceu que no vídeo ela pediu a segunda opção, mas JARVIS pareceu não ouvir e não apresentou a lista. A leitura anterior da prévia inline do YouTube como seleção foi incorreta; não há confirmação visual de seleção/reprodução comandada pelo JARVIS.
+- O fluxo de resultados múltiplos agora requer sessão de conversa CAMCORDER ativa e anuncia a lista/ordinais com TTS offline; captura pausa enquanto fala e é retomada depois. Se não houver escuta ou a leitura falhar, a escolha pendente é cancelada sem clique. Resultado e reprodução não são declarados sem confirmação acessível.
+- O ordinal relê candidatos atuais da consulta já enviada e não repete a busca; opções não identificadas/fora da lista não recebem clique. Recuperação de fala parcial quando o ASR finaliza vazio permanece análise separada.
+- Contrato Python Android focado passou. Compilação Android/JUnit precisa de CI: sandbox local sem Java/JDK. Não publicada; não houve reteste físico. Estável atual 0.105.73. Não orientar instalação de APK debug/“JARVIS (teste)”.
+
 ## Release assinada Android 0.105.73 — reavaliar ordinal sem repetir busca
 
 - Relatório físico 0.105.72: ASR final vazio/no-match; um parcial allowlisted chegou à Acessibilidade; a busca foi observada como enviada; árvore encontrou 1 resultado acessível e `ACTION_CLICK` foi aceito, mas seleção/playback não foram confirmados. A fala ordinal seguinte também foi recuperada parcialmente e encaminhada; o executor encerrou sem reler a lista porque não havia escolha pendente (resultado único).

@@ -1,5 +1,12 @@
 # Testes de regressão — a regra do projeto
 
+## Android 0.105.74 candidata — anunciar a lista e confirmar a escuta antes do ordinal
+
+- Correção do relato físico e do vídeo ReVanced: a usuária pediu a segunda opção, mas JARVIS pareceu não ouvir e não apresentou a lista. A prévia inline do YouTube não prova seleção nem reprodução comandadas pelo JARVIS; histórico “sete dos casados” não é o resultado atual da busca “300 no 7”.
+- A lista ambígua agora precisa ser falada pela voz offline e a sessão de conversa precisa estar ativa antes de armar a resposta ordinal. O microfone pausa enquanto o JARVIS lê e retoma ao terminar. Se escuta/TTS não estiver disponível ou a leitura falhar, limpa o ordinal pendente sem clicar e informa que nada foi selecionado.
+- O ordinal mantém releitura da árvore atual da consulta, sem reenviar busca; o clique só é considerado solicitado para um candidato acessível atual e reprodução só é confirmada com evidência do player. Recuperação allowlisted de parcial com ASR final vazio permanece separada.
+- `server/tests/test_android_contratos.py`: passou localmente com contrato novo de leitura, sessão ativa e cancelamento seguro. Android/JUnit local não executado: Java/JDK ausente no sandbox; precisa CI Android. Reteste físico da candidata ainda não ocorreu.
+
 ## Android 0.105.73 publicada — ordinal reavalia busca ativa e aguarda confirmação
 
 - O relatório físico da 0.105.72 mostra a busca enviada, um resultado acessível e `ACTION_CLICK` aceito, mas sem confirmação do player. Depois, o parcial allowlisted “coloque a primeira opção” chegou à Acessibilidade, mas falhou sem reler a lista porque não havia pergunta pendente para o resultado único.

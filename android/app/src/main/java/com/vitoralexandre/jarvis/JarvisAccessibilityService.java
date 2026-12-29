@@ -32,6 +32,7 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.util.AtomicFile;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
 import android.view.Display;
 import android.view.WindowManager;
@@ -107,6 +108,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private static final String PREFS = "jarvis-android";
     private static final String CHAVE_DESATIVADO_POR_FINANCEIRO = "accessibility_auto_disabled_finance";
     private static final String CHAVE_NOME_APP_FINANCEIRO = "accessibility_auto_disabled_finance_name";
+    private static final String MEDIA_CHOICE_UTTERANCE_PREFIX = "jarvis-media-choice-";
     private static final Pattern GOOGLE_PROJECT_ID_VISIBLE = Pattern.compile(
             "(?i)(?:[?&]project=|(?:project|projeto)\\s*id\\s*[:\\n ]+)([a-z][a-z0-9-]{4,28}[a-z0-9])");
     private static final int GOOGLE_MAX_NOS_AUTOMACAO = 3000;
@@ -197,6 +199,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
 
     private TextToSpeech leitor;
     private boolean leitorPronto;
+    private String mediaChoiceUtteranceId;
     private SpeechRecognizer reconhecedor;
     private PendingSend envioPendente;
     private PendingDraft rascunhoPendente;
@@ -261,6 +264,21 @@ public final class JarvisAccessibilityService extends AccessibilityService {
 
         leitor = new TextToSpeech(this, resultado -> {
             leitorPronto = resultado == TextToSpeech.SUCCESS && configurarLeitorOffline();
+            if (leitor != null) leitor.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override public void onStart(String utteranceId) { }
+
+                @Override public void onDone(String utteranceId) {
+                    finalizarAnuncioEscolhaMedia(utteranceId, true);
+                }
+
+                @Override public void onError(String utteranceId) {
+                    finalizarAnuncioEscolhaMedia(utteranceId, false);
+                }
+
+                @Override public void onStop(String utteranceId, boolean interrupted) {
+                    finalizarAnuncioEscolhaMedia(utteranceId, false);
+                }
+            });
         });
     }
 
@@ -2039,7 +2057,26 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 + listaDeResultados + ". Qual você quer? Diga "
                 + instrucoes + ". Ainda não selecionei nenhuma faixa.";
         definirEstado(mensagem);
-        JarvisListeningService.reportMediaChoicePending();
+        if (!JarvisListeningService.reportMediaChoicePending()) {
+            limparEscolhaResultadoPendente();
+            String semEscuta = mensagem + " A escuta contínua não está ativa; não vou aceitar um ordinal sem ouvir você. Volte ao JARVIS e inicie a conversa novamente.";
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "lista_ordinal_sem_escuta_ativa",
+                    "A lista não foi armada para seleção porque o serviço de conversa não confirmou escuta ativa.");
+            NativeVoiceBridge.emitirInteracao(requestId, "comando-midia", false, semEscuta, "", comandoOriginal);
+            if (leitorPronto) falarEmPartes(semEscuta);
+            pedidoMediaId = null;
+            return;
+        }
+        if (!anunciarEscolhaResultado(mensagem, requestId)) {
+            limparEscolhaResultadoPendente();
+            JarvisListeningService.reportMediaChoiceUnavailable();
+            String semVoz = mensagem + " Não consegui ler a lista em voz alta. Nenhuma opção foi selecionada; volte ao JARVIS para conferir antes de escolher.";
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "lista_ordinal_voz_offline_indisponivel",
+                    "A lista não foi armada para seleção porque o anúncio offline falhou.");
+            NativeVoiceBridge.emitirInteracao(requestId, "comando-midia", false, semVoz, "", comandoOriginal);
+            pedidoMediaId = null;
+            return;
+        }
         NativeVoiceBridge.emitirInteracao(requestId, "comando-midia", false, mensagem, "", comandoOriginal);
         pedidoMediaId = null;
     }
@@ -2353,6 +2390,45 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             leitor.speak(partes.get(i), i == 0 ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD,
                     null, "jarvis-accessibility-" + i);
         }
+    }
+
+    private boolean anunciarEscolhaResultado(String mensagem, String requestId) {
+        if (leitor == null || !leitorPronto || mensagem == null || mensagem.trim().isEmpty()) return false;
+        String utteranceId = MEDIA_CHOICE_UTTERANCE_PREFIX + requestId;
+        mediaChoiceUtteranceId = utteranceId;
+        JarvisListeningService.pauseForAssistantSpeech(this);
+        int resultado;
+        try {
+            resultado = leitor.speak(mensagem, TextToSpeech.QUEUE_FLUSH, null, utteranceId);
+        } catch (RuntimeException erro) {
+            resultado = TextToSpeech.ERROR;
+        }
+        if (resultado != TextToSpeech.SUCCESS) {
+            mediaChoiceUtteranceId = null;
+            JarvisListeningService.resumeAfterAssistantSpeech(this);
+            return false;
+        }
+        VoiceDiagnosticJournal.record(this, "acessibilidade", "lista_ordinal_anuncio_iniciado",
+                "A lista de opções foi enfileirada na voz offline antes de reabrir a escuta; títulos omitidos do diagnóstico.");
+        return true;
+    }
+
+    private void finalizarAnuncioEscolhaMedia(String utteranceId, boolean concluido) {
+        if (utteranceId == null || !utteranceId.startsWith(MEDIA_CHOICE_UTTERANCE_PREFIX)) return;
+        principal.post(() -> {
+            if (!utteranceId.equals(mediaChoiceUtteranceId)) return;
+            mediaChoiceUtteranceId = null;
+            if (concluido) {
+                VoiceDiagnosticJournal.record(this, "acessibilidade", "lista_ordinal_anunciada",
+                        "A síntese offline terminou de ler as opções; a conversa pode voltar a ouvir o ordinal.");
+            } else {
+                limparEscolhaResultadoPendente();
+                VoiceDiagnosticJournal.record(this, "acessibilidade", "lista_ordinal_anuncio_falhou",
+                        "A voz offline não terminou de ler as opções; a escolha pendente foi cancelada sem clique.");
+                JarvisListeningService.reportMediaChoiceUnavailable();
+            }
+            JarvisListeningService.resumeAfterAssistantSpeech(this);
+        });
     }
 
     private List<String> dividirTexto(String texto, int limite) {

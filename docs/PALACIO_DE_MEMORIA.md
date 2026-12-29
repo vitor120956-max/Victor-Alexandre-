@@ -1,5 +1,13 @@
 # Palácio de memória do JARVIS
 
+## Android 0.105.74 candidata — correção da apresentação da lista ordinal
+- Correção explícita da usuária sobre `Screen_Recording_20261228_225026_YouTube ReVanced.mp4`: ela pediu a segunda opção; JARVIS pareceu não estar ouvindo e não apresentou a lista. A análise anterior confundiu prévia inline do YouTube com seleção/reprodução pelo JARVIS; isso estava errado. Não há prova de seleção nem de playback iniciado pelo JARVIS.
+- Na gravação aparece a busca `300 no 7`; `sete dos casados` está somente no histórico/sugestões e não prova ser o resultado da consulta atual. Não deduzir a fala literal da usuária pelo áudio sem transcrição verificada.
+- Causa no código: a lista ordinal era montada e enviada ao WebView/chat em segundo plano, porém não era anunciada em voz alta; ainda se deixava a escolha pendente sem validar a sessão de escuta ativa. A candidata anuncia títulos e ordinais via TTS offline, pausa o microfone durante a leitura e retoma após; sem escuta ativa/TTS falho, limpa a escolha sem clique e não aceita ordinal descontextualizado.
+- A autorização “segunda opção” continua válida após rolagem, mas o número é verificado contra resultados acessíveis atuais da consulta já enviada; não reenviar busca, não tocar em item não identificado e não declarar seleção/reprodução sem confirmação acessível.
+- A recuperação allowlisted de fala parcial quando ASR finaliza vazio continua independente. Não tratar esta correção da apresentação/escuta como cobertura da recuperação do ASR final vazio.
+- Teste de contratos Android passou localmente; compilação Android/JUnit local não ocorreu porque não há Java/JDK no sandbox. A release estável é 0.105.73; 0.105.74 é apenas candidata nesta branch, sem reteste físico e sem publicação. Não sugerir APK debug/“JARVIS (teste)”.
+
 ## Android 0.105.73 — ordinal reavalia busca ativa; release estável publicada
 - Relatório do usuário na 0.105.72, Android API 36: microfone permitido, serviço desligado ao gerar, Acessibilidade habilitada/conectada; PCM pico 57%, 62 intervalos, nenhum zero. Android não informou rota física; não inferir microfone físico nem que o ASR final reconheceu o texto literal.
 - T03 terminou em final ASR vazio/no-match, mas um comando parcial passou pela allowlist e chegou à Acessibilidade. O diário confirma busca enviada, 1 resultado acessível (“sete dos casados”) e `ACTION_CLICK` aceito. T04 depois registrou `selecao_nao_confirmada`: busca/sugestões permaneceram ou Pausar não ficou acessível. Não houve prova de seleção/reprodução.

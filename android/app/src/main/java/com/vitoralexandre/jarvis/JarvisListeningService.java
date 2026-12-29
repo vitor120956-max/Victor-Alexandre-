@@ -251,17 +251,32 @@ public final class JarvisListeningService extends Service implements CamcorderSp
     }
 
     /** Resume listening after asking the user to choose; this is pending input, not a failed action. */
-    static void reportMediaChoicePending() {
+    static boolean reportMediaChoicePending() {
         JarvisListeningService service = activeService;
-        if (service == null) return;
+        if (service == null || !service.conversationMode || !service.recognitionRequested) return false;
         VoiceDiagnosticJournal.record(service, "acao_midia", "aguardando_escolha_resultado",
                 "A busca retornou múltiplos candidatos; aguardando escolha explícita sem clicar em nenhum.");
         service.main.post(() -> {
-            if (!service.conversationMode) return;
+            if (!service.conversationMode || !service.recognitionRequested || service.stopRequestedByUser) return;
             service.main.removeCallbacks(service.mediaCommandTimeout);
             service.mediaCommandInProgress = false;
-            recordScreenDiagnostic(service, "Aguardando escolha", "Há vários resultados; nenhum foi selecionado.");
-            service.updateNotification("Aguardando sua escolha de resultado…");
+            recordScreenDiagnostic(service, "Aguardando escolha", "A lista será lida em voz alta; o microfone retomará depois da leitura.");
+            service.updateNotification("Lendo as opções; a escuta será retomada em seguida.");
+        });
+        return true;
+    }
+
+    /** Never keep an ordinal armed if the prompt could not be presented or the listener is gone. */
+    static void reportMediaChoiceUnavailable() {
+        JarvisListeningService service = activeService;
+        if (service == null) return;
+        service.main.post(() -> {
+            if (!service.conversationMode || service.stopRequestedByUser) return;
+            service.main.removeCallbacks(service.mediaCommandTimeout);
+            service.mediaCommandInProgress = false;
+            recordScreenDiagnostic(service, "Opções não anunciadas",
+                    "Não consegui apresentar a lista ou manter a escuta. Nenhum resultado foi selecionado; volte ao JARVIS para conferir.");
+            service.updateNotification("Não consegui ler as opções · nenhum resultado selecionado · volte ao JARVIS.");
             service.scheduleRestart();
         });
     }
