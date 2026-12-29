@@ -1,5 +1,12 @@
 # Testes de regressão — a regra do projeto
 
+## Android 0.105.72 candidata — ordinal reavaliado após rolagem
+
+- Causa concreta da mensagem de lista desatualizada: a assinatura comparava posição/limites de tela, que mudam ao rolar, e o caminho ordinal negava números maiores que o snapshot antes de reler resultados.
+- Agora, após uma escolha ordinal explícita, a Acessibilidade lê de novo os resultados correspondentes à mesma consulta e aplica o índice à lista visível atual. O índice precisa existir na lista atual; se não existir, não clica em resultado diferente. Pergunta lista os títulos na ordem detectada e confirmação repete o título aberto.
+- O parser do ordinal já converte “segunda opção” para índice 1. Se o reteste ainda abrir o primeiro card, o título enumerado e o título confirmado ajudarão a distinguir reconhecimento de fala versus duplicação/ordem dos nós acessíveis.
+- Validação: 36 contratos Android/inventário Python passaram; web 665 testes/33 arquivos; build embutido 1.753 módulos/119 chunks/180 arquivos, maior JS 492.777 bytes; `git diff --check` passou. Suíte Python completa excedeu 10 min com falhas parciais sem diagnóstico final. Build Android/JUnit local indisponível (JDK ausente); aguarda CI antes de publicação estável. Teste físico ainda pendente.
+
 ## Android 0.105.71 — retry da consulta anterior e falha de resultados com mensagem honesta
 
 - Regressão relatada em aparelho no .70: após lista visual de músicas, o usuário observou novo acionamento de pesquisa e lista do YouTube; JARVIS disse não haver lista e não respondeu a “pesquisar novamente”. Sem diário, não atribuir causa.

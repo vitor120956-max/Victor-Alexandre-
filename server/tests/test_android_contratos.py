@@ -625,7 +625,13 @@ def test_resultados_musicais_ambiguos_perguntam_e_so_clicam_escolha_ordinal():
     assert "tituloConfirmado" in acessibilidade
     assert "reportMediaChoicePending()" in pergunta
     assert "performAction(AccessibilityNodeInfo.ACTION_CLICK)" not in pergunta
-    assert "lista_mudou_apos_pergunta" in selecionar
+    inicio_resposta = acessibilidade.index("private void processarEscolhaResultadoPendente(")
+    fim_resposta = acessibilidade.index("private void selecionarResultadoDaBusca(", inicio_resposta)
+    resposta_ordinal = acessibilidade[inicio_resposta:fim_resposta]
+    assert "assinaturasResultadosAguardandoEscolha.size()" not in resposta_ordinal
+    assert "lista_reavaliada_apos_mudanca" in selecionar
+    assert "apliquei a escolha ordinal explícita" in selecionar
+    assert "A lista de resultados mudou desde que perguntei." not in selecionar
     assert "requestedIndex(chave)" in acessibilidade
     assert "isSelectionCommand(command)" in listener
     assert "aguardando_escolha_resultado" in listener

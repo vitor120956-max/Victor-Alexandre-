@@ -1795,16 +1795,9 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     "Não há uma lista de resultados aguardando escolha. Peça a busca novamente; não toquei em nada.", comandoOriginal);
             return;
         }
-        if (indice >= assinaturasResultadosAguardandoEscolha.size()) {
-            String mensagem = "Essa opção não estava na lista que encontrei. Diga um número entre a primeira e a última opção; não selecionei nada.";
-            VoiceDiagnosticJournal.record(this, "acessibilidade", "escolha_resultado_fora_da_lista_" + indice,
-                    "A opção falada não existe na lista pendente; nenhum item foi clicado.");
-            definirEstado(mensagem);
-            JarvisListeningService.reportMediaChoicePending();
-            NativeVoiceBridge.emitirInteracao(requestId, "comando-midia", false, mensagem, "", comandoOriginal);
-            pedidoMediaId = null;
-            return;
-        }
+        // Não validar o ordinal pelo tamanho da lista capturada antes da rolagem:
+        // uma nova página/mais variações pode ter aparecido. A seleção será
+        // limitada contra a lista acessível atual em selecionarResultadoDaBusca.
         String termo = consultaMediaAguardandoEscolha;
         List<String> assinaturasEsperadas = new ArrayList<>(assinaturasResultadosAguardandoEscolha);
         VoiceDiagnosticJournal.record(this, "acessibilidade", "escolha_resultado_recebida_" + indice,
@@ -1847,13 +1840,12 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         VoiceDiagnosticJournal.recordMediaTitles(this, "resultados YouTube", titulosVisiveis);
         List<String> assinaturasAtuais = assinaturaDosResultados(correspondencias);
         if (assinaturasEsperadas != null && !assinaturasEsperadas.equals(assinaturasAtuais)) {
-            reciclar(correspondencias);
-            limparEscolhaResultadoPendente();
-            VoiceDiagnosticJournal.record(this, "acessibilidade", "lista_mudou_apos_pergunta",
-                    "A lista atual difere da lista apresentada para escolha; nenhum item foi clicado.");
-            concluirComandoMedia(requestId, false,
-                    "A lista de resultados mudou desde que perguntei. Não selecionei nada; faça a busca novamente para escolher com segurança.", comandoOriginal);
-            return;
+            // A escolha ordinal explícita vale para a lista viva da mesma consulta.
+            // Rolar a tela altera os limites e os itens visíveis; isso não deve virar
+            // um bloqueio pedindo nova autorização. Abaixo, o índice é validado
+            // contra os candidatos atuais e só então é clicado.
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "lista_reavaliada_apos_mudanca",
+                    "A lista acessível mudou após a pergunta; apliquei a escolha ordinal explícita aos resultados visíveis atuais da mesma consulta.");
         }
         if (indiceDesejado == 0 && MediaResultChoice.shouldAskBeforeClick(correspondencias.size(),
                 escolhaExplicita || selecaoAutomaticaAutorizada)) {
