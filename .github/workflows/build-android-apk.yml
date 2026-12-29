@@ -171,7 +171,7 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Set up Android SDK for API 35 emulator
+      - name: Set up Android SDK for API 34 emulator (Android 14)
         uses: android-actions/setup-android@v3
         with:
           accept-android-sdk-licenses: 'true'
@@ -181,7 +181,9 @@ jobs:
       - name: Run instrumented simulator in Android emulator
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          # API 35 image did not boot twice on the hosted runner (including 900s + KVM).
+          # API 34 still satisfies minSdk 33 and exercises the Android 13+ runtime UI.
+          api-level: 34
           target: google_apis
           arch: x86_64
           profile: pixel_2
