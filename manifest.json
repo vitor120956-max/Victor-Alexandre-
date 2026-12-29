@@ -1,6 +1,6 @@
 {
  "versao": "0.105.74",
- "gerado": "2026-12-29T02:52:45+00:00",
+ "gerado": "2026-12-29T02:56:20+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -1623,8 +1623,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "a26c99b0097fd081885cbe122de80f8d12f8e4be7b00d1e74b0b114add5da616",
-   "bytes": 226370
+   "sha256": "58a8d55a1676341c704ac1a285cfc35ace61182eadbb295a3b264ec0fee910d1",
+   "bytes": 228450
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1691,8 +1691,8 @@
    "bytes": 13847
   },
   "docs/TESTES.md": {
-   "sha256": "aea87d3015ce4be10ddeacb184f58ac76d013fce51842d54575a1efe321effed",
-   "bytes": 168840
+   "sha256": "cc069d804e55d81bc02370419a9d316c469b1c3f2322e7a4c87af3eff5cfbe1d",
+   "bytes": 168966
   },
   "docs/VIDEO-BAIXAR.md": {
    "sha256": "8f34fc057c40655a1559d2656c6672bee3041a79dde75de297daa40048ea0550",
