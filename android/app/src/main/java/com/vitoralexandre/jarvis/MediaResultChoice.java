@@ -75,7 +75,7 @@ final class MediaResultChoice {
 
     static boolean isSelectionCommand(String normalizedCommand) {
         if (normalizedCommand == null) return false;
-        String command = normalizedCommand.trim().toLowerCase(Locale.ROOT);
+        String command = normalizeChoiceCommand(normalizedCommand);
         boolean explicitVerb = command.matches("^(?:por favor )?(?:selecione|selecionar|escolha|escolher|toque|tocar|coloque|coloca|colocar|bota|bote|botar|poe|ponha)\\s+.*$");
         boolean namesOption = command.matches(".*\\b(?:opcao|resultado|faixa)\\b.*");
         return requestedIndex(command) >= 0 && (explicitVerb || namesOption);
@@ -84,7 +84,7 @@ final class MediaResultChoice {
     /** Returns a zero-based option index, or -1 when the command is not an ordinal choice. */
     static int requestedIndex(String normalizedCommand) {
         if (normalizedCommand == null) return -1;
-        String command = normalizedCommand.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+        String command = normalizeChoiceCommand(normalizedCommand);
         command = command.replaceFirst("^(?:por favor )?(?:selecione|selecionar|escolha|escolher|toque|tocar|coloque|coloca|colocar|bota|bote|botar|poe|ponha)\\s+", "");
         command = command.replaceFirst("^(?:a|o|na|no)\\s+", "");
         command = command.replaceFirst("^(?:opcao|resultado|faixa)\\s+(?:numero\\s+)?", "");
@@ -97,5 +97,11 @@ final class MediaResultChoice {
             case "quarta": case "quarto": case "4": case "4a": case "quatro": return 3;
             default: return -1;
         }
+    }
+
+    private static String normalizeChoiceCommand(String command) {
+        return Normalizer.normalize(command.trim().toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "").replaceAll("[^a-z0-9 ]", " ")
+                .replaceAll("\\s+", " ").trim();
     }
 }
