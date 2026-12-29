@@ -99,6 +99,14 @@ public class MediaSearchQueryTest {
         assertFalse(JarvisListeningService.isMediaRequest("primeira"));
     }
 
+    @Test public void rechecksAnExplicitOrdinalOnlyAgainstARecentActiveQuery() {
+        assertTrue(MediaResultChoice.canReevaluateCurrentQuery("sete dos casados", 12_000L, 11_500L, 90_000L));
+        assertFalse(MediaResultChoice.canReevaluateCurrentQuery("sete dos casados", 102_000L, 11_500L, 90_000L));
+        assertFalse(MediaResultChoice.canReevaluateCurrentQuery(" ", 12_000L, 11_500L, 90_000L));
+        assertFalse(MediaResultChoice.canReevaluateCurrentQuery(null, 12_000L, 11_500L, 90_000L));
+        assertFalse(MediaResultChoice.canReevaluateCurrentQuery("sete dos casados", 10_000L, 11_500L, 90_000L));
+    }
+
     @Test public void repeatsThePreviousSearchOnlyForExplicitRetryPhrases() {
         assertTrue(MediaResultChoice.isRepeatSearchCommand("pesquisar novamente"));
         assertTrue(MediaResultChoice.isRepeatSearchCommand("buscar de novo"));

@@ -11,6 +11,13 @@ final class MediaResultChoice {
         return resultCount > 1 && !explicitChoice;
     }
 
+    /** An explicit ordinal may re-evaluate the active query only while that query is still recent. */
+    static boolean canReevaluateCurrentQuery(String query, long nowMs, long queryUpdatedAtMs, long maxAgeMs) {
+        return query != null && !query.trim().isEmpty()
+                && queryUpdatedAtMs > 0L && nowMs >= queryUpdatedAtMs
+                && maxAgeMs >= 0L && nowMs - queryUpdatedAtMs <= maxAgeMs;
+    }
+
     /** True only when the speaker explicitly delegates the choice of a generic song. */
     static boolean isAnyMusicRequest(String normalizedCommand) {
         if (normalizedCommand == null) return false;

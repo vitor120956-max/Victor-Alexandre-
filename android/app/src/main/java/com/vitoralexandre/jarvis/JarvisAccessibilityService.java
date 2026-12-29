@@ -94,6 +94,9 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private static final long INTERVALO_HISTORICO_MS = 520L;
     private static final long LIMITE_COMANDO_VOZ_MS = 15000L;
     private static final int MAX_NOS = 600;
+    private static final int MAX_TENTATIVAS_LISTA_MIDIA = 10;
+    private static final int MAX_TENTATIVAS_CONFIRMACAO_RESULTADO = 6;
+    private static final int INTERVALO_CONFIRMACAO_RESULTADO_MS = 650;
     private static final int MAX_TEXTO_TELA = 12000;
     private static final int MAX_HISTORICO_PAGINAS = 80;
     private static final int MAX_HISTORICO_CARACTERES = 20000;
@@ -163,6 +166,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private String pedidoMediaId;
     private String resultadoMedia;
     private String consultaMediaAtual;
+    private long consultaMediaAtualizadaEm;
     private int indiceResultadoMediaAtual = -1;
     private String consultaMediaAguardandoEscolha;
     private List<String> assinaturasResultadosAguardandoEscolha = new ArrayList<>();
@@ -1753,6 +1757,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             return;
         }
         consultaMediaAtual = termo.trim();
+        consultaMediaAtualizadaEm = SystemClock.elapsedRealtime();
         indiceResultadoMediaAtual = -1;
         buscarOpcaoDaConsulta(consultaMediaAtual, 0, requestId, comandoOriginal, selecaoAutomaticaAutorizada);
     }
@@ -1764,8 +1769,9 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         }
         int proximoIndice = indiceResultadoMediaAtual + 1;
         VoiceDiagnosticJournal.record(this, "acessibilidade", "solicitada_proxima_opcao_" + proximoIndice,
-                "Pedido de próxima opção na mesma busca; consulta omitida.");
-        buscarOpcaoDaConsulta(consultaMediaAtual, proximoIndice, requestId, comandoOriginal);
+                "Pedido da próxima opção; vou reler a lista atual sem reenviar a pesquisa.");
+        selecionarResultadoDaBusca(consultaMediaAtual, comandoOriginal, requestId, 0, proximoIndice,
+                true, null, false);
     }
 
     private void buscarOpcaoDaConsulta(String termo, int indice, String requestId, String comandoOriginal) {
@@ -1788,21 +1794,40 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     }
 
     private void processarEscolhaResultadoPendente(String requestId, String comandoOriginal, int indice) {
-        if (consultaMediaAguardandoEscolha == null
-                || SystemClock.elapsedRealtime() >= escolhaResultadoExpiraEm) {
-            limparEscolhaResultadoPendente();
-            concluirComandoMedia(requestId, false,
-                    "Não há uma lista de resultados aguardando escolha. Peça a busca novamente; não toquei em nada.", comandoOriginal);
+        if (consultaMediaAguardandoEscolha != null) {
+            if (SystemClock.elapsedRealtime() >= escolhaResultadoExpiraEm) {
+                limparEscolhaResultadoPendente();
+                concluirComandoMedia(requestId, false,
+                        "A lista de escolha expirou; não toquei em nada nem repeti a pesquisa.", comandoOriginal);
+                return;
+            }
+            // Não validar o ordinal pelo tamanho da lista capturada antes da rolagem:
+            // uma nova página/mais variações pode ter aparecido. A seleção será
+            // limitada contra a lista acessível atual em selecionarResultadoDaBusca.
+            String termoPendente = consultaMediaAguardandoEscolha;
+            List<String> assinaturasEsperadas = new ArrayList<>(assinaturasResultadosAguardandoEscolha);
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "escolha_resultado_recebida_" + indice,
+                    "Escolha ordinal explícita recebida enquanto havia uma lista pendente; texto omitido.");
+            selecionarResultadoDaBusca(termoPendente, comandoOriginal, requestId, 0, indice, true,
+                    assinaturasEsperadas, false);
             return;
         }
-        // Não validar o ordinal pelo tamanho da lista capturada antes da rolagem:
-        // uma nova página/mais variações pode ter aparecido. A seleção será
-        // limitada contra a lista acessível atual em selecionarResultadoDaBusca.
-        String termo = consultaMediaAguardandoEscolha;
-        List<String> assinaturasEsperadas = new ArrayList<>(assinaturasResultadosAguardandoEscolha);
-        VoiceDiagnosticJournal.record(this, "acessibilidade", "escolha_resultado_recebida_" + indice,
-                "Escolha ordinal explícita recebida enquanto havia uma lista pendente; texto omitido.");
-        selecionarResultadoDaBusca(termo, comandoOriginal, requestId, 0, indice, true, assinaturasEsperadas, false);
+
+        // Um resultado único pode ter recebido ACTION_CLICK sem que a tela
+        // confirmasse a navegação. A fala ordinal explícita autoriza uma nova
+        // avaliação somente da lista viva da busca recente, nunca uma nova busca.
+        long agora = SystemClock.elapsedRealtime();
+        if (!MediaResultChoice.canReevaluateCurrentQuery(consultaMediaAtual, agora,
+                consultaMediaAtualizadaEm, VALIDADE_CONFIRMACAO_MS)) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "escolha_ordinal_sem_busca_recente",
+                    "Escolha ordinal recebida sem busca recente elegível; nenhum clique foi feito.");
+            concluirComandoMedia(requestId, false,
+                    "Não há uma busca recente elegível para essa escolha. Não repeti a pesquisa nem toquei em nada.", comandoOriginal);
+            return;
+        }
+        VoiceDiagnosticJournal.record(this, "acessibilidade", "escolha_ordinal_reavalia_lista_atual_" + indice,
+                "Escolha explícita sem pergunta pendente; vou validar o ordinal somente contra resultados acessíveis atuais, sem reenviar busca.");
+        selecionarResultadoDaBusca(consultaMediaAtual, comandoOriginal, requestId, 0, indice, true, null, false);
     }
 
     private void selecionarResultadoDaBusca(String termo, String comandoOriginal, String requestId,
@@ -1816,6 +1841,10 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             return;
         }
         AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz != null && !raiz.refresh()) {
+            raiz.recycle();
+            raiz = obterRaizDoAppAlvo();
+        }
         if (raiz == null) {
             if (assinaturasEsperadas != null) limparEscolhaResultadoPendente();
             VoiceDiagnosticJournal.record(this, "acessibilidade", "arvore_indisponivel",
@@ -1852,7 +1881,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             solicitarEscolhaResultado(requestId, termo, correspondencias, assinaturasAtuais, comandoOriginal);
             return;
         }
-        if (correspondencias.size() <= indiceDesejado && tentativa < 5) {
+        if (correspondencias.size() <= indiceDesejado && tentativa < MAX_TENTATIVAS_LISTA_MIDIA) {
             reciclar(correspondencias);
             principal.postDelayed(() -> selecionarResultadoDaBusca(termo, comandoOriginal, requestId,
                     tentativa + 1, indiceDesejado, escolhaExplicita, assinaturasEsperadas,
@@ -1865,8 +1894,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             VoiceDiagnosticJournal.record(this, "acessibilidade", "opcao_solicitada_indisponivel_" + indiceDesejado,
                     "A opção pedida não existe entre os resultados acessíveis; nenhum clique foi feito.");
             concluirComandoMedia(requestId, false, quantidade == 0
-                    ? "A pesquisa foi enviada, mas não consegui identificar a lista de resultados pela Acessibilidade. Não selecionei nada; confira a lista que está na tela. Você pode dizer ‘pesquisar novamente’ para repetir a mesma consulta."
-                    : "Não encontrei outra opção acessível nesta busca. Mantive a faixa atual sem selecionar outro resultado.", comandoOriginal);
+                    ? "Já enviei a pesquisa e reli a tela antes de responder. Ainda não consegui localizar os resultados pela Acessibilidade, então não toquei em nada nem vou pesquisar de novo."
+                    : "Não encontrei essa opção entre os resultados visíveis depois de reler a tela. Mantive a faixa atual sem selecionar outro resultado.", comandoOriginal);
             return;
         }
         limparEscolhaResultadoPendente();
@@ -1906,10 +1935,23 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             return;
         }
         if (!MediaResultSelection.wasConfirmed(cliqueAceito, tecladoVisivel, sugestoesVisiveis, playerAtivo)) {
-            VoiceDiagnosticJournal.record(this, "acessibilidade", "selecao_nao_confirmada",
-                    "O clique foi aceito, mas a tela ainda mostra busca/sugestões ou não expõe Pausar; não declarei seleção nem playback.");
+            if (tentativa < MAX_TENTATIVAS_CONFIRMACAO_RESULTADO) {
+                principal.postDelayed(() -> verificarResultadoTocado(termo, comandoOriginal, requestId,
+                        indiceDesejado, tituloEscolhido, selecaoAutomaticaAutorizada, cliqueAceito,
+                        playlistIniciada, tentativa + 1), INTERVALO_CONFIRMACAO_RESULTADO_MS);
+                return;
+            }
+            boolean buscaAindaVisivel = tecladoVisivel || sugestoesVisiveis;
+            VoiceDiagnosticJournal.record(this, "acessibilidade",
+                    buscaAindaVisivel ? "selecao_nao_confirmada_busca_visivel" : "selecao_nao_confirmada_sem_player",
+                    buscaAindaVisivel
+                            ? "Após aguardar a transição, a interface ainda expõe teclado/sugestões de busca; não declarei seleção nem playback."
+                            : "Após aguardar a transição, não encontrei confirmação acessível de player; não declarei seleção nem playback.");
             concluirComandoMedia(requestId, false,
-                    "O toque na opção foi aceito, mas não confirmei que a reprodução começou. Não vou repetir a busca nem tocar em outro resultado sem sua autorização.", comandoOriginal);
+                    buscaAindaVisivel
+                            ? "A tela continuou na busca depois do toque; não confirmei a seleção nem a reprodução. Não vou repetir a busca nem tocar em outro resultado sem sua autorização."
+                            : "O toque foi aceito, mas ainda não encontrei o controle do player para confirmar a reprodução. Não vou repetir a busca nem tocar em outro resultado sem sua autorização.",
+                    comandoOriginal);
             return;
         }
         String codigoSelecao = selecaoAutomaticaAutorizada

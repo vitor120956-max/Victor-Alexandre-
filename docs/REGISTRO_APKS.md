@@ -1,5 +1,13 @@
 # Registro de implementações dos APKs
 
+## Candidata Android 0.105.73 — retry ordinal sem reenviar busca
+
+- Relatório físico 0.105.72: ASR final vazio/no-match; um parcial allowlisted chegou à Acessibilidade; a busca foi observada como enviada; árvore encontrou um resultado acessível e `ACTION_CLICK` foi aceito, mas seleção/playback não foram confirmados. A fala ordinal seguinte também foi recuperada parcialmente e encaminhada, mas o executor encerrou sem reler a lista porque não havia escolha pendente (resultado único).
+- A escolha ordinal explícita agora reavalia a consulta ativa recente (até 90 s) na árvore acessível atual, valida o índice e não submete nova pesquisa. Opção não identificada/fora da lista resulta em nenhum toque. A próxima opção também consulta a tela atual sem nova busca.
+- O gate após o toque aguarda até cerca de 5 s por transição, sem repetir clique. Registra separadamente busca/sugestões ainda visíveis versus ausência de confirmação acessível do player; continua exigindo controle Pausar para declarar reprodução.
+- Testes locais: web `vozAndroid.test.ts` 21/21; Python Android/inventário 36 passaram; build web produção passou; diff-check passou. JUnit Android alterado ainda precisa de CI: sandbox sem Java/JDK. Sem reteste real da candidata.
+- Versionamento para 0.105.73 preparado; **ainda não é release publicada**. A publicação estável ocorrerá somente após CI Android/JUnit e a validação de assinatura/identidade/versionCode do workflow. Nenhum APK debug será indicado ao usuário.
+
 ## Release assinada Android 0.105.72 — ordinal acompanha a lista após rolagem
 
 - O usuário relatou que a resposta ordinal “segunda opção” abriu a primeira e que, ao rolar para ver mais variações, JARVIS dizia que a lista estava desatualizada e se recusava a agir.

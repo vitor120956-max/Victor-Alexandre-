@@ -629,9 +629,23 @@ def test_resultados_musicais_ambiguos_perguntam_e_so_clicam_escolha_ordinal():
     fim_resposta = acessibilidade.index("private void selecionarResultadoDaBusca(", inicio_resposta)
     resposta_ordinal = acessibilidade[inicio_resposta:fim_resposta]
     assert "assinaturasResultadosAguardandoEscolha.size()" not in resposta_ordinal
+    assert "canReevaluateCurrentQuery(consultaMediaAtual" in resposta_ordinal
+    assert "escolha_ordinal_reavalia_lista_atual_" in resposta_ordinal
+    assert "pesquisarMusica(" not in resposta_ordinal
+    assert "MAX_TENTATIVAS_CONFIRMACAO_RESULTADO" in acessibilidade
+    assert "selecao_nao_confirmada_busca_visivel" in acessibilidade
+    assert "selecao_nao_confirmada_sem_player" in acessibilidade
     assert "lista_reavaliada_apos_mudanca" in selecionar
     assert "apliquei a escolha ordinal explícita" in selecionar
     assert "A lista de resultados mudou desde que perguntei." not in selecionar
+    assert "raiz.refresh()" in selecionar
+    assert "MAX_TENTATIVAS_LISTA_MIDIA" in selecionar
+    assert "nem vou pesquisar de novo" in selecionar
+    inicio_proxima = acessibilidade.index("private void buscarProximaOpcaoMedia(")
+    fim_proxima = acessibilidade.index("private void buscarOpcaoDaConsulta(", inicio_proxima)
+    proxima = acessibilidade[inicio_proxima:fim_proxima]
+    assert "selecionarResultadoDaBusca" in proxima
+    assert "pesquisarMusica(" not in proxima
     assert "requestedIndex(chave)" in acessibilidade
     assert "isSelectionCommand(command)" in listener
     assert "aguardando_escolha_resultado" in listener
@@ -643,7 +657,7 @@ def test_resultados_musicais_ambiguos_perguntam_e_so_clicam_escolha_ordinal():
     assert "acionarReproduzirTudoSeDisponivel" in acessibilidade
     assert "isRepeatSearchCommand" in choice
     assert "busca_anterior_repetida" in acessibilidade
-    assert "lista de resultados pela Acessibilidade" in acessibilidade
+    assert "localizar os resultados pela Acessibilidade" in acessibilidade
     assert "asksBeforeClickingWhenSeveralResultsExistAndParsesExplicitOrdinalChoices" in unidade
     assert "repeatsThePreviousSearchOnlyForExplicitRetryPhrases" in unidade
     assert "selecione|selecionar|escolha|escolher" in voz
