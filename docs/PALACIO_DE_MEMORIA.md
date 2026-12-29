@@ -590,6 +590,22 @@ O PC tem **três locais** relevantes, e o JARVIS usa cada um com um papel distin
 - **O que o dono precisa fazer no PC:** rodar **`atualizar.bat`** na pasta do JARVIS — o updater delta baixa o `manifest.json` da branch `main` e só os arquivos alterados (com backup), saindo da 0.105.16 para a **0.105.70** com as features novas. Depois, recarregar a página (F5) e testar: o botão de voz classifica a causa do mic (`servico-negado`/`sem-permissao`), a skill `image.ocr` faz OCR, e a skill "Configurar o Drive" escolhe a pasta sozinha.
 - Observação: a versão 0.105.16 já foi superada; os `NOVO-*.md` antigos registram que o updater chegou a oferecer um **aviso regressivo** mostrando "0.105.16 disponível" (fonte antiga `arena/cb946edc-victor-alexandre`) — isso foi corrigido, o updater agora aponta para `main`. Não há mais downgrade sendo oferecido.
 
+## Updater do PC apontando para a branch antiga — correção (2026-12-29)
+
+O dono rodou `atualizar.bat` no PC e o updater **ainda serviu a 0.105.16** (branch antiga), embora o `main` já estivesse em 0.105.70. Output:
+
+```
+[delta] Vendo o que mudou (baixa so o manifesto, uns 56 KB)...
+Mesma versão (0.105.16), publicada em 17/12 16:41 UTC, 70 arquivo(s) diferente(s) do publicado: 33.9 MB.
+[delta] Baixando so os arquivos alterados...
+Baixei 2 e falharam 68: o palco não é confiável. android/app/build.gradle: sha256 não confere com o manifesto (e mais 67). Use o atualizar.bat.
+[delta] Nao deu. Vou pelo zip inteiro - e o mesmo resultado, so mais lento.
+```
+
+- **Causa:** o `.env` do PC (`D:\JARVIS\.env`) tem `JARVIS_ATUALIZACAO_URL` apontando para a **branch antiga** `arena/cb946edc-victor-alexandre` — mas por uma **URL diferente** da base raw (provavelmente a URL da API com `?ref=arena/cb946edc-victor-alexandre`, ou a URL do codeload). A migração `_base()` só neutralizava a URL **exata** da base raw (`BASE_ANTIGA`); qualquer outra rota com a branch antiga **passava**, e o updater baixava o manifesto da 0.105.16. O zip inteiro **não sobrescreve `.env`**, então a URL antiga persistia.
+- **Correção (`server/atualizacao.py`, commit pendente):** `_base()` agora neutraliza **qualquer rota** (raw, API, codeload) do **repositório do JARVIS** que **contém** a branch arquivada `arena/cb946edc-victor-alexandre` — vira `main`. Um **fork** (outro repositório) com branch de nome igual **não** é tocado (escolha do usuário). Isso resolve sem o dono editar o `.env`: o updater serve a fonte atual mesmo com a URL antiga gravada.
+- **O que o dono faz no PC:** deixe a cópia do zip inteiro **terminar**; depois rode **`atualizar.bat` de novo**. A cópia trouxe o `server/atualizacao.py` do main; o próximo `atualizar.bat` já traz a correção, neutraliza a URL antiga do `.env`, e faz o **delta** para a 0.105.70 (só o que falta), sem mais falha de sha256.
+
 ## Como atualizar este palácio
 
 Acrescente apenas fatos úteis em sessões futuras: problema observado, causa confirmada, correção/commit, validações e o que ainda falta. Se o aparelho confirmar que funciona, atualize o estado aberto acima e anote as condições do teste. Se uma regressão reaparecer, registre o sintoma e o teste que a impede — não apenas a aparência desejada.

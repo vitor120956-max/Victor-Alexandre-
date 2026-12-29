@@ -225,7 +225,25 @@ def _base() -> str:
     # final. Normaliza ambos os lados antes de comparar, para que a branch
     # arquivada `arena/cb946edc-victor-alexandre` seja neutralizada de verdade
     # e o updater sirva `main` (a fonte atual) em vez de 404.
-    if not configurada or configurada.lower() == BASE_ANTIGA.lower():
+    #
+    # 0.105.70 — o PC do dono tinha `JARVIS_ATUALIZACAO_URL` apontando para a
+    # branch antiga por uma URL **diferente** da base raw (ex.: a URL da API
+    # com `?ref=arena/cb946edc-victor-alexandre`, ou a URL do codeload), que
+    # a igualdade exata não neutralizava: o updater continuava baixando a
+    # 0.105.16 (branch antiga), o delta falhava nos sha256 e caía no zip
+    # inteiro. Agora **qualquer rota** (raw, API, codeload) do **repositório
+    # do JARVIS** que contenha a branch arquivada vira `main` — o updater
+    # sempre serve a fonte atual, nunca a branch defasada. Um **fork**
+    # (outro repositório) com branch de nome igual não é tocado: a escolha
+    # do fork é do usuário.
+    ref_antiga = BASE_ANTIGA.split("/arena/")[-1] if "/arena/" in BASE_ANTIGA else ""
+    repos = "vitor120956-max/Victor-Alexandre-"
+    baixa_antiga = (
+        ref_antiga
+        and ref_antiga.lower() in configurada.lower()
+        and repos.lower() in configurada.lower()
+    )
+    if not configurada or configurada.lower() == BASE_ANTIGA.lower() or baixa_antiga:
         return BASE_PADRAO
     return configurada
 

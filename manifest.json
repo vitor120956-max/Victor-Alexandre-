@@ -1,6 +1,6 @@
 {
  "versao": "0.105.70",
- "gerado": "2026-12-29T00:22:36+00:00",
+ "gerado": "2026-12-29T00:30:34+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -1603,8 +1603,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "e4a20ed205b52ad4d4998e66859ef93e31811c93f29a204637e10b5c4f3f8c21",
-   "bytes": 209158
+   "sha256": "c1f0e109f702ec93ee329725d136ec6fb037acd589f37a0d09d40297b729fe6f",
+   "bytes": 211146
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -2011,8 +2011,8 @@
    "bytes": 78891
   },
   "server/atualizacao.py": {
-   "sha256": "7b76819862536c732b6ca025717c1d7c9c7625893dba98bfff28fc5cdf419c0b",
-   "bytes": 64454
+   "sha256": "a6af246a3b688a1cb5ac9c86750ee2b10075f473e4cdef3b3976feb76a48d3ec",
+   "bytes": 65475
   },
   "server/autenticacao_instalacao.py": {
    "sha256": "745b3a91f6063a99c9aeef04edf5c73899047505057fd2d230598970cbdeb6e6",
@@ -2539,8 +2539,8 @@
    "bytes": 70497
   },
   "server/tests/test_atualizacao.py": {
-   "sha256": "499c5b51a41ab096167d44f319169f3208dd3be3a2d9662ddb5cf74bb43e6f0c",
-   "bytes": 70622
+   "sha256": "7e266ba9f20c3baa7bb6d28a20e7ee29917d86feb75f40057aab549622232fe9",
+   "bytes": 71603
   },
   "server/tests/test_atualizador.py": {
    "sha256": "20ca354235bb63f067c87ec343dd018483daca3b2c3678616833246921cd36b6",
