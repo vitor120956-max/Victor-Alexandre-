@@ -185,8 +185,10 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
+          emulator-boot-timeout: 900
+          disable-linux-hw-accel: false
           disable-animations: true
-          emulator-options: '-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim'
+          emulator-options: '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim'
           working-directory: android
           script: ./gradlew --no-daemon --stacktrace --console=plain connectedFullDebugAndroidTest
 

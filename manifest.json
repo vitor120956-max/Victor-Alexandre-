@@ -1,6 +1,6 @@
 {
  "versao": "0.105.74",
- "gerado": "2026-12-29T03:30:36+00:00",
+ "gerado": "2026-12-29T03:42:57+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -27,8 +27,8 @@
    "bytes": 511
   },
   ".github/workflows/build-android-apk.yml": {
-   "sha256": "5d83229b5be93f14d01a4b56b56c0b0244f8cfcbb8837796f15b14d91bd2e3cc",
-   "bytes": 8318
+   "sha256": "1fc0d66a39b37b607028d70e349406b62b2b4631538c3669a9418134b5b23622",
+   "bytes": 8408
   },
   ".github/workflows/release-android-apk.yml": {
    "sha256": "c6d82627b8c0e1d03e200726d8183a88e33ba01c8fcbbb86f4a1b7b7cb040671",
@@ -1158,9 +1158,21 @@
    "sha256": "325e13b0c70d6cac70b47f03c489e48301de2c4283578dde8c002adace94c007",
    "bytes": 6383
   },
+  "android/app/src/androidTest/java/com/vitoralexandre/jarvis/MediaRouteSimulatorInstrumentedTest.java": {
+   "sha256": "32a76e0168145ffbf2e01589054c08da82f72f347998a5694010e7c5c62f0dd7",
+   "bytes": 3153
+  },
   "android/app/src/bankSafe/AndroidManifest.xml": {
    "sha256": "1984d47069df663e7c845037e995a9edc013b7a55ca14327a4a72a77ed9d9363",
    "bytes": 1461
+  },
+  "android/app/src/debug/AndroidManifest.xml": {
+   "sha256": "e279c1dbfafaca258d105e5b0e6ff5886c650957c2be8560ffd6b28566550745",
+   "bytes": 330
+  },
+  "android/app/src/debug/java/com/vitoralexandre/jarvis/MediaRouteSimulatorActivity.java": {
+   "sha256": "c82094b266f3bb5ddf02188910b39b5a995377d7f7c7c14026e8927a000a9480",
+   "bytes": 10288
   },
   "android/app/src/main/AndroidManifest.xml": {
    "sha256": "f2bcfe4f9d1a37521e957f1477690f8c47094649a0be27fb18c4cc464255e078",
@@ -1623,8 +1635,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "79a56a3fab24e5db2ab84df353160be1d40b2dcdc49b5f2f3970fb418b772eb0",
-   "bytes": 228264
+   "sha256": "e54f5ac6f9d453abac677e7960c9f219f35420ef5e6e5a1a17ec94bbe17255e6",
+   "bytes": 228464
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1691,8 +1703,8 @@
    "bytes": 13847
   },
   "docs/TESTES.md": {
-   "sha256": "e4cfe89783c361d7917348b31b0daec3005fd9633f06358669e549d86d36c888",
-   "bytes": 169531
+   "sha256": "a3750022c0cb4171e0527da76b80b7213ef5b673e1c3fc0540700354b700f564",
+   "bytes": 169760
   },
   "docs/VIDEO-BAIXAR.md": {
    "sha256": "8f34fc057c40655a1559d2656c6672bee3041a79dde75de297daa40048ea0550",
