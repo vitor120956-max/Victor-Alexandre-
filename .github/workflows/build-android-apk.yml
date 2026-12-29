@@ -15,6 +15,11 @@ on:
       - '.github/workflows/build-android-apk.yml'
   workflow_dispatch:
 
+# A newer push supersedes an older run on this branch; don't waste scarce emulator minutes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
   actions: read
@@ -86,8 +91,37 @@ jobs:
               tail -n 60 "$RUNNER_TEMP/jarvis-gradle-build.log"
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
+            failed_tests=$(python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          failures = []
+          for path in glob.glob("app/build/test-results/testFullDebugUnitTest/TEST-*.xml"):
+              try:
+                  root = ET.parse(path).getroot()
+              except (ET.ParseError, OSError):
+                  continue
+              for case in root.iter("testcase"):
+                  for failure in list(case.findall("failure")) + list(case.findall("error")):
+                      name = f"{case.get('classname', '')}.{case.get('name', '')}"
+                      message = failure.get("message", "")
+                      detail = (failure.text or "").strip().splitlines()
+                      frames = [line.strip() for line in detail if ".java:" in line]
+                      excerpt = " | ".join(([message] if message else []) + frames[:1] + detail[:2])
+                      failures.append(f"{name}: {excerpt[:1400]}")
+          print("\n".join(failures[:20]))
+          PY
+            )
+            if [[ -n "$failed_tests" ]]; then
+              {
+                echo '### Failing Android/JUnit test cases'
+                echo '```text'
+                printf '%s\n' "$failed_tests"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
             diagnostic=$(grep -n -i -m 1 -A 24 -B 3 -E 'ERROR:|error:|no matching distribution|not supported|unsupported|failed to|failed building|could not|unable to|What went wrong:' "$RUNNER_TEMP/jarvis-gradle-build.log")
             if [[ -z "$diagnostic" ]]; then diagnostic=$(tail -n 20 "$RUNNER_TEMP/jarvis-gradle-build.log"); fi
+            if [[ -n "$failed_tests" ]]; then diagnostic="${failed_tests}"$'\n'"$diagnostic"; fi
             diagnostic=$(printf '%s' "$diagnostic" | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e ':a;N;$!ba;s/\n/%0A/g')
             echo "::error title=Gradle build failed::$diagnostic"
             exit "$gradle_status"
@@ -120,3 +154,72 @@ jobs:
             android/app/build/outputs/apk/APK_CHANGELOG.md
           if-no-files-found: error
           retention-days: 30
+
+  android-emulator-media-simulator:
+    name: Instrumented media simulator (Android emulator)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out this branch
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Set up Python 3.11 for Chaquopy package builds
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Enable and verify KVM for the Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -e /dev/kvm ]]; then
+            echo '::error::This runner has no /dev/kvm device; instrumented emulator tests require hardware virtualization.'
+            exit 1
+          fi
+          sudo chmod 0666 /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          ls -l /dev/kvm
+          df -h /
+
+      - name: Set up Android SDK for API 34 emulator (Android 14)
+        uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
+          packages: 'platforms;android-35 build-tools;35.0.0 platform-tools emulator'
+
+      - name: Run instrumented simulator in Android emulator
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          # Google APIs images timed out at API 35 and 34. AOSP ATD is a smaller
+          # test-focused image; this fixture needs no Play Services or Google apps.
+          api-level: 34
+          target: aosp_atd
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 900
+          # Let the action detect the KVM permissions configured above; do not assume acceleration blindly.
+          disable-linux-hw-accel: auto
+          disable-animations: true
+          emulator-options: '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim'
+          working-directory: android
+          script: bash scripts/run_instrumented_media_tests.sh
+
+      - name: Upload emulator test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-android-emulator-test-results
+          path: |
+            android/app/build/outputs/androidTest-results/connected/**
+            android/app/build/reports/androidTests/connected/**
+          if-no-files-found: warn
+          retention-days: 14

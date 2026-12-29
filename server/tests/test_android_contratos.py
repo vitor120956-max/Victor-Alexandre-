@@ -446,6 +446,10 @@ def test_pedido_de_faixa_especifica_pesquisa_seleciona_e_nao_finge_confirmacao()
     assert "acionarReproduzirTudoSeDisponivel()" in busca
     assert "sugestoesDeBuscaVisiveis()" in busca
     assert "isSearchSuggestionResourceId(no.getViewIdResourceName())" in busca
+    assert "MediaResultChoice.isSearchSuggestionLabel(rotuloDoNo(no))" in busca
+    assert "MediaResultChoice.isSearchSuggestionLabel(rotuloDoNo(candidato))" in busca
+    assert "Stop climbing here" in busca
+    assert "isSearchSuggestionLabel(\"Editar sugestão 300 no site\")" in (ANDROID / "src/test/java/com/vitoralexandre/jarvis/MediaSearchQueryTest.java").read_text(encoding="utf-8")
     assert "!no.isEditable()" in busca and "!candidato.isEditable()" in busca
     assert "Não vou repetir a busca nem tocar em outro resultado sem sua autorização" in busca
     resultado_selecao = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MediaResultSelection.java").read_text(encoding="utf-8")

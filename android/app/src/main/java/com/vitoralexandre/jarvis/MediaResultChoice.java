@@ -11,6 +11,22 @@ final class MediaResultChoice {
         return resultCount > 1 && !explicitChoice;
     }
 
+    /** Reject YouTube's editable search-suggestion accessibility action as a media result. */
+    static boolean isSearchSuggestionLabel(String label) {
+        if (label == null) return false;
+        String normalized = Normalizer.normalize(label.trim().toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "").replaceAll("[^a-z0-9 ]", " ")
+                .replaceAll("\\s+", " ").trim();
+        String[] prefixes = {
+                "editar sugestao", "edit suggestion", "modify suggestion",
+                "editar pesquisa", "editar consulta", "edit search query", "edit query"
+        };
+        for (String prefix : prefixes) {
+            if (normalized.equals(prefix) || normalized.startsWith(prefix + " ")) return true;
+        }
+        return false;
+    }
+
     /** An explicit ordinal may re-evaluate the active query only while that query is still recent. */
     static boolean canReevaluateCurrentQuery(String query, long nowMs, long queryUpdatedAtMs, long maxAgeMs) {
         return query != null && !query.trim().isEmpty()

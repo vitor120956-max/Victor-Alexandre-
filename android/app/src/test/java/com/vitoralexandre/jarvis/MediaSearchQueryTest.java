@@ -33,6 +33,10 @@ public class MediaSearchQueryTest {
                 "com.google.android.youtube:id/typeahead_result"));
         assertFalse(JarvisAccessibilityService.isSearchSuggestionResourceId(
                 "com.google.android.youtube:id/video_title"));
+        assertTrue(MediaResultChoice.isSearchSuggestionLabel("Editar sugestão 300 no site"));
+        assertTrue(MediaResultChoice.isSearchSuggestionLabel("Edit suggestion: 300 no site"));
+        assertFalse(MediaResultChoice.isSearchSuggestionLabel("300 no site"));
+        assertFalse(MediaResultChoice.isSearchSuggestionLabel("Sugestão de música"));
     }
 
     @Test public void doesNotConfirmPlaybackWhileSearchOrKeyboardRemainsVisible() {
