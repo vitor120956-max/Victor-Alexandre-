@@ -1,12 +1,13 @@
 # Registro de implementações dos APKs
 
-## Candidata Android 0.105.73 — retry ordinal sem reenviar busca
+## Release assinada Android 0.105.73 — reavaliar ordinal sem repetir busca
 
-- Relatório físico 0.105.72: ASR final vazio/no-match; um parcial allowlisted chegou à Acessibilidade; a busca foi observada como enviada; árvore encontrou um resultado acessível e `ACTION_CLICK` foi aceito, mas seleção/playback não foram confirmados. A fala ordinal seguinte também foi recuperada parcialmente e encaminhada, mas o executor encerrou sem reler a lista porque não havia escolha pendente (resultado único).
-- A escolha ordinal explícita agora reavalia a consulta ativa recente (até 90 s) na árvore acessível atual, valida o índice e não submete nova pesquisa. Opção não identificada/fora da lista resulta em nenhum toque. A próxima opção também consulta a tela atual sem nova busca.
-- O gate após o toque aguarda até cerca de 5 s por transição, sem repetir clique. Registra separadamente busca/sugestões ainda visíveis versus ausência de confirmação acessível do player; continua exigindo controle Pausar para declarar reprodução.
-- Testes locais: web `vozAndroid.test.ts` 21/21; Python Android/inventário 36 passaram; build web produção passou; diff-check passou. JUnit Android alterado ainda precisa de CI: sandbox sem Java/JDK. Sem reteste real da candidata.
-- Versionamento para 0.105.73 preparado; **ainda não é release publicada**. A publicação estável ocorrerá somente após CI Android/JUnit e a validação de assinatura/identidade/versionCode do workflow. Nenhum APK debug será indicado ao usuário.
+- Relatório físico 0.105.72: ASR final vazio/no-match; um parcial allowlisted chegou à Acessibilidade; a busca foi observada como enviada; árvore encontrou 1 resultado acessível e `ACTION_CLICK` foi aceito, mas seleção/playback não foram confirmados. A fala ordinal seguinte também foi recuperada parcialmente e encaminhada; o executor encerrou sem reler a lista porque não havia escolha pendente (resultado único).
+- A escolha ordinal explícita reavalia a consulta ativa recente (até 90 s) na árvore acessível atual, valida o índice e não submete nova pesquisa. Opção não identificada/fora da lista resulta em nenhum toque. A próxima opção consulta a tela atual sem nova busca.
+- O gate após o toque aguarda até cerca de 5 s por transição, sem repetir clique. Diagnósticos e falas distinguem busca/sugestões ainda visíveis de ausência de confirmação acessível do player; continua exigindo controle Pausar para declarar reprodução.
+- Validação local: Web 680 testes/34 arquivos; Python Android/inventário/regras 41; build embutido 1.756 módulos/121 chunks/182 arquivos (2,22 MB; maior JS 485.852 bytes); manifesto 1.161 arquivos e diff-check passaram. Android CI/JUnit/builds Full/BankSafe [52423408373](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52423408373) passou.
+- PR [#56](https://github.com/vitor120956-max/Victor-Alexandre-/pull/56) mesclada em `cb713f131bd79471433417140b84e5c47a7aa0f8`. Release estável assinada [android-v0.105.73-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.73-auto-update), versionCode `105073`, publicada pelo workflow [52423870434](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52423870434), que passou build assinado, identidade/versão, continuidade do certificado e atualizou `android-latest`. APK Full 51.517.727 bytes; BankSafe 51.516.983 bytes. O usuário testa pelo canal estável; não enviar nem sugerir APK debug/“JARVIS (teste)”.
+- Reteste físico 0.105.73 ainda pendente. Release/CI não provam seleção ou reprodução no aparelho. A causa de “segunda opção abre a primeira” também não foi retestada nesta release.
 
 ## Release assinada Android 0.105.72 — ordinal acompanha a lista após rolagem
 
