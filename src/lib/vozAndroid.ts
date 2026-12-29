@@ -127,6 +127,18 @@ export function erroReconhecedorEhRecuperavel(codigo: string): boolean {
 }
 
 /**
+ * Guarda um parcial apenas como candidato para os gates estritos de confirmação
+ * de abertura. Ele nunca vira resultado final por conta própria; busy e erros
+ * fatais não liberam esse candidato.
+ */
+export function parcialCandidatoAposFalhaNativa(textoParcial: string, codigo: string): string {
+  const texto = (textoParcial || '').trim();
+  return texto && erroReconhecedorEhRecuperavel(codigo) && !erroReconhecedorEhOcupado(codigo)
+    ? texto
+    : '';
+}
+
+/**
  * Uma fala parcial não é comando em geral. Exceção estreita: uma frase
  * reconhecida como abertura de app allowlisted só cria o pedido de confirmação;
  * nunca abre nada sem a resposta afirmativa seguinte.

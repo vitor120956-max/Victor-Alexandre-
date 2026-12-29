@@ -3,6 +3,7 @@ import { registrarFalhaDeVoz } from '../lib/api';
 import {
   erroReconhecedorEhOcupado,
   erroReconhecedorEhRecuperavel,
+  parcialCandidatoAposFalhaNativa,
   parcialPodePedirConfirmacaoDeApp,
   parcialPodeResponderConfirmacaoApp,
   ouvirEventosDeVozAndroid,
@@ -329,7 +330,13 @@ export function useSpeechInput() {
 
     const concluir = (textoBruto: string, mensagemDeErro = '', codigoDeErro = '') => {
       if (!nativeActiveRef.current) return;
-      const texto = resolverTranscricaoNativa(textoBruto, finalTextRef.current, interimRef.current);
+      const textoFinal = resolverTranscricaoNativa(textoBruto, finalTextRef.current, interimRef.current);
+      // `resolverTranscricaoNativa` descarta o provisório por segurança. Só
+      // reexpomos esse texto depois de erro recuperável para os gates allowlisted
+      // abaixo; sem erro, parcial nunca chega ao callback nem ao chat.
+      const texto = textoFinal || (mensagemDeErro
+        ? parcialCandidatoAposFalhaNativa(interimRef.current, codigoDeErro)
+        : '');
       const erroRecuperavel = Boolean(mensagemDeErro) && erroReconhecedorEhRecuperavel(codigoDeErro);
       const encerrarLigacaoNativa = () => {
         limparSessaoNativa();

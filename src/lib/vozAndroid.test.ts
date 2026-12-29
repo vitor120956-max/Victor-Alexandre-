@@ -5,6 +5,7 @@ import {
   erroReconhecedorEhOcupado,
   erroReconhecedorEhRecuperavel,
   erroReconhecedorEhSilencio,
+  parcialCandidatoAposFalhaNativa,
   parcialPodePedirConfirmacaoDeApp,
   parcialPodeResponderConfirmacaoApp,
   ouvirEventosDeVozAndroid,
@@ -116,6 +117,15 @@ describe('recuperação da fala parcial do reconhecedor Android', () => {
 
   it('não promove parcial a transcrição final quando o serviço falha', () => {
     expect(resolverTranscricaoNativa('', '', '  Boa noite Jarvis  ')).toBe('');
+  });
+
+  it('só expõe parcial de falha recuperável como candidato aos gates allowlisted', () => {
+    const parcial = parcialCandidatoAposFalhaNativa(' Abrir YouTube ReVanced ', 'recognizer-7');
+    expect(parcial).toBe('Abrir YouTube ReVanced');
+    expect(parcialPodePedirConfirmacaoDeApp(parcial, 'recognizer-7')).toBe(true);
+    expect(parcialCandidatoAposFalhaNativa('Abrir YouTube ReVanced', 'recognizer-8')).toBe('');
+    expect(parcialCandidatoAposFalhaNativa('Abrir YouTube ReVanced', 'not-allowed')).toBe('');
+    expect(parcialCandidatoAposFalhaNativa('', 'recognizer-7')).toBe('');
   });
 
   it('prioriza o resultado final e ignora textos vazios', () => {
