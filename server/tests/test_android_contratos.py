@@ -619,6 +619,10 @@ def test_resultados_musicais_ambiguos_perguntam_e_so_clicam_escolha_ordinal():
     assert "consultaMediaAguardandoEscolha = termo" in pergunta
     assert "assinaturasResultadosAguardandoEscolha = new ArrayList<>(assinaturas)" in pergunta
     assert "Ainda não selecionei nenhuma faixa." in pergunta
+    assert "listaDeResultados.append(ordinais[i])" in pergunta
+    assert "rotuloDoNo(resultados.get(i))" in pergunta
+    assert "opção acessível número " in acessibilidade
+    assert "tituloConfirmado" in acessibilidade
     assert "reportMediaChoicePending()" in pergunta
     assert "performAction(AccessibilityNodeInfo.ACTION_CLICK)" not in pergunta
     assert "lista_mudou_apos_pergunta" in selecionar

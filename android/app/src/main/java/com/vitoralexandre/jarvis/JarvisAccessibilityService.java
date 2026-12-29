@@ -1879,6 +1879,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         }
         limparEscolhaResultadoPendente();
         AccessibilityNodeInfo resultado = correspondencias.get(indiceDesejado);
+        String tituloEscolhido = rotuloDoNo(resultado).trim();
         boolean tocado = resultado.performAction(AccessibilityNodeInfo.ACTION_CLICK);
         if (tocado) {
             VoiceDiagnosticJournal.record(this, "acessibilidade",
@@ -1895,11 +1896,12 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             return;
         }
         principal.postDelayed(() -> verificarResultadoTocado(termo, comandoOriginal, requestId, indiceDesejado,
-                selecaoAutomaticaAutorizada, tocado, false, 0), 1100L);
+                tituloEscolhido, selecaoAutomaticaAutorizada, tocado, false, 0), 1100L);
     }
 
     private void verificarResultadoTocado(String termo, String comandoOriginal, String requestId,
-                                          int indiceDesejado, boolean selecaoAutomaticaAutorizada,
+                                          int indiceDesejado, String tituloEscolhido,
+                                          boolean selecaoAutomaticaAutorizada,
                                           boolean cliqueAceito, boolean playlistIniciada, int tentativa) {
         if (!requestId.equals(pedidoMediaId)) return;
         boolean tecladoVisivel = tecladoDeBuscaVisivel();
@@ -1908,7 +1910,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         if (!playerAtivo && !tecladoVisivel && !sugestoesVisiveis && tentativa == 0
                 && acionarReproduzirTudoSeDisponivel()) {
             principal.postDelayed(() -> verificarResultadoTocado(termo, comandoOriginal, requestId,
-                    indiceDesejado, selecaoAutomaticaAutorizada, cliqueAceito, true, 1), 1300L);
+                    indiceDesejado, tituloEscolhido, selecaoAutomaticaAutorizada, cliqueAceito, true, 1), 1300L);
             return;
         }
         if (!MediaResultSelection.wasConfirmed(cliqueAceito, tecladoVisivel, sugestoesVisiveis, playerAtivo)) {
@@ -1926,9 +1928,11 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                         ? "O controle Reproduzir tudo foi aceito e o player mostrou Pausar; reprodução confirmada."
                         : "O player mostrou Pausar após o clique; reprodução confirmada.");
         String escolha = indiceDesejado == 0 ? "primeira opção acessível" : "opção acessível número " + (indiceDesejado + 1);
+        String tituloConfirmado = tituloEscolhido == null || tituloEscolhido.trim().isEmpty()
+                ? "" : " (‘" + limitar(tituloEscolhido.trim(), 90) + "’)";
         String mensagem = selecaoAutomaticaAutorizada
                 ? "Como você autorizou a escolha automática, usei o primeiro resultado musical acessível"
-                : "Pesquisei ‘" + limitar(termo, 60) + "’, selecionei a " + escolha;
+                : "Pesquisei ‘" + limitar(termo, 60) + "’, selecionei a " + escolha + tituloConfirmado;
         if (playlistIniciada) mensagem += " e toquei em Reproduzir tudo";
         mensagem += "; o player exibiu Pausar, indicando que a reprodução foi iniciada.";
         concluirComandoMedia(requestId, true, mensagem, comandoOriginal);
@@ -1986,11 +1990,19 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 "Pergunta ordinal enviada ao usuário; a lista fica pendente temporariamente em memória.");
         String[] ordinais = {"primeira", "segunda", "terceira", "quarta"};
         StringBuilder instrucoes = new StringBuilder();
+        StringBuilder listaDeResultados = new StringBuilder();
         for (int i = 0; i < quantidade && i < ordinais.length; i++) {
-            if (i > 0) instrucoes.append(i == quantidade - 1 ? " ou " : ", ");
+            if (i > 0) {
+                instrucoes.append(i == quantidade - 1 ? " ou " : ", ");
+                listaDeResultados.append("; ");
+            }
             instrucoes.append("‘coloque a ").append(ordinais[i]).append(" opção’");
+            String titulo = rotuloDoNo(resultados.get(i));
+            if (titulo == null || titulo.trim().isEmpty()) titulo = "título não legível";
+            listaDeResultados.append(ordinais[i]).append(": ‘").append(limitar(titulo.trim(), 90)).append("’");
         }
-        String mensagem = "Encontrei " + quantidade + " resultados acessíveis. Qual você quer? Diga "
+        String mensagem = "Encontrei " + quantidade + " resultados acessíveis, nesta ordem: "
+                + listaDeResultados + ". Qual você quer? Diga "
                 + instrucoes + ". Ainda não selecionei nenhuma faixa.";
         definirEstado(mensagem);
         JarvisListeningService.reportMediaChoicePending();
