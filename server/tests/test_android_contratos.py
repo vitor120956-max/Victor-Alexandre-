@@ -624,6 +624,7 @@ def test_resultados_musicais_ambiguos_perguntam_e_so_clicam_escolha_ordinal():
     assert "opção acessível número " in acessibilidade
     assert "tituloConfirmado" in acessibilidade
     assert "reportMediaChoicePending()" in pergunta
+    assert "anunciarEscolhaResultado(mensagem, requestId)" in pergunta
     assert "performAction(AccessibilityNodeInfo.ACTION_CLICK)" not in pergunta
     inicio_resposta = acessibilidade.index("private void processarEscolhaResultadoPendente(")
     fim_resposta = acessibilidade.index("private void selecionarResultadoDaBusca(", inicio_resposta)
@@ -662,6 +663,33 @@ def test_resultados_musicais_ambiguos_perguntam_e_so_clicam_escolha_ordinal():
     assert "repeatsThePreviousSearchOnlyForExplicitRetryPhrases" in unidade
     assert "selecione|selecionar|escolha|escolher" in voz
     assert "instrucaoDeEscolha" in voz
+
+
+def test_lista_ordinal_so_fica_pendente_quando_foi_anunciada_e_escuta_esta_ativa():
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    listener = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java").read_text(encoding="utf-8")
+    inicio = acessibilidade.index("private void solicitarEscolhaResultado(")
+    fim = acessibilidade.index("private void limparEscolhaResultadoPendente", inicio)
+    pergunta = acessibilidade[inicio:fim]
+
+    assert "if (!JarvisListeningService.reportMediaChoicePending())" in pergunta
+    assert "lista_ordinal_sem_escuta_ativa" in pergunta
+    bloco_sem_escuta = pergunta[pergunta.index("if (!JarvisListeningService.reportMediaChoicePending())"):pergunta.index("if (!anunciarEscolhaResultado(mensagem, requestId))")]
+    assert "limparEscolhaResultadoPendente();" in bloco_sem_escuta
+    assert "pedidoMediaId = null;" in bloco_sem_escuta
+    assert "if (!anunciarEscolhaResultado(mensagem, requestId))" in pergunta
+    assert "lista_ordinal_voz_offline_indisponivel" in pergunta
+    assert "Ainda não selecionei nenhuma faixa." in pergunta
+    assert "private boolean anunciarEscolhaResultado(" in acessibilidade
+    assert "leitor.speak(mensagem, TextToSpeech.QUEUE_FLUSH, null, utteranceId)" in acessibilidade
+    assert "JarvisListeningService.pauseForAssistantSpeech(this)" in acessibilidade
+    assert "JarvisListeningService.resumeAfterAssistantSpeech(this)" in acessibilidade
+    assert "lista_ordinal_anunciada" in acessibilidade
+    assert "lista_ordinal_anuncio_falhou" in acessibilidade
+    assert "static boolean reportMediaChoicePending()" in listener
+    assert "!service.conversationMode || !service.recognitionRequested" in listener
+    assert "static void reportMediaChoiceUnavailable()" in listener
+    assert "nenhum resultado selecionado" in listener
 
 
 def test_painel_de_notificacoes_e_teclados_nao_encerram_conversa_com_app():
