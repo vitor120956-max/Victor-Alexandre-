@@ -1,6 +1,6 @@
 {
- "versao": "0.105.74",
- "gerado": "2026-12-29T09:32:19+00:00",
+ "versao": "0.105.75",
+ "gerado": "2026-12-29T09:48:59+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -321,6 +321,10 @@
   "NOVO-0.105.74.md": {
    "sha256": "83faea68d9143060654f87383b53d72f0e5b5cc5b6ca2e59321a0594d7fb198d",
    "bytes": 3344
+  },
+  "NOVO-0.105.75.md": {
+   "sha256": "5f8348375939eb30bb8f6a31aa5600e7ea5032ebd7ea697ae9363d82528db634",
+   "bytes": 1990
   },
   "NOVO-0.49.0.md": {
    "sha256": "fe82f7d8d25033c8b4e063023807d3b0c0c1e048b13d66687be4fd783708638d",
@@ -1643,8 +1647,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "7e29ad3c276105ccf1bb701f56f3138556296fc56b27d356d88ad0ab37b0acb0",
-   "bytes": 235271
+   "sha256": "c4bfcdff0cb51186e07bdb98d99e7a05c75c75a86035b82b46db4555f191fa78",
+   "bytes": 235517
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1711,8 +1715,8 @@
    "bytes": 13847
   },
   "docs/TESTES.md": {
-   "sha256": "644fb83da15effbbfa27688aefaba02b85e952e97230b2a908fba938dc762e44",
-   "bytes": 172187
+   "sha256": "316278800faf35fac905d4fa5d7fd0bb3656555ca39bcd8f103d705ec524d4cf",
+   "bytes": 172327
   },
   "docs/VIDEO-BAIXAR.md": {
    "sha256": "8f34fc057c40655a1559d2656c6672bee3041a79dde75de297daa40048ea0550",
@@ -1879,11 +1883,11 @@
    "bytes": 13450
   },
   "package-lock.json": {
-   "sha256": "19357949ffc8a1e5ff1e58de1446322a8ac3bed5f551ec8af3065bbc60728bc8",
+   "sha256": "6240d2d80f9be6c2f1dc0d421650c3b6315f4f0fa961b347e0f616f62302a441",
    "bytes": 88915
   },
   "package.json": {
-   "sha256": "16deab6527bbedc43a01183fcadc458f6e850c65c537ecad96cd60c2a8320c58",
+   "sha256": "edb39c0722820fa911601f047df1e64d8968fee1cb733a3162ef9bcbe6af2f30",
    "bytes": 1497
   },
   "parar-jarvis.bat": {
@@ -4675,7 +4679,7 @@
    "bytes": 812
   },
   "web-dist/versao.json": {
-   "sha256": "3147332e71a6328eb6cc9770ebbcf6d438a5500cb02bf37aad6e79939e3ac715",
+   "sha256": "0f00a1431f61cd599b2e5f8ad026d82834687b9b35d1e0c3da1993f0734158e7",
    "bytes": 69
   }
  }
