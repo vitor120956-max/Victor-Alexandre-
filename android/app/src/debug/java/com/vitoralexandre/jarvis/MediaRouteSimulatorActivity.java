@@ -29,6 +29,8 @@ public final class MediaRouteSimulatorActivity extends Activity {
     private TextView searchState;
     private TextView ttsState;
     private TextView playerState;
+    private TextView partialState;
+    private Button playerPauseControl;
     private EditText searchField;
     private boolean microphonePermission = true;
     private boolean microphoneActive;
@@ -58,10 +60,12 @@ public final class MediaRouteSimulatorActivity extends Activity {
         searchState = addStatus("Busca: não enviada");
         ttsState = addStatus("TTS simulado: ocioso");
         playerState = addStatus("Player: parado");
+        partialState = addStatus("ASR final: aguardando");
 
         addButton("Iniciar microfone simulado", v -> startMicrophone());
         addButton("Revogar permissão simulada", v -> revokeMicrophonePermission());
         addButton("Injetar fala simulada: tocar 300 no sete", v -> simulateMusicRequest());
+        addButton("Injetar parcial + final vazio/no-match", v -> simulateEmptyFinal());
         searchField = new EditText(this);
         searchField.setSingleLine(true);
         searchField.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
@@ -74,6 +78,10 @@ public final class MediaRouteSimulatorActivity extends Activity {
             return false;
         });
         root.addView(searchField, matchWidth());
+        addButton("Editar sugestão", v -> {
+            searchSuggestionsVisible = true;
+            searchState.setText("Sugestão editável exibida (não é resultado de mídia)");
+        });
         addButton("Enviar busca", v -> submitSearch());
         addButton("Exibir resultados acessíveis", v -> showResults());
         resultsPanel = new LinearLayout(this);
@@ -82,6 +90,11 @@ public final class MediaRouteSimulatorActivity extends Activity {
         addButton("Anunciar opções (TTS simulado)", v -> announceChoices());
         addButton("Concluir fala do JARVIS", v -> finishTts());
         addButton("Injetar fala simulada: segunda opção", v -> simulateOrdinal());
+        addButton("Confirmar player (mostrar Pausar)", v -> confirmPlayer());
+        playerPauseControl = new Button(this);
+        playerPauseControl.setText("Pausar");
+        playerPauseControl.setVisibility(View.GONE);
+        root.addView(playerPauseControl, matchWidth());
         addButton("Simular fala durante TTS (deve ser ignorada)", v -> feedSyntheticPcm());
     }
 
@@ -121,6 +134,19 @@ public final class MediaRouteSimulatorActivity extends Activity {
         if (inputMethod != null) inputMethod.showSoftInput(searchField, InputMethodManager.SHOW_IMPLICIT);
         asrState.setText("ASR simulado · parcial: “" + partial + "” · final: “" + recognizedFinal + "”");
         activeQuery = query;
+    }
+
+    private void simulateEmptyFinal() {
+        if (!microphoneActive || ttsSpeaking) {
+            asrState.setText("ASR simulado: callback final vazio sem sessão de microfone");
+            return;
+        }
+        feedSyntheticPcm();
+        recognizedFinal = "";
+        searchSubmitted = false;
+        partialState.setText("ASR final: vazio · no-match · nenhum comando encaminhado");
+        asrState.setText("ASR simulado · parcial: “colocar música” · callback final vazio/no-match");
+        searchState.setText("Busca: não enviada (parcial não é comando)");
     }
 
     private void submitSearch() {
@@ -188,12 +214,27 @@ public final class MediaRouteSimulatorActivity extends Activity {
         selectedIndex = index;
         Button candidate = resultButtons.get(index);
         candidate.setText("Selecionado: " + results.get(index));
-        playerPauseVisible = true;
+        playerPauseVisible = false;
+        playerPauseControl.setVisibility(View.GONE);
         boolean confirmed = MediaResultSelection.wasConfirmed(true, keyboardVisible,
                 searchSuggestionsVisible, playerPauseVisible);
         playerState.setText(confirmed
                 ? "Player: tocando resultado " + (index + 1) + " — “" + results.get(index) + "”"
-                : "Player: seleção não confirmada");
+                : "Resultado selecionado " + (index + 1) + "; player ainda não confirmado");
+    }
+
+    private void confirmPlayer() {
+        if (selectedIndex < 0 || selectedIndex >= results.size()) {
+            playerState.setText("Player: sem resultado selecionado");
+            return;
+        }
+        playerPauseVisible = true;
+        playerPauseControl.setVisibility(View.VISIBLE);
+        boolean confirmed = MediaResultSelection.wasConfirmed(true, keyboardVisible,
+                searchSuggestionsVisible, playerPauseVisible);
+        playerState.setText(confirmed
+                ? "Player: Pausar visível · reprodução confirmada do resultado " + (selectedIndex + 1)
+                : "Player: seleção existe, mas reprodução não confirmada");
     }
 
     private void feedSyntheticPcm() {
@@ -212,8 +253,9 @@ public final class MediaRouteSimulatorActivity extends Activity {
             item.setText("Resultado " + (i + 1) + ": " + results.get(i));
             item.setOnClickListener(v -> {
                 selectedIndex = index;
-                playerPauseVisible = true;
-                playerState.setText("Player: tocando resultado " + (index + 1));
+                playerPauseVisible = false;
+                playerPauseControl.setVisibility(View.GONE);
+                playerState.setText("Resultado selecionado " + (index + 1) + "; player ainda não confirmado");
             });
             resultButtons.add(item);
             resultsPanel.addView(item, matchWidth());

@@ -252,6 +252,46 @@ def test_ordem_de_midia_falada_no_youtube_em_background_vai_direto_a_acessibilid
     assert "main.removeCallbacks(service.mediaCommandTimeout);" in listener
 
 
+def test_asr_exige_final_valido_e_interacoes_android_sao_idempotentes():
+    voz = (ROOT / "src/lib/vozAndroid.ts").read_text(encoding="utf-8")
+    hook = (ROOT / "src/hooks/useSpeechInput.ts").read_text(encoding="utf-8")
+    ponte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java").read_text(encoding="utf-8")
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    assert "[resultadoDoEvento, resultadoFinalAnterior]" in voz
+    assert "parcialPodeExecutarComandoMidia" not in voz and "interimRef.current.trim()" not in hook
+    assert "nativeTerminalEventHandledRef.current" in hook
+    assert "terminal_duplicado_ignorado_" in hook
+    assert "INTERACTION_EVENTS_SENT" in ponte and "if (!INTERACTION_EVENTS_SENT.add(eventKey)) return;" in ponte
+    assert "if (!active && !hasResources) return;" in ponte
+    assert "MEDIA_REQUESTS_ACCEPTED" in acessibilidade and "if (MEDIA_REQUESTS_ACCEPTED.contains(requestId)) return true;" in acessibilidade
+
+
+def test_simulador_reutiliza_tela_falsa_e_servico_real_de_acessibilidade():
+    simulador = (ANDROID / "src/debug/java/com/vitoralexandre/jarvis/MediaRouteSimulatorActivity.java").read_text(encoding="utf-8")
+    teste = (ANDROID / "src/androidTest/java/com/vitoralexandre/jarvis/MediaRouteSimulatorInstrumentedTest.java").read_text(encoding="utf-8")
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    assert "Injetar parcial + final vazio/no-match" in simulador
+    assert "Editar sugestão" in simulador
+    assert "Resultado selecionado " in simulador and "Player: Pausar visível" in simulador
+    assert "partialWithEmptyFinalNeverSubmitsSearchOrSelectsMedia" in teste
+    assert "realAccessibilityServiceReadsSyntheticSearchAndPlayerScreen" in teste
+    assert "settings put secure enabled_accessibility_services" in teste
+    assert "lerTelaAtivaParaTeste" in teste and "selecionarResultadoOrdinalParaTeste" in teste
+    assert "Debug-only harness" in acessibilidade
+
+
+def test_controle_midia_falha_fechado_quando_acessibilidade_nao_esta_ativa():
+    ponte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java").read_text(encoding="utf-8")
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    contexto = (ROOT / "src/context/AppContext.tsx").read_text(encoding="utf-8")
+    assert "acessibilidadeDisponivel(activity)" in ponte
+    assert "A Acessibilidade do JARVIS está desligada ou desconectada. Nada foi executado." in ponte
+    inicio = acessibilidade.index("public static boolean acessibilidadeDisponivel")
+    metodo = acessibilidade[inicio:acessibilidade.index("public static boolean sessaoEstaAtiva", inicio)]
+    assert "AccessibilityManager" in metodo and "instancia == null" in metodo
+    assert "if (acessibilidadeOff) setAccessibilitySettingsVisible(true)" in contexto
+
+
 def test_editor_video_android_usa_mediaextractor_e_media_muxer_sem_ffmpeg_desktop():
     splitter = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/NativeVideoSplitter.java").read_text(encoding="utf-8")
     acoes = (ROOT / "server/acoes.py").read_text(encoding="utf-8")
@@ -403,11 +443,11 @@ def test_variantes_de_app_e_midia_aceitam_frases_do_teste_e_preservam_o_contexto
     acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
     assert "entrar|entre" in comandos and "ir|va|vai" in comandos
     assert "acessar|acesse|iniciar|inicie" in comandos
-    assert "parcialPodeExecutarComandoMidia" in voz and "capture-timeout" in voz
-    assert "erroReconhecedorEhSilencio(erro)" in voz
-    assert "'recognizer-timeout'" in voz
-    assert "aceitarComandoMidiaParcialRef.current" in hook
-    assert "conversaAppAndroid.fase === 'midia'" in chat
+    assert "[resultadoDoEvento, resultadoFinalAnterior]" in voz
+    assert "parcialPodeExecutarComandoMidia" not in voz
+    assert "interimRef.current.trim()" not in hook[hook.index("const concluir ="):hook.index("const start = useCallback")]
+    assert "terminal_duplicado_ignorado_" in hook
+    assert "conversationVoice.start(responder, interromperFala, true)" in chat
     assert 'comando.equals("botar musica")' in acessibilidade
     assert 'comando.equals("colocar musica")' in acessibilidade
     assert '"tocar uma musica "' in acessibilidade
@@ -575,7 +615,7 @@ def test_conversa_externa_deixa_o_servico_camcorder_ser_o_unico_dono_dos_retries
     assert "conversaGerenciadaPeloServico" in hook
     assert "Listener conectado à conversa CAMCORDER; o serviço foreground controla a captura e os retries." in hook
     assert "parcial_preservado_sem_envio" in hook
-    assert painel.count("conversationVoice.start(responder, responder, interromperFala, conversaAppAndroid.fase === 'midia', true)") == 2
+    assert painel.count("conversationVoice.start(responder, interromperFala, true)") == 2
     assert "scheduleRestart()" in servico
     assert "MediaRecorder.AudioSource.CAMCORDER" in captura
     assert "android.speech.extra.AUDIO_SOURCE" in captura
@@ -665,8 +705,7 @@ def test_resultados_musicais_ambiguos_perguntam_e_so_clicam_escolha_ordinal():
     assert "localizar os resultados pela Acessibilidade" in acessibilidade
     assert "asksBeforeClickingWhenSeveralResultsExistAndParsesExplicitOrdinalChoices" in unidade
     assert "repeatsThePreviousSearchOnlyForExplicitRetryPhrases" in unidade
-    assert "selecione|selecionar|escolha|escolher" in voz
-    assert "instrucaoDeEscolha" in voz
+    assert "[resultadoDoEvento, resultadoFinalAnterior]" in voz
 
 
 def test_lista_ordinal_so_fica_pendente_quando_foi_anunciada_e_escuta_esta_ativa():

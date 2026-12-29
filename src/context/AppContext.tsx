@@ -690,6 +690,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     if (evento.acao === 'comando-midia') {
       definirConversaAppAndroid({ ...limpa, fase: 'midia' });
+      const acessibilidadeOff = !evento.ok && Boolean(evento.mensagem?.includes('Acessibilidade do JARVIS'));
+      if (acessibilidadeOff) setAccessibilitySettingsVisible(true);
       appendJarvisMessage(evento.mensagem || 'Entendido, senhor. Quer ouvir ou assistir a mais alguma coisa?');
     }
   }), [appendJarvisMessage, definirConversaAppAndroid]);

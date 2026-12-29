@@ -530,6 +530,13 @@ public final class JarvisListeningService extends Service implements CamcorderSp
                             "Classificação do resultado final; texto reconhecido omitido do relatório.");
                     if (conversaMidia && pedidoMidia) {
                         String requestId = UUID.randomUUID().toString();
+                        if (!JarvisAccessibilityService.acessibilidadeDisponivel(this)) {
+                            reportMediaRequestReceived();
+                            reportMediaResult(false);
+                            NativeVoiceBridge.emitirInteracao(requestId, "comando-midia", false,
+                                    "A Acessibilidade do JARVIS está desligada ou desconectada. Nada foi executado. Ative JARVIS em Configurações → Acessibilidade e volte ao app para tentar novamente.", "", "");
+                            return;
+                        }
                         reportMediaRequestReceived();
                         VoiceDiagnosticJournal.record(this, "acessibilidade", "pedido_encaminhado",
                                 "O comando passou pelo filtro de mídia e foi encaminhado ao serviço de Acessibilidade.");

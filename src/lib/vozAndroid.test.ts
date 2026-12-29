@@ -6,9 +6,6 @@ import {
   erroReconhecedorEhRecuperavel,
   erroReconhecedorEhSilencio,
   ouvirEventosDeVozAndroid,
-  parcialPodePedirConfirmacaoDeApp,
-  parcialPodeResponderConfirmacaoApp,
-  parcialPodeExecutarComandoMidia,
   ponteDeVozAndroid,
   reconhecimentoAndroidDisponivel,
   resolverTranscricaoNativa,
@@ -115,8 +112,8 @@ describe('recuperação da fala parcial do reconhecedor Android', () => {
     expect(erroReconhecedorEhRecuperavel('service-unavailable')).toBe(false);
   });
 
-  it('usa a última transcrição parcial quando o serviço falha antes do resultado final', () => {
-    expect(resolverTranscricaoNativa('', '', '  Boa noite Jarvis  ')).toBe('Boa noite Jarvis');
+  it('não promove parcial a transcrição final quando o serviço falha', () => {
+    expect(resolverTranscricaoNativa('', '', '  Boa noite Jarvis  ')).toBe('');
   });
 
   it('prioriza o resultado final e ignora textos vazios', () => {
@@ -125,48 +122,5 @@ describe('recuperação da fala parcial do reconhecedor Android', () => {
     expect(resolverTranscricaoNativa('', '', '  ')).toBe('');
   });
 
-  it('só aproveita parcial recuperável se for um destino Android permitido que pedirá confirmação', () => {
-    expect(parcialPodePedirConfirmacaoDeApp('Já abriu YouTube Revanches', 'recognizer-timeout')).toBe(true);
-    expect(parcialPodePedirConfirmacaoDeApp('abrir YouTube', 'no-match')).toBe(true);
-    expect(parcialPodePedirConfirmacaoDeApp('abrir Instagram', 'recognizer-timeout')).toBe(false);
-    expect(parcialPodePedirConfirmacaoDeApp('criar uma tarefa', 'recognizer-timeout')).toBe(false);
-    expect(parcialPodePedirConfirmacaoDeApp('abrir YouTube Revanced', 'not-allowed')).toBe(false);
-    expect(parcialPodePedirConfirmacaoDeApp('abrir YouTube Revanced', 'recognizer-8')).toBe(false);
-  });
 
-  it('resgata comando de mídia explícito se a fala terminou em silêncio/no-match ou timeout', () => {
-    for (const texto of [
-      'abrir música', 'botar música', 'colocar música', 'tocar música', 'tocar samba',
-      'tocar mega funk', 'tocar o set dos casados', 'coloca pra tocar mega funk',
-      'colocar 300 no set', 'coloca 300 no set', 'bota 300 no set',
-      'tocar J Vila', 'tocar 300 no set', 'tocar vídeo do J Vila', 'música de J Vila',
-      'coloque 300 no set', 'colcar 300 no set', 'outras músicas do J Vila',
-      'próxima música', 'pausar', 'Jarvis, botar uma música',
-      'selecione a primeira opção', 'escolher segunda opção', 'opção número 3',
-      'coloque a primeira opção', 'bota a segunda opção', 'pesquisar novamente', 'buscar de novo',
-    ]) {
-      for (const codigo of ['recognizer-timeout', 'capture-timeout', 'recognizer-6', 'recognizer-7', 'no-match', 'no-speech']) {
-        expect(parcialPodeExecutarComandoMidia(texto, codigo)).toBe(true);
-      }
-    }
-    for (const codigo of ['recognizer-8', 'not-allowed', 'recognizer-5']) {
-      expect(parcialPodeExecutarComandoMidia('abrir música', codigo)).toBe(false);
-    }
-    expect(parcialPodeExecutarComandoMidia('abrir WhatsApp', 'recognizer-7')).toBe(false);
-    expect(parcialPodeExecutarComandoMidia('uma frase qualquer', 'recognizer-7')).toBe(false);
-    expect(parcialPodeExecutarComandoMidia('uma frase qualquer', 'capture-timeout')).toBe(false);
-    expect(parcialPodeExecutarComandoMidia('primeira', 'no-match')).toBe(false);
-    expect(parcialPodeExecutarComandoMidia('selecione a primeira opção', 'no-match')).toBe(true);
-  });
-
-  it('resgata parcial recuperável somente quando for resposta curta explícita à confirmação de app', () => {
-    expect(parcialPodeResponderConfirmacaoApp('sim pode', 'recognizer-timeout')).toBe(true);
-    expect(parcialPodeResponderConfirmacaoApp('sim', 'no-match')).toBe(true);
-    expect(parcialPodeResponderConfirmacaoApp('não', 'capture-timeout')).toBe(true);
-    expect(parcialPodeResponderConfirmacaoApp('abrir YouTube', 'recognizer-timeout')).toBe(false);
-    expect(parcialPodeResponderConfirmacaoApp('sim pode desligar', 'recognizer-timeout')).toBe(false);
-    expect(parcialPodeResponderConfirmacaoApp('talvez', 'recognizer-timeout')).toBe(false);
-    expect(parcialPodeResponderConfirmacaoApp('sim', 'not-allowed')).toBe(false);
-    expect(parcialPodeResponderConfirmacaoApp('sim', 'recognizer-8')).toBe(false);
-  });
 });

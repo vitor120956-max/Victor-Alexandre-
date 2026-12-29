@@ -1,7 +1,3 @@
-import { detectarPedidoAbrirAppAndroid } from './comandoAndroid';
-import { respostaConfirmacaoAberturaApp } from './confirmacao';
-import { normalizeText } from './utils';
-
 export const EVENTO_DE_VOZ_ANDROID = 'jarvis-native-voice';
 
 export type EventoDeVozAndroid =
@@ -98,16 +94,13 @@ export function reconhecimentoAndroidDisponivel(ponte = ponteDeVozAndroid()): bo
   }
 }
 
-/**
- * O reconhecedor do Android pode entregar uma transcrição parcial e encerrar
- * com erro antes do resultado final. Preserve o melhor texto que ele já deu.
- */
+/** Somente resultados finais podem alimentar comandos; parciais ficam para exibição/diagnóstico. */
 export function resolverTranscricaoNativa(
   resultadoDoEvento: string,
   resultadoFinalAnterior: string,
-  transcricaoParcial: string,
+  _transcricaoParcial: string,
 ): string {
-  return [resultadoDoEvento, resultadoFinalAnterior, transcricaoParcial]
+  return [resultadoDoEvento, resultadoFinalAnterior]
     .map((texto) => texto.trim())
     .find(Boolean) ?? '';
 }
@@ -128,83 +121,6 @@ export function erroReconhecedorEhRecuperavel(codigo: string): boolean {
     || erroReconhecedorEhOcupado(normalizado)
     || normalizado === 'capture-timeout'
     || normalizado === 'recognizer-timeout';
-}
-
-/**
- * Partial speech is normally never dispatched as a command. A narrow exception
- * is safe for the allowlisted Android app-opening flow: it can only ask for
- * explicit confirmation, and the app is not launched until that confirmation.
- */
-export function parcialPodePedirConfirmacaoDeApp(texto: string, codigo: string): boolean {
-  const normalizado = (codigo || '').trim().toLowerCase();
-  return Boolean(texto.trim())
-    && erroReconhecedorEhRecuperavel(normalizado)
-    && !erroReconhecedorEhOcupado(normalizado)
-    && detectarPedidoAbrirAppAndroid(texto) !== null;
-}
-
-/**
- * Durante uma confirmação pendente, um resultado parcial recuperável pode
- * concluir apenas uma resposta curta explícita. Nunca converte outro comando
- * ou fala ambígua em autorização para abrir o app.
- */
-export function parcialPodeResponderConfirmacaoApp(texto: string, codigo: string): boolean {
-  const normalizado = (codigo || '').trim().toLowerCase();
-  return Boolean(texto.trim())
-    && erroReconhecedorEhRecuperavel(normalizado)
-    && !erroReconhecedorEhOcupado(normalizado)
-    && respostaConfirmacaoAberturaApp(texto) !== null;
-}
-
-/**
- * Reaproveita uma frase de mídia somente quando o reconhecedor terminou sem
- * resultado final por silêncio/no-match ou timeout, e o parcial corresponde a
- * um comando explícito da allowlist. Nunca aceita BUSY nem fala genérica. A
- * chamada só é habilitada no modo de conversa de mídia.
- */
-export function parcialPodeExecutarComandoMidia(texto: string, codigo: string): boolean {
-  const erro = (codigo || '').trim().toLowerCase();
-  const encerramentoRecuperavel = erroReconhecedorEhSilencio(erro)
-    || ['capture-timeout', 'recognizer-timeout'].includes(erro);
-  if (!texto.trim() || !encerramentoRecuperavel) return false;
-
-  const comando = normalizeText(texto)
-    .replace(/[^a-z0-9\s]/g, ' ').trim().replace(/\s+/g, ' ')
-    .replace(/^(?:(?:ei|oi|jarvis|assistente|chat)\s+)+/, '')
-    .trim();
-  const ordinal = '(?:primeira|segunda|terceira|quarta|[1-4])';
-  const verbosDeEscolha = '(?:selecione|selecionar|escolha|escolher|coloque|coloca|colocar|bota|bote|botar|poe|ponha)';
-  const escolhaOrdinal = new RegExp(`^(?:${verbosDeEscolha} )?(?:a )?${ordinal}(?: opcao| resultado)?$|^(?:opcao|resultado) (?:numero )?${ordinal}$`).test(comando);
-  const instrucaoDeEscolha = new RegExp(`^${verbosDeEscolha} `).test(comando)
-    || /\b(?:opcao|resultado)\b/.test(comando);
-  if (escolhaOrdinal && instrucaoDeEscolha) return true;
-  const comandosSemArgumento = new Set([
-    'abrir musica', 'ir para musica', 'mostrar musica', 'categoria musica', 'acessar musica',
-    'botar musica', 'bota musica', 'botar uma musica', 'bota uma musica',
-    'colocar musica', 'coloca musica', 'colocar uma musica', 'coloca uma musica',
-    'poe musica', 'por musica', 'poe uma musica', 'por uma musica',
-    'tocar musica', 'tocar uma musica', 'toca musica', 'toca uma musica', 'toque musica',
-    'musica anterior', 'faixa anterior', 'voltar musica', 'voltar faixa', 'faixa passada',
-    'proxima musica', 'proxima faixa', 'pular musica', 'pular faixa', 'faixa seguinte',
-    'pausar', 'pause', 'pausar video', 'retomar', 'reproduzir', 'dar play', 'continuar video',
-  ]);
-  if (comandosSemArgumento.has(comando)) return true;
-
-  const prefixosComArgumento = [
-    'tocar ', 'toca ', 'toque ', 'colocar pra tocar ', 'coloca pra tocar ', 'coloque pra tocar ', 'bota pra tocar ', 'bote pra tocar ', 'buscar musica ', 'buscar ',
-    'pesquisar musica ', 'pesquisar ', 'procurar musica ', 'procurar ',
-    'botar uma musica ', 'bota uma musica ', 'botar musica ', 'bota musica ',
-    'colocar uma musica ', 'coloca uma musica ', 'colocar musica ', 'coloca musica ',
-    'colocar ', 'coloca ', 'botar ', 'bota ', 'bote ',
-    'coloque uma musica ', 'coloque musica ', 'coloque ', 'colcar musica ', 'colcar ', 'colque musica ', 'colque ',
-    'reproduzir ', 'reproduza ', 'assistir ', 'ver video ', 'ouvir ', 'escutar ',
-    'poe uma musica ', 'por uma musica ', 'poe musica ', 'por musica ',
-    'musica de ', 'musicas de ', 'video de ', 'video do ', 'outras musicas do ',
-  ];
-  return prefixosComArgumento.some((prefixo) => {
-    const argumento = comando.startsWith(prefixo) ? comando.slice(prefixo.length).trim() : '';
-    return argumento.length >= 2;
-  });
 }
 
 export function ouvirEventosDeVozAndroid(aoEvento: (evento: EventoDeVozAndroid) => void): () => void {

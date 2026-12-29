@@ -7,6 +7,7 @@ import android.accessibilityservice.GestureDescription;
 import android.app.ActivityManager;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
@@ -20,6 +21,7 @@ import android.graphics.Path;
 import android.graphics.Rect;
 import android.hardware.HardwareBuffer;
 import android.os.BatteryManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
@@ -36,6 +38,7 @@ import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
 import android.view.Display;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -119,6 +122,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private static final String GOOGLE_DIAGNOSTICS_FILENAME = "google-project-diagnostics.json";
 
     private static volatile JarvisAccessibilityService instancia;
+    private static final LinkedHashSet<String> MEDIA_REQUESTS_ACCEPTED = new LinkedHashSet<>();
 
     private final Handler principal = new Handler(Looper.getMainLooper());
     private volatile String googleProjectStatus = "idle";
@@ -396,6 +400,64 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         return instancia != null;
     }
 
+    /** Debug-only read-only hook so instrumentation can verify the real service sees a synthetic media screen. */
+    public static String lerTelaAtivaParaTeste() {
+        JarvisAccessibilityService atual = instancia;
+        if (!BuildConfig.DEBUG || atual == null) return "";
+        AccessibilityNodeInfo raiz = atual.getRootInActiveWindow();
+        if (raiz == null) return "";
+        try {
+            return atual.extrairTextoVisivel(raiz, MAX_TEXTO_TELA);
+        } finally {
+            raiz.recycle();
+        }
+    }
+
+    /** Debug-only harness: parse an ordinal with production policy and click one matching node through Accessibility. */
+    public static boolean selecionarResultadoOrdinalParaTeste(String comando) {
+        JarvisAccessibilityService atual = instancia;
+        if (!BuildConfig.DEBUG || atual == null || comando == null) return false;
+        int indice = MediaResultChoice.requestedIndex(atual.normalizar(comando));
+        if (indice < 0 || indice > 3) return false;
+        AccessibilityNodeInfo raiz = atual.getRootInActiveWindow();
+        if (raiz == null) return false;
+        List<AccessibilityNodeInfo> encontrados = null;
+        try {
+            String prefixo = "Resultado " + (indice + 1) + ":";
+            encontrados = raiz.findAccessibilityNodeInfosByText(prefixo);
+            AccessibilityNodeInfo alvo = null;
+            for (AccessibilityNodeInfo no : encontrados) {
+                CharSequence rotulo = no.getText();
+                if (rotulo == null || !rotulo.toString().trim().startsWith(prefixo)) continue;
+                if (alvo != null) return false;
+                alvo = no;
+            }
+            return alvo != null && alvo.isClickable()
+                    && alvo.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        } finally {
+            if (encontrados != null) for (AccessibilityNodeInfo no : encontrados) no.recycle();
+            raiz.recycle();
+        }
+    }
+
+    /** Accessibility is actionable only when Android lists the component and its service instance is connected. */
+    public static boolean acessibilidadeDisponivel(Context context) {
+        if (context == null || instancia == null) return false;
+        AccessibilityManager manager = (AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE);
+        if (manager == null) return false;
+        ComponentName esperado = new ComponentName(context, JarvisAccessibilityService.class);
+        List<AccessibilityServiceInfo> habilitados = manager.getEnabledAccessibilityServiceList(
+                AccessibilityServiceInfo.FEEDBACK_ALL_MASK);
+        for (AccessibilityServiceInfo info : habilitados) {
+            if (info.getResolveInfo() == null || info.getResolveInfo().serviceInfo == null) continue;
+            ComponentName atual = new ComponentName(
+                    info.getResolveInfo().serviceInfo.packageName,
+                    info.getResolveInfo().serviceInfo.name);
+            if (esperado.equals(atual)) return true;
+        }
+        return false;
+    }
+
     public static boolean sessaoEstaAtiva() {
         JarvisAccessibilityService atual = instancia;
         return atual != null && atual.estaAtiva();
@@ -638,9 +700,20 @@ public final class JarvisAccessibilityService extends AccessibilityService {
 
     public static boolean executarComandoMedia(String comando, String requestId) {
         JarvisAccessibilityService atual = instancia;
-        if (atual == null || !atual.modoConversa) return false;
-        atual.principal.post(() -> atual.executarComandoMediaNaUi(comando, requestId));
-        return true;
+        if (atual == null || !atual.modoConversa || requestId == null || requestId.trim().isEmpty()) return false;
+        synchronized (MEDIA_REQUESTS_ACCEPTED) {
+            if (MEDIA_REQUESTS_ACCEPTED.contains(requestId)) return true;
+            MEDIA_REQUESTS_ACCEPTED.add(requestId);
+            while (MEDIA_REQUESTS_ACCEPTED.size() > 256) {
+                String oldest = MEDIA_REQUESTS_ACCEPTED.iterator().next();
+                MEDIA_REQUESTS_ACCEPTED.remove(oldest);
+            }
+        }
+        boolean queued = atual.principal.post(() -> atual.executarComandoMediaNaUi(comando, requestId));
+        if (!queued) {
+            synchronized (MEDIA_REQUESTS_ACCEPTED) { MEDIA_REQUESTS_ACCEPTED.remove(requestId); }
+        }
+        return queued;
     }
 
     private boolean googleProjectSessionIsCurrent(long sessao) {
