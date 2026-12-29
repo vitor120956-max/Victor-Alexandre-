@@ -1222,6 +1222,24 @@ def test_auto_atualizar_carrega_env_antes_de_checar(tmp_path, monkeypatch):
     assert "desligado" in resultado["motivo"]
 
 
+def test_auto_atualizar_forcar_ignora_desligado_no_env(tmp_path, monkeypatch):
+    """`forcar=True` (o `--forcar` do `iniciar-jarvis.bat`) ignora a trava do
+    `JARVIS_AUTO_ATUALIZAR=0` no `.env`. O `.bat` força `=1` no `.env` antes de
+    chamar o updater, mas se o `.env` for recriado entre o bloco do `.bat` e o
+    Python iniciar, o `--forcar` é a trava dupla que impede o `--auto` de ser
+    engolido pela desligado e a página abrir na versão antiga."""
+    projeto = tmp_path / "jarvis"
+    projeto.mkdir()
+    (projeto / "package.json").write_text('{"version":"0.105.66"}', encoding="utf-8")
+    (projeto / ".env").write_text("JARVIS_AUTO_ATUALIZAR=0\n", encoding="utf-8")
+    monkeypatch.delenv("JARVIS_AUTO_ATUALIZAR", raising=False)
+    monkeypatch.setattr(atualizacao, "auto_ligado", lambda _raiz: False)
+    # Com forcar=True, a trava não atrai: o fluxo segue para o `.git`/verificar.
+    resultado = atualizacao.auto_atualizar(projeto=projeto, forcar=True)
+    assert resultado["automatico"] is True
+    assert "desligado" not in (resultado.get("motivo") or "")
+
+
 def test_verificar_bloqueia_manifesto_de_versao_mais_antiga(tmp_path):
     projeto = tmp_path / "jarvis"
     projeto.mkdir()

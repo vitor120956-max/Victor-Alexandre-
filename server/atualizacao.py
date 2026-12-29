@@ -1137,6 +1137,7 @@ def auto_atualizar(
     raiz: Path | None = None,
     projeto: Path | None = None,
     baixar: Callable[[str], bytes] | None = None,
+    forcar: bool = False,
 ) -> dict[str, Any]:
     """Verifica, baixa só o que mudou e aplica — **antes** de a API subir.
 
@@ -1160,7 +1161,7 @@ def auto_atualizar(
     """
     raiz_projeto = Path(projeto) if projeto is not None else Path(__file__).resolve().parents[1]
     _carregar_env(raiz_projeto)
-    if not auto_ligado(raiz_projeto):
+    if not forcar and not auto_ligado(raiz_projeto):
         return {
             "automatico": False,
             "pulou": True,
@@ -1292,12 +1293,17 @@ def _cli(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Atualizar sozinho, sem perguntar (usado pelo iniciar-jarvis.bat antes de subir).",
     )
+    parser.add_argument(
+        "--forcar",
+        action="store_true",
+        help="Ignorar JARVIS_AUTO_ATUALIZAR=0 no .env e rodar o --auto mesmo assim (usado com --auto pelo iniciar-jarvis.bat).",
+    )
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
     try:
         if args.auto:
-            dados_auto: dict[str, Any] = auto_atualizar()
+            dados_auto: dict[str, Any] = auto_atualizar(forcar=args.forcar)
             if args.json:
                 print(json.dumps(dados_auto, ensure_ascii=False, indent=2))
             else:

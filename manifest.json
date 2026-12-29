@@ -1,6 +1,6 @@
 {
  "versao": "0.105.70",
- "gerado": "2026-12-29T00:40:55+00:00",
+ "gerado": "2026-12-29T01:10:47+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -1815,8 +1815,8 @@
    "bytes": 547
   },
   "iniciar-jarvis.bat": {
-   "sha256": "cac584e20e1ab8ceb52ed8871a4269dbe0d51d23064a8bce321b560e84817ff8",
-   "bytes": 7321
+   "sha256": "3c8c1a7d8fe5d4803daebedf83773407375d4bead18768ab9b5af5b22cf5862f",
+   "bytes": 8481
   },
   "iniciar.py": {
    "sha256": "4acf094929c9ac4c201ad01162c39ddd284813f83fcc55a8a1cdd3f7d27db16f",
@@ -2011,8 +2011,8 @@
    "bytes": 78891
   },
   "server/atualizacao.py": {
-   "sha256": "a6af246a3b688a1cb5ac9c86750ee2b10075f473e4cdef3b3976feb76a48d3ec",
-   "bytes": 65475
+   "sha256": "2ff26bc65a6cdcc06c393422d282095b76285ce10be0810f44f423988e94f794",
+   "bytes": 65743
   },
   "server/autenticacao_instalacao.py": {
    "sha256": "745b3a91f6063a99c9aeef04edf5c73899047505057fd2d230598970cbdeb6e6",
@@ -2539,8 +2539,8 @@
    "bytes": 70497
   },
   "server/tests/test_atualizacao.py": {
-   "sha256": "7e266ba9f20c3baa7bb6d28a20e7ee29917d86feb75f40057aab549622232fe9",
-   "bytes": 71603
+   "sha256": "b64314797aeca4ffb1ff61df5001ba97a412c3bfb04880c8224b4d8163680be6",
+   "bytes": 72686
   },
   "server/tests/test_atualizador.py": {
    "sha256": "20ca354235bb63f067c87ec343dd018483daca3b2c3678616833246921cd36b6",

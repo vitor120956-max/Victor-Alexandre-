@@ -615,6 +615,16 @@ O dono pediu: em vez de depender do `atualizar.bat`, que o **`iniciar-jarvis.bat
 - **O dono faz:** baixa **só o `iniciar-jarvis.bat`**, substitui o do `D:\JARVIS`, e abre ele. O `.bat` auto-corrige o `.env` e faz a varredura delta (pega só o que não tem e o que mudou) antes de subir. A verificação da lógica (replica em Python) confirma que só a linha da branch antiga sai.
 - **Validação:** o `.bat` fica **ASCII** (regra do projeto); a lógica do PowerShell foi verificada com um `.env` de exemplo (remove só a linha problemática).
 
+### 0.105.72 — `--auto` ignorado por `JARVIS_AUTO_ATUALIZAR=0` no `.env` (2026-12-28)
+
+O dono abriu `iniciar-jarvis.bat` no PC e a página abriu na **versão 0.105.16** — o `[3/4]` `--auto` **não aplicou a atualização** antes de subir.
+
+- **Causa confirmada:** `auto_ligado()` em `server/atualizacao.py` lê o `.env` **diretamente do arquivo** e **o `.env` tem prioridade sobre a variável de ambiente** que o `.bat` define. O `.bat` fazia `set JARVIS_AUTO_ATUALIZAR=1`, mas com `JARVIS_AUTO_ATUALIZAR=0` no `.env`, o `--auto` era engolido: o updater devolvia `pulou:True` com `desligado`, o `.bat` não treatava isso como erro, e a API subia na versão antiga. O `.bat` de 0.105.71 só corrigia a URL da branch antiga, não forçava o automático.
+- **Solução no `iniciar-jarvis.bat` (0.105.72):** o mesmo PowerShell que já neutraliza a URL da branch antiga **agora também força `JARVIS_AUTO_ATUALIZAR=1` no `.env`** (se a linha existir com `0`/`nao`/`false`/`off`, vira `1`; se não existir, é adicionada). O resto do `.env` fica intocado.
+- **Trava dupla no updater (`server/atualizacao.py`):** `auto_atualizar()` ganhou o parâmetro `forcar` (via `--forcar` no CLI). O `.bat` passa `--auto --forcar`: mesmo que o `.env` seja recriado com `=0` entre o bloco do `.bat` e o Python iniciar, o `--auto` ainda roda a varredura delta. `auto_ligado()` é ignorado **somente** quando `forcar=True`.
+- **Teste:** `test_auto_atualizar_forcar_ignora_desligado_no_env` — `forcar=True` com `JARVIS_AUTO_ATUALIZAR=0` no `.env` não retorna `desligado` e segue o fluxo. Suíte de `test_atualizacao.py` verde.
+- **O dono faz:** baixar **só o `iniciar-jarvis.bat`**, substituir o do `D:\JARVIS`, e abrir. O `.bat` força `=1` no `.env`, roda `--auto --forcar`, e a página abre na versão atual (0.105.70 no momento da escrita).
+
 ## Como atualizar este palácio
 
 Acrescente apenas fatos úteis em sessões futuras: problema observado, causa confirmada, correção/commit, validações e o que ainda falta. Se o aparelho confirmar que funciona, atualize o estado aberto acima e anote as condições do teste. Se uma regressão reaparecer, registre o sintoma e o teste que a impede — não apenas a aparência desejada.
