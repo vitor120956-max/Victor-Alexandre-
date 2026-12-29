@@ -9,7 +9,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 REPORTER = ROOT / "android/scripts/summarize_instrumented_results.py"
 EXPECTED = (
-    "emulatorReplaysScreenSyntheticMicrophoneAsrTtsAndSecondResultPlayback",
+    "emulatorReplaysScreenSyntheticMicrophoneAsrTtsAndSeparatePlayerConfirmation",
     "emulatorHonorsSimulatedMicrophonePermissionDenial",
 )
 
