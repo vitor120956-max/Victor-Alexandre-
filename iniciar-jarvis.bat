@@ -116,17 +116,24 @@ REM zip inteiro. Antes de varreduzir, tira do .env essa linha (se ela tem a
 REM branch arquivada): o updater passa a usar main sozinho - nem depende do
 REM server/atualizacao.py local estar corrigido. So toca nessa linha; o resto
 REM do .env (chaves, storage, .env do Drive) fica intocado.
-REM 0.105.72 - O auto_ligado() em server/atualizacao.py lê o .env DIRETAMENTE
-REM do arquivo, e o .env TEM PRIORIDADE sobre a variável de ambiente que este
+REM 0.105.72 - O auto_ligado() em server/atualizacao.py le o .env DIRETAMENTE
+REM do arquivo, e o .env TEM PRIORIDADE sobre a variavel de ambiente que este
 REM .bat define. Assim, mesmo fazendo `set JARVIS_AUTO_ATUALIZAR=1` aqui, se o
-REM .env tiver JARVIS_AUTO_ATUALIZAR=0, o updater é desligado e nada é
-REM aplicado antes de subir (o dono viu a página abrir na versão antiga).
-REM Este bloco também força JARVIS_AUTO_ATUALIZAR=1 no .env: se a linha
-REM existir com valor 0/nao/false/off, vira 1; se não existir, é adicionada.
+REM .env tiver JARVIS_AUTO_ATUALIZAR=0, o updater e desligado e nada e
+REM aplicado antes de subir (o dono viu a pagina abrir na versao antiga).
+REM Este bloco tambem forca JARVIS_AUTO_ATUALIZAR=1 no .env: se a linha
+REM existir com valor 0/nao/false/off, vira 1; se nao existir, e adicionada.
 REM O resto do .env fica intocado.
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$p = Join-Path $PWD '.env'; if (Test-Path $p) { $l = [System.IO.File]::ReadAllLines($p); $m = $false; $a = $false; $n = @(); foreach ($linha in $l) { $stale = ($linha -match '^[ \t]*JARVIS_ATUALIZACAO_URL[ \t]*=') -and ($linha -match 'arena/cb946edc-victor-alexandre'); $auto = $linha -match '^[ \t]*JARVIS_AUTO_ATUALIZAR[ \t]*='; if ($stale) { $m = $true } elseif ($auto) { $a = $true; $v = ($linha -split '=',2)[1].Trim().Trim('\"').Trim(\"'\").ToLower(); if ($v -ne '1') { $n += 'JARVIS_AUTO_ATUALIZAR=1' } else { $n += $linha } } else { $n += $linha } }; if (-not $a) { $n += 'JARVIS_AUTO_ATUALIZAR=1' }; if ($m -or $a -or ($l.Count -ne $n.Count)) { [System.IO.File]::WriteAllLines($p, $n) }; if ($m) { Write-Output '   [.env] retirei a URL da branch antiga; o updater usa main.' }; if ($a -and ($l -ne $n)) { Write-Output '   [.env] forcei JARVIS_AUTO_ATUALIZAR=1 para o updater rodar.' } elseif (-not $a) { Write-Output '   [.env] adicionei JARVIS_AUTO_ATUALIZAR=1 para o updater rodar.' } }"
 echo   [3/4] Procurando versao nova (so o que mudou)...
-".venv\Scripts\python.exe" -m server.atualizacao --auto --forcar
+REM 0.105.72 - O --forcar s existe no updater novo (server/atualizacao.py com
+REM o flag). Se o updater local for velho (0.105.16), argparse rejeita o
+REM --forcar e o --auto nem roda. Detecta pelo findstr: se o arquivo tem a
+REM string "--forcar", passa; senao, passa s o --auto.
+set FORCAR=
+findstr /c:"--forcar" "server\atualizacao.py" >nul 2>nul
+if not errorlevel 1 set FORCAR=--forcar
+".venv\Scripts\python.exe" -m server.atualizacao --auto %FORCAR%
 set AUTO=%errorlevel%
 REM Marca que a checagem ja foi feita aqui: o iniciar.py nao repete (sem baixar 2x).
 set JARVIS_AUTO_FEITO=1

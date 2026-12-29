@@ -625,6 +625,16 @@ O dono abriu `iniciar-jarvis.bat` no PC e a página abriu na **versão 0.105.16*
 - **Teste:** `test_auto_atualizar_forcar_ignora_desligado_no_env` — `forcar=True` com `JARVIS_AUTO_ATUALIZAR=0` no `.env` não retorna `desligado` e segue o fluxo. Suíte de `test_atualizacao.py` verde.
 - **O dono faz:** baixar **só o `iniciar-jarvis.bat`**, substituir o do `D:\JARVIS`, e abrir. O `.bat` força `=1` no `.env`, roda `--auto --forcar`, e a página abre na versão atual (0.105.70 no momento da escrita).
 
+### 0.105.73 — `.bat` com LF/acentos quebrava o parse; `--forcar` rejeitado pelo updater velho (2026-12-28)
+
+O dono rodou o `.bat` 0.105.72 no PC e o terminal explodiu: `'nto' não é reconhecido`, `'ar:'`, `'_ATUALIZACAO'`... fragmentos das linhas de comentário executados como comandos. E logo depois: `error: unrecognized arguments: --forcar` — o `--auto` nem rodou.
+
+- **Causa 1 (fragmentos de comando):** o `edit_file` inseriu as linhas de 0.105.71/0.105.72 com **LF puro** e **acentos** (`ç`, `ã`, acento). O `cmd.exe` precisa de **CRLF + ASCII puro** (regra do projeto do `.bat`); com LF solitário no meio, ele não reconhece o fim da linha e executa restos do comentário. O bloco PowerShell do `.env` **funcionou** (imprimiu `[.env] adicionei JARVIS_AUTO_ATUALIZAR=1`) — o problema era só o parse das linhas ao redor.
+- **Causa 2 (`--forcar` rejeitado):** o updater local do PC ainda é **0.105.16**, que não tem o flag `--forcar` → argparse erra e o `--auto` nem roda.
+- **Solução no `iniciar-jarvis.bat` (0.105.73):** o arquivo foi **reescrito em ASCII puro + CRLF** (sem acentos, sem LF solitário). E o `--forcar` agora é **condicional**: `findstr /c:"--forcar" "server\atualizacao.py"` detecta se o updater local suporta o flag — se sim, passa `--auto --forcar`; se não (updater velho), passa só `--auto`. O `--forcar` é o **trava dupla**; no updater velho a força já vem do `.env` forçado a `=1`.
+- **Validação:** `grep -P '[^\x00-\x7F]'` vazio (ASCII puro); LF solitários = 0; `server/tests/test_atualizacao.py` verde; manifesto regenerado.
+- **O dono faz:** baixar **só o `iniciar-jarvis.bat`** novamente, substituir o do `D:\JARVIS`, e abrir. Agora não dá mais os erros de parse e o updater roda (com ou sem `--forcar`, conforme a versão local).
+
 ## Como atualizar este palácio
 
 Acrescente apenas fatos úteis em sessões futuras: problema observado, causa confirmada, correção/commit, validações e o que ainda falta. Se o aparelho confirmar que funciona, atualize o estado aberto acima e anote as condições do teste. Se uma regressão reaparecer, registre o sintoma e o teste que a impede — não apenas a aparência desejada.
