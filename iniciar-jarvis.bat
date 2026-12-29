@@ -109,6 +109,14 @@ REM palco incompleto), ele sobe na versao atual e diz o motivo - nunca trava.
 REM Desligar: coloque JARVIS_AUTO_ATUALIZAR=0 no .env.
 set JARVIS_ATUALIZACAO=1
 set JARVIS_AUTO_ATUALIZAR=1
+REM 0.105.75 - fora a base de atualizacao para main no AMBIENTE. O .env pode
+REM ter JARVIS_ATUALIZACAO_URL apontando para a branch antiga, e o updater
+REM velho (0.105.16) no neutraliza (no tem a correo do _base()): o delta
+REM baixa a branch antiga, o sha256 no bate com o manifesto de main, e o PC
+REM cai no zip inteiro toda vez. O load_dotenv no sobrescreve varivel j
+REM definida no ambiente, ento a varivel deste .bat GANHA do .env: o
+REM updater (velho ou novo) usa main, o delta confere, e o zip no  preciso.
+set JARVIS_ATUALIZACAO_URL=https://raw.githubusercontent.com/vitor120956-max/Victor-Alexandre-/main
 REM 0.105.71 - o PC do dono tinha JARVIS_ATUALIZACAO_URL apontando para a
 REM branch antiga arena/cb946edc-victor-alexandre. Sem isso, a varredura delta
 REM do --auto servia a 0.105.16 (branch antiga), falhava nos sha256 e caia no

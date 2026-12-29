@@ -1,6 +1,6 @@
 {
  "versao": "0.105.70",
- "gerado": "2026-12-29T01:59:41+00:00",
+ "gerado": "2026-12-29T02:09:27+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -1603,8 +1603,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "5e8d1f4706014115118c25c6a88a0d0c70a1ab49ae61d246f343bd059950d6cc",
-   "bytes": 218352
+   "sha256": "8dab0b2b318a410f99dc1687979211bcc4d559f4386252342a43121b9a10657c",
+   "bytes": 219100
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1815,8 +1815,8 @@
    "bytes": 547
   },
   "iniciar-jarvis.bat": {
-   "sha256": "01344e8d4c5ac8581babd420526d7fbd9d75e63722b0efe100311d87ded9d303",
-   "bytes": 10864
+   "sha256": "eb0241de3727a17c355549e645838ebfae38aa9e2b8c41dc07cb37e58dd7c1cb",
+   "bytes": 11490
   },
   "iniciar.py": {
    "sha256": "4acf094929c9ac4c201ad01162c39ddd284813f83fcc55a8a1cdd3f7d27db16f",
