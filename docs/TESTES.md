@@ -2,10 +2,10 @@
 
 ## Simulação repetível dos pedidos de música Android
 
-- `MediaRouteSimulationTest` acrescenta 8 replays determinísticos baseados nas rotas e falhas registradas: pedido de faixa → envio de busca observado → lista ambígua → anúncio offline com pausa/retomada → ordinal → releitura da lista atual sem nova busca → confirmação do player.
-- Os casos negativos cobrem escuta indisponível, TTS ausente/falho, teclado ainda aberto (busca não enviada), consulta expirada, ordinal que não existe na lista atual e toque aceito sem prova do player.
-- O replay chama os parsers/gates de produção (`extrairConsultaDeMidia`, `MediaSearchSubmission`, `MediaResultChoice`, `MediaResultSelection`); não toca no aparelho, não usa microfone/conta/rede e não automatiza a interface real do ReVanced.
-- Executa junto dos testes Android/JUnit pelo `testFullDebugUnitTest` no CI; a execução verde final é [52436502096](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52436502096). Se houver falha, o workflow agora inclui classe, caso, mensagem e frame Java do XML JUnit no resumo/annotation para permitir correção sem depender de baixar o log do runner. É uma camada automatizada para reduzir retestes manuais repetitivos, **não** substitui um teste Android instrumentado nem comprova comportamento físico; ainda não há emulador Android configurado neste fluxo.
+- `MediaRouteSimulationTest` agora tem 11 replays. O fluxo integrado modela uma tela acessível de mídia (campo, IME, resultados, clique e player), PCM sintético de microfone, eventos parcial/final de ASR roteados pelo filtro de produção e TTS com pausa/retomada do microfone; outros casos verificam caminho de busca/ordinal e falhas.
+- Os casos negativos cobrem permissão/escuta indisponível, TTS ausente/falho, teclado ainda aberto (busca não enviada), consulta expirada, ordinal que não existe na lista atual e toque aceito sem prova do player.
+- A simulação reutiliza parsers/gates de produção (`isMediaRequest`, `extrairConsultaDeMidia`, `MediaSearchSubmission`, `MediaResultChoice`, `MediaResultSelection`) e injeta áudio/eventos roteirizados, sem conta, rede ou efeito no aparelho. Tela, microfone, ASR e callbacks de TTS são fakes determinísticos, não os serviços/sensores reais do Android.
+- Executa junto dos testes Android/JUnit pelo `testFullDebugUnitTest` no CI. A versão inicial passou em [52436502096](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52436502096); os 3 cenários integrados de tela/PCM/ASR/TTS foram acrescentados depois e aguardam o próximo CI. Se houver falha, o workflow inclui classe, caso, mensagem e frame Java do XML JUnit no resumo/annotation. Os fakes permitem replays sem pedir testes manuais, mas não substituem um Android Emulator instrumentado nem comprovam comportamento físico.
 
 ## Android 0.105.74 publicada — anunciar lista e confirmar escuta antes do ordinal
 

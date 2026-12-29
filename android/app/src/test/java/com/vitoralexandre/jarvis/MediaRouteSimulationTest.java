@@ -73,6 +73,183 @@ public class MediaRouteSimulationTest {
         }
     }
 
+    /** Synthetic PCM source; frames are accepted only while permission and capture are active. */
+    private static final class SimulatedMicrophone {
+        boolean permissionGranted = true;
+        boolean running;
+        boolean pausedForTts;
+        int acceptedFrames;
+        double peak;
+
+        boolean start() {
+            running = permissionGranted;
+            return running;
+        }
+
+        void feed(short[] samples) {
+            if (!running || pausedForTts || samples == null) return;
+            for (short sample : samples) {
+                acceptedFrames++;
+                peak = Math.max(peak, Math.abs((int) sample) / 32768.0);
+            }
+        }
+
+        void pauseForTts() { pausedForTts = true; }
+        void resumeAfterTts() { pausedForTts = false; }
+        boolean isListening() { return running && !pausedForTts; }
+    }
+
+    /** Scripted offline ASR callbacks. Text is scenario input, never inferred from the PCM. */
+    private static final class SimulatedOfflineAsr {
+        final List<String> partials = new java.util.ArrayList<>();
+        String finalText = "";
+        boolean onlineFallbackUsed;
+
+        boolean replay(SimulatedMicrophone microphone, String partial, String result) {
+            if (microphone == null || !microphone.isListening()) return false;
+            microphone.feed(new short[]{0, 4096, 8192, 2048});
+            if (partial != null && !partial.trim().isEmpty()) partials.add(partial.trim());
+            finalText = result == null ? "" : result.trim();
+            return !finalText.isEmpty();
+        }
+
+        boolean finalResultIsMediaCommand() {
+            return JarvisListeningService.isMediaRequest(finalText);
+        }
+    }
+
+    /** TTS callback simulator: records the utterance and models pause, completion, and resume. */
+    private static final class SimulatedOfflineTts {
+        String lastUtterance = "";
+        int completedUtterances;
+        boolean available = true;
+
+        boolean speak(String text, SimulatedMicrophone microphone, boolean completes) {
+            if (!available || text == null || text.trim().isEmpty()) return false;
+            lastUtterance = text.trim();
+            microphone.pauseForTts();
+            microphone.feed(new short[]{12000, 16000}); // assistant audio must not be captured as a user command
+            if (completes) completedUtterances++;
+            microphone.resumeAfterTts();
+            return completes;
+        }
+    }
+
+    /** Mock YouTube ReVanced window with a real search/IME transition and an accessible result list. */
+    private static final class SimulatedMediaScreen {
+        String searchField = "";
+        String submittedQuery = "";
+        List<String> accessibleResults = Collections.emptyList();
+        boolean keyboardVisible = true;
+        boolean searchSuggestionsVisible;
+        boolean playerPauseVisible;
+        int searchSubmissions;
+        int clickedIndex = -1;
+
+        boolean typeSearch(String text) {
+            searchField = text == null ? "" : text;
+            keyboardVisible = true;
+            return !searchField.isEmpty();
+        }
+
+        boolean submitSearch(boolean searchActionAccepted) {
+            boolean keyboardBefore = keyboardVisible;
+            if (searchActionAccepted) keyboardVisible = false;
+            boolean submitted = MediaSearchSubmission.wasObserved(
+                    searchActionAccepted, keyboardBefore, keyboardVisible);
+            if (submitted) {
+                submittedQuery = searchField;
+                searchSubmissions++;
+                searchSuggestionsVisible = false;
+            }
+            return submitted;
+        }
+
+        void showResults(List<String> results) {
+            accessibleResults = new java.util.ArrayList<>(results);
+            searchSuggestionsVisible = false;
+        }
+
+        boolean clickAccessibleResult(int index, boolean appAcceptsClick, boolean playerStarts) {
+            if (!appAcceptsClick || index < 0 || index >= accessibleResults.size()) return false;
+            clickedIndex = index;
+            if (playerStarts) playerPauseVisible = true;
+            return true;
+        }
+    }
+
+    @Test public void replaysMicrophoneAsrScreenTtsOrdinalAndPlayerAsOneRoute() {
+        SimulatedMicrophone microphone = new SimulatedMicrophone();
+        SimulatedOfflineAsr asr = new SimulatedOfflineAsr();
+        SimulatedOfflineTts tts = new SimulatedOfflineTts();
+        SimulatedMediaScreen screen = new SimulatedMediaScreen();
+        assertTrue(microphone.start());
+
+        assertTrue(asr.replay(microphone, "tocar 300 no sete", "tocar 300 no sete de J Vila"));
+        assertTrue(microphone.peak > 0.0);
+        assertTrue(asr.finalResultIsMediaCommand());
+        int capturedBeforeTts = microphone.acceptedFrames;
+
+        String query = JarvisAccessibilityService.extrairConsultaDeMidia(asr.finalText);
+        assertTrue(screen.typeSearch(query));
+        assertTrue(screen.submitSearch(true));
+        assertEquals(query, screen.submittedQuery);
+        screen.showResults(Arrays.asList("300 no Sete — ao vivo", "300 — J Vila"));
+        assertTrue(MediaResultChoice.shouldAskBeforeClick(screen.accessibleResults.size(), false));
+        assertEquals(-1, screen.clickedIndex);
+
+        assertTrue(tts.speak("Primeira: 300 no Sete ao vivo. Segunda: 300 — J Vila. Qual você escolhe?",
+                microphone, true));
+        assertEquals(capturedBeforeTts, microphone.acceptedFrames);
+        assertTrue(microphone.isListening());
+        assertTrue(tts.lastUtterance.contains("Segunda"));
+
+        assertTrue(asr.replay(microphone, "coloque a segunda", "coloque a segunda opcao"));
+        assertEquals(1, MediaResultChoice.requestedIndex(asr.finalText));
+        // The accessible live list changed after the prompt; use its current order without resubmitting.
+        screen.showResults(Arrays.asList("300 no Sete — ao vivo", "300 — J Vila", "300 — remix"));
+        assertTrue(screen.clickAccessibleResult(1, true, true));
+        assertTrue(MediaResultSelection.wasConfirmed(true, screen.keyboardVisible,
+                screen.searchSuggestionsVisible, screen.playerPauseVisible));
+        assertEquals(1, screen.clickedIndex);
+        assertEquals(1, screen.searchSubmissions);
+        assertFalse(asr.onlineFallbackUsed);
+    }
+
+    @Test public void simulatedMicrophonePermissionAndTtsFailureNeverProduceAnOrdinalChoice() {
+        SimulatedMicrophone deniedMic = new SimulatedMicrophone();
+        deniedMic.permissionGranted = false;
+        assertFalse(deniedMic.start());
+        SimulatedOfflineAsr asr = new SimulatedOfflineAsr();
+        assertFalse(asr.replay(deniedMic, "tocar música", "tocar música"));
+
+        SimulatedMicrophone microphone = new SimulatedMicrophone();
+        assertTrue(microphone.start());
+        SimulatedOfflineTts tts = new SimulatedOfflineTts();
+        tts.available = false;
+        assertFalse(tts.speak("Escolha uma opção", microphone, true));
+        assertTrue(microphone.isListening());
+        SimulatedPhone phone = preparedPhone();
+        phone.finishAnnouncement(false);
+        assertFalse(phone.choose("coloque a segunda opcao", Arrays.asList("A", "B"),
+                QUERY_TIME_MS + 1_000L, true, false, false, true));
+        assertEquals(-1, phone.clickedIndex);
+    }
+
+    @Test public void simulatedImeMustCloseAndPlayerMustAppearBeforeRouteReportsSuccess() {
+        SimulatedMediaScreen screen = new SimulatedMediaScreen();
+        assertTrue(screen.typeSearch("300 no sete de J Vila"));
+        assertFalse(screen.submitSearch(false));
+        assertTrue(screen.keyboardVisible);
+        assertEquals(0, screen.searchSubmissions);
+
+        assertTrue(screen.submitSearch(true));
+        screen.showResults(Arrays.asList("resultado 1", "resultado 2"));
+        assertTrue(screen.clickAccessibleResult(1, true, false));
+        assertFalse(MediaResultSelection.wasConfirmed(true, screen.keyboardVisible,
+                screen.searchSuggestionsVisible, screen.playerPauseVisible));
+    }
+
     @Test public void replaysAmbiguousSearchAnnouncementOrdinalAndChangedLiveListWithoutSearchingAgain() {
         SimulatedPhone phone = new SimulatedPhone();
         assertTrue(phone.requestSearch("tocar 300 no sete de J Vila", true, false));
