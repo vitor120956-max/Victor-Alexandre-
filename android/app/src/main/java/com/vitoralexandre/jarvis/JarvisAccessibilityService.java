@@ -2162,12 +2162,22 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         boolean dentroDeSugestaoAtual = dentroDeSugestao
                 || isSearchSuggestionResourceId(no.getViewIdResourceName());
         if (!dentroDeSugestaoAtual && no.isVisibleToUser() && !no.isEditable() && !no.isPassword() && !termo.isEmpty()
+                && !MediaResultChoice.isSearchSuggestionLabel(rotuloDoNo(no))
                 && resultadoContemConsulta(rotuloDoNo(no), termo)) {
             AccessibilityNodeInfo candidato = AccessibilityNodeInfo.obtain(no);
             try {
                 // The title text is often inside a clickable result card whose own
                 // label is empty. Walk only to its nearest clickable ancestor.
                 for (int nivel = 0; candidato != null && nivel <= 8; nivel++) {
+                    // Some YouTube versions expose the editable query as a clickable
+                    // item labelled "Editar sugestão …" without a suggestion-like ID.
+                    // Stop climbing here instead of treating that action as a video card.
+                    if (isSearchSuggestionResourceId(candidato.getViewIdResourceName())
+                            || MediaResultChoice.isSearchSuggestionLabel(rotuloDoNo(candidato))) {
+                        candidato.recycle();
+                        candidato = null;
+                        break;
+                    }
                     if (candidato.isVisibleToUser() && candidato.isEnabled() && candidato.isClickable()
                             && !candidato.isEditable() && !candidato.isPassword()) {
                         adicionarResultadoUnico(candidato, encontrados);
