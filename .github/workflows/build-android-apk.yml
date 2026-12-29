@@ -171,6 +171,19 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Enable and verify KVM for the Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -e /dev/kvm ]]; then
+            echo '::error::This runner has no /dev/kvm device; instrumented emulator tests require hardware virtualization.'
+            exit 1
+          fi
+          sudo chmod 0666 /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          ls -l /dev/kvm
+          df -h /
+
       - name: Set up Android SDK for API 34 emulator (Android 14)
         uses: android-actions/setup-android@v3
         with:
@@ -188,7 +201,8 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-boot-timeout: 900
-          disable-linux-hw-accel: false
+          # Let the action detect the KVM permissions configured above; do not assume acceleration blindly.
+          disable-linux-hw-accel: auto
           disable-animations: true
           emulator-options: '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim'
           working-directory: android

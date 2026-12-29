@@ -1,6 +1,6 @@
 {
  "versao": "0.105.74",
- "gerado": "2026-12-29T04:18:23+00:00",
+ "gerado": "2026-12-29T04:36:18+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -27,8 +27,8 @@
    "bytes": 511
   },
   ".github/workflows/build-android-apk.yml": {
-   "sha256": "8286235a22f31f16d98e32aedab39b6ca121b872e3d0d0dcd3005bc28043f433",
-   "bytes": 8583
+   "sha256": "7c843a0d6cdbf5fddc56c275ecb92ed691a6b8a75d87d226df61adfd88b53770",
+   "bytes": 9136
   },
   ".github/workflows/release-android-apk.yml": {
    "sha256": "c6d82627b8c0e1d03e200726d8183a88e33ba01c8fcbbb86f4a1b7b7cb040671",
@@ -1635,8 +1635,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "5004c242e1e17dd84d944a96b190785c6634b11195527287a000f74d16c5d733",
-   "bytes": 230081
+   "sha256": "6a6fbb9fb07f0626ff435d5626f43188701b1984b9ea912e1e9eacfcda88e964",
+   "bytes": 231062
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1703,8 +1703,8 @@
    "bytes": 13847
   },
   "docs/TESTES.md": {
-   "sha256": "f724dfccc3a0500e2ab407da85d00e37dd504f181f064a8ac46c755c4bc70eb8",
-   "bytes": 170320
+   "sha256": "e1f65e95b0941eace5502393c7433a46b2f886bbeca16fba2b2d4e36d6fd6bdc",
+   "bytes": 170657
   },
   "docs/VIDEO-BAIXAR.md": {
    "sha256": "8f34fc057c40655a1559d2656c6672bee3041a79dde75de297daa40048ea0550",
