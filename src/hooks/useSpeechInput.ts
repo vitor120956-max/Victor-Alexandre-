@@ -129,6 +129,7 @@ export function useSpeechInput() {
   const montadoRef = useRef(true);
   const relatorioRef = useRef<RelatorioDaFalha | null>(null);
   const medindoRef = useRef(false);
+  const microfoneAcessivelRef = useRef<boolean | undefined>(undefined);
   const nativeBridge = ponteDeVozAndroid();
   const modoNativo = nativeBridge !== null;
   const nativeReady = reconhecimentoAndroidDisponivel(nativeBridge);
@@ -246,7 +247,13 @@ export function useSpeechInput() {
     medindoRef.current = false;
     setMedindo(false);
     setNivelAoVivo(0);
-    const novo = relatorioDaFalha({ codigo, seguro, suportado: supported, medicao });
+    const novo = relatorioDaFalha({
+      codigo,
+      seguro,
+      suportado: supported,
+      medicao,
+      microfoneAcessivel: microfoneAcessivelRef.current,
+    });
     relatorioRef.current = novo;
     setRelatorio(novo);
     setError(novo.texto);
@@ -484,7 +491,7 @@ export function useSpeechInput() {
     }
   }, [limparSessaoNativa, marcarOuvindo, nativeBridge, nativeReady, perder, soltar]);
 
-  const iniciarTentativa = useCallback((onFinal?: (text: string) => void) => {
+  const iniciarTentativa = useCallback(async (onFinal?: (text: string) => void) => {
     const Constructor = recognitionConstructor();
     if (!Constructor) {
       void encerrarComFalha('sem-suporte');
@@ -501,6 +508,29 @@ export function useSpeechInput() {
     relatorioRef.current = null;
     setRelatorio(null);
     pedirMicrofone(nomeRef.current, perder);
+
+    // Pré-check `getUserMedia`: separa "o microfone foi negado" de "o
+    // serviço de reconhecimento foi negado". O navegador pode ter a
+    // permissão do microfone permitida e ainda negar o SpeechRecognition;
+    // nesse caso o getUserMedia passa e a causa é o serviço, não o mic.
+    microfoneAcessivelRef.current = undefined;
+    if (seguro && typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function') {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        microfoneAcessivelRef.current = true;
+        stream.getTracks().forEach((track) => track.stop());
+      } catch {
+        microfoneAcessivelRef.current = false;
+      }
+    } else {
+      microfoneAcessivelRef.current = true;
+    }
+    if (microfoneAcessivelRef.current === false) {
+      // Sem acesso ao microfone, o reconhecedor vai negar de novo: classifique
+      // antes de tentar, para o relatório mostrar a causa real.
+      void encerrarComFalha('microfone-negado-precheck');
+      return;
+    }
 
     const recognition = new Constructor();
     recognition.lang = 'pt-BR';
@@ -644,6 +674,7 @@ export function useSpeechInput() {
     const texto = finalTextRef.current.trim() || interimRef.current.trim();
     encerradoRef.current = true;
     reagendarRef.current = false;
+    microfoneAcessivelRef.current = undefined;
     abortar();
     soltar();
     marcarOuvindo(false);
@@ -687,6 +718,7 @@ export function useSpeechInput() {
     onSpeechDetectedRef.current = undefined;
     speechDetectedForAttemptRef.current = false;
     perdidoRef.current = false;
+    microfoneAcessivelRef.current = undefined;
     cancelarSessaoNativa();
     abortar();
     limparTimers();
