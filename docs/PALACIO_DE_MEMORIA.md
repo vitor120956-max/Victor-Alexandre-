@@ -556,6 +556,32 @@ Toda mudança, build, diagnóstico, hipótese não confirmada e resultado de tes
 - Verificações desta continuação: 56 testes Python focados (`test_google_oauth.py` + `test_android_contratos.py`), 665 testes web/33 arquivos, `npm run build` (118 chunks, maior 499.030 bytes), `git diff --check` e `py_compile` passaram. `java` continua ausente nesta sessão: alterações Java/JUnit não foram compiladas/executadas nem validadas no aparelho. Nenhum novo commit, CI ou versão pronta foi confirmado.
 - Próxima etapa: obter CI Android com JUnit/builds antes de instalar e testar de novo sob supervisão, deixando a narração mostrar qual etapa falha. Não pedir Project ID nem assumir OAuth conectado.
 
+## Dados do PC e onde o JARVIS armazena dados e atualizações (2026-12-28)
+
+Informações do PC do dono, lidas por OCR das capturas de tela (`image-9.png`, `image-10.png`) e registradas para as sessões futuras.
+
+### Máquina (image-10 — Painel de Controle → Sistema)
+
+- **Sistema:** Windows 10 Pro, 64 bits (processador com base em x64).
+- **Nome do computador:** `DESKTOP-CKOQTOI`.
+- **Grupo de trabalho:** `WORKGROUP`.
+- **Fabricante:** `EDITORES - HELPTUTOR - REDE GLOBAL FASTLITE`.
+- Processador, RAM e ID do Produto aparecem como **"Não disponível"** na tela do Sistema — não foram exibidos, não são conhecidos.
+- **Caneta e Toque:** nenhuma entrada de caneta/toque para este vídeo.
+
+### Armazenamento e unidades (image-9 — Gerenciador de Arquivos / "Este Computador")
+
+O PC tem **três locais** relevantes, e o JARVIS usa cada um com um papel distinto:
+
+- **Disco Local (C:)** — sistema e dados locais. Pautas padrão: **Área de Trabalho, Documentos, Downloads, Lixeira, Imagens, Músicas, Vídeos**; além de **`python-projects`** (projetos/scripts Python do dono). É onde moram os arquivos locais do JARVIS (repositório, `storage/`, `.env`, dados da biblioteca) antes de qualquer sincronização.
+- **PEN DRIVE (D:\JARVIS)** — **pendrive com a pasta `JARVIS`**: é onde o JARVIS roda/se atualiza no PC do dono (`iniciar-jarvis.bat`, `atualizar.bat`, `parar-jarvis.bat`, `arrumar-pc.bat`, `iniciar.py`, `dist/`, `storage/`, `.env`). As atualizações delta (`manifest.json`) e o zip de atualização passam por aqui.
+- **Google Drive (G:)** — **unidade virtual do Google Drive (Drive File Stream)**. É o destino da configuração "Configurar o Drive" (skill `armazenamento.drive-copiar`): ela copia `biblioteca/` e `repos/` para `G:\Meu Drive\JARVIS-DADOS\` e grava `JARVIS_BIBLIOTECA`/`JARVIS_REPOS` no `.env`. O estado do agente (`historico.json`, `fila.json`, `skills.json`, `host-*`) **não** vai para o Drive — é regravado a cada resposta, e dentro de uma pasta sincronizada cada gravação viraria uma sincronização.
+
+### O que isso implica para a configuração do Drive
+
+- A pasta do Google Drive **está disponível como unidade virtual `G:`** (Drive File Stream rodando). A detecção automática de `dados.detectar_drive()` (expandida nesta sessão para procurar também em **Área de Trabalho** e **Documentos**) acha a pasta sozinha — a skill "Configurar o Drive" não precisa que o dono digite o caminho, basta o campo `drive` vazio. Se a detecção falhar, a skill lista **onde procurou** (novo: `lugares_procurados`) e pede o caminho no campo `drive`.
+- O `.env` (no pendrive `D:\JARVIS`, e em `C:` para dev) é o ponto central: `JARVIS_GOOGLE_OAUTH_*` (OAuth do Drive, tarefa em aberto) e `JARVIS_BIBLIOTECA`/`JARVIS_REPOS` (após configurar o Drive) vivem ali. Nunca gravar credenciais em logs ou no histórico do agente.
+
 ## Como atualizar este palácio
 
 Acrescente apenas fatos úteis em sessões futuras: problema observado, causa confirmada, correção/commit, validações e o que ainda falta. Se o aparelho confirmar que funciona, atualize o estado aberto acima e anote as condições do teste. Se uma regressão reaparecer, registre o sintoma e o teste que a impede — não apenas a aparência desejada.
