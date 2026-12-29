@@ -16,4 +16,5 @@ Na 0.105.76, o pedido falado para abrir YouTube ReVanced podia terminar com um p
 - `npm run test:web`: 683 testes/34 arquivos passaram.
 - `npm run build`: TypeScript e build web passaram; 121 chunks, maior chunk 485.916 bytes.
 - CI Android para a correção: build debug e simulador instrumentado passaram no run [52563009399](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52563009399).
-- A CI simulada não comprova microfone, TTS nem ASR físico. O teste do usuário deve ser feito pela versão estável assinada, sem instalar APK debug.
+- A CI simulada não comprova microfone, TTS nem ASR físico. A release assinada foi publicada como [android-v0.105.77-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.77-auto-update), versionCode `105077`, no workflow [52570369482](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52570369482). Identidade/versão, continuidade do certificado e atualização do canal `android-latest` passaram. Full 51.525.987 bytes; BankSafe 51.525.435 bytes; manifesto 244 bytes, digest `49ed76991183b021494b8f9d7a60532f0a68fba7ac61fafce9748b153e3e5b31`, idêntico nas releases versionada/estável.
+- Reteste do usuário pendente pelo canal estável; não instalar APK debug nem afirmar que o fluxo físico está corrigido antes desse teste.
