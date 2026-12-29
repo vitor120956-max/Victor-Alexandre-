@@ -121,7 +121,7 @@ public class MediaRouteSimulatorInstrumentedTest {
         List<AccessibilityNodeInfo> matches = new java.util.ArrayList<>();
         try {
             accessibility.waitForIdle(1000, 5000);
-        } catch (android.os.TimeoutException timeout) {
+        } catch (Exception timeout) {
             throw new AssertionError("Android accessibility tree did not become idle", timeout);
         }
         List<AccessibilityWindowInfo> windows = accessibility.getWindows();
