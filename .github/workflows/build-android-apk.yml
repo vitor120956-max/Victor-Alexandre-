@@ -181,10 +181,10 @@ jobs:
       - name: Run instrumented simulator in Android emulator
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
-          # API 35 image did not boot twice on the hosted runner (including 900s + KVM).
-          # API 34 still satisfies minSdk 33 and exercises the Android 13+ runtime UI.
+          # Google APIs images timed out at API 35 and 34. AOSP ATD is a smaller
+          # test-focused image; this fixture needs no Play Services or Google apps.
           api-level: 34
-          target: google_apis
+          target: aosp_atd
           arch: x86_64
           profile: pixel_2
           emulator-boot-timeout: 900
