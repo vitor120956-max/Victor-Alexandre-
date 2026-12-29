@@ -41,6 +41,7 @@ public class MediaRouteSimulationTest {
         }
 
         boolean askForChoice(List<String> visibleResults) {
+            if (query == null || searchesSubmitted == 0) return false;
             if (!MediaResultChoice.shouldAskBeforeClick(visibleResults.size(), false)) return false;
             if (!listenerActive || !offlineSpeechAvailable) return false;
             choicePending = true;
