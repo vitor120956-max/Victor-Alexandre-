@@ -50,6 +50,20 @@ describe('classificarFalha', () => {
     expect(classificarFalha({ ...base, codigo: 'service-not-allowed' })).toBe('sem-permissao');
   });
 
+  it('pré-check `getUserMedia` negado é a permissão do microfone', () => {
+    expect(classificarFalha({ ...base, codigo: 'microfone-negado-precheck' })).toBe('sem-permissao');
+    expect(classificarFalha({ ...base, codigo: 'microfone-negado-precheck', seguro: false })).toBe('inseguro');
+  });
+
+  it('microfone permitido e reconhecimento negado: o serviço é o culpado', () => {
+    expect(classificarFalha({ ...base, codigo: 'not-allowed', microfoneAcessivel: true })).toBe('servico-negado');
+    expect(classificarFalha({ ...base, codigo: 'service-not-allowed', microfoneAcessivel: true })).toBe('servico-negado');
+  });
+
+  it('sem o pré-check, o `not-allowed` mantém a classificação antiga', () => {
+    expect(classificarFalha({ ...base, codigo: 'not-allowed', microfoneAcessivel: undefined })).toBe('sem-permissao');
+  });
+
   it('permissão negada em `http://` numa rede é falta de contexto seguro', () => {
     expect(classificarFalha({ ...base, codigo: 'not-allowed', seguro: false })).toBe('inseguro');
   });
@@ -173,6 +187,16 @@ describe('relatorioDaFalha', () => {
 
     expect(relatorio.causa).toBe('inseguro');
     expect(relatorio.passos.join(' ')).toContain('localhost:8000');
+  });
+
+  it('serviço de reconhecimento negado: diz que o microfone abriu e o que fazer', () => {
+    const relatorio = relatorioDaFalha({ ...base, codigo: 'service-not-allowed', microfoneAcessivel: true });
+
+    expect(relatorio.causa).toBe('servico-negado');
+    expect(relatorio.titulo).toContain('serviço de reconhecimento');
+    expect(relatorio.texto).toContain('teste do microfone passou');
+    expect(relatorio.passos.join(' ')).toContain('Recarregue a página');
+    expect(relatorio.passos.join(' ')).toContain('chrome://settings/content/microphone');
   });
 
   it('código desconhecido aparece no texto, sem inventar causa', () => {

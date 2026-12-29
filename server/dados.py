@@ -86,21 +86,24 @@ def no_drive(caminho_: Path | str) -> bool:
     return any(marca in texto for marca in MARCAS_DRIVE)
 
 
-def detectar_drive(casa: Path | None = None) -> Path | None:
-    """Acha a pasta do Google Drive instalado nesta máquina, sem chutar demais.
+def lugares_procurados(casa: Path | None = None) -> list[Path]:
+    """Os caminhos onde `detectar_drive` procura a pasta do Google Drive.
 
-    O app do Drive usa `Google Drive` (antigo) ou `My Drive`/`Meu Drive` dentro
-    de uma unidade virtual. A variável `JARVIS_DRIVE` tem prioridade quando o
-    usuário apontou a pasta na mão.
+    Usado pela detecção e pela mensagem de erro: quando a pasta não é achada,
+    o JARVIS mostra onde ele procura, para o usuário ver o que falta.
     """
-    explicito = (os.environ.get(VARIAVEL_DRIVE) or "").strip()
-    if explicito:
-        caminho_ = Path(explicito).expanduser()
-        return caminho_ if caminho_.is_dir() else None
-
     casa = casa if casa is not None else Path.home()
     candidatos: list[Path] = []
-    for base in (casa / "Google Drive", casa / "GoogleDrive", casa / "Drive"):
+    bases = [
+        casa / "Google Drive",
+        casa / "GoogleDrive",
+        casa / "Drive",
+        casa / "Área de Trabalho" / "Google Drive",
+        casa / "Desktop" / "Google Drive",
+        casa / "Documentos" / "Google Drive",
+        casa / "Documents" / "Google Drive",
+    ]
+    for base in bases:
         # o app do Drive cria <base>/Meu Drive; a subpasta é a raiz de verdade
         candidatos.extend([base / "Meu Drive", base / "My Drive", base])
     if sys.platform == "win32":
@@ -108,11 +111,36 @@ def detectar_drive(casa: Path | None = None) -> Path | None:
             for nome in ("Google Drive", "My Drive", "Meu Drive"):
                 candidatos.append(Path(f"{letra}:/") / nome)
     vistos: set[str] = set()
+    saida: list[Path] = []
     for candidato in candidatos:
         chave = str(candidato).lower()
         if chave in vistos:
             continue
         vistos.add(chave)
+        saida.append(candidato)
+    return saida
+
+
+def detectar_drive(casa: Path | None = None) -> Path | None:
+    """Acha a pasta do Google Drive instalado nesta máquina, sem chutar demais.
+
+    O app do Drive usa `Google Drive` (antigo) ou `My Drive`/`Meu Drive` dentro
+    de uma unidade virtual. A variável `JARVIS_DRIVE` tem prioridade quando o
+    usuário apontou a pasta na mão.
+
+    A busca passa por todos os lugares comuns onde a pasta costuma ficar: a
+    casa do usuário (`Google Drive`, `GoogleDrive`, `Drive`), a **Área de
+    Trabalho**/Desktop e **Documentos**/Documents — muitos usuários arrastam
+    a pasta do Drive para esses locais, e o Drive também pode ter sido
+    instalado ali. Em Windows, as unidades virtuais do Drive File Stream
+    (`G:` a `Z:` com `Meu Drive`) são as últimas.
+    """
+    explicito = (os.environ.get(VARIAVEL_DRIVE) or "").strip()
+    if explicito:
+        caminho_ = Path(explicito).expanduser()
+        return caminho_ if caminho_.is_dir() else None
+
+    for candidato in lugares_procurados(casa):
         try:
             if candidato.is_dir():
                 return candidato

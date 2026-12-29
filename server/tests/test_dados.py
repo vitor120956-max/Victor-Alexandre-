@@ -142,6 +142,26 @@ def test_detectar_drive_acha_a_pasta_no_lugar_de_casa(monkeypatch: pytest.Monkey
     assert dados.detectar_drive(tmp_path) == tmp_path / "Google Drive" / "Meu Drive"
 
 
+def test_detectar_drive_acha_na_area_de_trabalho(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _limpar(monkeypatch)
+    (tmp_path / "Área de Trabalho" / "Google Drive" / "Meu Drive").mkdir(parents=True)
+    assert dados.detectar_drive(tmp_path) == tmp_path / "Área de Trabalho" / "Google Drive" / "Meu Drive"
+
+
+def test_detectar_drive_acha_nos_documentos(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _limpar(monkeypatch)
+    (tmp_path / "Documentos" / "Google Drive").mkdir(parents=True)
+    assert dados.detectar_drive(tmp_path) == tmp_path / "Documentos" / "Google Drive"
+
+
+def test_detectar_drive_preferindo_a_casa_antes_da_area_de_trabalho(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _limpar(monkeypatch)
+    casa = tmp_path / "casa"
+    (casa / "Google Drive").mkdir(parents=True)
+    (casa / "Área de Trabalho" / "Google Drive").mkdir(parents=True)
+    assert dados.detectar_drive(casa) == casa / "Google Drive"
+
+
 def test_relatorio_marca_o_que_esta_no_drive(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     _limpar(monkeypatch)
     monkeypatch.setenv(dados.VARIAVEL, str(tmp_path / "local"))

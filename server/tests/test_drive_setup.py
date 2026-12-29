@@ -36,6 +36,26 @@ def test_estado_sem_drive_nao_inventa_caminho() -> None:
     assert retrato["drive"] == ""
     assert retrato["configurado"] is False
     assert retrato["total_arquivos"] == 2
+    # Quando não acha, mostra onde procurou — para o usuário ver o que falta.
+    assert retrato["lugares_procurados"]
+    assert any("Google Drive" in item for item in retrato["lugares_procurados"])
+
+
+def test_planejar_sem_drive_mostra_os_lugares_procurados() -> None:
+    with pytest.raises(drive_setup.DriveError) as erro:
+        drive_setup.planejar()
+    mensagem = str(erro.value)
+    assert "Google Drive" in mensagem
+    assert "lugares comuns" in mensagem
+    assert "- " in mensagem  # lista os candidatos, um por linha
+
+
+def test_aplicar_sem_drive_mostra_os_lugares_procurados() -> None:
+    with pytest.raises(drive_setup.DriveError) as erro:
+        drive_setup.aplicar()
+    mensagem = str(erro.value)
+    assert "lugares comuns" in mensagem
+    assert "- " in mensagem
 
 
 def test_estado_conta_o_que_esta_no_pc(drive: Path) -> None:
