@@ -28,6 +28,8 @@ import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.widget.Toast;
 
+import androidx.core.content.FileProvider;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -44,10 +46,10 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * Native microphone bridge for the JARVIS web interface.
  *
- * AudioRecord explicitly requests Android's CAMCORDER source, the capture path confirmed by the user. PCM is streamed only through
- * an in-memory pipe to SpeechRecognizer.createOnDeviceSpeechRecognizer; no audio
- * file is created and this class never sends audio to a network endpoint. Speech
- * output uses Android TextToSpeech with an installed offline Portuguese voice.
+ * The foreground capture service requests Android's CAMCORDER source and streams
+ * PCM to the on-device recognizer. An explicitly started diagnostic may also retain
+ * a bounded local excerpt; no audio is sent to a network endpoint. Speech output
+ * uses Android TextToSpeech with an installed offline Portuguese voice.
  */
 public final class NativeVoiceBridge {
     private static final int SAMPLE_RATE = 16000;
@@ -257,7 +259,7 @@ public final class NativeVoiceBridge {
         return true;
     }
 
-    /** Copy a user-requested report; this is the only path that exposes the local journal. */
+    /** Copy a user-requested report; it remains a manual, user-initiated action. */
     @JavascriptInterface
     public boolean copiarDiagnosticoVozAndroid() {
         String report = VoiceDiagnosticJournal.report(activity);
@@ -271,6 +273,31 @@ public final class NativeVoiceBridge {
             Toast.makeText(activity, "Relatório copiado. Revise e cole na conversa do suporte.", Toast.LENGTH_LONG).show();
         });
         return true;
+    }
+
+    /** Open Android's chooser for an explicit user-controlled export of report plus optional PCM excerpt. */
+    @JavascriptInterface
+    public boolean compartilharDiagnosticoVozAndroid() {
+        java.io.File archive = VoiceDiagnosticJournal.createShareArchive(activity);
+        if (archive == null) {
+            main.post(() -> Toast.makeText(activity, "Não há diagnóstico ativo para compartilhar.", Toast.LENGTH_SHORT).show());
+            return false;
+        }
+        try {
+            Uri uri = FileProvider.getUriForFile(activity, activity.getPackageName() + ".updates", archive);
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType("application/zip");
+            share.putExtra(Intent.EXTRA_STREAM, uri);
+            share.setClipData(ClipData.newUri(activity.getContentResolver(), "Diagnóstico JARVIS", uri));
+            share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            main.post(() -> activity.startActivity(Intent.createChooser(share,
+                    "Escolha onde compartilhar o diagnóstico (inclui falas e áudio local)")));
+            return true;
+        } catch (RuntimeException error) {
+            archive.delete();
+            main.post(() -> Toast.makeText(activity, "Não consegui preparar o arquivo de diagnóstico.", Toast.LENGTH_SHORT).show());
+            return false;
+        }
     }
 
     @JavascriptInterface

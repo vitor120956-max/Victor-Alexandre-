@@ -69,6 +69,16 @@ public class MediaSearchQueryTest {
         assertFalse(JarvisListeningService.isMediaRequest("j vila"));
     }
 
+    @Test public void recognizesGenericAnyMusicRequestsAsExplicitAutomaticChoiceAuthorization() {
+        assertTrue(MediaResultChoice.isAnyMusicRequest("tocar qualquer música"));
+        assertTrue(MediaResultChoice.isAnyMusicRequest("Jarvis, bota uma música aleatória"));
+        assertTrue(MediaResultChoice.isAnyMusicRequest("qualquer faixa"));
+        assertFalse(MediaResultChoice.isAnyMusicRequest("tocar qualquer música do MC J Vila"));
+        assertFalse(MediaResultChoice.isAnyMusicRequest("tocar 300 no 7"));
+        assertTrue(JarvisListeningService.isMediaRequest("tocar qualquer música"));
+        assertTrue(JarvisListeningService.isMediaRequest("qualquer música"));
+    }
+
     @Test public void asksBeforeClickingWhenSeveralResultsExistAndParsesExplicitOrdinalChoices() {
         assertTrue(MediaResultChoice.shouldAskBeforeClick(4, false));
         assertTrue(MediaResultChoice.shouldAskBeforeClick(2, false));
@@ -87,6 +97,23 @@ public class MediaSearchQueryTest {
         assertTrue(JarvisListeningService.isMediaRequest("selecione a primeira opcao"));
         assertTrue(JarvisListeningService.isMediaRequest("escolha a segunda opcao"));
         assertFalse(JarvisListeningService.isMediaRequest("primeira"));
+    }
+
+    @Test public void rechecksAnExplicitOrdinalOnlyAgainstARecentActiveQuery() {
+        assertTrue(MediaResultChoice.canReevaluateCurrentQuery("sete dos casados", 12_000L, 11_500L, 90_000L));
+        assertFalse(MediaResultChoice.canReevaluateCurrentQuery("sete dos casados", 102_000L, 11_500L, 90_000L));
+        assertFalse(MediaResultChoice.canReevaluateCurrentQuery(" ", 12_000L, 11_500L, 90_000L));
+        assertFalse(MediaResultChoice.canReevaluateCurrentQuery(null, 12_000L, 11_500L, 90_000L));
+        assertFalse(MediaResultChoice.canReevaluateCurrentQuery("sete dos casados", 10_000L, 11_500L, 90_000L));
+    }
+
+    @Test public void repeatsThePreviousSearchOnlyForExplicitRetryPhrases() {
+        assertTrue(MediaResultChoice.isRepeatSearchCommand("pesquisar novamente"));
+        assertTrue(MediaResultChoice.isRepeatSearchCommand("buscar de novo"));
+        assertTrue(MediaResultChoice.isRepeatSearchCommand("repetir busca"));
+        assertFalse(MediaResultChoice.isRepeatSearchCommand("pesquisar mega funk novamente"));
+        assertTrue(JarvisListeningService.isMediaRequest("pesquisar novamente"));
+        assertTrue(JarvisListeningService.isMediaRequest("buscar de novo"));
     }
 
     @Test public void preservesPlainArtistOrTitleQueries() {

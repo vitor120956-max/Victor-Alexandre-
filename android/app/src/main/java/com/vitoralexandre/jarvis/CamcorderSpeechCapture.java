@@ -26,8 +26,9 @@ import java.util.ArrayList;
 
 /**
  * CAMCORDER -> on-device SpeechRecognizer capture owned by JarvisListeningService.
- * The Activity/WebView can be destroyed without releasing this session. Audio stays
- * in a pipe/RAM only; there is no MIC fallback, disk recording, or network upload.
+ * The Activity/WebView can be destroyed without releasing this session. Audio normally
+ * stays in a pipe/RAM; an explicitly started diagnostic may retain at most 1 MiB locally.
+ * There is no MIC fallback or network upload.
  */
 final class CamcorderSpeechCapture {
     interface Listener {
@@ -149,6 +150,7 @@ final class CamcorderSpeechCapture {
                 throw new IllegalStateException("AudioRecord não iniciou gravação pela rota CAMCORDER.");
             }
             VoiceDiagnosticJournal.record(context, "captura", "audio_record_ativo", "AudioRecord iniciou com CAMCORDER e PCM mono 16 kHz.");
+            VoiceDiagnosticJournal.beginAudioCapture(context, "CAMCORDER PCM mono 16 kHz");
             active = true;
             pumpingAudio = true;
             Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
@@ -217,6 +219,7 @@ final class CamcorderSpeechCapture {
                 double peak = peakPcm16(chunk, count);
                 try {
                     destination.write(chunk, 0, count);
+                    VoiceDiagnosticJournal.appendAudioCapture(context, chunk, 0, count);
                 } catch (IOException error) {
                     if (pumpingAudio) main.post(() -> fail("audio-pipe-failed", "O fluxo PCM em memória para o reconhecedor foi fechado."));
                     break;
@@ -242,7 +245,8 @@ final class CamcorderSpeechCapture {
         String text = firstResult(bundle);
         if (text.isEmpty()) return;
         VoiceDiagnosticJournal.record(context, "reconhecedor", "resultado_parcial",
-                "ASR devolveu " + text.length() + " caracteres; transcrição omitida.");
+                "ASR devolveu " + text.length() + " caracteres; trecho parcial incluído apenas no diagnóstico opt-in.");
+        VoiceDiagnosticJournal.recordRecognizedSpeech(context, "ASR parcial CAMCORDER", text);
         JSONObject event = new JSONObject();
         put(event, "tipo", "parcial");
         put(event, "texto", text);
@@ -258,7 +262,8 @@ final class CamcorderSpeechCapture {
             return;
         }
         VoiceDiagnosticJournal.record(context, "reconhecedor", "resultado_final",
-                "ASR devolveu " + text.length() + " caracteres; transcrição omitida.");
+                "ASR devolveu " + text.length() + " caracteres; transcrição incluída apenas no diagnóstico opt-in.");
+        VoiceDiagnosticJournal.recordRecognizedSpeech(context, "ASR final CAMCORDER", text);
         VoiceDiagnosticJournal.endAttempt(context, "resultado_final", "asr");
         JSONObject event = new JSONObject();
         put(event, "tipo", "resultado");
@@ -289,6 +294,7 @@ final class CamcorderSpeechCapture {
     private void release(boolean cancelRecognizer) {
         active = false;
         pumpingAudio = false;
+        VoiceDiagnosticJournal.endAudioCapture(context, cancelRecognizer ? "encerramento_com_cancelamento" : "resultado_ou_fim_normal");
         main.removeCallbacks(captureTimeout);
         main.removeCallbacks(resultTimeout);
         AudioRecord currentRecorder = recorder;

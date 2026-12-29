@@ -1,13 +1,60 @@
 package com.vitoralexandre.jarvis;
 
+import java.text.Normalizer;
 import java.util.Locale;
 
-/** Parses ordinal choices only; the caller must also have a live pending result list. */
+/** Parses explicit media-choice phrases; callers still validate the live UI result list before clicking. */
 final class MediaResultChoice {
     private MediaResultChoice() {}
 
     static boolean shouldAskBeforeClick(int resultCount, boolean explicitChoice) {
         return resultCount > 1 && !explicitChoice;
+    }
+
+    /** An explicit ordinal may re-evaluate the active query only while that query is still recent. */
+    static boolean canReevaluateCurrentQuery(String query, long nowMs, long queryUpdatedAtMs, long maxAgeMs) {
+        return query != null && !query.trim().isEmpty()
+                && queryUpdatedAtMs > 0L && nowMs >= queryUpdatedAtMs
+                && maxAgeMs >= 0L && nowMs - queryUpdatedAtMs <= maxAgeMs;
+    }
+
+    /** True only when the speaker explicitly delegates the choice of a generic song. */
+    static boolean isAnyMusicRequest(String normalizedCommand) {
+        if (normalizedCommand == null) return false;
+        String command = Normalizer.normalize(normalizedCommand.trim().toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "").replaceAll("[^a-z0-9 ]", " ").replaceAll("\\s+", " ").trim();
+        if (command.startsWith("jarvis ")) command = command.substring("jarvis ".length()).trim();
+        if (command.startsWith("por favor ")) command = command.substring("por favor ".length()).trim();
+        String[] prefixes = {"quero ouvir ", "quero escutar ", "quero tocar ", "quero ",
+                "toca ", "toque ", "tocar ", "coloca ", "coloque ", "colocar ",
+                "bota ", "bote ", "botar ", "reproduza ", "reproduzir "};
+        for (String prefix : prefixes) {
+            if (command.startsWith(prefix)) {
+                command = command.substring(prefix.length()).trim();
+                break;
+            }
+        }
+        switch (command) {
+            case "qualquer musica": case "musica qualquer": case "uma musica qualquer":
+            case "qualquer faixa": case "faixa qualquer": case "musica aleatoria":
+            case "uma musica aleatoria": case "qualquer musica aleatoria":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    static boolean isRepeatSearchCommand(String normalizedCommand) {
+        if (normalizedCommand == null) return false;
+        String command = normalizedCommand.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+        switch (command) {
+            case "pesquisar novamente": case "buscar novamente": case "pesquisa novamente": case "busca novamente":
+            case "pesquisar de novo": case "buscar de novo": case "pesquisa de novo": case "busca de novo":
+            case "repetir pesquisa": case "repetir busca": case "refazer pesquisa": case "refazer busca":
+                return true;
+            default:
+                return false;
+        }
     }
 
     static boolean isSelectionCommand(String normalizedCommand) {

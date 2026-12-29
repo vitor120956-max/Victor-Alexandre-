@@ -1,5 +1,33 @@
 # Registro de implementações dos APKs
 
+## Candidata Android 0.105.73 — retry ordinal sem reenviar busca
+
+- Relatório físico 0.105.72: ASR final vazio/no-match; um parcial allowlisted chegou à Acessibilidade; a busca foi observada como enviada; árvore encontrou um resultado acessível e `ACTION_CLICK` foi aceito, mas seleção/playback não foram confirmados. A fala ordinal seguinte também foi recuperada parcialmente e encaminhada, mas o executor encerrou sem reler a lista porque não havia escolha pendente (resultado único).
+- A escolha ordinal explícita agora reavalia a consulta ativa recente (até 90 s) na árvore acessível atual, valida o índice e não submete nova pesquisa. Opção não identificada/fora da lista resulta em nenhum toque. A próxima opção também consulta a tela atual sem nova busca.
+- O gate após o toque aguarda até cerca de 5 s por transição, sem repetir clique. Registra separadamente busca/sugestões ainda visíveis versus ausência de confirmação acessível do player; continua exigindo controle Pausar para declarar reprodução.
+- Testes locais: web `vozAndroid.test.ts` 21/21; Python Android/inventário 36 passaram; build web produção passou; diff-check passou. JUnit Android alterado ainda precisa de CI: sandbox sem Java/JDK. Sem reteste real da candidata.
+- Versionamento para 0.105.73 preparado; **ainda não é release publicada**. A publicação estável ocorrerá somente após CI Android/JUnit e a validação de assinatura/identidade/versionCode do workflow. Nenhum APK debug será indicado ao usuário.
+
+## Release assinada Android 0.105.72 — ordinal acompanha a lista após rolagem
+
+- O usuário relatou que a resposta ordinal “segunda opção” abriu a primeira e que, ao rolar para ver mais variações, JARVIS dizia que a lista estava desatualizada e se recusava a agir.
+- Causa confirmada para a recusa após rolagem: a assinatura da lista incluía os limites físicos dos itens; ao rolar, as coordenadas mudavam. Além disso, a seleção era rejeitada se o ordinal estivesse fora do tamanho do snapshot anterior, sem reler os resultados novos.
+- Agora o ordinal explícito é aplicado à lista acessível atual da mesma busca após reavaliação; opção inexistente na lista atual continua sem clique. A pergunta enumera títulos na ordem encontrada e a confirmação repete o título aberto.
+- “Segunda” já era convertida para índice 1. A causa exata de selecionar o primeiro resultado não foi reproduzida; a pergunta/retorno com títulos facilita observar se a enumeração acessível diverge da lista visual. Teste físico necessário.
+- Build embutido 1.753 módulos/119 chunks/180 arquivos, maior JS 492.777 bytes; Web 665/33; 36 testes de contrato Android/inventário Python passaram. Suíte Python completa excedeu 10 min, com falhas parciais sem diagnóstico final.
+- Android CI/JUnit [52419136939](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52419136939) passou builds Full/BankSafe e testes unitários.
+- Release assinada [android-v0.105.72-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.72-auto-update), versionCode `105072`, publicada pelo workflow [52419425746](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52419425746). Build/revisão de identidade/versão e continuidade do certificado passaram; manifesto `android-latest` atualizado. APK Full 51.495.907 bytes; BankSafe 51.494.579 bytes. PR #56 continua aberta; publicação estável autorizada pelo usuário para reteste físico. Não enviar APK debug/“JARVIS (teste)”.
+
+## Release assinada Android 0.105.71 — escolha genérica, Reproduzir tudo e relato de erro ordinal
+
+- Sintoma de origem na 0.105.70: busca de mídia, lista visível, repetição inesperada, JARVIS negou a lista e não respondeu a “pesquisar novamente”. Sem diário daquela sessão, não atribuir causa específica.
+- Mudanças: repetição explícita repete consulta anterior; lista não acessível gera mensagem honesta sem segundo clique. Pedido inequívoco “tocar qualquer música” permite escolher automaticamente o primeiro resultado musical acessível; consulta específica com vários resultados ainda pergunta e espera ordinal. Depois de abrir um resultado, se houver um único botão semântico “Reproduzir tudo”, tenta acioná-lo; só confirma playback se Pausar aparecer. Nenhuma coordenada.
+- Vídeo de referência 49,726 s: buscar “300 no 7”, abrir playlist, tocar “Reproduzir tudo”, conferir reprodução e Mix/fila. O código segue a sequência pela árvore de Acessibilidade.
+- Diagnóstico opt-in ampliado: transcrições ASR parcial/final, títulos de resultados YouTube e até 1 MiB (aprox. 32,8 s) de PCM CAMCORDER local por sessão; texto até 300 registros/512 KiB; retenção máxima declarada 24 h. “Copiar relatório” inclui fala/títulos. “Compartilhar diagnóstico” abre chooser Android com ZIP/áudio somente após toque explícito; sem envio automático. Apagar diagnóstico remove relatório e arquivos locais.
+- Testes: 34 contratos Python passaram; web 665/33 e build web passaram. Android CI [52404153489](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52404153489) passou `testFullDebugUnitTest` e builds Full/BankSafe.
+- Publicada e assinada no canal estável como [android-v0.105.71-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.71-auto-update), versionCode `105071`; workflow [52406619485](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52406619485) passou assinatura, continuidade do certificado, identidade/versão, release e manifesto `android-latest`. Full 51.493.135 bytes; BankSafe 51.492.051 bytes. PR #56 continua aberta.
+- **Reteste físico relatado:** usuário informa que houve um momento em que o fluxo funcionou, mas ao pedir para colocar a segunda opção, JARVIS acionou a primeira. Vídeo compartilhado como referência: https://drive.google.com/file/d/1zBGXM5J9gdTwQ_rAbTpZcS4jSxUxaay5/view?usp=drivesdk. Ainda não há causa isolada nem verificação independente do vídeo. Pedir gravação curta mostrando lista/ordem, fala exata e o item que abriu; comparar essa sequência antes de alterar o seletor. O usuário testa no canal estável; não sugerir APK debug/“JARVIS (teste)” sem pedido explícito.
+
 ## Release assinada Android 0.105.70 — escolha ordinal falada sem confirmação adicional
 
 - Relatório físico da 0.105.69 confirma `busca_envio_observado` e quatro resultados acessíveis. O serviço clicou automaticamente o primeiro candidato, mas depois registrou `selecao_nao_confirmada`; não houve prova de faixa escolhida ou reprodução. O ASR final foi vazio/no-match; o texto da fala permanece omitido.

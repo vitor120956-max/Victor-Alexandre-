@@ -379,11 +379,11 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
             <>
               <button
                 type="button"
-                title="Ativa por até 24 horas um diário local com IDs de sessão/tentativa, fase, métricas PCM por tentativa e origem dos pedidos de parada. Não salva áudio, transcrição, tela ou mensagem."
+                title="Opt-in: por até 24 horas salva localmente falas reconhecidas (parciais e finais), títulos de resultados de mídia e até 1 MiB de áudio PCM CAMCORDER, além dos eventos técnicos. Conteúdo sensível; nada é enviado automaticamente. Apague quando terminar."
                 onClick={() => {
                   const iniciou = ponteDeVozAndroid()?.iniciarDiagnosticoVozAndroid?.() ?? false;
                   pushToast(iniciou ? 'Diagnóstico local iniciado' : 'Não consegui iniciar o diagnóstico', iniciou
-                    ? 'O registro local está ativo por até 24 horas. Faça uma abertura e uma única ordem pós-abertura; depois volte aqui, toque em Copiar relatório e envie o texto. Ele separa tentativas/fases e origem da parada, sem áudio ou transcrição.'
+                    ? 'Diagnóstico opt-in ativo por até 24 horas: falas reconhecidas, títulos de mídia e até 1 MiB de áudio PCM ficam no armazenamento privado deste aparelho. Copiar relatório inclui texto; Compartilhar diagnóstico abre o seletor Android com o ZIP e o áudio, somente se você escolher um destino. Apague tudo quando terminar.'
                     : 'Esta ação está disponível somente no app Android do JARVIS.', iniciou ? 'success' : 'warning');
                 }}
               >
@@ -391,7 +391,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
               </button>
               <button
                 type="button"
-                title="Copia um resumo técnico local para você revisar e enviar nesta conversa."
+                title="Copia relatório técnico com transcrições reconhecidas e títulos de mídia. O áudio PCM fica apenas em arquivo privado local e não é anexado automaticamente; revise antes de enviar."
                 onClick={() => {
                   const copiou = ponteDeVozAndroid()?.copiarDiagnosticoVozAndroid?.() ?? false;
                   if (!copiou) pushToast('Relatório indisponível', 'Abra esta conversa no app Android do JARVIS.', 'warning');
@@ -401,10 +401,20 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
               </button>
               <button
                 type="button"
-                title="Apaga imediatamente o relatório local deste aparelho."
+                title="Abre o seletor Android para você escolher se deseja compartilhar um ZIP com relatório, falas reconhecidas, títulos de mídia e o áudio PCM local. Nada é enviado até você escolher um destino."
+                onClick={() => {
+                  const abriu = ponteDeVozAndroid()?.compartilharDiagnosticoVozAndroid?.() ?? false;
+                  if (!abriu) pushToast('Arquivo de diagnóstico indisponível', 'Inicie o diagnóstico no app Android e tente novamente.', 'warning');
+                }}
+              >
+                Compartilhar diagnóstico
+              </button>
+              <button
+                type="button"
+                title="Apaga imediatamente o relatório local deste aparelho e o ZIP temporário de compartilhamento."
                 onClick={() => {
                   ponteDeVozAndroid()?.apagarDiagnosticoVozAndroid?.();
-                  pushToast('Relatório apagado', 'O registro local foi removido deste aparelho.', 'success');
+                  pushToast('Diagnóstico apagado', 'O relatório, as falas, títulos, áudio e arquivos temporários foram removidos deste aparelho.', 'success');
                 }}
               >
                 Apagar diagnóstico

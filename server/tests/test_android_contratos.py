@@ -442,11 +442,12 @@ def test_pedido_de_faixa_especifica_pesquisa_seleciona_e_nao_finge_confirmacao()
     assert "primeira_opcao_selecionada" in busca and "opcao_seguinte_selecionada_" in busca
     assert "ordenarResultadosDaBusca(correspondencias)" in busca
     assert "ACTION_CLICK" in busca and "controlePausarVisivel()" in busca
-    assert "MediaResultSelection.wasConfirmed(tocado, tecladoVisivel, sugestoesVisiveis, playerAtivo)" in busca
+    assert "MediaResultSelection.wasConfirmed(cliqueAceito, tecladoVisivel, sugestoesVisiveis, playerAtivo)" in busca
+    assert "acionarReproduzirTudoSeDisponivel()" in busca
     assert "sugestoesDeBuscaVisiveis()" in busca
     assert "isSearchSuggestionResourceId(no.getViewIdResourceName())" in busca
     assert "!no.isEditable()" in busca and "!candidato.isEditable()" in busca
-    assert "Não repetirei a busca nem tocarei outra opção sem você pedir" in busca
+    assert "Não vou repetir a busca nem tocar em outro resultado sem sua autorização" in busca
     resultado_selecao = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MediaResultSelection.java").read_text(encoding="utf-8")
     assert "clickAccepted && !imeVisible && !searchSuggestionsVisible && playerPauseVisible" in resultado_selecao
     assert "isSearchSuggestionResourceId" in fonte and "search_history" in fonte
@@ -478,7 +479,7 @@ def test_remocao_de_app_exige_revisao_e_confirmacao_separada():
     assert "Nada foi removido." in fonte
 
 
-def test_diagnostico_local_rastreia_etapas_sem_gravar_audio_transcricao_ou_tela():
+def test_diagnostico_local_registra_conteudo_optin_com_limites_e_apagamento():
     diario = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/VoiceDiagnosticJournal.java").read_text(encoding="utf-8")
     captura = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/CamcorderSpeechCapture.java").read_text(encoding="utf-8")
     servico = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java").read_text(encoding="utf-8")
@@ -490,14 +491,31 @@ def test_diagnostico_local_rastreia_etapas_sem_gravar_audio_transcricao_ou_tela(
     assert "MAX_EVENTS = 300" in diario
     assert "reset(Context context)" in diario and "KEY_ENABLED" in diario
     assert "PCM observado nesta janela" in diario and "Análise automática:" in diario
-    assert "transcrições, tela e mensagens não são incluídos" in diario
-    assert "appendLocked(context, \"reconhecedor\", \"resultado_final\"" not in diario
+    assert "falas reconhecidas e títulos ficam no relatório" in diario
+    assert "MAX_DETAILED_AUDIO_BYTES = 1L * 1024L * 1024L" in diario
+    assert "MAX_DETAILED_TEXT_RECORDS = 300" in diario
+    assert "MAX_DETAILED_TEXT_BYTES = 512L * 1024L" in diario
+    assert "KEY_DETAILED_CAPTURE" in diario and "recordRecognizedSpeech" in diario
+    assert "appendAudioCapture" in diario and "beginAudioCapture" in diario
+    assert "deleteAllSessionFiles(context)" in diario and "deleteSessionFiles(context, expiredSession)" in diario
+    assert "createShareArchive(Context context)" in diario and "speech-audio.pcm" in diario
+    assert 'Intent.ACTION_SEND' in ponte and 'share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)' in ponte
+    assert 'Compartilhar diagnóstico' in ui and 'compartilharDiagnosticoVozAndroid' in ui
+    assert 'diagnostic-shares/' in (ANDROID / "src/main/res/xml/update_file_paths.xml").read_text(encoding="utf-8")
+    assert "recordRecognizedSpeech(context, \"ASR parcial CAMCORDER\", text)" in captura
+    assert "recordRecognizedSpeech(context, \"ASR final CAMCORDER\", text)" in captura
+    assert "beginAudioCapture(context, \"CAMCORDER PCM mono 16 kHz\")" in captura
+    assert "appendAudioCapture(context, chunk, 0, count)" in captura
+    assert "endAudioCapture(context" in captura
     assert "resultado_parcial" in captura and "resultado_final" in captura
     assert "VoiceDiagnosticJournal.recordPcmLevel(this, event.optDouble(\"nivel\", 0.0))" in servico
     assert "comando_fora_do_filtro_de_midia" in servico
     assert "recebeu_" in ponte and "copiarDiagnosticoVozAndroid" in ponte
     assert "arvore_indisponivel" in acessibilidade and "toque_recusado" in acessibilidade
     assert "Iniciar diagnóstico" in ui and "Copiar relatório" in ui and "Apagar diagnóstico" in ui
+    assert "falas reconhecidas (parciais e finais)" in ui
+    assert "nada é enviado automaticamente" in ui
+    assert "recordMediaTitles(this, \"resultados YouTube\", titulosVisiveis)" in acessibilidade
     assert "webCallbackSucceeded" in diario and "webCallbackFailed" in diario
     assert "resultado_final_vazio" in diario and "partialResult" in diario
     assert "resultado final utilizável" in diario
@@ -525,7 +543,7 @@ def test_cancelamento_tardio_da_webview_nao_recria_servico_ou_interrompe_convers
     assert "cancel_ignorado_conversa_ativa" in cancelamento
 
 
-def test_diagnostico_local_correlaciona_fase_tentativa_e_origem_sem_fala():
+def test_diagnostico_local_correlaciona_fase_tentativa_e_origem_com_fala_optin():
     diario = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/VoiceDiagnosticJournal.java").read_text(encoding="utf-8")
     servico = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java").read_text(encoding="utf-8")
     captura = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/CamcorderSpeechCapture.java").read_text(encoding="utf-8")
@@ -595,19 +613,53 @@ def test_resultados_musicais_ambiguos_perguntam_e_so_clicam_escolha_ordinal():
     inicio_pergunta = acessibilidade.index("private void solicitarEscolhaResultado(")
     fim_pergunta = acessibilidade.index("private void limparEscolhaResultadoPendente", inicio_pergunta)
     pergunta = acessibilidade[inicio_pergunta:fim_pergunta]
-    assert "MediaResultChoice.shouldAskBeforeClick(correspondencias.size(), escolhaExplicita)" in selecionar
+    assert "MediaResultChoice.shouldAskBeforeClick(correspondencias.size()," in selecionar
+    assert "escolhaExplicita || selecaoAutomaticaAutorizada" in selecionar
     assert selecionar.index("solicitarEscolhaResultado") < selecionar.index("performAction(AccessibilityNodeInfo.ACTION_CLICK)")
     assert "consultaMediaAguardandoEscolha = termo" in pergunta
     assert "assinaturasResultadosAguardandoEscolha = new ArrayList<>(assinaturas)" in pergunta
     assert "Ainda não selecionei nenhuma faixa." in pergunta
+    assert "listaDeResultados.append(ordinais[i])" in pergunta
+    assert "rotuloDoNo(resultados.get(i))" in pergunta
+    assert "opção acessível número " in acessibilidade
+    assert "tituloConfirmado" in acessibilidade
     assert "reportMediaChoicePending()" in pergunta
     assert "performAction(AccessibilityNodeInfo.ACTION_CLICK)" not in pergunta
-    assert "lista_mudou_apos_pergunta" in selecionar
+    inicio_resposta = acessibilidade.index("private void processarEscolhaResultadoPendente(")
+    fim_resposta = acessibilidade.index("private void selecionarResultadoDaBusca(", inicio_resposta)
+    resposta_ordinal = acessibilidade[inicio_resposta:fim_resposta]
+    assert "assinaturasResultadosAguardandoEscolha.size()" not in resposta_ordinal
+    assert "canReevaluateCurrentQuery(consultaMediaAtual" in resposta_ordinal
+    assert "escolha_ordinal_reavalia_lista_atual_" in resposta_ordinal
+    assert "pesquisarMusica(" not in resposta_ordinal
+    assert "MAX_TENTATIVAS_CONFIRMACAO_RESULTADO" in acessibilidade
+    assert "selecao_nao_confirmada_busca_visivel" in acessibilidade
+    assert "selecao_nao_confirmada_sem_player" in acessibilidade
+    assert "lista_reavaliada_apos_mudanca" in selecionar
+    assert "apliquei a escolha ordinal explícita" in selecionar
+    assert "A lista de resultados mudou desde que perguntei." not in selecionar
+    assert "raiz.refresh()" in selecionar
+    assert "MAX_TENTATIVAS_LISTA_MIDIA" in selecionar
+    assert "nem vou pesquisar de novo" in selecionar
+    inicio_proxima = acessibilidade.index("private void buscarProximaOpcaoMedia(")
+    fim_proxima = acessibilidade.index("private void buscarOpcaoDaConsulta(", inicio_proxima)
+    proxima = acessibilidade[inicio_proxima:fim_proxima]
+    assert "selecionarResultadoDaBusca" in proxima
+    assert "pesquisarMusica(" not in proxima
     assert "requestedIndex(chave)" in acessibilidade
     assert "isSelectionCommand(command)" in listener
     assert "aguardando_escolha_resultado" in listener
     assert "requestedIndex" in choice and "shouldAskBeforeClick" in choice
+    assert "isAnyMusicRequest" in choice
+    assert "pedido_qualquer_musica_auto" in acessibilidade
+    assert 'buscarEIniciarMusica("musica", requestId, comando, true)' in acessibilidade
+    assert "playlist_reproduzir_tudo_aceito" in acessibilidade
+    assert "acionarReproduzirTudoSeDisponivel" in acessibilidade
+    assert "isRepeatSearchCommand" in choice
+    assert "busca_anterior_repetida" in acessibilidade
+    assert "localizar os resultados pela Acessibilidade" in acessibilidade
     assert "asksBeforeClickingWhenSeveralResultsExistAndParsesExplicitOrdinalChoices" in unidade
+    assert "repeatsThePreviousSearchOnlyForExplicitRetryPhrases" in unidade
     assert "selecione|selecionar|escolha|escolher" in voz
     assert "instrucaoDeEscolha" in voz
 

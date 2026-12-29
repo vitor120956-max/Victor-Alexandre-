@@ -468,6 +468,8 @@ public final class JarvisListeningService extends Service implements CamcorderSp
 
     static boolean isMediaRequest(String normalized) {
         String command = normalized == null ? "" : normalized.trim().replaceFirst("^jarvis\\s+", "");
+        if (MediaResultChoice.isRepeatSearchCommand(command)) return true;
+        if (MediaResultChoice.isAnyMusicRequest(command)) return true;
         if (MediaResultChoice.isSelectionCommand(command)) return true;
         String[] prefixes = {
                 "toca ", "toque ", "tocar ", "coloca pra tocar ", "colocar pra tocar ", "coloque pra tocar ", "bota pra tocar ", "bote pra tocar ", "coloca ", "coloque ", "colocar ", "colque ", "colcar ", "botar ", "bota ",

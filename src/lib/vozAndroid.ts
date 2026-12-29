@@ -58,6 +58,7 @@ export interface PonteDeVozAndroid {
   abrirConfiguracoesAcessibilidade?: () => void;
   iniciarDiagnosticoVozAndroid?: () => boolean;
   copiarDiagnosticoVozAndroid?: () => boolean;
+  compartilharDiagnosticoVozAndroid?: () => boolean;
   apagarDiagnosticoVozAndroid?: () => void;
   registrarDiagnosticoVozAndroid?: (stage: 'web_event' | 'web_callback' | 'conversa' | 'acao_app', code: string) => void;
   /** Opens Android's picker and transcribes a selected MP4 with on-device ASR. */
