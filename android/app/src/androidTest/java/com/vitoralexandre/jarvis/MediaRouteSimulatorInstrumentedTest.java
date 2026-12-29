@@ -10,6 +10,7 @@ import org.junit.runner.RunWith;
 import static androidx.test.espresso.Espresso.onView;
 import static androidx.test.espresso.action.ViewActions.click;
 import static androidx.test.espresso.action.ViewActions.pressImeActionButton;
+import static androidx.test.espresso.action.ViewActions.scrollTo;
 import static androidx.test.espresso.assertion.ViewAssertions.matches;
 import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
 import static androidx.test.espresso.matcher.ViewMatchers.withHint;
@@ -22,36 +23,36 @@ public class MediaRouteSimulatorInstrumentedTest {
             new ActivityTestRule<>(MediaRouteSimulatorActivity.class);
 
     @Test public void emulatorReplaysScreenSyntheticMicrophoneAsrTtsAndSecondResultPlayback() {
-        onView(withText("Iniciar microfone simulado")).perform(click());
-        onView(withText("Microfone simulado: ouvindo")).check(matches(isDisplayed()));
+        onView(withText("Iniciar microfone simulado")).perform(scrollTo(), click());
+        onView(withText("Microfone simulado: ouvindo")).perform(scrollTo()).check(matches(isDisplayed()));
 
-        onView(withText("Injetar fala simulada: tocar 300 no sete")).perform(click());
+        onView(withText("Injetar fala simulada: tocar 300 no sete")).perform(scrollTo(), click());
         onView(withText(containsString("ASR simulado · parcial: “tocar 300 no sete”")))
-                .check(matches(isDisplayed()));
-        onView(withHint("Busca da música")).perform(pressImeActionButton());
+                .perform(scrollTo()).check(matches(isDisplayed()));
+        onView(withHint("Busca da música")).perform(scrollTo(), pressImeActionButton());
         onView(withText(containsString("Busca enviada: “300 no sete de J Vila”")))
-                .check(matches(isDisplayed()));
-        onView(withText("Exibir resultados acessíveis")).perform(click());
-        onView(withText(containsString("Resultados acessíveis: 2"))).check(matches(isDisplayed()));
+                .perform(scrollTo()).check(matches(isDisplayed()));
+        onView(withText("Exibir resultados acessíveis")).perform(scrollTo(), click());
+        onView(withText(containsString("Resultados acessíveis: 2"))).perform(scrollTo()).check(matches(isDisplayed()));
 
-        onView(withText("Anunciar opções (TTS simulado)")).perform(click());
-        onView(withText("Microfone simulado: pausado durante TTS")).check(matches(isDisplayed()));
-        onView(withText("Simular fala durante TTS (deve ser ignorada)")).perform(click());
-        onView(withText("PCM sintético capturado: 12 quadros")).check(matches(isDisplayed()));
+        onView(withText("Anunciar opções (TTS simulado)")).perform(scrollTo(), click());
+        onView(withText("Microfone simulado: pausado durante TTS")).perform(scrollTo()).check(matches(isDisplayed()));
+        onView(withText("Simular fala durante TTS (deve ser ignorada)")).perform(scrollTo(), click());
+        onView(withText("PCM sintético capturado: 12 quadros")).perform(scrollTo()).check(matches(isDisplayed()));
 
-        onView(withText("Concluir fala do JARVIS")).perform(click());
-        onView(withText("Microfone simulado: ouvindo após TTS")).check(matches(isDisplayed()));
-        onView(withText("Injetar fala simulada: segunda opção")).perform(click());
-        onView(withText(containsString("Player: tocando resultado 2"))).check(matches(isDisplayed()));
+        onView(withText("Concluir fala do JARVIS")).perform(scrollTo(), click());
+        onView(withText("Microfone simulado: ouvindo após TTS")).perform(scrollTo()).check(matches(isDisplayed()));
+        onView(withText("Injetar fala simulada: segunda opção")).perform(scrollTo(), click());
+        onView(withText(containsString("Player: tocando resultado 2"))).perform(scrollTo()).check(matches(isDisplayed()));
     }
 
     @Test public void emulatorHonorsSimulatedMicrophonePermissionDenial() {
-        onView(withText("Revogar permissão simulada")).perform(click());
-        onView(withText("Iniciar microfone simulado")).perform(click());
+        onView(withText("Revogar permissão simulada")).perform(scrollTo(), click());
+        onView(withText("Iniciar microfone simulado")).perform(scrollTo(), click());
         onView(withText("Microfone simulado: bloqueado (permissão negada)"))
-                .check(matches(isDisplayed()));
-        onView(withText("Injetar fala simulada: tocar 300 no sete")).perform(click());
+                .perform(scrollTo()).check(matches(isDisplayed()));
+        onView(withText("Injetar fala simulada: tocar 300 no sete")).perform(scrollTo(), click());
         onView(withText("ASR simulado: não executado (microfone indisponível)"))
-                .check(matches(isDisplayed()));
+                .perform(scrollTo()).check(matches(isDisplayed()));
     }
 }
