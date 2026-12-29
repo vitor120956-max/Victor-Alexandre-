@@ -1,3 +1,6 @@
+import { detectarPedidoAbrirAppAndroid } from './comandoAndroid';
+import { respostaConfirmacaoAberturaApp } from './confirmacao';
+
 export const EVENTO_DE_VOZ_ANDROID = 'jarvis-native-voice';
 
 export type EventoDeVozAndroid =
@@ -121,6 +124,28 @@ export function erroReconhecedorEhRecuperavel(codigo: string): boolean {
     || erroReconhecedorEhOcupado(normalizado)
     || normalizado === 'capture-timeout'
     || normalizado === 'recognizer-timeout';
+}
+
+/**
+ * Uma fala parcial não é comando em geral. Exceção estreita: uma frase
+ * reconhecida como abertura de app allowlisted só cria o pedido de confirmação;
+ * nunca abre nada sem a resposta afirmativa seguinte.
+ */
+export function parcialPodePedirConfirmacaoDeApp(texto: string, codigo: string): boolean {
+  const erro = (codigo || '').trim().toLowerCase();
+  return Boolean(texto.trim())
+    && erroReconhecedorEhRecuperavel(erro)
+    && !erroReconhecedorEhOcupado(erro)
+    && detectarPedidoAbrirAppAndroid(texto) !== null;
+}
+
+/** Só aceita parciais curtos afirmativos enquanto a confirmação de abertura está pendente. */
+export function parcialPodeResponderConfirmacaoApp(texto: string, codigo: string): boolean {
+  const erro = (codigo || '').trim().toLowerCase();
+  return Boolean(texto.trim())
+    && erroReconhecedorEhRecuperavel(erro)
+    && !erroReconhecedorEhOcupado(erro)
+    && respostaConfirmacaoAberturaApp(texto) !== null;
 }
 
 export function ouvirEventosDeVozAndroid(aoEvento: (evento: EventoDeVozAndroid) => void): () => void {

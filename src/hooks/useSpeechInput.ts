@@ -3,6 +3,8 @@ import { registrarFalhaDeVoz } from '../lib/api';
 import {
   erroReconhecedorEhOcupado,
   erroReconhecedorEhRecuperavel,
+  parcialPodePedirConfirmacaoDeApp,
+  parcialPodeResponderConfirmacaoApp,
   ouvirEventosDeVozAndroid,
   ponteDeVozAndroid,
   reconhecimentoAndroidDisponivel,
@@ -340,6 +342,22 @@ export function useSpeechInput() {
       // a escuta e chegar ao callback. Em falha/no-match o serviço mantém o
       // listener para seu próximo retry; parciais ficam apenas na tela.
       if (conversaGerenciadaPeloServico && erroRecuperavel) {
+        const pedidoAllowlisted = parcialPodePedirConfirmacaoDeApp(texto, codigoDeErro);
+        const confirmacaoAllowlisted = parcialPodeResponderConfirmacaoApp(texto, codigoDeErro);
+        if (pedidoAllowlisted || confirmacaoAllowlisted) {
+          // Recuperação parcial estritamente limitada ao diálogo de abertura:
+          // pedido cria pergunta; resposta curta confirma. O bridge ainda exige
+          // essa confirmação explícita antes de abrir o pacote Android.
+          encerrarLigacaoNativa();
+          setTranscript(texto);
+          setError('');
+          setNativeStatus(pedidoAllowlisted
+            ? 'Pedido parcial de abertura reconhecido; aguardando confirmação explícita.'
+            : 'Resposta afirmativa parcial reconhecida durante confirmação de abertura.');
+          trace('web_callback', pedidoAllowlisted ? 'pedido_abertura_recuperado' : 'confirmacao_recuperada_parcial');
+          onFinalRef.current?.(texto);
+          return;
+        }
         if (texto) setTranscript(texto);
         trace('web_callback', texto ? 'parcial_preservado_sem_envio' : 'falha_sem_transcricao');
         setError('');
@@ -360,6 +378,17 @@ export function useSpeechInput() {
         if (mensagemDeErro) {
           const recuperavel = erroReconhecedorEhRecuperavel(codigoDeErro);
           const ocupado = erroReconhecedorEhOcupado(codigoDeErro);
+          const pedidoAllowlisted = parcialPodePedirConfirmacaoDeApp(texto, codigoDeErro);
+          const confirmacaoAllowlisted = parcialPodeResponderConfirmacaoApp(texto, codigoDeErro);
+          if (pedidoAllowlisted || confirmacaoAllowlisted) {
+            setError('');
+            setNativeStatus(pedidoAllowlisted
+              ? 'Pedido parcial de abertura reconhecido; aguardando sua confirmação antes de abrir o app.'
+              : 'Resposta afirmativa parcial reconhecida durante confirmação de abertura.');
+            trace('web_callback', pedidoAllowlisted ? 'pedido_abertura_recuperado' : 'confirmacao_recuperada_parcial');
+            onFinalRef.current?.(texto);
+            return;
+          }
           trace('web_callback', 'parcial_preservado_sem_envio');
           setError(recuperavel ? '' : mensagemDeErro);
           setNativeStatus(ocupado

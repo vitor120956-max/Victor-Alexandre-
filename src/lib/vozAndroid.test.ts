@@ -5,6 +5,8 @@ import {
   erroReconhecedorEhOcupado,
   erroReconhecedorEhRecuperavel,
   erroReconhecedorEhSilencio,
+  parcialPodePedirConfirmacaoDeApp,
+  parcialPodeResponderConfirmacaoApp,
   ouvirEventosDeVozAndroid,
   ponteDeVozAndroid,
   reconhecimentoAndroidDisponivel,
@@ -122,5 +124,21 @@ describe('recuperação da fala parcial do reconhecedor Android', () => {
     expect(resolverTranscricaoNativa('', '', '  ')).toBe('');
   });
 
+  it('recupera parcial só para criar confirmação dos apps allowlisted', () => {
+    expect(parcialPodePedirConfirmacaoDeApp('Abrir YouTube ReVanced', 'recognizer-7')).toBe(true);
+    expect(parcialPodePedirConfirmacaoDeApp('Abrir YouTube ReVanced', 'recognizer-8')).toBe(false);
+    expect(parcialPodePedirConfirmacaoDeApp('apague minhas notas', 'recognizer-7')).toBe(false);
+    expect(parcialPodePedirConfirmacaoDeApp('Abrir YouTube ReVanced', 'not-allowed')).toBe(false);
+  });
 
+  it.each(['sim', 'sim, pode', 'pode'])('aceita o parcial afirmativo curto "%s" somente em confirmação pendente', (texto) => {
+    expect(parcialPodeResponderConfirmacaoApp(texto, 'recognizer-7')).toBe(true);
+  });
+
+  it('não trata parcial ambíguo ou comando novo como confirmação', () => {
+    expect(parcialPodeResponderConfirmacaoApp('pode abrir o Gmail', 'recognizer-7')).toBe(false);
+    expect(parcialPodeResponderConfirmacaoApp('não', 'recognizer-7')).toBe(true);
+    expect(parcialPodeResponderConfirmacaoApp('sim', 'recognizer-8')).toBe(false);
+    expect(parcialPodeResponderConfirmacaoApp('sim', 'not-allowed')).toBe(false);
+  });
 });
