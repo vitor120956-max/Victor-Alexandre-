@@ -1,5 +1,15 @@
 # Registro de implementações dos APKs
 
+## Release assinada Android 0.105.72 — ordinal acompanha a lista após rolagem
+
+- O usuário relatou que a resposta ordinal “segunda opção” abriu a primeira e que, ao rolar para ver mais variações, JARVIS dizia que a lista estava desatualizada e se recusava a agir.
+- Causa confirmada para a recusa após rolagem: a assinatura da lista incluía os limites físicos dos itens; ao rolar, as coordenadas mudavam. Além disso, a seleção era rejeitada se o ordinal estivesse fora do tamanho do snapshot anterior, sem reler os resultados novos.
+- Agora o ordinal explícito é aplicado à lista acessível atual da mesma busca após reavaliação; opção inexistente na lista atual continua sem clique. A pergunta enumera títulos na ordem encontrada e a confirmação repete o título aberto.
+- “Segunda” já era convertida para índice 1. A causa exata de selecionar o primeiro resultado não foi reproduzida; a pergunta/retorno com títulos facilita observar se a enumeração acessível diverge da lista visual. Teste físico necessário.
+- Build embutido 1.753 módulos/119 chunks/180 arquivos, maior JS 492.777 bytes; Web 665/33; 36 testes de contrato Android/inventário Python passaram. Suíte Python completa excedeu 10 min, com falhas parciais sem diagnóstico final.
+- Android CI/JUnit [52419136939](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52419136939) passou builds Full/BankSafe e testes unitários.
+- Release assinada [android-v0.105.72-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.72-auto-update), versionCode `105072`, publicada pelo workflow [52419425746](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52419425746). Build/revisão de identidade/versão e continuidade do certificado passaram; manifesto `android-latest` atualizado. APK Full 51.495.907 bytes; BankSafe 51.494.579 bytes. PR #56 continua aberta; publicação estável autorizada pelo usuário para reteste físico. Não enviar APK debug/“JARVIS (teste)”.
+
 ## Release assinada Android 0.105.71 — escolha genérica, Reproduzir tudo e relato de erro ordinal
 
 - Sintoma de origem na 0.105.70: busca de mídia, lista visível, repetição inesperada, JARVIS negou a lista e não respondeu a “pesquisar novamente”. Sem diário daquela sessão, não atribuir causa específica.

@@ -17,8 +17,9 @@
 - Build embutido: 1.753 módulos, 119 chunks e 180 arquivos (`web-dist`); maior JS 492.777 bytes, abaixo do limite de 500.000.
 - Web: 665 testes em 33 arquivos passaram.
 - Contratos Android/inventário direcionados: 36 passaram. A suíte Python completa excedeu o limite local de 10 minutos, com execuções parciais e falhas sem diagnóstico final; não é reportada como aprovada.
-- Compilação Android/JUnit será verificada no workflow CI antes da publicação estável. O sandbox local não tem Java instalado.
+- Android CI/JUnit [52419136939](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52419136939) passou testes unitários e builds Full/BankSafe. O sandbox local não tem Java instalado.
 
 ## Publicação e teste físico
 
-- O usuário autorizou a publicação no canal estável e fará o teste físico por esse canal; não enviar nem recomendar APK debug/“JARVIS (teste)”.
+- Release assinada [android-v0.105.72-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.72-auto-update), versionCode `105072`, publicada pelo workflow [52419425746](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52419425746), que validou identidade/versão, continuidade do certificado e canal `android-latest`. APK Full 51.495.907 bytes; BankSafe 51.494.579 bytes; manifesto 244 bytes.
+- O usuário autorizou a publicação no canal estável e fará o teste físico por esse canal; não enviar nem recomendar APK debug/“JARVIS (teste)”. Reteste físico pendente.
