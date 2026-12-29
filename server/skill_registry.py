@@ -488,6 +488,15 @@ class FileWriteInput(BaseModel):
     overwrite: bool = Field(default=False, title="Permitir sobrescrever")
 
 
+class ImageOcrInput(BaseModel):
+    path: str = Field(
+        title="Imagem",
+        min_length=1,
+        max_length=160,
+        description="Caminho relativo da imagem (png/jpg/jpeg/webp/bmp) na área do JARVIS.",
+    )
+
+
 class FileImportInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     origem: str = Field(
@@ -3706,6 +3715,46 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         path.write_text(data.content, encoding="utf-8")
         return {"dryRun": False, "written": relative, "bytes": encoded_size}
 
+    def image_ocr_handler(data: BaseModel, _dry_run: bool) -> dict[str, Any]:
+        """Lê o texto de uma imagem com OCR local (offline).
+
+        O agente do PC não tem percepção visual de imagens; a saída é uma
+        ferramenta dentro do JARVIS — esta skill — que extrai o texto. Roda
+        localmente com rapidocr-onnxruntime (models embarcados), sem serviço
+        em nuvem. O caminho é confinado à área do JARVIS, como files.read.
+        """
+        assert isinstance(data, ImageOcrInput)
+        path = _safe_path(files_root, data.path)
+        ext = path.suffix.lower()
+        if ext not in {".png", ".jpg", ".jpeg", ".webp", ".bmp"}:
+            raise SkillError("Formato de imagem não permitido. Use PNG, JPG, JPEG, WEBP ou BMP.")
+        if not path.is_file() or path.is_symlink():
+            raise SkillError("Imagem não encontrada na área do JARVIS.")
+        if path.stat().st_size > 25_000_000:
+            raise SkillError("A imagem excede o limite de 25 MB.")
+        try:
+            from rapidocr_onnxruntime import RapidOCR
+        except ImportError as exc:
+            raise SkillError(
+                "OCR indisponível: instale rapidocr-onnxruntime e opencv-python-headless."
+            ) from exc
+        engine = RapidOCR()
+        resultado, _ = engine(str(path))
+        trechos: list[dict[str, Any]] = []
+        for item in resultado or []:
+            caixa, texto, conf = item[0], item[1], float(item[2])
+            trechos.append(
+                {"texto": texto, "confianca": round(conf, 3),
+                 "caixa": [[round(float(x), 1), round(float(y), 1)] for x, y in caixa]}
+            )
+        texto_completo = "\n".join(t["texto"] for t in trechos)
+        return {
+            "path": path.relative_to(files_root).as_posix(),
+            "texto": texto_completo,
+            "trechos": trechos,
+            "contagem": len(trechos),
+        }
+
     def import_files(data: BaseModel, dry_run: bool) -> dict[str, Any]:
         assert isinstance(data, FileImportInput)
         try:
@@ -6851,7 +6900,12 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         # 0.95.15 — "atualizar sem precisar fechar o servidor": a troca de
         # arquivos termina em 0,01 s; o que faltava era o processo novo assumir.
         if getattr(entrada, "reiniciar", False):
-            resultado["reinicio"] = atualizacao_local.reiniciar()
+            # 0.105.67 — o reinício vai por **processo desacoplado**. Chamar
+            # `reiniciar()` em processo faria `taskkill /F` na própria API (que
+            # está servindo a resposta HTTP): corta a resposta e, como o processo
+            # morre, a nova nem sobe. O filho separado espera a resposta sair,
+            # mata a antiga e sobe a nova — a skill devolve a resposta normal.
+            resultado["reinicio"] = atualizacao_local.reiniciar_desacoplado()
             if resultado["reinicio"].get("reiniciado"):
                 resultado["resposta"] = (
                     f"Versão {resultado.get('versao') or ''} aplicada. {resultado['reinicio']['resposta']}"
@@ -6859,8 +6913,8 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
             else:
                 resultado["resposta"] = (
                     f"Versão {resultado.get('versao') or ''} aplicada no disco, mas o reinício "
-                    f"não completou: {resultado['reinicio'].get('motivo')}. "
-                    "O código novo vale no próximo início."
+                    f"não pôde ser lançado: {resultado['reinicio'].get('motivo')}. "
+                    "O código novo vale no próximo início (rode atualizar.bat)."
                 )
         return resultado
 
@@ -7493,6 +7547,7 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         SkillDefinition("data.calculate", "Calculadora Python", "Resolve expressões por uma árvore sintática segura, sem executar código.", "Dados", CalculateInput, calculate),
         SkillDefinition("files.list", "Listar arquivos", "Lista os documentos da área isolada, sem acessar outras pastas.", "Arquivos", FileListInput, list_files),
         SkillDefinition("files.read", "Ler arquivo", "Lê um documento de texto permitido da área isolada.", "Arquivos", FileReadInput, read_file),
+        SkillDefinition("image.ocr", "Ler texto de imagem (OCR)", "Extrai o texto de uma imagem (PNG/JPG/JPEG/WEBP/BMP) da área do JARVIS com OCR **local e offline** (rapidocr-onnxruntime, modelos embarcados) — sem serviço em nuvem. Para o agente do PC, que não tem percepção visual de imagens: a saída é esta ferramenta dentro do JARVIS. O caminho é confinado à área do JARVIS.", "Imagem", ImageOcrInput, image_ocr_handler, timeout_seconds=120, keywords=("ler imagem", "ocr", "texto da imagem", "lê a imagem", "leitura de imagem")),
         SkillDefinition("files.write", "Gravar arquivo", "Cria um documento na área isolada, com simulação e confirmação.", "Arquivos", FileWriteInput, write_file, side_effects=True, dry_run_supported=True, requires_confirmation=True),
         SkillDefinition("files.import", "Importar do computador", "Copia PDFs, Office e textos da pasta de downloads do usuário para a área isolada, com token de host, lista fechada de formatos e teto por arquivo e por lote. Não move, não apaga e não executa nada.", "Arquivos", FileImportInput, import_files, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=120),
         SkillDefinition("system.status", "Status do núcleo Python", "Consulta versão e horário do ambiente sem expor variáveis ou credenciais.", "Sistema", EmptyInput, system_status),

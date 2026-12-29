@@ -1,12 +1,12 @@
 # Inventário do catálogo de skills do JARVIS
 
-> Gerado do registro ativo em `server/skill_registry.py` — 390 skills. Atualize com `python scripts/gerar-inventario-skills.py`; confira sem gravar com `python scripts/gerar-inventario-skills.py --check`.
+> Gerado do registro ativo em `server/skill_registry.py` — 391 skills. Atualize com `python scripts/gerar-inventario-skills.py`; confira sem gravar com `python scripts/gerar-inventario-skills.py --check`.
 >
 > Este inventário descreve capacidades declaradas, não garante que integrações externas, permissões do sistema ou hardware estejam disponíveis. `sideEffects`, `requiresConfirmation` e `dryRunSupported` são metadados do catálogo; leia a confirmação e o escopo antes de qualquer ação. Skills que não declaram efeitos colaterais ainda podem consultar rede, SO ou arquivos. Não execute todas indiscriminadamente.
 
 ## Resumo
 
-- Categorias: **63**.
+- Categorias: **64**.
 - Com efeitos colaterais declarados: **97**.
 - Exigem confirmação declarada: **96**.
 - Suportam modo de simulação (`dry_run`): **78**.
@@ -460,6 +460,12 @@
 | ID | Skill | Descrição | Efeitos | Confirmação | Simulação |
 |---|---|---|---|---|---|
 | `ia.local` | Rodar a IA sem chave (modelo local) | O cérebro que não depende de conta nem de internet: confere se há um modelo `.gguf` na pasta, baixa um endereço que você passe (conferindo espaço livre e um limite de tamanho antes de gastar dados) e escreve no `.env` as três linhas que apontam o JARVIS para o `llama-server` em 127.0.0.1. Desde a 0.75.0 modelo local **não pede chave** — antes pedia, e era o que travava o uso no pendrive. Avisos honestos: mais lento que a nuvem, e o `.gguf` é lido do disco e carregado na RAM a cada resposta (pendrive serve de armazenamento, não de memória). | Não declarados | Não | Não |
+
+### Imagem (1)
+
+| ID | Skill | Descrição | Efeitos | Confirmação | Simulação |
+|---|---|---|---|---|---|
+| `image.ocr` | Ler texto de imagem (OCR) | Extrai o texto de uma imagem (PNG/JPG/JPEG/WEBP/BMP) da área do JARVIS com OCR **local e offline** (rapidocr-onnxruntime, modelos embarcados) — sem serviço em nuvem. Para o agente do PC, que não tem percepção visual de imagens: a saída é esta ferramenta dentro do JARVIS. O caminho é confinado à área do JARVIS. | Não declarados | Não | Não |
 
 ### Instalador (4)
 

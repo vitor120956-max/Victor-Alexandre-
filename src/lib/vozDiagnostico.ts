@@ -18,6 +18,7 @@ export type CausaDaFalha =
   | 'sem-suporte'
   | 'inseguro'
   | 'sem-permissao'
+  | 'servico-negado'
   | 'microfone-ocupado'
   | 'sem-microfone'
   | 'sem-audio'
@@ -48,6 +49,14 @@ export interface EntradaDaFalha {
   /** O navegador tem `SpeechRecognition`/`webkitSpeechRecognition`. */
   suportado: boolean;
   medicao?: MedicaoDoMicrofone | null;
+  /**
+   * Pré-check `getUserMedia({audio})` feito antes de iniciar o
+   * `SpeechRecognition`: `true` quando o microfone abriu, `false` quando foi
+   * negado, `undefined` quando não foi testado. Separa "o microfone foi
+   * negado" de "o serviço de reconhecimento de voz foi negado" — o último
+   * acontece com a permissão do microfone já permitida.
+   */
+  microfoneAcessivel?: boolean;
 }
 
 export interface RelatorioDaFalha {
@@ -99,6 +108,7 @@ export function motivoDoNavegador(codigo: string): string {
       return 'sem rede';
     case 'not-allowed':
     case 'service-not-allowed':
+    case 'microfone-negado-precheck':
       return 'permissão negada';
     default:
       return limpo;
@@ -137,6 +147,15 @@ export function classificarFalha(entrada: EntradaDaFalha): CausaDaFalha {
   const seguro = entrada.seguro !== false;
 
   if (codigo === 'not-allowed' || codigo === 'service-not-allowed') {
+    // O pré-check `getUserMedia` passou: o microfone está permitido, e o que
+    // nega é o serviço de reconhecimento de voz do navegador.
+    if (entrada.microfoneAcessivel === true) return 'servico-negado';
+    return seguro ? 'sem-permissao' : 'inseguro';
+  }
+
+  // Pré-check `getUserMedia` negado antes de iniciar o reconhecimento: o
+  // problema é a permissão do microfone em si (não o serviço).
+  if (codigo === 'microfone-negado-precheck') {
     return seguro ? 'sem-permissao' : 'inseguro';
   }
 
@@ -200,6 +219,16 @@ function textoDaCausa(causa: CausaDaFalha, entrada: EntradaDaFalha, medicao: Med
         passos: [
           'Toque no ícone de informação ou no cadeado da barra de endereço → Microfone → Permitir.',
           'No Android: Ajustes → Aplicativos → Chrome → Permissões → Microfone → Permitir.',
+        ],
+      };
+    case 'servico-negado':
+      return {
+        titulo: 'O microfone abriu, mas o serviço de reconhecimento foi bloqueado',
+        texto: 'O teste do microfone passou (o navegador abriu o áudio), e mesmo assim o reconhecedor de voz encerrou com permissão negada. A permissão do microfone não é o problema: o serviço de reconhecimento de voz do navegador é.',
+        passos: [
+          'Recarregue a página (F5) — o reconhecedor é criado no load, em estado já negado.',
+          'Em chrome://settings/content/microphone, remova a entrada e permita de novo o microfone para 127.0.0.1 e para localhost.',
+          'Feche e abra o Chrome de novo; se persistir, tente o Edge.',
         ],
       };
     case 'microfone-ocupado':

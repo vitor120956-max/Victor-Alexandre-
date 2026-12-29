@@ -161,6 +161,7 @@ def estado(
     """
     detectado = Path(drive) if drive is not None else dados.detectar_drive()
     texto_env = _ler_env()
+    procurados = [str(item) for item in dados.lugares_procurados()] if detectado is None else []
     areas: list[dict[str, Any]] = []
     for nome in AREAS:
         origem = dados.caminho(nome)
@@ -200,6 +201,7 @@ def estado(
         "drive": str(detectado) if detectado is not None else "",
         "detectado": detectado is not None,
         "destino": str(destino(detectado)) if detectado is not None else "",
+        "lugares_procurados": procurados,
         "espaco_livre_gb": round(livre / 1e9, 1),
         "env": {
             "arquivo": str(ENV),
@@ -548,9 +550,13 @@ def planejar(drive: Path | None = None, modo: str = "usar") -> dict[str, Any]:
         }
 
     if not retrato["detectado"]:
+        procurados = "\n".join(f"  - {item}" for item in retrato["lugares_procurados"])
         raise DriveError(
-            "Não achei a pasta do Google Drive. Abra o app do Drive, confirme que ele "
-            "está com sessão iniciada, ou informe o caminho no campo `drive` "
+            "Não achei a pasta do Google Drive. O JARVIS já procura nos lugares "
+            "comuns:\n"
+            f"{procurados}\n"
+            "Abra o app do Drive, confirme que ele está com sessão iniciada (a unidade "
+            "`G:` deve aparecer), ou informe o caminho no campo `drive` "
             "(ex.: `C:/Users/Você/Google Drive/Meu Drive`)."
         )
 
@@ -649,8 +655,11 @@ def aplicar(
 
     retrato = estado(drive)
     if not retrato["detectado"]:
+        procurados = "\n".join(f"  - {item}" for item in retrato["lugares_procurados"])
         raise DriveError(
-            "Não achei a pasta do Google Drive. Informe o caminho no campo `drive`."
+            "Não achei a pasta do Google Drive. O JARVIS já procura nos lugares "
+            f"comuns:\n{procurados}\n"
+            "Informe o caminho no campo `drive`."
         )
     raiz_drive = Path(retrato["drive"])
     if not raiz_drive.is_dir():

@@ -38,6 +38,7 @@ export function UpdateBanner() {
   const [checagem, setChecagem] = useState<Checagem | null>(null);
   const [preparo, setPreparo] = useState<Preparo | null>(null);
   const [aplicado, setAplicado] = useState(false);
+  const [reiniciando, setReiniciando] = useState(false);
   const [trabalhando, setTrabalhando] = useState(false);
   const [fechado, setFechado] = useState(false);
 
@@ -77,7 +78,11 @@ export function UpdateBanner() {
     try {
       const resposta = await executeSkill('atualizacao.aplicar', {}, { confirmed: true });
       if (resposta.ok) {
+        // O handler da skill já dispara o reinício por processo desacoplado;
+        // a API antiga é encerrada e a nova sobe sozinha. A tela reconecta.
+        const reinicio = (resposta.result as { reinicio?: { reiniciado?: boolean } } | undefined)?.reinicio;
         setAplicado(true);
+        setReiniciando(Boolean(reinicio?.reiniciado));
         setChecagem(null);
       }
     } finally {
@@ -91,8 +96,17 @@ export function UpdateBanner() {
       <div className="update-banner update-banner-pronto">
         <RefreshCw size={15} />
         <span>
-          Atualização aplicada no disco. <b>Feche a janela da API no X</b> e rode{' '}
-          <code>iniciar-jarvis.bat</code> para o código novo valer.
+          {reiniciando ? (
+            <>
+              Atualização aplicada. <b>Reiniciando a API…</b> A tela reconecta sozinha — se{' '}
+              pedir recarregar, o F5 resolve.
+            </>
+          ) : (
+            <>
+              Atualização aplicada no disco. <b>Feche a janela da API no X</b> e rode{' '}
+              <code>iniciar-jarvis.bat</code> para o código novo valer.
+            </>
+          )}
         </span>
         <button className="icon-button" onClick={() => setFechado(true)} aria-label="Fechar aviso"><X size={15} /></button>
       </div>
