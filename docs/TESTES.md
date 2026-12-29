@@ -1,11 +1,13 @@
 # Testes de regressão — a regra do projeto
 
-## Android 0.105.74 candidata — anunciar a lista e confirmar a escuta antes do ordinal
+## Android 0.105.74 publicada — anunciar lista e confirmar escuta antes do ordinal
 
 - Correção do relato físico e do vídeo ReVanced: a usuária pediu a segunda opção, mas JARVIS pareceu não ouvir e não apresentou a lista. A prévia inline do YouTube não prova seleção nem reprodução comandadas pelo JARVIS; histórico “sete dos casados” não é o resultado atual da busca “300 no 7”.
-- A lista ambígua agora precisa ser falada pela voz offline e a sessão de conversa precisa estar ativa antes de armar a resposta ordinal. O microfone pausa enquanto o JARVIS lê e retoma ao terminar. Se escuta/TTS não estiver disponível ou a leitura falhar, limpa o ordinal pendente sem clicar e informa que nada foi selecionado.
-- O ordinal mantém releitura da árvore atual da consulta, sem reenviar busca; o clique só é considerado solicitado para um candidato acessível atual e reprodução só é confirmada com evidência do player. Recuperação allowlisted de parcial com ASR final vazio permanece separada.
-- `server/tests/test_android_contratos.py`: passou localmente com contrato novo de leitura, sessão ativa e cancelamento seguro. Android/JUnit local não executado: Java/JDK ausente no sandbox; precisa CI Android. Reteste físico da candidata ainda não ocorreu.
+- A lista ambígua é falada pela voz offline quando a conversa CAMCORDER está ativa; a captura pausa durante a fala e retoma ao terminar. Se escuta/TTS não estiver disponível ou a leitura falhar, limpa o ordinal pendente sem clicar e informa que nada foi selecionado.
+- O ordinal mantém releitura da árvore atual da consulta, sem reenviar busca; só toca candidato acessível atual e reprodução só é confirmada com evidência do player. Recuperação allowlisted de parcial com ASR final vazio permanece separada.
+- Validação: web 680 testes/34 arquivos; `server/tests/test_android_contratos.py` 35 testes; build embutido 1.756 módulos/121 chunks/182 arquivos (2,22 MB); manifesto 1.162 arquivos. Android CI/build/JUnit [52430982267](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52430982267) passou.
+- PR [#62](https://github.com/vitor120956-max/Victor-Alexandre-/pull/62) mesclado em `2fe170ae2f44189a1fcd6241bc6e29f7e5db3127`. Publicação assinada [android-v0.105.74-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.74-auto-update), versionCode `105074`, workflow [52431399877](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52431399877) passou validação/continuidade do certificado e atualizou o canal `android-latest`. Full 51.519.675 bytes; BankSafe 51.519.207 bytes; manifesto 244 bytes.
+- 0.105.74 está disponível pelo canal estável; reteste físico continua pendente. Não enviar nem sugerir APK debug/“JARVIS (teste)".
 
 ## Android 0.105.73 publicada — ordinal reavalia busca ativa e aguarda confirmação
 
