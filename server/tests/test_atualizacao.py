@@ -1157,6 +1157,28 @@ def test_base_nao_migra_url_de_fork_que_parece_antiga(monkeypatch):
     assert atualizacao._base() == semelhante
 
 
+def test_base_neutraliza_url_da_api_com_ref_da_branch_antiga(monkeypatch):
+    """A URL da API com `?ref=arena/cb946edc-victor-alexandre` do próprio
+    JARVIS também vira `main` — não só a base raw. Foi a URL que o PC do dono
+    trazia, deixando o updater na 0.105.16."""
+    via_api = (
+        "https://api.github.com/repos/vitor120956-max/Victor-Alexandre-"
+        "/contents?ref=arena/cb946edc-victor-alexandre"
+    )
+    monkeypatch.setenv("JARVIS_ATUALIZACAO_URL", via_api)
+    assert atualizacao._base() == atualizacao.BASE_PADRAO
+
+
+def test_base_neutraliza_url_do_codeload_com_branch_antiga(monkeypatch):
+    """A URL do codeload com a branch antiga do JARVIS também vira `main`."""
+    via_codeload = (
+        "https://codeload.github.com/vitor120956-max/Victor-Alexandre-"
+        "/zip/refs/heads/arena/cb946edc-victor-alexandre"
+    )
+    monkeypatch.setenv("JARVIS_ATUALIZACAO_URL", via_codeload)
+    assert atualizacao._base() == atualizacao.BASE_PADRAO
+
+
 def test_carregar_env_do_atualizador_carrega_url_do_dotenv(tmp_path, monkeypatch):
     """0.105.66 — o updater é um subprocesso próprio (`--auto`) que não passa
     por `create_app`. Sem carregar `.env`, uma `JARVIS_ATUALIZACAO_URL` gravada

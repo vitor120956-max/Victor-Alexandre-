@@ -582,6 +582,30 @@ O PC tem **três locais** relevantes, e o JARVIS usa cada um com um papel distin
 - A pasta do Google Drive **está disponível como unidade virtual `G:`** (Drive File Stream rodando). A detecção automática de `dados.detectar_drive()` (expandida nesta sessão para procurar também em **Área de Trabalho** e **Documentos**) acha a pasta sozinha — a skill "Configurar o Drive" não precisa que o dono digite o caminho, basta o campo `drive` vazio. Se a detecção falhar, a skill lista **onde procurou** (novo: `lugares_procurados`) e pede o caminho no campo `drive`.
 - O `.env` (no pendrive `D:\JARVIS`, e em `C:` para dev) é o ponto central: `JARVIS_GOOGLE_OAUTH_*` (OAuth do Drive, tarefa em aberto) e `JARVIS_BIBLIOTECA`/`JARVIS_REPOS` (após configurar o Drive) vivem ali. Nunca gravar credenciais em logs ou no histórico do agente.
 
+## Mesclagem do PR #57 — chegada ao main (2026-12-29)
+
+- O dono relatou que o JARVIS do PC ainda estava na **0.105.16** (versão antiga) e pediu para resolver. Diagnóstico: o trabalho da sessão (skill `image.ocr`, pré-check `getUserMedia` do mic, detecção automática do Drive, registro dos dados do PC) ainda não estava no `main` — estava no **PR #57 aberto**. O updater do PC (`atualizar.bat`) baixa da branch **main**, então o JARVIS só recebe as features depois do merge.
+- **PR [#57](https://github.com/vitor120956-max/Victor-Alexandre-/pull/57) mesclado no `main`** (commit `632c206`, `mergedAt` 2026-12-29T00:22:05Z). `origin/main` = `632c206`, versão **0.105.70**. O PR era `MERGEABLE` (sem conflitos); merge feito com `gh pr merge 57 --merge`.
+- Agora o `main` contém: skill `image.ocr` (OCR local), pré-check `getUserMedia` + causa `servico-negado`, detecção automática da pasta do Drive em mais locais, e o registro dos dados do PC no Palácio.
+- **O que o dono precisa fazer no PC:** rodar **`atualizar.bat`** na pasta do JARVIS — o updater delta baixa o `manifest.json` da branch `main` e só os arquivos alterados (com backup), saindo da 0.105.16 para a **0.105.70** com as features novas. Depois, recarregar a página (F5) e testar: o botão de voz classifica a causa do mic (`servico-negado`/`sem-permissao`), a skill `image.ocr` faz OCR, e a skill "Configurar o Drive" escolhe a pasta sozinha.
+- Observação: a versão 0.105.16 já foi superada; os `NOVO-*.md` antigos registram que o updater chegou a oferecer um **aviso regressivo** mostrando "0.105.16 disponível" (fonte antiga `arena/cb946edc-victor-alexandre`) — isso foi corrigido, o updater agora aponta para `main`. Não há mais downgrade sendo oferecido.
+
+## Updater do PC apontando para a branch antiga — correção (2026-12-29)
+
+O dono rodou `atualizar.bat` no PC e o updater **ainda serviu a 0.105.16** (branch antiga), embora o `main` já estivesse em 0.105.70. Output:
+
+```
+[delta] Vendo o que mudou (baixa so o manifesto, uns 56 KB)...
+Mesma versão (0.105.16), publicada em 17/12 16:41 UTC, 70 arquivo(s) diferente(s) do publicado: 33.9 MB.
+[delta] Baixando so os arquivos alterados...
+Baixei 2 e falharam 68: o palco não é confiável. android/app/build.gradle: sha256 não confere com o manifesto (e mais 67). Use o atualizar.bat.
+[delta] Nao deu. Vou pelo zip inteiro - e o mesmo resultado, so mais lento.
+```
+
+- **Causa:** o `.env` do PC (`D:\JARVIS\.env`) tem `JARVIS_ATUALIZACAO_URL` apontando para a **branch antiga** `arena/cb946edc-victor-alexandre` — mas por uma **URL diferente** da base raw (provavelmente a URL da API com `?ref=arena/cb946edc-victor-alexandre`, ou a URL do codeload). A migração `_base()` só neutralizava a URL **exata** da base raw (`BASE_ANTIGA`); qualquer outra rota com a branch antiga **passava**, e o updater baixava o manifesto da 0.105.16. O zip inteiro **não sobrescreve `.env`**, então a URL antiga persistia.
+- **Correção (`server/atualizacao.py`, commit pendente):** `_base()` agora neutraliza **qualquer rota** (raw, API, codeload) do **repositório do JARVIS** que **contém** a branch arquivada `arena/cb946edc-victor-alexandre` — vira `main`. Um **fork** (outro repositório) com branch de nome igual **não** é tocado (escolha do usuário). Isso resolve sem o dono editar o `.env`: o updater serve a fonte atual mesmo com a URL antiga gravada.
+- **O que o dono faz no PC:** deixe a cópia do zip inteiro **terminar**; depois rode **`atualizar.bat` de novo**. A cópia trouxe o `server/atualizacao.py` do main; o próximo `atualizar.bat` já traz a correção, neutraliza a URL antiga do `.env`, e faz o **delta** para a 0.105.70 (só o que falta), sem mais falha de sha256.
+
 ## Como atualizar este palácio
 
 Acrescente apenas fatos úteis em sessões futuras: problema observado, causa confirmada, correção/commit, validações e o que ainda falta. Se o aparelho confirmar que funciona, atualize o estado aberto acima e anote as condições do teste. Se uma regressão reaparecer, registre o sintoma e o teste que a impede — não apenas a aparência desejada.
