@@ -1,5 +1,13 @@
 # Registro de implementações dos APKs
 
+## Release assinada Android 0.105.75 — filtrar ação “Editar sugestão” como falso resultado
+
+- Relatório da 0.105.74: eventos ASR final vazios/no-match, parciais ordinais recuperados; a árvore acessível retornou uma ação de edição de sugestão como candidato. O toque foi aceito, mas não houve controle Pausar, portanto seleção/reprodução não foram comprovadas.
+- Correção: não tratar rótulos acessíveis de edição/sugestão de busca como card de vídeo, inclusive ao subir a árvore até ancestral clicável. Se não houver vídeo acessível, falhar sem tocar na barra nem declarar reprodução. O fallback de ASR parcial não transforma o parcial em resultado final.
+- Regressões Java e contrato Python cobrem os rótulos de sugestão e preservam título normal. CI/build e testes instrumentados [52494660027](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52494660027) passaram; isso não simula YouTube/ReVanced real.
+- PR [#64](https://github.com/vitor120956-max/Victor-Alexandre-/pull/64) mesclada em `1658440903afecd15297e7b11978d0f08e54ba60`. Release assinada [android-v0.105.75-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.75-auto-update), versionCode `105075`, workflow [52495315759](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52495315759) passou build, identidade/versão, continuidade do certificado e publicação; `android-latest` atualizado. APK Full 51.525.075 bytes; BankSafe 51.524.275 bytes.
+- **Reteste físico da 0.105.75 pendente.** Instalar pelo canal estável e observar se a busca permanece nos resultados, se o ordinal toca o item pedido e se o player mostra Pausar. Não afirmar correção até evidência no aparelho; não usar APK debug.
+
 ## Release assinada Android 0.105.74 — lista ordinal anunciada e escuta retomada
 
 - A usuária esclareceu que no vídeo pediu a segunda opção, mas JARVIS pareceu não ouvir e não apresentou a lista. A leitura anterior da prévia inline do YouTube como seleção foi incorreta; não há confirmação visual de seleção/reprodução comandada pelo JARVIS.
