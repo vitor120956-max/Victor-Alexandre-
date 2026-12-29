@@ -1,6 +1,6 @@
 {
  "versao": "0.105.74",
- "gerado": "2026-12-29T03:23:09+00:00",
+ "gerado": "2026-12-29T03:30:36+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -27,8 +27,8 @@
    "bytes": 511
   },
   ".github/workflows/build-android-apk.yml": {
-   "sha256": "5409677f00c0bb815b7cf585a3b38f9288e1766b751d8702344ce341cb50ebef",
-   "bytes": 6512
+   "sha256": "5d83229b5be93f14d01a4b56b56c0b0244f8cfcbb8837796f15b14d91bd2e3cc",
+   "bytes": 8318
   },
   ".github/workflows/release-android-apk.yml": {
    "sha256": "c6d82627b8c0e1d03e200726d8183a88e33ba01c8fcbbb86f4a1b7b7cb040671",
@@ -1155,8 +1155,8 @@
    "bytes": 24240
   },
   "android/app/build.gradle": {
-   "sha256": "cfe2d2dc871ac21e2117ad94ac29229dff7680bf9f1f55040e86304ad7bbd266",
-   "bytes": 5834
+   "sha256": "325e13b0c70d6cac70b47f03c489e48301de2c4283578dde8c002adace94c007",
+   "bytes": 6383
   },
   "android/app/src/bankSafe/AndroidManifest.xml": {
    "sha256": "1984d47069df663e7c845037e995a9edc013b7a55ca14327a4a72a77ed9d9363",
@@ -1623,8 +1623,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "6c6ee9f0b50ccaf9e58de3564eea5ff784117d8b713ac8b92c8b20b08d5160ab",
-   "bytes": 228838
+   "sha256": "79a56a3fab24e5db2ab84df353160be1d40b2dcdc49b5f2f3970fb418b772eb0",
+   "bytes": 228264
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1691,8 +1691,8 @@
    "bytes": 13847
   },
   "docs/TESTES.md": {
-   "sha256": "d882d4c0a4adfca8758b6d9e29a5896231703177d1e8f0cd8d180646f654ecc5",
-   "bytes": 169026
+   "sha256": "e4cfe89783c361d7917348b31b0daec3005fd9633f06358669e549d86d36c888",
+   "bytes": 169531
   },
   "docs/VIDEO-BAIXAR.md": {
    "sha256": "8f34fc057c40655a1559d2656c6672bee3041a79dde75de297daa40048ea0550",

@@ -149,3 +149,54 @@ jobs:
             android/app/build/outputs/apk/APK_CHANGELOG.md
           if-no-files-found: error
           retention-days: 30
+
+  android-emulator-media-simulator:
+    name: Instrumented media simulator (Android emulator)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out this branch
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Set up Python 3.11 for Chaquopy package builds
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Set up Android SDK for API 35 emulator
+        uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
+          packages: 'platforms;android-35 build-tools;35.0.0 platform-tools emulator'
+
+      - name: Run instrumented simulator in Android emulator
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: '-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim'
+          working-directory: android
+          script: ./gradlew --no-daemon --stacktrace --console=plain connectedFullDebugAndroidTest
+
+      - name: Upload emulator test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-android-emulator-test-results
+          path: |
+            android/app/build/outputs/androidTest-results/connected/**
+            android/app/build/reports/androidTests/connected/**
+          if-no-files-found: warn
+          retention-days: 14
