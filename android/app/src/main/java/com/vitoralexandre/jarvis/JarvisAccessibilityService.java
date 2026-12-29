@@ -400,46 +400,6 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         return instancia != null;
     }
 
-    /** Debug-only read-only hook so instrumentation can verify the real service sees a synthetic media screen. */
-    public static String lerTelaAtivaParaTeste() {
-        JarvisAccessibilityService atual = instancia;
-        if (!BuildConfig.DEBUG || atual == null) return "";
-        AccessibilityNodeInfo raiz = atual.getRootInActiveWindow();
-        if (raiz == null) return "";
-        try {
-            return atual.extrairTextoVisivel(raiz, MAX_TEXTO_TELA);
-        } finally {
-            raiz.recycle();
-        }
-    }
-
-    /** Debug-only harness: parse an ordinal with production policy and click one matching node through Accessibility. */
-    public static boolean selecionarResultadoOrdinalParaTeste(String comando) {
-        JarvisAccessibilityService atual = instancia;
-        if (!BuildConfig.DEBUG || atual == null || comando == null) return false;
-        int indice = MediaResultChoice.requestedIndex(atual.normalizar(comando));
-        if (indice < 0 || indice > 3) return false;
-        AccessibilityNodeInfo raiz = atual.getRootInActiveWindow();
-        if (raiz == null) return false;
-        List<AccessibilityNodeInfo> encontrados = null;
-        try {
-            String prefixo = "Resultado " + (indice + 1) + ":";
-            encontrados = raiz.findAccessibilityNodeInfosByText(prefixo);
-            AccessibilityNodeInfo alvo = null;
-            for (AccessibilityNodeInfo no : encontrados) {
-                CharSequence rotulo = no.getText();
-                if (rotulo == null || !rotulo.toString().trim().startsWith(prefixo)) continue;
-                if (alvo != null) return false;
-                alvo = no;
-            }
-            return alvo != null && alvo.isClickable()
-                    && alvo.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-        } finally {
-            if (encontrados != null) for (AccessibilityNodeInfo no : encontrados) no.recycle();
-            raiz.recycle();
-        }
-    }
-
     /** Accessibility is actionable only when Android lists the component and its service instance is connected. */
     public static boolean acessibilidadeDisponivel(Context context) {
         if (context == null || instancia == null) return false;

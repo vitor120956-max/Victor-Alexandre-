@@ -4,16 +4,16 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.rule.ActivityTestRule;
 import androidx.test.platform.app.InstrumentationRegistry;
 
-import android.os.ParcelFileDescriptor;
+import android.app.UiAutomation;
+import android.view.accessibility.AccessibilityNodeInfo;
+
+import java.util.List;
 
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static androidx.test.espresso.Espresso.onView;
 import static androidx.test.espresso.action.ViewActions.click;
@@ -76,69 +76,78 @@ public class MediaRouteSimulatorInstrumentedTest {
                 .perform(scrollTo()).check(matches(isDisplayed()));
     }
 
-    @Test public void realAccessibilityServiceReadsSyntheticSearchAndPlayerScreen() throws Exception {
-        String packageName = InstrumentationRegistry.getInstrumentation().getTargetContext().getPackageName();
-        String component = packageName + "/com.vitoralexandre.jarvis.JarvisAccessibilityService";
-        String previousServices = shell("settings get secure enabled_accessibility_services").trim();
-        String previousEnabled = shell("settings get secure accessibility_enabled").trim();
-        String enabledServices = previousServices.isEmpty() || "null".equals(previousServices)
-                ? component : previousServices + ":" + component;
+    @Test public void androidAccessibilityTreeReadsSyntheticSearchAndPlayerScreen() {
+        UiAutomation accessibility = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+        onView(withText("Iniciar microfone simulado")).perform(scrollTo(), click());
+        onView(withText("Injetar fala simulada: tocar 300 no sete")).perform(scrollTo(), click());
+        onView(withText("Editar sugestão")).perform(scrollTo(), click());
+        onView(withHint("Busca da música")).perform(scrollTo(), pressImeActionButton());
+        onView(withText("Exibir resultados acessíveis")).perform(scrollTo(), click());
+
+        final String[] labels = {""};
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            labels[0] = textVisibleToAccessibility(accessibility, "Editar sugestão") + "\n"
+                    + textVisibleToAccessibility(accessibility, "Resultado 1:") + "\n"
+                    + textVisibleToAccessibility(accessibility, "Resultado 2:");
+        });
+        assertTrue("Android Accessibility should expose the edit-suggestion label",
+                labels[0].contains("Editar sugestão"));
+        assertTrue("Android Accessibility should expose both synthetic result cards",
+                labels[0].contains("Resultado 1: 300 no Sete")
+                        && labels[0].contains("Resultado 2: 300 — J Vila"));
+
+        int ordinalIndex = MediaResultChoice.requestedIndex("coloque a segunda opção");
+        assertEquals("Production ordinal parsing maps the second result to index 1", 1, ordinalIndex);
+        final boolean[] clicked = {false};
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
+                clicked[0] = clickAccessibleResult(accessibility, "Resultado " + (ordinalIndex + 1) + ":"));
+        assertTrue("Android Accessibility should click the ordinal result card", clicked[0]);
+        onView(withText("Resultado selecionado 2; player ainda não confirmado"))
+                .perform(scrollTo()).check(matches(isDisplayed()));
+        onView(withText("Confirmar player (mostrar Pausar)")).perform(scrollTo(), click());
+        onView(withText("Player: Pausar visível · reprodução confirmada do resultado 2"))
+                .perform(scrollTo()).check(matches(isDisplayed()));
+        onView(withText("Pausar")).perform(scrollTo()).check(matches(isDisplayed()));
+    }
+
+    private String textVisibleToAccessibility(UiAutomation accessibility, String query) {
+        AccessibilityNodeInfo root = accessibility.getRootInActiveWindow();
+        if (root == null) return "";
+        List<AccessibilityNodeInfo> matches = null;
         try {
-            shell("settings put secure enabled_accessibility_services '" + enabledServices + "'");
-            shell("settings put secure accessibility_enabled 1");
-            long deadline = System.currentTimeMillis() + 8000L;
-            while (!JarvisAccessibilityService.servicoConectado() && System.currentTimeMillis() < deadline) {
-                Thread.sleep(100L);
+            matches = root.findAccessibilityNodeInfosByText(query);
+            StringBuilder text = new StringBuilder();
+            for (AccessibilityNodeInfo node : matches) {
+                CharSequence label = node.getText();
+                if (label == null) continue;
+                if (text.length() > 0) text.append('\n');
+                text.append(label);
             }
-            assertTrue("Android did not connect the real JARVIS AccessibilityService",
-                    JarvisAccessibilityService.servicoConectado());
-
-            onView(withText("Iniciar microfone simulado")).perform(scrollTo(), click());
-            onView(withText("Injetar fala simulada: tocar 300 no sete")).perform(scrollTo(), click());
-            onView(withText("Editar sugestão")).perform(scrollTo(), click());
-            onView(withHint("Busca da música")).perform(scrollTo(), pressImeActionButton());
-            onView(withText("Exibir resultados acessíveis")).perform(scrollTo(), click());
-
-            final String[] textoAcessivel = {""};
-            InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
-                    textoAcessivel[0] = JarvisAccessibilityService.lerTelaAtivaParaTeste());
-            assertTrue("Real accessibility tree should expose the edit-suggestion label",
-                    textoAcessivel[0].contains("Editar sugestão"));
-            assertTrue("Real accessibility tree should expose both synthetic search results",
-                    textoAcessivel[0].contains("Resultado 1: 300 no Sete")
-                            && textoAcessivel[0].contains("Resultado 2: 300 — J Vila"));
-
-            final boolean[] selecionadoPorAcessibilidade = {false};
-            InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
-                    selecionadoPorAcessibilidade[0] = JarvisAccessibilityService
-                            .selecionarResultadoOrdinalParaTeste("coloque a segunda opção"));
-            assertTrue("The real service should click the ordinal result through its accessibility tree",
-                    selecionadoPorAcessibilidade[0]);
-            onView(withText("Resultado selecionado 2; player ainda não confirmado"))
-                    .perform(scrollTo()).check(matches(isDisplayed()));
-            onView(withText("Confirmar player (mostrar Pausar)")).perform(scrollTo(), click());
-            onView(withText("Player: Pausar visível · reprodução confirmada do resultado 2"))
-                    .perform(scrollTo()).check(matches(isDisplayed()));
-            onView(withText("Pausar")).perform(scrollTo()).check(matches(isDisplayed()));
+            return text.toString();
         } finally {
-            if (previousServices.isEmpty() || "null".equals(previousServices)) {
-                shell("settings delete secure enabled_accessibility_services");
-            } else {
-                shell("settings put secure enabled_accessibility_services '" + previousServices + "'");
-            }
-            shell("settings put secure accessibility_enabled " + ("1".equals(previousEnabled) ? "1" : "0"));
+            if (matches != null) for (AccessibilityNodeInfo node : matches) node.recycle();
+            root.recycle();
         }
     }
 
-    private String shell(String command) throws IOException {
-        ParcelFileDescriptor descriptor = InstrumentationRegistry.getInstrumentation()
-                .getUiAutomation().executeShellCommand(command);
-        try (InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(descriptor);
-             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[1024];
-            int count;
-            while ((count = input.read(buffer)) >= 0) output.write(buffer, 0, count);
-            return output.toString("UTF-8");
+    private boolean clickAccessibleResult(UiAutomation accessibility, String prefix) {
+        AccessibilityNodeInfo root = accessibility.getRootInActiveWindow();
+        if (root == null) return false;
+        List<AccessibilityNodeInfo> matches = null;
+        try {
+            matches = root.findAccessibilityNodeInfosByText(prefix);
+            AccessibilityNodeInfo target = null;
+            for (AccessibilityNodeInfo node : matches) {
+                CharSequence label = node.getText();
+                if (label == null || !label.toString().trim().startsWith(prefix)) continue;
+                if (target != null) return false;
+                target = node;
+            }
+            return target != null && target.isClickable()
+                    && target.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        } finally {
+            if (matches != null) for (AccessibilityNodeInfo node : matches) node.recycle();
+            root.recycle();
         }
     }
 

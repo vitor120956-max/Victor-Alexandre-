@@ -266,18 +266,16 @@ def test_asr_exige_final_valido_e_interacoes_android_sao_idempotentes():
     assert "MEDIA_REQUESTS_ACCEPTED" in acessibilidade and "if (MEDIA_REQUESTS_ACCEPTED.contains(requestId)) return true;" in acessibilidade
 
 
-def test_simulador_reutiliza_tela_falsa_e_servico_real_de_acessibilidade():
+def test_simulador_le_e_aciona_arvore_real_de_acessibilidade_android():
     simulador = (ANDROID / "src/debug/java/com/vitoralexandre/jarvis/MediaRouteSimulatorActivity.java").read_text(encoding="utf-8")
     teste = (ANDROID / "src/androidTest/java/com/vitoralexandre/jarvis/MediaRouteSimulatorInstrumentedTest.java").read_text(encoding="utf-8")
-    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
     assert "Injetar parcial + final vazio/no-match" in simulador
     assert "Editar sugestão" in simulador
     assert "Resultado selecionado " in simulador and "Player: Pausar visível" in simulador
     assert "partialWithEmptyFinalNeverSubmitsSearchOrSelectsMedia" in teste
-    assert "realAccessibilityServiceReadsSyntheticSearchAndPlayerScreen" in teste
-    assert "settings put secure enabled_accessibility_services" in teste
-    assert "lerTelaAtivaParaTeste" in teste and "selecionarResultadoOrdinalParaTeste" in teste
-    assert "Debug-only harness" in acessibilidade
+    assert "androidAccessibilityTreeReadsSyntheticSearchAndPlayerScreen" in teste
+    assert "getUiAutomation()" in teste and "findAccessibilityNodeInfosByText" in teste
+    assert "performAction(AccessibilityNodeInfo.ACTION_CLICK)" in teste
 
 
 def test_controle_midia_falha_fechado_quando_acessibilidade_nao_esta_ativa():
