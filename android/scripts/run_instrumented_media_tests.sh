@@ -42,6 +42,8 @@ if result_files:
                 message = " ".join(message)
             message = str(message).replace("|", "\\|").replace("\n", " ")[:700]
             lines.append(f"- `{name}` — {message}")
+            annotation = f"{name}: {message}".replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+            print(f"::error title=Instrumented Android test failed::{annotation}")
 else:
     lines.append("No AndroidTest JUnit XML was produced; Gradle may have failed before instrumentation started.")
     try:
@@ -50,6 +52,9 @@ else:
         lines.extend(["```text", "".join(tail).strip()[-7000:], "```"])
     except OSError:
         pass
+
+if status != 0 and not any(problem is not None for _, problem, _ in cases):
+    print(f"::error title=Instrumented Android run failed::Gradle exited with status {status}; inspect the Step Summary above for emulator/build diagnostics.")
 
 text = "\n".join(lines) + "\n"
 print(text, end="")
