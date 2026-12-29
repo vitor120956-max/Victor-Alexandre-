@@ -1,6 +1,6 @@
 {
  "versao": "0.105.76",
- "gerado": "2026-12-29T10:29:14+00:00",
+ "gerado": "2026-12-29T10:34:50+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -327,8 +327,8 @@
    "bytes": 2751
   },
   "NOVO-0.105.76.md": {
-   "sha256": "92e7385359780c5a7e3c8e3cb1c6aa2337ecd8eb6bba47c5119bda6e67475366",
-   "bytes": 1861
+   "sha256": "9cbb3603e2101cbee226f60a93d2c8e78a2485baab8cb24f2b1a0cffca69a73b",
+   "bytes": 1874
   },
   "NOVO-0.49.0.md": {
    "sha256": "fe82f7d8d25033c8b4e063023807d3b0c0c1e048b13d66687be4fd783708638d",
@@ -1167,8 +1167,8 @@
    "bytes": 6383
   },
   "android/app/src/androidTest/java/com/vitoralexandre/jarvis/MediaRouteSimulatorInstrumentedTest.java": {
-   "sha256": "85f037c572e22ef4ff180258f9d38405dc4f3faaf8711100ed63a622bd6d22a6",
-   "bytes": 9713
+   "sha256": "e202b92a342a20e4f097f888392345f25e67f1221a56d21386be31ca5e99ae5a",
+   "bytes": 9592
   },
   "android/app/src/bankSafe/AndroidManifest.xml": {
    "sha256": "1984d47069df663e7c845037e995a9edc013b7a55ca14327a4a72a77ed9d9363",
@@ -1203,8 +1203,8 @@
    "bytes": 7272
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java": {
-   "sha256": "97559c9095a24bd7f82aef13195ff257b22312917506f68dfc78c1056fe2dcca",
-   "bytes": 254633
+   "sha256": "66f3acb035f646301d25e18b9265c16b3cf1fcf6a7aa6365371d4cb04ba0e78d",
+   "bytes": 252677
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisBackendService.java": {
    "sha256": "45c3f30823818c0131923fb55daf5a702fb57cf822ef5048213f60d1df352d8e",
@@ -2567,8 +2567,8 @@
    "bytes": 21181
   },
   "server/tests/test_android_contratos.py": {
-   "sha256": "726c3887631a20b88fb82bd2b157fe9e9bd44d47c5068406ee799de395bcac07",
-   "bytes": 49200
+   "sha256": "6e1647d394f7dfaff3cbb0d3f1ab6bee00e357a220c79715f119c183d754f7b0",
+   "bytes": 49003
   },
   "server/tests/test_android_instrumented_reports.py": {
    "sha256": "333ef48905f544e2fba1aa3aca215131db1015009decc7f462cd3461d6858e20",
