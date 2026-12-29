@@ -1,6 +1,6 @@
 {
  "versao": "0.105.74",
- "gerado": "2026-12-29T04:55:32+00:00",
+ "gerado": "2026-12-29T05:19:20+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -27,8 +27,8 @@
    "bytes": 511
   },
   ".github/workflows/build-android-apk.yml": {
-   "sha256": "02c684ad828f82f7f2d8cc72205588c3741a306d85584412082cf048103ec507",
-   "bytes": 9100
+   "sha256": "5ad855e19bbcf99d35834379860baf0f10bf550e979495212fb8535b5f24551d",
+   "bytes": 9283
   },
   ".github/workflows/release-android-apk.yml": {
    "sha256": "c6d82627b8c0e1d03e200726d8183a88e33ba01c8fcbbb86f4a1b7b7cb040671",
@@ -1331,8 +1331,12 @@
    "bytes": 283
   },
   "android/scripts/run_instrumented_media_tests.sh": {
-   "sha256": "5fd370757fc707d8909aeee72134ea5ee5bd2a24876835d65bb1718ab7fb7526",
-   "bytes": 2741
+   "sha256": "40f128dd6f3d245936b125e4932013ff1da6efdedb836cf31405200d5caeea51",
+   "bytes": 1698
+  },
+  "android/scripts/summarize_instrumented_results.py": {
+   "sha256": "1f78063bd2501ba195b8e1c23fbd39b0ad932b436b190da915e15fa322a3be4a",
+   "bytes": 4681
   },
   "android/settings.gradle": {
    "sha256": "c91a54ad736900374441959be09fb65cbd0917456f70d4fd34f766251bb31bea",
@@ -1639,8 +1643,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "c7e9a87bc3ba2092183fe30c5f24371368a3f73bb94bb026b4ce944a9a5ba75c",
-   "bytes": 232323
+   "sha256": "76f21dee406051beb5626f003055807a69eeebcb1114b2e4b3cf54f162cba6dd",
+   "bytes": 233383
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1707,8 +1711,8 @@
    "bytes": 13847
   },
   "docs/TESTES.md": {
-   "sha256": "08d2e10e4326676cb1459788d09b9ce7d633f0f96288064094e6f1f8248c7250",
-   "bytes": 170732
+   "sha256": "e21db0e0d0fa1f5afb853a4e6ab9c4e0a5659e3c1b267a1a9a99bee4c49aee40",
+   "bytes": 171060
   },
   "docs/VIDEO-BAIXAR.md": {
    "sha256": "8f34fc057c40655a1559d2656c6672bee3041a79dde75de297daa40048ea0550",
@@ -2557,6 +2561,10 @@
   "server/tests/test_android_contratos.py": {
    "sha256": "f0d769be6c628e29f9fd6b3931c2471fd4346b62411cdbd246b2ef2911b5e253",
    "bytes": 45758
+  },
+  "server/tests/test_android_instrumented_reports.py": {
+   "sha256": "333ef48905f544e2fba1aa3aca215131db1015009decc7f462cd3461d6858e20",
+   "bytes": 2895
   },
   "server/tests/test_api.py": {
    "sha256": "add5014b21dd1220032b6bc4d282ae5b34683d0ec2fa77a2a91d902980368bad",

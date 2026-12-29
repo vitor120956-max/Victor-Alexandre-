@@ -1,66 +1,49 @@
 #!/usr/bin/env bash
-set -uo pipefail
+set -euo pipefail
 
+report_dir="app/build/outputs/androidTest-results/connected"
+diagnostics_dir="$report_dir/diagnostics"
+# Never let XML from an earlier local invocation make a current run look green.
+rm -rf "$report_dir"
 log_file="${RUNNER_TEMP:-/tmp}/jarvis-android-instrumented.log"
+emulator_info="${RUNNER_TEMP:-/tmp}/jarvis-android-emulator-info.txt"
+
+printf '%s\n' '### Emulator pre-test diagnostics' | tee "$emulator_info"
+adb devices -l 2>&1 | tee -a "$emulator_info" || true
+adb shell getprop ro.build.version.release 2>&1 | sed 's/^/Android release: /' | tee -a "$emulator_info" || true
+adb shell getprop ro.build.version.sdk 2>&1 | sed 's/^/Android API: /' | tee -a "$emulator_info" || true
+
 set +e
 ./gradlew --no-daemon --stacktrace --console=plain connectedFullDebugAndroidTest 2>&1 | tee "$log_file"
-gradle_status=${PIPESTATUS[0]}
+pipeline_statuses=("${PIPESTATUS[@]}")
+gradle_status=${pipeline_statuses[0]}
+tee_status=${pipeline_statuses[1]}
+if (( gradle_status == 0 && tee_status != 0 )); then
+  gradle_status=$tee_status
+fi
 set -e
 
-python3 - "$log_file" "$gradle_status" <<'PY'
-import glob
-import os
-import sys
-import xml.etree.ElementTree as ET
+mkdir -p "$diagnostics_dir"
+cp "$emulator_info" "$diagnostics_dir/emulator-info.txt"
+cp "$log_file" "$diagnostics_dir/gradle.log"
+if (( gradle_status != 0 )); then
+  {
+    echo '### Emulator diagnostics after test failure'
+    adb devices -l 2>&1 || true
+    adb shell getprop ro.build.fingerprint 2>&1 || true
+    adb logcat -d -t 5000 2>&1 || true
+  } > "$diagnostics_dir/logcat-on-failure.txt"
+fi
 
-log_path, status = sys.argv[1], int(sys.argv[2])
-result_files = sorted(glob.glob("app/build/outputs/androidTest-results/connected/**/*.xml", recursive=True))
-cases = []
-for path in result_files:
-    try:
-        root = ET.parse(path).getroot()
-    except (OSError, ET.ParseError):
-        continue
-    for case in root.iter("testcase"):
-        problem = case.find("failure")
-        if problem is None:
-            problem = case.find("error")
-        cases.append((case, problem, path))
+set +e
+python3 scripts/summarize_instrumented_results.py \
+  --results-dir "$report_dir" \
+  --log "$log_file" \
+  --gradle-status "$gradle_status"
+summary_status=$?
+set -e
 
-summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
-lines = ["### Instrumented Android media simulator"]
-if result_files:
-    failed = [(case, problem, path) for case, problem, path in cases if problem is not None]
-    skipped = sum(1 for case, _, _ in cases if case.find("skipped") is not None)
-    lines.append(f"JUnit XML files: {len(result_files)}; test cases: {len(cases)}; failures/errors: {len(failed)}; skipped: {skipped}.")
-    if failed:
-        lines.append("#### Failed cases")
-        for case, problem, _ in failed:
-            name = f"{case.get('classname', '')}.{case.get('name', '')}"
-            message = problem.get("message", "") or (problem.text or "").strip().splitlines()[0:1]
-            if isinstance(message, list):
-                message = " ".join(message)
-            message = str(message).replace("|", "\\|").replace("\n", " ")[:700]
-            lines.append(f"- `{name}` — {message}")
-            annotation = f"{name}: {message}".replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-            print(f"::error title=Instrumented Android test failed::{annotation}")
-else:
-    lines.append("No AndroidTest JUnit XML was produced; Gradle may have failed before instrumentation started.")
-    try:
-        with open(log_path, encoding="utf-8", errors="replace") as log:
-            tail = log.readlines()[-40:]
-        lines.extend(["```text", "".join(tail).strip()[-7000:], "```"])
-    except OSError:
-        pass
-
-if status != 0 and not any(problem is not None for _, problem, _ in cases):
-    print(f"::error title=Instrumented Android run failed::Gradle exited with status {status}; inspect the Step Summary above for emulator/build diagnostics.")
-
-text = "\n".join(lines) + "\n"
-print(text, end="")
-if summary_path:
-    with open(summary_path, "a", encoding="utf-8") as summary:
-        summary.write(text)
-PY
-
-exit "$gradle_status"
+if (( gradle_status != 0 )); then
+  exit "$gradle_status"
+fi
+exit "$summary_status"
