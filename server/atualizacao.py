@@ -768,31 +768,57 @@ def preparar(
     obter = baixar or _baixar_url
     baixados: list[dict[str, Any]] = []
     falhas: list[dict[str, str]] = []
+
+    # 0.105.76 — `raw.githubusercontent.com` pode estar bloqueado (000). Antes,
+    # o loop tentava o `raw` para **cada** arquivo do delta com timeout longo
+    # e só então caía na API: 68 arquivos x 30s = mais de 30 minutos, parecendo
+    # o `[3/4]` travado. Agora sondamos o `raw` **uma vez** (arquivo pequeno,
+    # timeout curto); se bloqueado, usamos a **API** diretamente para todos os
+    # arquivos — sem tentar o `raw` de novo. A API entrega o mesmo conteúdo,
+    # verificado pelo sha256 do manifesto como sempre.
+    usar_api_direto = False
+    if baixar is None:
+        try:
+            _baixar_url(f"{_base()}/package.json")
+        except Exception:  # noqa: BLE001 - raw bloqueado: a API é a rota
+            usar_api_direto = True
+
     for item in diferenca["baixar"]:
         caminho = item["caminho"]
         url = f"{_base()}/{caminho}"
         conteudo = b""
         erro_raw = ""
-        try:
-            conteudo = obter(url)
-        except Exception as exc:  # noqa: BLE001 - a próxima rota decide
-            erro_raw = f"{type(exc).__name__}: {exc}"
-        if not conteudo and baixar is None:
-            # 0.99.1 — `raw` bloqueado é o caso real do dono (000). Antes de
-            # desistir do delta, tenta a **API**, que entrega arquivo por arquivo
-            # e passa por onde o `raw` não passa. Sem isto, cada arquivo falhava e
-            # o `.bat` caía no zip inteiro — baixando tudo para trocar poucos.
+        if usar_api_direto:
+            # 0.105.76 — raw bloqueado: pulamos o `raw` e vamos direto à API.
             try:
                 conteudo = _baixar_pela_api(caminho)
             except Exception as exc:  # noqa: BLE001
                 falhas.append({
                     "caminho": caminho,
-                    "motivo": f"raw: {erro_raw} / api: {type(exc).__name__}: {exc}",
+                    "motivo": f"api: {type(exc).__name__}: {exc}",
                 })
                 continue
-        elif not conteudo:
-            falhas.append({"caminho": caminho, "motivo": erro_raw or "conteúdo vazio"})
-            continue
+        else:
+            try:
+                conteudo = obter(url)
+            except Exception as exc:  # noqa: BLE001 - a próxima rota decide
+                erro_raw = f"{type(exc).__name__}: {exc}"
+            if not conteudo and baixar is None:
+                # 0.99.1 — `raw` bloqueado é o caso real do dono (000). Antes de
+                # desistir do delta, tenta a **API**, que entrega arquivo por
+                # arquivo e passa por onde o `raw` não passa. Sem isto, cada
+                # arquivo falhava e o `.bat` caía no zip inteiro.
+                try:
+                    conteudo = _baixar_pela_api(caminho)
+                except Exception as exc:  # noqa: BLE001
+                    falhas.append({
+                        "caminho": caminho,
+                        "motivo": f"raw: {erro_raw} / api: {type(exc).__name__}: {exc}",
+                    })
+                    continue
+            elif not conteudo:
+                falhas.append({"caminho": caminho, "motivo": erro_raw or "conteúdo vazio"})
+                continue
         if hashlib.sha256(conteudo).hexdigest() != item["sha256"]:
             # Não “aplica assim mesmo”: arquivo que não confere é recusado.
             falhas.append({"caminho": caminho, "motivo": "sha256 não confere com o manifesto"})

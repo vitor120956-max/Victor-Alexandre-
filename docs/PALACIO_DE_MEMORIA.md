@@ -655,6 +655,16 @@ O dono rodou o `.bat` 0.105.74 e o plano B do zip **funcionou**, mas ele não qu
 - **Solução no `iniciar-jarvis.bat` (0.105.75):** `set JARVIS_ATUALIZACAO_URL=https://raw.githubusercontent.com/vitor120956-max/Victor-Alexandre-/main` no ambiente, **antes** de rodar o updater. `load_dotenv` **não sobrescreve** variável já definida no ambiente, então a variável do `.bat` **ganha** do `.env`: o `_base()` (velho ou novo) lê `main`, o delta confere (conteúdo de `main` = manifesto de `main`), e o **zip não é necessário**. O plano B do zip continua como último recurso (se a rede falhar).
 - **O dono faz:** baixar **só o `iniciar-jarvis.bat`** novamente, substituir o do `D:\JARVIS`, e abrir. O delta agora confere e a atualização é só o que mudou — **sem zip**.
 
+### 0.105.76 — `[3/4]` travado: raw bloqueado; sonda de rota (2026-12-28)
+
+O dono rodou o `.bat` 0.105.75 e o **`[3/4]` travou**: *"Procurando versao nova (so o que mudou)..."* e não avançava.
+
+- **Causa:** o `raw.githubusercontent.com` está **bloqueado** na rede do PC (000). O `preparar()` tentava o `raw` para **cada um dos 68 arquivos** do delta com timeout longo (30s) antes de cair na API: **68 × 30s = mais de 30 minutos**, parecendo travado. O `verificar()` não trava (cai na API para o manifesto), mas o `preparar()` trava no loop.
+- **Solução no `iniciar-jarvis.bat` (0.105.76):** **sonda de rota** em PowerShell (8s, `Invoke-WebRequest -Method Head` no `package.json` do `main`). Se o raw estiver **bloqueado** (`RAW_BLOCKED`), o `.bat` **vai direto para o zip inteiro** (plano B, codeload) — **sem tentar o `--auto` que trava**. Se o raw responde (`RAW_OK`), roda o `--auto` (delta) normalmente.
+- **Solução no `server/atualizacao.py` (0.105.76):** o `preparar()` agora **sonda o raw uma vez** (arquivo pequeno, timeout curto); se bloqueado, usa a **API diretamente para todos os arquivos** — sem tentar o `raw` de novo. A API entrega o mesmo conteúdo, verificado pelo sha256. Isso evita o travamento mesmo quando o updater novo estiver no PC.
+- **Teste:** `server/tests/test_atualizacao.py` **109 passed**.
+- **O dono faz:** baixar **só o `iniciar-jarvis.bat`** novamente, substituir o do `D:\JARVIS`, e abrir. Se o raw estiver bloqueado, o `.bat` vai direto para o zip (codeload funciona) — **sem travamento**. Depois do zip, o updater novo (com a sonda) está no PC, e as próximas atualizações usam a API diretamente.
+
 ## Como atualizar este palácio
 
 Acrescente apenas fatos úteis em sessões futuras: problema observado, causa confirmada, correção/commit, validações e o que ainda falta. Se o aparelho confirmar que funciona, atualize o estado aberto acima e anote as condições do teste. Se uma regressão reaparecer, registre o sintoma e o teste que a impede — não apenas a aparência desejada.

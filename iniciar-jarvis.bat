@@ -134,6 +134,14 @@ REM existir com valor 0/nao/false/off, vira 1; se nao existir, e adicionada.
 REM O resto do .env fica intocado.
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$p = Join-Path $PWD '.env'; if (Test-Path $p) { $l = [System.IO.File]::ReadAllLines($p); $m = $false; $a = $false; $n = @(); foreach ($linha in $l) { $stale = ($linha -match '^[ \t]*JARVIS_ATUALIZACAO_URL[ \t]*=') -and ($linha -match 'arena/cb946edc-victor-alexandre'); $auto = $linha -match '^[ \t]*JARVIS_AUTO_ATUALIZAR[ \t]*='; if ($stale) { $m = $true } elseif ($auto) { $a = $true; $v = ($linha -split '=',2)[1].Trim().Trim('\"').Trim(\"'\").ToLower(); if ($v -ne '1') { $n += 'JARVIS_AUTO_ATUALIZAR=1' } else { $n += $linha } } else { $n += $linha } }; if (-not $a) { $n += 'JARVIS_AUTO_ATUALIZAR=1' }; if ($m -or $a -or ($l.Count -ne $n.Count)) { [System.IO.File]::WriteAllLines($p, $n) }; if ($m) { Write-Output '   [.env] retirei a URL da branch antiga; o updater usa main.' }; if ($a -and ($l -ne $n)) { Write-Output '   [.env] forcei JARVIS_AUTO_ATUALIZAR=1 para o updater rodar.' } elseif (-not $a) { Write-Output '   [.env] adicionei JARVIS_AUTO_ATUALIZAR=1 para o updater rodar.' } }"
 echo   [3/4] Procurando versao nova (so o que mudou)...
+REM 0.105.76 - o raw.githubusercontent.com pode estar bloqueado nesta rede
+REM (000). Se estiver, o --auto trava: o updater tenta o raw para cada um
+REM dos arquivos do delta com timeout longo (68 x 30s = mais de 30 minutos,
+REM parece travado). Sondamos o raw com um teto curto (8s). Se bloqueado,
+REM vamos DIREITO para o zip inteiro (plano B, codeload), sem tentar o --auto.
+set ROTA=
+for /f "delims=" %%i in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "$ok=$true; try { $r=Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/vitor120956-max/Victor-Alexandre-/main/package.json' -TimeoutSec 8 -Method Head } catch { $ok=$false }; if($ok){ Write-Output 'RAW_OK' } else { Write-Output 'RAW_BLOCKED' }"') do set ROTA=%%i
+if "%ROTA%"=="RAW_BLOCKED" goto auto_falhou
 REM 0.105.72 - O --forcar s existe no updater novo (server/atualizacao.py com
 REM o flag). Se o updater local for velho (0.105.16), argparse rejeita o
 REM --forcar e o --auto nem roda. Detecta pelo findstr: se o arquivo tem a
