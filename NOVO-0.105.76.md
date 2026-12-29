@@ -9,7 +9,7 @@ No diagnóstico da 0.105.75, o serviço de Acessibilidade estava desligado/desco
 - Exigir texto final não vazio do ASR antes de comandos, confirmação de abertura de app ou controle de mídia. Parciais ficam apenas em tela/diagnóstico enquanto o serviço tenta novamente.
 - Verificar Acessibilidade habilitada e conectada antes de agir. Em falha, não executar, informar Configurações → Acessibilidade e oferecer botão para abrir as configurações.
 - Ignorar callbacks terminais repetidos, IDs de ação repetidos e reenvios de uma mesma requisição de mídia.
-- Expandir o simulador instrumentado de microfone/PCM/ASR/TTS/tela com final vazio/no-match, “Editar sugestão”, árvore de Acessibilidade Android lida/acionada pelo `UiAutomation` instrumentado, seleção ordinal e confirmação separada por controle Pausar.
+- Expandir o simulador instrumentado de microfone/PCM/ASR/TTS/tela com final vazio/no-match, “Editar sugestão”, árvore de Acessibilidade Android lida/acionada pelo `UiAutomation` instrumentado em todas as janelas ativas (incluindo a janela principal quando o IME está em primeiro plano), seleção ordinal e confirmação separada por controle Pausar.
 
 ## Validação e publicação
 

@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 
 import android.app.UiAutomation;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 
 import java.util.List;
 
@@ -84,20 +85,26 @@ public class MediaRouteSimulatorInstrumentedTest {
         onView(withHint("Busca da música")).perform(scrollTo(), pressImeActionButton());
         onView(withText("Exibir resultados acessíveis")).perform(scrollTo(), click());
 
-        final String[] labels = {""};
+        onView(withText("Editar sugestão")).perform(scrollTo());
+        final String[] suggestionLabel = {""};
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
+                suggestionLabel[0] = textVisibleToAccessibility(accessibility, "Editar sugestão"));
+        assertTrue("Android Accessibility should expose the edit-suggestion label: " + suggestionLabel[0],
+                suggestionLabel[0].contains("Editar sugestão"));
+
+        onView(withText(containsString("Resultado 1: 300 no Sete"))).perform(scrollTo());
+        final String[] resultLabels = {""};
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
-            labels[0] = textVisibleToAccessibility(accessibility, "Editar sugestão") + "\n"
-                    + textVisibleToAccessibility(accessibility, "Resultado 1:") + "\n"
+            resultLabels[0] = textVisibleToAccessibility(accessibility, "Resultado 1:") + "\n"
                     + textVisibleToAccessibility(accessibility, "Resultado 2:");
         });
-        assertTrue("Android Accessibility should expose the edit-suggestion label",
-                labels[0].contains("Editar sugestão"));
-        assertTrue("Android Accessibility should expose both synthetic result cards",
-                labels[0].contains("Resultado 1: 300 no Sete")
-                        && labels[0].contains("Resultado 2: 300 — J Vila"));
+        assertTrue("Android Accessibility should expose both synthetic result cards: " + resultLabels[0],
+                resultLabels[0].contains("Resultado 1: 300 no Sete")
+                        && resultLabels[0].contains("Resultado 2: 300 — J Vila"));
 
         int ordinalIndex = MediaResultChoice.requestedIndex("coloque a segunda opção");
         assertEquals("Production ordinal parsing maps the second result to index 1", 1, ordinalIndex);
+        onView(withText(containsString("Resultado 2: 300 — J Vila"))).perform(scrollTo());
         final boolean[] clicked = {false};
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() ->
                 clicked[0] = clickAccessibleResult(accessibility, "Resultado " + (ordinalIndex + 1) + ":"));
@@ -110,12 +117,44 @@ public class MediaRouteSimulatorInstrumentedTest {
         onView(withText("Pausar")).perform(scrollTo()).check(matches(isDisplayed()));
     }
 
-    private String textVisibleToAccessibility(UiAutomation accessibility, String query) {
-        AccessibilityNodeInfo root = accessibility.getRootInActiveWindow();
-        if (root == null) return "";
-        List<AccessibilityNodeInfo> matches = null;
+    private List<AccessibilityNodeInfo> accessibilityMatches(UiAutomation accessibility, String query) {
+        List<AccessibilityNodeInfo> matches = new java.util.ArrayList<>();
         try {
-            matches = root.findAccessibilityNodeInfosByText(query);
+            accessibility.waitForIdle(1000, 5000);
+        } catch (android.os.TimeoutException timeout) {
+            throw new AssertionError("Android accessibility tree did not become idle", timeout);
+        }
+        List<AccessibilityWindowInfo> windows = accessibility.getWindows();
+        if (windows != null) {
+            for (AccessibilityWindowInfo window : windows) {
+                AccessibilityNodeInfo root = window.getRoot();
+                if (root == null) continue;
+                try {
+                    List<AccessibilityNodeInfo> found = root.findAccessibilityNodeInfosByText(query);
+                    if (found != null) matches.addAll(found);
+                } finally {
+                    root.recycle();
+                }
+            }
+            for (AccessibilityWindowInfo window : windows) window.recycle();
+        }
+        if (matches.isEmpty()) {
+            AccessibilityNodeInfo root = accessibility.getRootInActiveWindow();
+            if (root != null) {
+                try {
+                    List<AccessibilityNodeInfo> found = root.findAccessibilityNodeInfosByText(query);
+                    if (found != null) matches.addAll(found);
+                } finally {
+                    root.recycle();
+                }
+            }
+        }
+        return matches;
+    }
+
+    private String textVisibleToAccessibility(UiAutomation accessibility, String query) {
+        List<AccessibilityNodeInfo> matches = accessibilityMatches(accessibility, query);
+        try {
             StringBuilder text = new StringBuilder();
             for (AccessibilityNodeInfo node : matches) {
                 CharSequence label = node.getText();
@@ -125,17 +164,13 @@ public class MediaRouteSimulatorInstrumentedTest {
             }
             return text.toString();
         } finally {
-            if (matches != null) for (AccessibilityNodeInfo node : matches) node.recycle();
-            root.recycle();
+            for (AccessibilityNodeInfo node : matches) node.recycle();
         }
     }
 
     private boolean clickAccessibleResult(UiAutomation accessibility, String prefix) {
-        AccessibilityNodeInfo root = accessibility.getRootInActiveWindow();
-        if (root == null) return false;
-        List<AccessibilityNodeInfo> matches = null;
+        List<AccessibilityNodeInfo> matches = accessibilityMatches(accessibility, prefix);
         try {
-            matches = root.findAccessibilityNodeInfosByText(prefix);
             AccessibilityNodeInfo target = null;
             for (AccessibilityNodeInfo node : matches) {
                 CharSequence label = node.getText();
@@ -146,8 +181,7 @@ public class MediaRouteSimulatorInstrumentedTest {
             return target != null && target.isClickable()
                     && target.performAction(AccessibilityNodeInfo.ACTION_CLICK);
         } finally {
-            if (matches != null) for (AccessibilityNodeInfo node : matches) node.recycle();
-            root.recycle();
+            for (AccessibilityNodeInfo node : matches) node.recycle();
         }
     }
 
