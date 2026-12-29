@@ -1,5 +1,12 @@
 # Testes de regressão — a regra do projeto
 
+## Simulação repetível dos pedidos de música Android
+
+- `MediaRouteSimulationTest` acrescenta 8 replays determinísticos baseados nas rotas e falhas registradas: pedido de faixa → envio de busca observado → lista ambígua → anúncio offline com pausa/retomada → ordinal → releitura da lista atual sem nova busca → confirmação do player.
+- Os casos negativos cobrem escuta indisponível, TTS ausente/falho, teclado ainda aberto (busca não enviada), consulta expirada, ordinal que não existe na lista atual e toque aceito sem prova do player.
+- O replay chama os parsers/gates de produção (`extrairConsultaDeMidia`, `MediaSearchSubmission`, `MediaResultChoice`, `MediaResultSelection`); não toca no aparelho, não usa microfone/conta/rede e não automatiza a interface real do ReVanced.
+- Executa junto dos testes Android/JUnit pelo `testFullDebugUnitTest` no CI. É uma camada automatizada para reduzir retestes manuais repetitivos, **não** substitui um teste Android instrumentado nem comprova comportamento físico; ainda não há emulador Android configurado neste fluxo.
+
 ## Android 0.105.74 publicada — anunciar lista e confirmar escuta antes do ordinal
 
 - Correção do relato físico e do vídeo ReVanced: a usuária pediu a segunda opção, mas JARVIS pareceu não ouvir e não apresentou a lista. A prévia inline do YouTube não prova seleção nem reprodução comandadas pelo JARVIS; histórico “sete dos casados” não é o resultado atual da busca “300 no 7”.
