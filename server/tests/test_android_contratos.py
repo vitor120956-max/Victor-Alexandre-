@@ -819,6 +819,30 @@ def test_duracao_falada_nao_e_tratada_como_titulo_de_musica():
     assert "MediaResultChoice.isVideoTitleCandidate(\"2 minutos e 49 segundos\", \"colocar 300 no 7\")" in unidade
 
 
+def test_card_com_publico_ao_vivo_tambem_e_reconhecido_como_musica():
+    escolha = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MediaResultChoice.java").read_text(encoding="utf-8")
+    unidade = (ANDROID / "src/test/java/com/vitoralexandre/jarvis/MediaSearchQueryTest.java").read_text(encoding="utf-8")
+
+    assert "static boolean isVideoMetadataLine(String label)" in escolha
+    for sinal in ('"assistindo"', '"watching"', '"ao vivo"', '"transmitindo"', '"premiere"'):
+        assert sinal in escolha
+    assert 'norm.contains("inscrito")' in escolha
+    assert "recognizesCardsThatShowLiveViewersInsteadOfViewCounts" in unidade
+    assert 'isVideoMetadataLine("Marília Mendonça ✓ · 77 assistindo")' in unidade
+
+
+def test_nome_de_musica_sem_verbo_vira_busca_apenas_na_conversa_do_youtube():
+    escolha = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MediaResultChoice.java").read_text(encoding="utf-8")
+    escuta = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java").read_text(encoding="utf-8")
+    unidade = (ANDROID / "src/test/java/com/vitoralexandre/jarvis/MediaSearchQueryTest.java").read_text(encoding="utf-8")
+
+    assert "static boolean isBareMediaName(String normalized)" in escolha
+    assert 'iniciosDeConversa' in escolha
+    assert "if (!pedidoMidia && conversaMidia && MediaResultChoice.isBareMediaName(normalized))" in escuta
+    assert '"consulta_de_midia_por_nome"' in escuta
+    assert "acceptsSongNameWithoutVerbOnlyInsideYoutubeMediaConversation" in unidade
+
+
 def test_fechamento_inesperado_fica_registrado_para_diagnostico_sem_logcat():
     guarda = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisCrashGuard.java").read_text(encoding="utf-8")
     diario = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/VoiceDiagnosticJournal.java").read_text(encoding="utf-8")

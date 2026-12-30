@@ -44,13 +44,21 @@ final class MediaResultChoice {
                 .replaceAll("\\s+", " ").trim();
     }
 
-    /** Recognizes a video metadata line such as "MC GP • 74 mi de visualizações • há 2 anos". */
+    /**
+     * Reconhece a linha de metadados de um card de vídeo, inclusive quando o card
+     * mostra público ao vivo em vez de visualizações ("Marília Mendonça · 77 assistindo").
+     */
     static boolean isVideoMetadataLine(String label) {
         String norm = normalizeLabel(label);
-        if (norm.length() < 12 || norm.length() > 300) return false;
-        boolean mencionaVisualizacoes = norm.contains("visualizacoes")
-                || norm.contains("views") || norm.contains("vistas");
-        return mencionaVisualizacoes && norm.matches(".*\\d.*");
+        if (norm.length() < 8 || norm.length() > 300) return false;
+        if (norm.contains("inscrito") || norm.contains("inscritos") || norm.contains("subscriber")) return false;
+        boolean mencionaPublico = norm.contains("visualizacoes")
+                || norm.contains("views") || norm.contains("vistas")
+                || norm.contains("assistindo") || norm.contains("watching")
+                || norm.contains("ao vivo") || norm.contains("transmitindo")
+                || norm.contains("streaming") || norm.contains("estreia")
+                || norm.contains("premiere") || norm.contains("live now");
+        return mencionaPublico && norm.matches(".*\\d.*");
     }
 
     /** Recognizes duration badges such as "3:53" and spoken durations such as "2 minutos e 49 segundos". */
@@ -101,6 +109,35 @@ final class MediaResultChoice {
         for (String trecho : trechos) if (norm.contains(trecho)) return true;
         // Prateleiras e cabeçalhos costumam terminar em "canal" ou "canais".
         return norm.equals("canal") || norm.equals("canais") || norm.endsWith(" canais");
+    }
+
+    /**
+     * Em conversa de mídia do YouTube, aceita o nome dito sem verbo ("tom de voz de
+     * Marília Mendonça"), mas nunca frases de conversa/pergunta.
+     */
+    static boolean isBareMediaName(String normalized) {
+        if (normalized == null) return false;
+        String command = normalized.trim()
+                .replaceFirst("^jarvis\\s+", "")
+                .replaceFirst("^por favor\\s+", "")
+                .trim();
+        if (command.isEmpty()) return false;
+        if (command.length() < 4 || command.length() > 90) return false;
+        String[] palavras = command.split("\\s+");
+        if (palavras.length < 2 || palavras.length > 8) return false;
+        String[] iniciosDeConversa = {
+                "que ", "qual ", "quais ", "quem ", "como ", "quando ", "onde ", "porque ", "por que ",
+                "voce ", "vc ", "me ", "pode ", "consegue ", "conseguiu ", "quanto ", "quantos ",
+                "o que ", "esta ", "ta ", "tudo ", "bom ", "boa ", "oi", "ola", "obrigado", "obrigada",
+                "valeu", "sim", "nao", "ok", "beleza", "foi ", "era ", "tem ", "tinha ", "queria saber",
+                "me explica", "explica", "fala sobre", "conta sobre", "o que voce", "o que vc"
+        };
+        for (String inicio : iniciosDeConversa) {
+            if (command.equals(inicio.trim()) || command.startsWith(inicio)) return false;
+        }
+        int palavrasComConteudo = 0;
+        for (String palavra : palavras) if (palavra.length() >= 3) palavrasComConteudo++;
+        return palavrasComConteudo >= 2;
     }
 
     /** An explicit ordinal may re-evaluate the active query only while that query is still recent. */

@@ -78,6 +78,30 @@ public class MediaSearchQueryTest {
         assertFalse(MediaResultChoice.isVideoTitleCandidate("Início", "300 no site"));
     }
 
+    @Test public void recognizesCardsThatShowLiveViewersInsteadOfViewCounts() {
+        assertTrue(MediaResultChoice.isVideoMetadataLine("Marília Mendonça ✓ · 77 assistindo"));
+        assertTrue(MediaResultChoice.isVideoMetadataLine("LEGENDA FUNK · 1,2 mil assistindo agora"));
+        assertTrue(MediaResultChoice.isVideoMetadataLine("Ao vivo agora · 340 watching"));
+        assertTrue(MediaResultChoice.isVideoMetadataLine("Artista · transmitindo ao vivo · 1,2 mil assistindo"));
+        assertFalse(MediaResultChoice.isVideoMetadataLine("@mariliamendoncareal · 27,8 mi de inscritos · 308 vídeos"));
+        assertFalse(MediaResultChoice.isVideoMetadataLine("LEGENDA FUNK"));
+        assertFalse(MediaResultChoice.isVideoMetadataLine("Assistidos"));
+
+        assertTrue(MediaResultChoice.isVideoTitleCandidate("Marília Mendonça para Sempre", "marilia mendonca"));
+        assertTrue(MediaResultChoice.isVideoTitleCandidate(
+                "MARÍLIA MENDONÇA MELHOR MÚSICA 2024", "marilia mendonca"));
+    }
+
+    @Test public void acceptsSongNameWithoutVerbOnlyInsideYoutubeMediaConversation() {
+        assertTrue(MediaResultChoice.isBareMediaName("tom de voz de marilia mendonca"));
+        assertTrue(MediaResultChoice.isBareMediaName("set dos casados mc kevin"));
+        assertFalse(MediaResultChoice.isBareMediaName("qual e a melhor musica dela"));
+        assertFalse(MediaResultChoice.isBareMediaName("voce conhece marilia mendonca"));
+        assertFalse(MediaResultChoice.isBareMediaName("oi"));
+        assertFalse(MediaResultChoice.isBareMediaName("sim"));
+        assertFalse(MediaResultChoice.isBareMediaName("queria saber sobre marilia"));
+    }
+
     @Test public void rejectsChannelShelvesAndPlayerActionsAsSongTitles() {
         assertTrue(MediaResultChoice.isNavigationOrShelfLabel("Canais de collab"));
         assertTrue(MediaResultChoice.isNavigationOrShelfLabel("Acessar o canal LEGENDA FUNK"));

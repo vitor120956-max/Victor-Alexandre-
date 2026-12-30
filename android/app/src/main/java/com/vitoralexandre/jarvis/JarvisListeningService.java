@@ -535,6 +535,12 @@ public final class JarvisListeningService extends Service implements CamcorderSp
                     }
                     boolean conversaMidia = isYouTubeMediaConversation();
                     boolean pedidoMidia = isMediaRequest(normalized);
+                    if (!pedidoMidia && conversaMidia && MediaResultChoice.isBareMediaName(normalized)) {
+                        // Nome dito sem verbo ("tom de voz de Marília Mendonça") na conversa do YouTube.
+                        pedidoMidia = true;
+                        VoiceDiagnosticJournal.record(this, "roteamento", "consulta_de_midia_por_nome",
+                                "Consulta de mídia reconhecida sem verbo de ação, dentro da conversa do YouTube; texto omitido.");
+                    }
                     VoiceDiagnosticJournal.record(this, "roteamento", conversaMidia
                                     ? (pedidoMidia ? "comando_de_midia" : "comando_fora_do_filtro_de_midia")
                                     : "resultado_encaminhado_ao_chat",

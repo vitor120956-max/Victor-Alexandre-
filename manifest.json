@@ -1,6 +1,6 @@
 {
- "versao": "0.105.86",
- "gerado": "2026-12-30T15:16:11+00:00",
+ "versao": "0.105.87",
+ "gerado": "2026-12-30T15:45:33+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -1199,8 +1199,8 @@
    "bytes": 6858
   },
   "android/README.md": {
-   "sha256": "0ea12718acc5be937773fdd1ba50dfd03a7fac447707217b202fc0034e6ef778",
-   "bytes": 26444
+   "sha256": "41e967598ce96d772f8e5721b7f7e07fda4014a4d504caa79ab0789a0e3db7f4",
+   "bytes": 26829
   },
   "android/app/build.gradle": {
    "sha256": "325e13b0c70d6cac70b47f03c489e48301de2c4283578dde8c002adace94c007",
@@ -1255,8 +1255,8 @@
    "bytes": 7155
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java": {
-   "sha256": "00e93d30927d1758aee63fdc1b141ff17e9137a55d078a2c2d8bfe5ecec2a797",
-   "bytes": 42144
+   "sha256": "5ffca38f0b85af1f31d4e0f57262266b04735fc20d447b41c15a36e75b84bc08",
+   "bytes": 42662
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisVoiceInteractionService.java": {
    "sha256": "daa131156ad1ea8af5a319f4e4e298dbf92bcf848c99c4c6beed758d0ceb83bd",
@@ -1279,8 +1279,8 @@
    "bytes": 14996
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/MediaResultChoice.java": {
-   "sha256": "0fc3859216c45149c0a439597b84cc2464c0ee8730a6efbbd2c776c52ad1a7c5",
-   "bytes": 9904
+   "sha256": "b568a60d087c66ba4f73e45900400b7041a98cd6c058c3b87b892c043df982f2",
+   "bytes": 11961
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/MediaResultSelection.java": {
    "sha256": "a4d7be775b105d6bd537267be1d09e74da32128849c88e5eae75d949a6381638",
@@ -1355,8 +1355,8 @@
    "bytes": 16412
   },
   "android/app/src/test/java/com/vitoralexandre/jarvis/MediaSearchQueryTest.java": {
-   "sha256": "7b5d2f9ddcce0a1ce6d4a5fb54ab41e934ad80e32d8f7b31457e6b857a5dec8f",
-   "bytes": 12869
+   "sha256": "21c0f062fd5044071b031a1392c8b17a8590a89a283d548571765278a429fc80",
+   "bytes": 14551
   },
   "android/build.gradle": {
    "sha256": "dcd2ab3b5e0324bc69b6edf9516c3a54c833bc194fd3214b5c67aa4a1ca50c01",
@@ -1695,8 +1695,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "97a399ad61d5d11844ee02c05e972303be1c5394af47023df526a8a5109a2b87",
-   "bytes": 294346
+   "sha256": "418954305bcc41a2c0995bbd0ce3350e8000368bd718b8d4bedd97fd88e0ec8b",
+   "bytes": 297173
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1931,11 +1931,11 @@
    "bytes": 13450
   },
   "package-lock.json": {
-   "sha256": "f5c93d75e396c20c0167aaa748d3c3da72ed01e832db986ed021a393b98e0508",
+   "sha256": "bb9954474ad38d851f0e71c50412eca95934ab4621d7cca136a9b8277897dde4",
    "bytes": 88915
   },
   "package.json": {
-   "sha256": "9a694ea585e5b505799649f10c29e0c204cc302bc9d44b9c895d04f6a3ffb030",
+   "sha256": "b397416a6155ae935b8fe5fb14096f5026e454f6736aad0f03cfc3c6c37f45b2",
    "bytes": 1497
   },
   "parar-jarvis.bat": {
@@ -2611,8 +2611,8 @@
    "bytes": 21181
   },
   "server/tests/test_android_contratos.py": {
-   "sha256": "249460985ece799d1edff848cf331b4f6096f54559e413927681934c94b6c108",
-   "bytes": 59600
+   "sha256": "7a07ea034f56ebf9f0ee2d730e6f739634ca215d0ead1d305c283ab1fa1524f6",
+   "bytes": 61133
   },
   "server/tests/test_android_instrumented_reports.py": {
    "sha256": "38da4236a3d199a2f48bfe81bb96eb323a4af106b12da191f0ff263e213dba6a",
@@ -4719,7 +4719,7 @@
    "bytes": 812
   },
   "web-dist/versao.json": {
-   "sha256": "7447c8084550b36bdaf501c08a323de6b5ee71841213f12bd07f7463cb17e2d3",
+   "sha256": "03d1d1cd22053c1ff2099a6cbd8df089f6b0d391e4743ff60a10896e38660f1b",
    "bytes": 69
   }
  }
