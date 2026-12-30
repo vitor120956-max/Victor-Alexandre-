@@ -239,3 +239,75 @@ def test_comando_lista_aberta_mas_sem_shell():
     # primeira posição (que seria o executável de um segundo comando).
     assert linhas_vistas[0][0].startswith("ipconfig")
     assert "rm" not in linhas_vistas[0][:1]
+
+
+def test_microfone_diagnostico_lista_e_habilita():
+    """Diagnostica o microfone: devolve a lista de dispositivos e os habilitados."""
+    json_saida = (
+        '{"Dispositivos":[{"Nome":"Microfone (VIA HD Audio)","Status":"OK","Habilitado":0,'
+        '"Id":"AUDIO\\\\1"},{"Nome":"Headphone","Status":"OK","Habilitado":1,"Id":"AUDIO\\\\2"}],'
+        '"Habilitados":["Microfone (VIA HD Audio)"]}'
+    )
+
+    def executar(linha: list[str]):
+        assert linha[0] == "powershell"
+        return 0, json_saida, ""
+
+    resultado = pc.diagnostico_microfone(executar=executar)
+    assert resultado["vazio"] is False
+    assert len(resultado["microfones"]) == 2
+    assert resultado["microfones"][0]["nome"] == "Microfone (VIA HD Audio)"
+    assert resultado["microfones"][0]["habilitado"] == 0
+    assert resultado["habilitados"] == ["Microfone (VIA HD Audio)"]
+    assert "Microfone (VIA HD Audio)" in resultado["resposta"]
+    assert "Habilitados pelo JARVIS" in resultado["resposta"]
+
+
+def test_microfone_diagnostico_sem_dispositivos():
+    def executar(linha: list[str]):
+        return 0, '{"Dispositivos":[],"Habilitados":[]}', ""
+
+    resultado = pc.diagnostico_microfone(executar=executar)
+    assert resultado["microfones"] == []
+    assert "Nenhum dispositivo de entrada" in resultado["resposta"]
+
+
+def test_microfone_diagnostico_nenhum_desabilitado():
+    def executar(linha: list[str]):
+        return 0, (
+            '{"Dispositivos":[{"Nome":"Microfone","Status":"OK","Habilitado":1,"Id":"X"}],'
+            '"Habilitados":[]}'
+        ), ""
+
+    resultado = pc.diagnostico_microfone(executar=executar)
+    assert "Nenhum dispositivo estava desabilitado" in resultado["resposta"]
+
+
+def test_microfone_diagnostico_sem_o_windows_recusa(monkeypatch):
+    monkeypatch.setattr(pc.sys, "platform", "linux")
+    with pytest.raises(pc.PcError):
+        pc.diagnostico_microfone(executar=lambda linha: (0, "", ""))
+
+
+def test_microfone_diagnostico_desligado(monkeypatch):
+    monkeypatch.delenv(pc.AMBIENTE, raising=False)
+    with pytest.raises(pc.PcError):
+        pc.diagnostico_microfone(executar=lambda linha: (0, "", ""))
+
+
+def test_microfone_diagnostico_comando_poro_seguro():
+    """O PowerShell do diagnóstico é um comando fixo: não há injeção."""
+    def executar(linha: list[str]):
+        return 0, '{"Dispositivos":[],"Habilitados":[]}', ""
+
+    linhas: list[list[str]] = []
+    def executar_captura(linha: list[str]):
+        linhas.append(linha)
+        return 0, '{"Dispositivos":[],"Habilitados":[]}', ""
+
+    pc.diagnostico_microfone(executar=executar_captura)
+    # Um único subprocess: powershell com -Command e o script fixo.
+    assert len(linhas) == 1
+    assert linhas[0][0] == "powershell"
+    assert "-Command" in linhas[0]
+    # O script é fixo — não contém nada vindo do usuário.

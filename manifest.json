@@ -1,6 +1,6 @@
 {
  "versao": "0.105.70",
- "gerado": "2026-12-30T04:12:56+00:00",
+ "gerado": "2026-12-30T05:26:29+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -1607,8 +1607,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "7768081e2b55d67e9e6937b80d35320256703d38dd052b3af392cde368f5b514",
-   "bytes": 230136
+   "sha256": "1fe943b2ad0631b01b6c699f469b73dc5a80b3d13a63099f5e94eb41779d421e",
+   "bytes": 231795
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -2379,8 +2379,8 @@
    "bytes": 9005
   },
   "server/pc.py": {
-   "sha256": "abe2b1c0df41dd4c7e738587ab43c10c88c0ed03d074fad7b1ad09423ce8a524",
-   "bytes": 19039
+   "sha256": "b7d2a300837f3fc9c1343aaac11a09f028a9e9f80ebb03571f4dcccd96494ab7",
+   "bytes": 23781
   },
   "server/pesquisa.py": {
    "sha256": "83538e39c42952660e59c589edbf41a50b0e20fe071190fa8f3ba178c3e4bfbf",
@@ -2455,8 +2455,8 @@
    "bytes": 132523
   },
   "server/skill_registry.py": {
-   "sha256": "e2ae6579cbe69dc175cceae858909f5522246219f5f3f5d73d1e9d552efa782f",
-   "bytes": 580998
+   "sha256": "6561f340522d6a1de0bee4be636b42d4dd96a584fdf32c625977a32b6ad31507",
+   "bytes": 582453
   },
   "server/studio.py": {
    "sha256": "1c47d5f64e331a0ffc48ac6c4e23056436cad141508ff3454e035355f435bd7e",
@@ -2955,8 +2955,8 @@
    "bytes": 19463
   },
   "server/tests/test_pc.py": {
-   "sha256": "8a0feef2ca4ccea5224fa351e716e964c5f23d11d093f2eb490e22099fd28cb7",
-   "bytes": 8798
+   "sha256": "d2f84e46779d4cec2c8cb4193976b84aa6f9295ee72f8ab5c7ce5be307e7f80a",
+   "bytes": 11627
   },
   "server/tests/test_pesquisa.py": {
    "sha256": "13c50c971c87095ec2e5525b7771c249e893ef9d2df5b54dee6d064467358f3b",
