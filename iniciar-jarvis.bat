@@ -138,10 +138,32 @@ REM 0.105.76 - o raw.githubusercontent.com pode estar bloqueado nesta rede
 REM (000). Se estiver, o --auto trava: o updater tenta o raw para cada um
 REM dos arquivos do delta com timeout longo (68 x 30s = mais de 30 minutos,
 REM parece travado). Sondamos o raw com um teto curto (8s). Se bloqueado,
-REM vamos DIREITO para o zip inteiro (plano B, codeload), sem tentar o --auto.
+REM verifica se o updater tem a sonda interna (usar_api_direto): se sim,
+REM roda o --auto (delta via API, sem trava); senao, vai para o zip.
 set ROTA=
 for /f "delims=" %%i in ('powershell -NoProfile -ExecutionPolicy Bypass -Command "$ok=$true; try { $r=Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/vitor120956-max/Victor-Alexandre-/main/package.json' -TimeoutSec 8 -Method Head } catch { $ok=$false }; if($ok){ Write-Output 'RAW_OK' } else { Write-Output 'RAW_BLOCKED' }"') do set ROTA=%%i
-if "%ROTA%"=="RAW_BLOCKED" goto auto_falhou
+if "%ROTA%"=="RAW_BLOCKED" goto verifica_updater
+goto rodar_auto
+
+
+:deps_mudaram
+echo.
+echo   As dependencias mudaram. Instalando o que falta (uma vez)...
+".venv\Scripts\python.exe" -m pip install -r requirements.txt --quiet
+echo   pronto.
+goto subir
+
+
+:verifica_updater
+REM 0.105.76 - raw bloqueado. Se o updater tem a sonda interna (string
+REM "usar_api_direto" em server/atualizacao.py), ele usa a API diretamente:
+REM roda o --auto (delta, sem trava). Senao (updater velho 0.105.16),
+REM vai para o zip inteiro.
+findstr /c:"usar_api_direto" "server\atualizacao.py" >nul 2>nul
+if not errorlevel 1 goto rodar_auto
+goto auto_falhou
+
+:rodar_auto
 REM 0.105.72 - O --forcar s existe no updater novo (server/atualizacao.py com
 REM o flag). Se o updater local for velho (0.105.16), argparse rejeita o
 REM --forcar e o --auto nem roda. Detecta pelo findstr: se o arquivo tem a
@@ -166,14 +188,6 @@ REM antiga (nao faz zip, que poderia trazer versao velha).
 set VERIF=%errorlevel%
 if "%VERIF%"=="0" goto auto_falhou
 goto subir
-
-:deps_mudaram
-echo.
-echo   As dependencias mudaram. Instalando o que falta (uma vez)...
-".venv\Scripts\python.exe" -m pip install -r requirements.txt --quiet
-echo   pronto.
-goto subir
-
 :auto_falhou
 REM 0.105.74 - o delta do updater falhou (sha256 que no bate, rota servindo
 REM contedo diferente). Se s seguisse para subir, o PC ficava na verso
