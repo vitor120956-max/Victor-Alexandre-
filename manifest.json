@@ -1,6 +1,6 @@
 {
  "versao": "0.105.70",
- "gerado": "2026-12-30T04:04:02+00:00",
+ "gerado": "2026-12-30T04:12:56+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -1570,6 +1570,10 @@
    "sha256": "fa825f3e01721de9a942c1ab7117970833a97ca72e1c039ecd0dd86cb7cf1bda",
    "bytes": 19367
   },
+  "docs/LISTA_DE_MELHORIAS.md": {
+   "sha256": "201bc00a9298736d59f6cec42e049f178f354194acc6a587d0b18f7b601d709f",
+   "bytes": 1441
+  },
   "docs/MAESTRO-PLANEJADOR-MODELO.md": {
    "sha256": "1944dea4b5634c2aa153079db9090762ebccc764651abd4529fc4beb3b60253d",
    "bytes": 5560
@@ -1815,8 +1819,8 @@
    "bytes": 547
   },
   "iniciar-jarvis.bat": {
-   "sha256": "a67f3956efbd96cadeeaed029843927e00c26f9c81a221fd83be021913688d78",
-   "bytes": 13419
+   "sha256": "2f3681d170fa849c4ad36a1da4487e3671555b33b00770c793bf90e6bdcef590",
+   "bytes": 13453
   },
   "iniciar.py": {
    "sha256": "b094f89faae1b4af3d8102c9a875ecfd6fd9c8cb6149dea3de1ba9f360c92837",
