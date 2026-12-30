@@ -215,6 +215,11 @@ echo         Para parar: feche esta janela no X.
 echo         O endereco para abrir no CELULAR aparece aqui embaixo (o IP do PC).
 echo.
 :subir_loop
+REM 0.105.83 - bootstrap: o server velho (sem watchdog) pode estar na porta 8000.
+REM Sem matar ele, o server novo nao sobe (porta ocupada) e o navegador atinge o
+REM antigo, que nunca se reinicia. Libera a porta antes de subir o novo.
+powershell -NoProfile -Command "try { $c = Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction Stop; foreach ($x in $c) { Stop-Process -Id $x.OwningProcess -Force -ErrorAction SilentlyContinue } } catch {}"
+timeout /t 2 /nobreak >nul
 start "" /min powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "for($i=0;$i -lt 120;$i++){ try { $r=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8000/api/health' -TimeoutSec 2; if($r.StatusCode -eq 200){ Start-Process cmd -ArgumentList '/c','start','','http://localhost:8000'; break } } catch {}; Start-Sleep -Milliseconds 500 }"
 
 REM 0.99.22 - escuta na rede: o dono usa o JARVIS pelo celular (o PC nao tem
