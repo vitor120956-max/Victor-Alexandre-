@@ -1,6 +1,6 @@
 {
- "versao": "0.105.83",
- "gerado": "2026-12-30T04:43:31+00:00",
+ "versao": "0.105.84",
+ "gerado": "2026-12-30T14:18:21+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -357,6 +357,10 @@
   "NOVO-0.105.83.md": {
    "sha256": "0176f296a5a4c74fe7969e753663ea326c6e6e53dd3692d03887c25b616c8c7e",
    "bytes": 3995
+  },
+  "NOVO-0.105.84.md": {
+   "sha256": "19cb45bde86dad7c1def7348500ede55aa20c6937a858de3e252d1308debaa92",
+   "bytes": 3097
   },
   "NOVO-0.49.0.md": {
    "sha256": "fe82f7d8d25033c8b4e063023807d3b0c0c1e048b13d66687be4fd783708638d",
@@ -1187,8 +1191,8 @@
    "bytes": 6858
   },
   "android/README.md": {
-   "sha256": "de4c1cbc7a35f69ef3e263fb373253d8f29f28b5f2ff839637cf3f362d878bb0",
-   "bytes": 25420
+   "sha256": "390c0dad0271ea4009902f3a86da3acb4d1bbcde800cccb0032ecb5e764a9a6c",
+   "bytes": 25624
   },
   "android/app/build.gradle": {
    "sha256": "325e13b0c70d6cac70b47f03c489e48301de2c4283578dde8c002adace94c007",
@@ -1231,8 +1235,8 @@
    "bytes": 7272
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java": {
-   "sha256": "182c64b4e25534cc32f13ec2fab317a98746e77db55a872d6ddc59f03b3589ef",
-   "bytes": 259314
+   "sha256": "8def78dcf6beae06b09959f65fdfec557fde2689e85af95ad9c1a234a3580dac",
+   "bytes": 261685
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisBackendService.java": {
    "sha256": "45c3f30823818c0131923fb55daf5a702fb57cf822ef5048213f60d1df352d8e",
@@ -1679,8 +1683,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "fae5dea7732f6fae4923dc9d21dd860d224f597d6cb4c99dae4222948edb164e",
-   "bytes": 277825
+   "sha256": "25f3113fc6d1919e04264d5cc99e1f6bc7f8e5bff9c2608a07a805941da979ac",
+   "bytes": 281873
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1915,11 +1919,11 @@
    "bytes": 13450
   },
   "package-lock.json": {
-   "sha256": "22fa8ea7e3a5267e1d584b0502af0a4d4c82fd57b25763494e630e30460ee198",
+   "sha256": "695b9af55a77b770f04703c77faf59b94de4273ed13058cc918efb12c0904d6c",
    "bytes": 88915
   },
   "package.json": {
-   "sha256": "d5f2bfebbeb5ab46e7e276bc9734a94b2656f6774e7a2b14e00c5b8c135a8a1f",
+   "sha256": "fa7df2ceebbc6a705124017f29c914f735f0cdd0c9809124ba9cdd0c9e7ba491",
    "bytes": 1497
   },
   "parar-jarvis.bat": {
@@ -2595,8 +2599,8 @@
    "bytes": 21181
   },
   "server/tests/test_android_contratos.py": {
-   "sha256": "21fed4eb906b422cbad6b7f03c96680d05614c69051378e1e0d59671b51c6d1a",
-   "bytes": 53305
+   "sha256": "f8b6e03683d36ae69ce2825eff8c4379edb4862a18eb34d23cfb2d65f024a08b",
+   "bytes": 54403
   },
   "server/tests/test_android_instrumented_reports.py": {
    "sha256": "38da4236a3d199a2f48bfe81bb96eb323a4af106b12da191f0ff263e213dba6a",
@@ -4703,7 +4707,7 @@
    "bytes": 812
   },
   "web-dist/versao.json": {
-   "sha256": "9b93e38979a09543d0b917a9576c7f20e4c319d39510e82096fbce885001e599",
+   "sha256": "b858564330b8749c6dd506af94b8f9c694383e6fb83e5638ec5b4298bde5238d",
    "bytes": 69
   }
  }

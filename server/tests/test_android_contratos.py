@@ -763,6 +763,24 @@ def test_lista_de_musicas_e_reconhecida_por_estrutura_sem_exigir_termo_no_titulo
     assert "recognizesVideoListStructureRegardlessOfQueryText" in unidade
 
 
+def test_confirmacao_de_player_inclui_aba_de_notificacoes_e_limita_varredura():
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+
+    inicio = acessibilidade.index("private boolean controlePausarVisivel()")
+    fim = acessibilidade.index("private void concluirComandoMedia(", inicio)
+    controle = acessibilidade[inicio:fim]
+    inicio_titulo = acessibilidade.index("private String tituloDoResultado(")
+    fim_titulo = acessibilidade.index("private void solicitarEscolhaResultado(", inicio_titulo)
+    titulo = acessibilidade[inicio_titulo:fim_titulo]
+
+    assert "contemControlePausarNaRaiz(obterRaizDoAppAlvo())" in controle
+    assert "contemControlePausarNaJanelaDeNotificacao()" in controle
+    assert "AccessibilityWindowInfo.TYPE_NOTIFICATION_SHADE" in controle
+    assert "MAX_NOS_TITULO" in titulo and "profundidade > 8" in titulo
+    assert "if (MediaResultChoice.isVideoTitleCandidate(proprio, chaveTermo)) return proprio;" in titulo
+    assert "player_fora_da_arvore_acessivel" in acessibilidade
+
+
 def test_lista_ordinal_so_fica_pendente_quando_foi_anunciada_e_escuta_esta_ativa():
     acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
     listener = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java").read_text(encoding="utf-8")

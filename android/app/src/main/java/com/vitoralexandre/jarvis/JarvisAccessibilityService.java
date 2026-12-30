@@ -98,6 +98,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private static final long INTERVALO_HISTORICO_MS = 520L;
     private static final long LIMITE_COMANDO_VOZ_MS = 15000L;
     private static final int MAX_NOS = 600;
+    private static final int MAX_NOS_TITULO = 60;
     private static final int MAX_TENTATIVAS_LISTA_MIDIA = 10;
     private static final int MAX_TENTATIVAS_CONFIRMACAO_RESULTADO = 6;
     private static final int INTERVALO_CONFIRMACAO_RESULTADO_MS = 650;
@@ -2034,6 +2035,10 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 return;
             }
             boolean buscaAindaVisivel = tecladoVisivel || sugestoesVisiveis;
+            if (!buscaAindaVisivel) {
+                VoiceDiagnosticJournal.record(this, "acessibilidade", "player_fora_da_arvore_acessivel",
+                        "A tela saiu da busca, mas não apareceu Pausar nem na árvore do app nem na aba de notificações aberta; não declarei seleção nem reprodução.");
+            }
             VoiceDiagnosticJournal.record(this, "acessibilidade",
                     buscaAindaVisivel ? "selecao_nao_confirmada_busca_visivel" : "selecao_nao_confirmada_sem_player",
                     buscaAindaVisivel
@@ -2103,13 +2108,19 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     }
 
     private String tituloDoResultado(AccessibilityNodeInfo no, String chaveTermo) {
-        String titulo = encontrarTituloEmSubarvore(no, chaveTermo, new int[]{0}, 0);
-        return titulo != null ? titulo : rotuloDoNo(no);
+        try {
+            String proprio = rotuloDoNo(no);
+            if (MediaResultChoice.isVideoTitleCandidate(proprio, chaveTermo)) return proprio;
+            String titulo = encontrarTituloEmSubarvore(no, chaveTermo, new int[]{0}, 0);
+            return titulo != null ? titulo : proprio;
+        } catch (RuntimeException ignorado) {
+            return "";
+        }
     }
 
     private String encontrarTituloEmSubarvore(AccessibilityNodeInfo no, String chaveTermo,
                                               int[] contagem, int profundidade) {
-        if (no == null || contagem[0]++ >= MAX_NOS || profundidade > 12) return null;
+        if (no == null || contagem[0]++ >= MAX_NOS_TITULO || profundidade > 8) return null;
         if (no.isVisibleToUser()
                 && MediaResultChoice.isVideoTitleCandidate(rotuloDoNo(no), chaveTermo)) {
             return rotuloDoNo(no);
@@ -2120,6 +2131,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             try {
                 String titulo = encontrarTituloEmSubarvore(filho, chaveTermo, contagem, profundidade + 1);
                 if (titulo != null) return titulo;
+            } catch (RuntimeException ignorado) {
+                // Nó invalidado durante a leitura; não propagar falha ao serviço.
             } finally {
                 filho.recycle();
             }
@@ -2272,6 +2285,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     }
                     if (candidato.isVisibleToUser() && candidato.isEnabled() && candidato.isClickable()
                             && !candidato.isEditable() && !candidato.isPassword()
+                            && !isSearchSuggestionResourceId(candidato.getViewIdResourceName())
+                            && !MediaResultChoice.isSearchSuggestionLabel(rotuloDoNo(candidato))
                             && MediaResultChoice.isVideoTitleCandidate(
                                     tituloDoResultado(candidato, chaveTermo), chaveTermo)) {
                         adicionarResultadoUnico(candidato, encontrados);
@@ -2281,6 +2296,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     candidato.recycle();
                     candidato = pai;
                 }
+            } catch (RuntimeException ignorado) {
+                // A árvore do app pode mudar durante a leitura; não derrubar o serviço.
             } finally {
                 if (candidato != null) candidato.recycle();
             }
@@ -2291,6 +2308,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             try {
                 coletarResultadosEstruturais(filho, chaveTermo, encontrados, contagem,
                         profundidade + 1, dentroDeSugestaoAtual);
+            } catch (RuntimeException ignorado) {
+                // Nó filho invalidado pela atualização da tela; seguir com os demais.
             } finally {
                 filho.recycle();
             }
@@ -2350,7 +2369,13 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     }
 
     private boolean controlePausarVisivel() {
-        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (contemControlePausarNaRaiz(obterRaizDoAppAlvo())) return true;
+        // Em alguns apps de mídia o controle Pausar fica apenas no mini-player
+        // da aba de notificações, fora da árvore do app em primeiro plano.
+        return contemControlePausarNaJanelaDeNotificacao();
+    }
+
+    private boolean contemControlePausarNaRaiz(AccessibilityNodeInfo raiz) {
         if (raiz == null) return false;
         try {
             for (String rotulo : new String[]{"Pausar", "Pause", "Pause video", "Pausar vídeo"}) {
@@ -2364,6 +2389,26 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         } finally {
             raiz.recycle();
         }
+    }
+
+    private boolean contemControlePausarNaJanelaDeNotificacao() {
+        List<AccessibilityWindowInfo> janelas = getWindows();
+        if (janelas == null) return false;
+        boolean encontrado = false;
+        try {
+            for (AccessibilityWindowInfo janela : janelas) {
+                if (janela.getType() != AccessibilityWindowInfo.TYPE_NOTIFICATION_SHADE) continue;
+                if (contemControlePausarNaRaiz(janela.getRoot())) {
+                    encontrado = true;
+                    break;
+                }
+            }
+        } catch (RuntimeException ignorado) {
+            // Janelas transitórias podem desaparecer; não presumir reprodução.
+        } finally {
+            for (AccessibilityWindowInfo janela : janelas) janela.recycle();
+        }
+        return encontrado;
     }
 
     private void concluirComandoMedia(String requestId, boolean sucesso, String mensagem, String comandoOriginal) {

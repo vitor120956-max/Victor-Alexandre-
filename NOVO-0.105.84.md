@@ -1,0 +1,21 @@
+# JARVIS Android 0.105.84 — player na aba de notificações e leitura mais leve/segura
+
+## Evidência física da 0.105.83
+
+A usuária testou duas músicas diferentes:
+
+1. **Primeiro teste (funcionou até o player):** a busca por `cadeira` abriu a lista e o JARVIS clicou em *Zé Neto e Cristiano – Cadeira Cativa (Vocês e Deus)*. O print da aba de notificações (11:09) mostra a faixa em reprodução (`00:02 / 02:44`). Porém o JARVIS falou que não viu player/mídia e que não ia pesquisar de novo: `controlePausarVisivel()` só lia a árvore do ReVanced em primeiro plano, onde o `Pausar` não aparece — o controle fica no mini-player da notificação.
+2. **Segundo teste (JARVIS fechou):** ao tentar de novo, apareceu o diálogo do Android “Limpar cache para JARVIS? JARVIS fechou porque este app tem um bug…”, e o vídeo não abriu. **Causa não confirmada sem logcat/relatório**; hipótese: a varredura estrutural nova fazia muitas leituras de nós na thread principal e podia travar/estourar exceção quando a árvore mudava.
+
+## Mudanças nesta candidata
+
+- **Player também na aba de notificações:** `controlePausarVisivel` passa a procurar `Pausar/Pause` primeiro na árvore do app-alvo e, se não encontrar, na janela `TYPE_NOTIFICATION_SHADE` (somente leitura, sem toque por coordenadas e sem expandir a aba automaticamente). Se a aba não estiver aberta, continua sem declarar reprodução; registra `player_fora_da_arvore_acessivel` para separar “saiu da busca” de “player não visto”.
+- **Varredura estrutural mais leve e à prova de árvore mutável:** `MAX_NOS_TITULO = 60` e profundidade máxima 8 na busca de título dentro do card (antes até 600 nós por consulta); `tituloDoResultado` devolve direto o rótulo do próprio nó quando já é título válido; a subida ao ancestral clicável consulta sugestões antes de ler a subárvore; `try/catch` em `coletarResultadosEstruturais`, `tituloDoResultado` e `encontrarTituloEmSubarvore` impede que um nó invalidado derrube o serviço de Acessibilidade.
+- **Preservados:** reconhecimento estrutural da lista de músicas (opção 1/2 por título+metadados, sem casar com o termo digitado), guardas de entrada da busca/eco da consulta, ordinais contra a lista viva, sem reenvio de busca e sem coordenadas.
+- **Teste:** novo contrato `test_confirmacao_de_player_inclui_aba_de_notificacoes_e_limita_varredura`.
+
+## Validação, publicação e limite
+
+- **Passou localmente:** 712/712 testes web, `npm run build:embutido`, 41 contratos Android, `git diff --check`, manifesto.
+- **CI e release:** conferir no Palácio de Memória.
+- **Importante:** **não limpar o cache do JARVIS** — isso apaga o diagnóstico local e o histórico da sessão. Se o fechamento repetir, enviar o relatório opt-in e o trecho de `logcat` do Android do instante do fechamento; sem isso a causa do crash permanece aberta. Só considerar corrigido após a usuária confirmar, na versão identificada, música abrindo, opção reconhecida e player confirmado (com a aba de notificações aberta se o `Pausar` só aparecer ali).
