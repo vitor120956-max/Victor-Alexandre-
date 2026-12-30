@@ -1,6 +1,6 @@
 {
  "versao": "0.105.85",
- "gerado": "2026-12-30T14:49:30+00:00",
+ "gerado": "2026-12-30T14:53:38+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -361,6 +361,10 @@
   "NOVO-0.105.84.md": {
    "sha256": "3d1a969b444ab7e613e01e91859a6690f32dd3b4691e8c6d920201685c63302b",
    "bytes": 4102
+  },
+  "NOVO-0.105.85.md": {
+   "sha256": "3d4a307720b19235e606a0a0b8f5d72e160838b1a5322b35f0d5617bfee61a46",
+   "bytes": 4645
   },
   "NOVO-0.49.0.md": {
    "sha256": "fe82f7d8d25033c8b4e063023807d3b0c0c1e048b13d66687be4fd783708638d",
@@ -1267,8 +1271,8 @@
    "bytes": 14996
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/MediaResultChoice.java": {
-   "sha256": "3c621d5e683c4ecfcc981e1f0f055e2167b5e495b8d3d6630599ec3c0ea71414",
-   "bytes": 8431
+   "sha256": "69a78ef0da320206593463977aaa349a228841e5c4316f48a861901914eed4e0",
+   "bytes": 8461
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/MediaResultSelection.java": {
    "sha256": "a4d7be775b105d6bd537267be1d09e74da32128849c88e5eae75d949a6381638",

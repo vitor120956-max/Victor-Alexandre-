@@ -59,7 +59,8 @@ final class MediaResultChoice {
         String texto = label.trim().toLowerCase(Locale.ROOT);
         if (texto.matches("\\d{1,2}:\\d{2}(:\\d{2})?")) return true;
         String norm = normalizeLabel(texto);
-        return norm.matches("(?:\\d+ (?:hora|horas|minuto|minutos|segundo|segundos|hour|hours|minute|minutes|second|seconds)(?: e )?)+");
+        return norm.matches("(?:\\d+\\s*(?:hora|horas|minuto|minutos|segundo|segundos"
+                + "|hour|hours|minute|minutes|second|seconds)\\s*(?:e\\s+)?)+");
     }
 
     /** A video title is not metadata, a duration badge, a suggestion, a query echo or a navigation label. */
