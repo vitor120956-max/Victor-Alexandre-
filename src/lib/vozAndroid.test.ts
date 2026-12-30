@@ -8,6 +8,7 @@ import {
   parcialCandidatoAposFalhaNativa,
   parcialPodePedirConfirmacaoDeApp,
   parcialPodeResponderConfirmacaoApp,
+  podeIniciarComandoDeMidiaNaConversa,
   ouvirEventosDeVozAndroid,
   ponteDeVozAndroid,
   reconhecimentoAndroidDisponivel,
@@ -43,6 +44,13 @@ afterEach(() => {
 });
 
 describe('ponte nativa de voz do JARVIS', () => {
+  it('associa comando de mídia originado no serviço à conversa que está aguardando mídia', () => {
+    expect(podeIniciarComandoDeMidiaNaConversa('midia', undefined, 'native-request')).toBe(true);
+    expect(podeIniciarComandoDeMidiaNaConversa('executando-midia', undefined, 'native-request')).toBe(false);
+    expect(podeIniciarComandoDeMidiaNaConversa('midia', 'already-pending', 'native-request')).toBe(false);
+    expect(podeIniciarComandoDeMidiaNaConversa('midia', undefined, '')).toBe(false);
+  });
+
   it('distingue o navegador de um wrapper Android', () => {
     Reflect.deleteProperty(window, 'jarvisAndroidVoice');
     expect(ponteDeVozAndroid()).toBeNull();

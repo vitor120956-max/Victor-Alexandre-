@@ -79,6 +79,26 @@ export function detectarPedidoAbrirAppAndroid(texto: string): AppAndroidPermitid
   return null;
 }
 
+/** Devolve o conteúdo de uma fala dirigida ao JARVIS, com o nome no início ou no fim. */
+export function extrairFalaDirigidaAoJarvis(texto: string): string | null {
+  let comando = normalizeText(texto).replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  const chamadaNoInicio = /^(?:(?:ei|oi)\s+)?jarvis(?:\s+|$)/.test(comando);
+  const chamadaNoFim = /(?:^|\s)jarvis$/.test(comando);
+  if (!chamadaNoInicio && !chamadaNoFim) return null;
+  if (chamadaNoInicio) comando = comando.replace(/^(?:(?:ei|oi)\s+)?jarvis\s*/, '');
+  if (chamadaNoFim) comando = comando.replace(/(?:^|\s)jarvis$/, '').trim();
+  return comando || null;
+}
+
+/** Pergunta curta de presença que deve receber uma resposta imediata mesmo no app externo. */
+export function ehPerguntaDePresencaJarvis(texto: string): boolean {
+  const comando = normalizeText(texto).replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (comando === 'jarvis') return true;
+  return /\b(?:voce|vc)\s+(?:esta|ta)\s+(?:(?:me)\s+)?(?:ouvindo|escutando|ai|aqui)\b/.test(comando)
+    || /\b(?:esta|ta)\s+(?:me\s+)?(?:ouvindo|escutando)\b/.test(comando)
+    || /\bme\s+(?:ouve|escuta)\b/.test(comando);
+}
+
 export function nomeDoAppAndroid(app: AppAndroidPermitido): string {
   if (app === 'youtube-revanced') return 'YouTube ReVanced';
   return app === 'youtube' ? 'YouTube' : 'WhatsApp';

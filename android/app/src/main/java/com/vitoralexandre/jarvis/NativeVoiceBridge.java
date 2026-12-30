@@ -461,6 +461,17 @@ public final class NativeVoiceBridge {
         return id != null && !id.isEmpty() && id.length() <= 100;
     }
 
+    static void iniciarInteracaoMedia(String requestId, String mensagem) {
+        NativeVoiceBridge bridge = atual;
+        if (bridge == null || requestId == null || requestId.trim().isEmpty()) return;
+        JSONObject event = new JSONObject();
+        bridge.put(event, "tipo", "interacao-app-iniciada");
+        bridge.put(event, "requestId", requestId);
+        bridge.put(event, "acao", "comando-midia");
+        bridge.put(event, "mensagem", mensagem == null ? "Entendido, senhor. Vou procurar isso agora." : mensagem);
+        bridge.emit(event);
+    }
+
     static void emitirInteracao(String requestId, String acao, boolean ok, String mensagem, String contato, String texto) {
         NativeVoiceBridge bridge = atual;
         if (bridge == null) return;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectarPedidoAbrirAppAndroid, ehPedidoDeAbrirAppAndroid, PRAZO_DE_CONFIRMACAO_DE_APP_MS } from './comandoAndroid';
+import { detectarPedidoAbrirAppAndroid, ehPedidoDeAbrirAppAndroid, ehPerguntaDePresencaJarvis, extrairFalaDirigidaAoJarvis, PRAZO_DE_CONFIRMACAO_DE_APP_MS } from './comandoAndroid';
 
 describe('detectarPedidoAbrirAppAndroid', () => {
   it.each([
@@ -69,5 +69,35 @@ describe('detectarPedidoAbrirAppAndroid', () => {
 
   it('deixa tempo para o reconhecedor de confirmação iniciar no aparelho', () => {
     expect(PRAZO_DE_CONFIRMACAO_DE_APP_MS).toBe(30_000);
+  });
+});
+
+describe('fala dirigida ao JARVIS durante conversa em app externo', () => {
+  it.each([
+    ['Jarvis, você entendeu o que eu pedi?', 'voce entendeu o que eu pedi'],
+    ['Ei Jarvis, me explica isso', 'me explica isso'],
+    ['Você entendeu o que eu pedi, Jarvis?', 'voce entendeu o que eu pedi'],
+    ['você está aí Jarvis', 'voce esta ai'],
+  ])('remove a chamada e preserva a pergunta: %s', (texto, esperado) => {
+    expect(extrairFalaDirigidaAoJarvis(texto)).toBe(esperado);
+  });
+
+  it('não encaminha uma frase sem chamada ao JARVIS como pergunta dirigida', () => {
+    expect(extrairFalaDirigidaAoJarvis('Você entendeu o que eu pedi?')).toBeNull();
+  });
+
+  it.each([
+    'Jarvis',
+    'Jarvis, você está aí?',
+    'Você está me escutando, Jarvis?',
+    'vc ta me ouvindo',
+    'você está ouvindo?',
+    'me escuta?',
+  ])('reconhece pergunta de presença: %s', (texto) => {
+    expect(ehPerguntaDePresencaJarvis(texto)).toBe(true);
+  });
+
+  it('não confunde uma pergunta comum com checagem de presença', () => {
+    expect(ehPerguntaDePresencaJarvis('Jarvis, você entendeu o que eu pedi?')).toBe(false);
   });
 });

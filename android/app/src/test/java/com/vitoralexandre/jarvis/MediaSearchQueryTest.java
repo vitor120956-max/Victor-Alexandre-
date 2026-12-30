@@ -63,6 +63,13 @@ public class MediaSearchQueryTest {
         assertEquals("mega funk", JarvisAccessibilityService.extrairConsultaDeMidia("coloca pra tocar mega funk"));
     }
 
+    @Test public void recognizesColocarMusicaWithOrWithoutWakeWordAndExtractsItsTitle() {
+        assertTrue(JarvisListeningService.isMediaRequest("colocar a música tal"));
+        assertTrue(JarvisListeningService.isMediaRequest("jarvis colocar tal música"));
+        assertEquals("tal", JarvisAccessibilityService.extrairConsultaDeMidia("colocar a música tal"));
+        assertEquals("tal música", JarvisAccessibilityService.extrairConsultaDeMidia("Jarvis, colocar tal música"));
+    }
+
     @Test public void recognizesNaturalMediaRequestsWithoutWakeWord() {
         assertTrue(JarvisListeningService.isMediaRequest("tocar j vila"));
         assertTrue(JarvisListeningService.isMediaRequest("tocar 300 no set"));

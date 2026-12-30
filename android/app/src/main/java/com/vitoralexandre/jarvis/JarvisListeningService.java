@@ -57,13 +57,19 @@ public final class JarvisListeningService extends Service implements CamcorderSp
     private volatile boolean recognitionRequested;
     private volatile boolean assistantSpeaking;
     private volatile boolean mediaCommandInProgress;
+    private volatile String activeMediaRequestId;
     private volatile boolean foregroundStarted;
     private final Runnable mediaCommandTimeout = () -> {
         if (!mediaCommandInProgress) return;
         mediaCommandInProgress = false;
+        String requestId = activeMediaRequestId;
+        activeMediaRequestId = null;
         String message = "O comando de mídia demorou demais; confira o app antes de tentar novamente.";
         recordScreenDiagnostic(this, "Mídia demorou", message);
         updateNotification(message);
+        if (requestId != null && !requestId.trim().isEmpty()) {
+            NativeVoiceBridge.emitirInteracao(requestId, "comando-midia", false, message, "", "");
+        }
         scheduleRestart();
     };
     private String appName = "JARVIS";
@@ -241,6 +247,7 @@ public final class JarvisListeningService extends Service implements CamcorderSp
             if (!service.conversationMode) return;
             service.main.removeCallbacks(service.mediaCommandTimeout);
             service.mediaCommandInProgress = false;
+            service.activeMediaRequestId = null;
             String message = success
                     ? "Pedido de mídia processado; confira se a reprodução começou."
                     : "O pedido de mídia não foi executado; volte ao JARVIS para ver o motivo.";
@@ -260,6 +267,7 @@ public final class JarvisListeningService extends Service implements CamcorderSp
             if (!service.conversationMode || !service.recognitionRequested || service.stopRequestedByUser) return;
             service.main.removeCallbacks(service.mediaCommandTimeout);
             service.mediaCommandInProgress = false;
+            service.activeMediaRequestId = null;
             recordScreenDiagnostic(service, "Aguardando escolha", "A lista será lida em voz alta; o microfone retomará depois da leitura.");
             service.updateNotification("Lendo as opções; a escuta será retomada em seguida.");
         });
@@ -274,6 +282,7 @@ public final class JarvisListeningService extends Service implements CamcorderSp
             if (!service.conversationMode || service.stopRequestedByUser) return;
             service.main.removeCallbacks(service.mediaCommandTimeout);
             service.mediaCommandInProgress = false;
+            service.activeMediaRequestId = null;
             recordScreenDiagnostic(service, "Opções não anunciadas",
                     "Não consegui apresentar a lista ou manter a escuta. Nenhum resultado foi selecionado; volte ao JARVIS para conferir.");
             service.updateNotification("Não consegui ler as opções · nenhum resultado selecionado · volte ao JARVIS.");
@@ -281,9 +290,10 @@ public final class JarvisListeningService extends Service implements CamcorderSp
         });
     }
 
-    private void reportMediaRequestReceived() {
+    private void reportMediaRequestReceived(String requestId) {
         VoiceDiagnosticJournal.record(this, "acao_midia", "comando_aceito_pelo_filtro",
                 "O resultado final correspondeu ao filtro de mídia do app alvo.");
+        activeMediaRequestId = requestId;
         mediaCommandInProgress = true;
         main.removeCallbacks(restartCapture);
         main.removeCallbacks(mediaCommandTimeout);
@@ -531,13 +541,15 @@ public final class JarvisListeningService extends Service implements CamcorderSp
                     if (conversaMidia && pedidoMidia) {
                         String requestId = UUID.randomUUID().toString();
                         if (!JarvisAccessibilityService.acessibilidadeDisponivel(this)) {
-                            reportMediaRequestReceived();
+                            reportMediaRequestReceived(requestId);
+                            NativeVoiceBridge.iniciarInteracaoMedia(requestId, "Entendi, senhor. Não consigo controlar a mídia até a Acessibilidade estar ativa.");
                             reportMediaResult(false);
                             NativeVoiceBridge.emitirInteracao(requestId, "comando-midia", false,
                                     "A Acessibilidade do JARVIS está desligada ou desconectada. Nada foi executado. Ative JARVIS em Configurações → Acessibilidade e volte ao app para tentar novamente.", "", "");
                             return;
                         }
-                        reportMediaRequestReceived();
+                        reportMediaRequestReceived(requestId);
+                        NativeVoiceBridge.iniciarInteracaoMedia(requestId, "Entendido, senhor. Vou procurar isso agora.");
                         VoiceDiagnosticJournal.record(this, "acessibilidade", "pedido_encaminhado",
                                 "O comando passou pelo filtro de mídia e foi encaminhado ao serviço de Acessibilidade.");
                         if (JarvisAccessibilityService.executarComandoMedia(text, requestId)) return;

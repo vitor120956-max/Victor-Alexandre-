@@ -21,6 +21,7 @@ export type EventoDeVozAndroid =
   | { tipo: 'fala'; estado: 'iniciada' | 'concluida' | 'erro'; codigo?: string; mensagem?: string }
   | { tipo: 'verificacao-app'; requestId: string; app: 'whatsapp' | 'youtube' | 'youtube-revanced'; permitido: boolean; mensagem?: string }
   | { tipo: 'acao-app'; requestId: string; app: 'whatsapp' | 'youtube' | 'youtube-revanced'; resultado: 'aberto' | 'nao-encontrado' | 'acessibilidade-desligada' | 'erro'; mensagem?: string; packageId?: string; conversaSolicitada?: boolean; controleTelaSolicitado?: boolean }
+  | { tipo: 'interacao-app-iniciada'; requestId: string; acao: 'comando-midia'; mensagem: string }
   | { tipo: 'interacao-app'; requestId: string; acao: 'selecionar-contato' | 'preparar-mensagem' | 'enviar-mensagem' | 'comando-midia' | 'encerrar-conversa'; ok: boolean; mensagem: string; contato?: string; texto?: string }
   | { tipo: 'conversa-encerrada'; mensagem: string }
   | { tipo: 'transcricao-midia'; arquivo: string; texto: string }
@@ -32,6 +33,14 @@ export type EventoDeVozAndroid =
   | { tipo: 'transcricao-midia-erro'; mensagem: string }
   | { tipo: 'compartilhamento-pagina'; texto: string }
   | { tipo: 'erro'; codigo: string; mensagem: string };
+
+export function podeIniciarComandoDeMidiaNaConversa(
+  fase: string,
+  requestIdAtual: string | undefined,
+  requestIdNovo: string,
+): boolean {
+  return fase === 'midia' && !requestIdAtual && Boolean(requestIdNovo.trim());
+}
 
 export interface PonteDeVozAndroid {
   /** True only when API 33+, the on-device service, and permission path are available. */
