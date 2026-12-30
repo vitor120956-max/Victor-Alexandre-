@@ -204,7 +204,6 @@ def principal() -> int:
             situacao = diagnosticar(local=args.host, porta=args.porta, ip_da_maquina=ip_da_maquina())
             if situacao.get("url"):
                 print(f"  no celular: {situacao['url']}")
-                print("             (microfone exige HTTPS — em http:// a caixa de voz não abre)")
         except Exception:  # noqa: BLE001 - banner não derruba o servidor
             pass
     else:

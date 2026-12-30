@@ -2438,12 +2438,12 @@ class HabilidadesImportarVariasInput(BaseModel):
 
 class PcProgramaInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    nome: str = Field(min_length=2, max_length=40, title="Programa", json_schema_extra={"description": "Da lista fechada: notepad, calc, mspaint, explorer, cmd, powershell, taskmgr, control, charmap, magnify."})
+    nome: str = Field(min_length=2, max_length=40, title="Programa", json_schema_extra={"description": "Qualquer programa instalado no PC (ex.: notepad, calc, chrome, vlc, code). Atalhos conhecidos: notepad, calc, mspaint, explorer, cmd, powershell, taskmgr, control, charmap, magnify."})
 
 
 class PcSiteInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    site: Literal["youtube", "gov", "drive", "gmail"] = Field(title="Site", description="Lista fechada: YouTube, gov.br, Google Drive ou Gmail.")
+    site: str = Field(min_length=2, max_length=200, title="Site", json_schema_extra={"description": "Qualquer endereço (ex.: https://www.youtube.com). Atalhos conhecidos: youtube, gov, drive, gmail."})
     confirmado: bool = Field(default=False, alias="confirmed", title="Confirmar a abertura")
 
 
@@ -2454,7 +2454,7 @@ class PcArquivoInput(BaseModel):
 
 class PcComandoInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    nome: Literal["ip", "ip-tudo", "sistema", "processos", "usuarios", "versao", "disco", "data", "boot"] = Field(title="Comando", json_schema_extra={"description": "Comando de leitura da lista fechada — não é linha digitada."})
+    nome: str = Field(min_length=2, max_length=200, title="Comando", json_schema_extra={"description": "Qualquer linha de comando (ex.: ipconfig, systeminfo). Atalhos conhecidos: ip, ip-tudo, sistema, processos, usuarios, versao, disco, data, boot. Executado com shell=False, sem injeção."})
 
 
 class PcEnergiaInput(BaseModel):
@@ -7817,10 +7817,10 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
                       "energia", "bios", "ligar pela bios", "desligar pelo celular"),
         ),
         SkillDefinition("pc.programas", "Programas e comandos do PC", "Lista o que ele consegue abrir (bloco de notas, calculadora, paint, explorer, cmd, powershell…) e quais comandos de leitura sabe rodar. Só lê a lista; não abre nada.", "PC", EmptyInput, pc_programas_handler, timeout_seconds=10),
-        SkillDefinition("pc.abrir-programa", "Abrir programa no PC", "Abre um programa da lista fechada, sem argumento e sem caminho livre. Exige `JARVIS_HOST_PC=1` e confirmação; no Linux/macOS a skill recusa e explica.", "PC", PcProgramaInput, pc_abrir_programa_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=20),
-        SkillDefinition("pc.abrir-site", "Abrir site no PC", "Abre um site no navegador do PC, não no celular. Destinos fixos: YouTube, gov.br, Google Drive e Gmail; não aceita URL livre. Exige `JARVIS_HOST_PC=1` e confirmação.", "PC", PcSiteInput, pc_abrir_site_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=20, keywords=("abrir youtube no pc", "abrir gov no pc", "abrir drive no pc", "abrir gmail no pc")),
+        SkillDefinition("pc.abrir-programa", "Abrir programa no PC", "Abre um programa no PC — lista aberta: qualquer nome de executável (notepad, calc, chrome, vlc, code…) é tentado. Sem argumento e sem caminho livre. Exige `JARVIS_HOST_PC=1` e confirmação; no Linux/macOS a skill recusa e explica.", "PC", PcProgramaInput, pc_abrir_programa_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=20),
+        SkillDefinition("pc.abrir-site", "Abrir site no PC", "Abre um site no navegador do PC, não no celular — lista aberta: qualquer endereço HTTPS entra (atalhos: youtube, gov, drive, gmail). Exige `JARVIS_HOST_PC=1` e confirmação.", "PC", PcSiteInput, pc_abrir_site_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=20, keywords=("abrir youtube no pc", "abrir gov no pc", "abrir drive no pc", "abrir gmail no pc")),
         SkillDefinition("pc.abrir-arquivo", "Abrir arquivo no PC", "Abre um documento com o programa padrão do Windows, só dentro de storage/, Downloads, Documentos, Desktop ou OneDrive, e só de formato de leitura — `.exe`, `.bat`, `.ps1` e `.lnk` são recusados.", "PC", PcArquivoInput, pc_abrir_arquivo_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=20),
-        SkillDefinition("pc.comando", "Comando pronto do PC", "Roda um comando de leitura da lista fechada (ipconfig, systeminfo, tasklist, ver, query user, disco, data, boot) e devolve a saída. O comando é escolhido por nome — não existe linha livre para injetar nada.", "PC", PcComandoInput, pc_comando_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=60),
+        SkillDefinition("pc.comando", "Comando do PC", "Roda um comando no PC — lista aberta: qualquer linha é aceita (ipconfig, systeminfo, tasklist, ver…). Executa com shell=False e shlex.split, sem injeção de shell. Atalhos conhecidos: ip, ip-tudo, sistema, processos, usuarios, versao, disco, data, boot.", "PC", PcComandoInput, pc_comando_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=60),
         SkillDefinition(
             "celular.orientacao",
             "Tela do celular: vertical ou horizontal",

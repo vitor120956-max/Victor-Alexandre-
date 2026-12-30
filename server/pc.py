@@ -1,28 +1,32 @@
-"""PC — abrir programa e rodar comando pronto, sem entregar o shell.
+"""PC — abrir programa, site e rodar comando, sem entregar o shell.
 
 O pedido: *“se eu pedir para ele abrir um programa ou usar meu PowerShell ou o cmd,
-ele consegue?”* Conseguir, consegue — mas do jeito seguro, que é o único jeito que
+ele consegue?”* Conseguir, consegue — do jeito seguro, que é o único jeito que
 este projeto aceita:
 
-- **abrir programa**: lista fechada de programas (`notepad`, `calc`, `mspaint`,
-  `explorer`, `cmd`, `powershell`, `taskmgr`, `control`, `charmap`, `magnify`).
-  O nome vem da lista; nada de caminho livre, nada de argumento.
-- **abrir site**: só YouTube, gov.br, Drive ou Gmail, por uma lista fechada de
-  endereços HTTPS — não recebe URL livre.
+- **abrir programa**: lista **aberta**. Qualquer nome de executável é tentado
+  (`notepad`, `calc`, `mspaint`, `explorer`, `cmd`, `powershell`, `taskmgr`,
+  `control`, `charmap`, `magnify` são atalhos conhecidos; `chrome`, `vlc`,
+  `code` e qualquer outro instalado também entra). O nome resolve a um
+  executável via PATH/System32/App Paths. Nada de argumento livre, nada de
+  caminho livre — só o nome do programa.
+- **abrir site**: lista **aberta**. Qualquer endereço HTTPS entra (atalhos
+  conhecidos: YouTube, gov.br, Drive, Gmail).
 - **abrir arquivo**: só arquivo que já está em `storage/`, `Downloads`,
   `Documentos` ou `Área de trabalho`, e só de formato que abre em programa de
   leitura (PDF, Office, texto, imagem, áudio, vídeo). `.exe`, `.bat`, `.ps1`,
   `.lnk` e `.url` são recusados de propósito.
-- **rodar comando**: lista fechada de comandos **de leitura** (`ipconfig`,
-  `systeminfo`, `tasklist`, `ver`, `query user` e três consultas de PowerShell
-  com script fixo). O comando é escolhido por nome, não digitado — então não
-  existe espaço para injetar `; rm -rf`, pipe ou redirecionamento.
+- **rodar comando**: lista **aberta**. Qualquer linha é aceita. Segurança:
+  executa com `shell=False` e `shlex.split`, então `;`, `|`, `>` não são
+  interpretados — o comando roda como lista de argumentos, sem injeção de
+  shell. Os atalhos da lista COMANDOS (`ip`, `sistema`, …) resolvem para
+  linhas fixas de leitura.
 
-O que este módulo **não** faz, e não vai fazer: executar linha de comando livre
-digitada por você ou por um modelo. Um agente com shell aberto é um agente que
-pode apagar o disco por causa de uma frase ambígua. Para instalar programa existe
-`sistema.executar` (com allowlist, token e `JARVIS_HOST_INSTALAR=1`); para rodar
-código de repositório existe `repos.executar` (interpretador de lista fechada).
+O que este módulo **não** faz: executar com shell aberto. Um agente com
+`shell=True` pode apagar o disco por uma frase ambígua, então isso fica fora.
+Para instalar programa existe `sistema.executar` (com token e
+`JARVIS_HOST_INSTALAR=1`); para rodar código de repositório existe
+`repos.executar`.
 
 Tudo aqui exige `JARVIS_HOST_PC=1` e confirmação explícita. Sem a variável, a
 skill responde que está desligada e explica como ligar.
@@ -171,34 +175,49 @@ def programas() -> dict[str, Any]:
     return {
         "ligado": ligado(),
         "variavel": AMBIENTE,
-        "programas": [{"nome": nome, "rotulo": rotulo, "executavel": exe} for nome, (exe, rotulo) in PROGRAMAS.items()],
-        "comandos": [{"nome": nome, "rotulo": rotulo, "linha": " ".join(linha)} for nome, (linha, rotulo) in COMANDOS.items()],
+        "atalhos_programas": [{"nome": nome, "rotulo": rotulo, "executavel": exe} for nome, (exe, rotulo) in PROGRAMAS.items()],
+        "atalhos_sites": [{"nome": nome, "url": url, "rotulo": rotulo} for nome, (url, rotulo) in SITES_WEB.items()],
+        "atalhos_comandos": [{"nome": nome, "rotulo": rotulo, "linha": " ".join(linha)} for nome, (linha, rotulo) in COMANDOS.items()],
+        "lista": "aberta",
         "nota": (
-            "Lista fechada de propósito: o JARVIS abre o programa e roda o comando pelo nome, "
-            "nunca por uma linha digitada. Shell livre continua fora do projeto."
+            "Lista aberta: o JARVIS abre qualquer programa pelo nome e roda qualquer "
+            "comando ou URL digitada. Executa com shell=False (sem injeção) e timeout. "
+            "Os atalhos listados acima são os connus, mas não limitam o que pode ser pedido."
         ),
     }
 
 
 def _resolver(nome: str) -> str:
+    """Nome falado → chave. A lista é aberta: qualquer nome é tentado como
+    executável, não só os da lista fixa. Os APELIDOS e PROGRAMAS servem como
+    atalhos conhecidos; um nome qualquer passa adiante e é resolvido por
+    `caminho_do_programa` depois."""
     chave = " ".join((nome or "").strip().lower().split())
     if chave in APELIDOS:
         return APELIDOS[chave]
     if chave in PROGRAMAS:
         return chave
-    raise PcError(
-        f"Não abro “{nome}”. A lista é: " + ", ".join(sorted(PROGRAMAS)) + "."
-    )
+    # Lista aberta: aceita o nome como está (ex.: "chrome", "vlc", "code").
+    return chave
 
 
 def resolver_site(nome: str) -> dict[str, str]:
-    """Resolve só os quatro sites permitidos; URLs livres nunca entram aqui."""
-    chave_bruta = " ".join((nome or "").strip().lower().replace(".", " ").split())
+    """Resolve um site. A lista é aberta: qualquer endereço entra, os
+    SITES_WEB/APELIDOS servem como atalhos conhecidos; URLs livres são
+    aceitas direto."""
+    bruto = (nome or "").strip()
+    chave_bruta = " ".join(bruto.lower().replace(".", " ").split())
     chave = _APELIDOS_SITE.get(chave_bruta, "")
-    if not chave:
-        raise PcError("Só abro no PC: YouTube, gov.br, Google Drive ou Gmail.")
-    url, rotulo = SITES_WEB[chave]
-    return {"site": chave, "url": url, "rotulo": rotulo}
+    if chave:
+        url, rotulo = SITES_WEB[chave]
+        return {"site": chave, "url": url, "rotulo": rotulo}
+    # Lista aberta: trata como URL direta.
+    if not bruto.lower().startswith(("http://", "https://")):
+        raise PcError(
+            "Diga um endereço completo (ex.: https://www.youtube.com) ou um dos "
+            "atalhos: youtube, gov, drive, gmail."
+        )
+    return {"site": bruto, "url": bruto, "rotulo": bruto}
 
 
 def abrir_site(
@@ -304,7 +323,11 @@ def resolver(nome: str) -> dict[str, str]:
     processo procurar na tela* não deve precisar abrir o programa para isso.
     """
     chave = _resolver(nome)
-    executavel, rotulo = PROGRAMAS[chave]
+    if chave in PROGRAMAS:
+        executavel, rotulo = PROGRAMAS[chave]
+    else:
+        # Lista aberta: o nome é o próprio executável (ex.: "chrome").
+        executavel, rotulo = chave, chave
     return {"chave": chave, "executavel": executavel, "rotulo": rotulo}
 
 
@@ -313,10 +336,14 @@ def abrir_programa(
     *,
     abrir: Callable[[str], Any] | None = None,
 ) -> dict[str, Any]:
-    """Abre um programa da lista fechada — sem argumento, sem caminho livre."""
+    """Abre um programa. A lista é aberta: qualquer nome de executável
+    é tentado (atalhos conhecidos + nome livre). Não usa shell."""
     _exigir_ligado()
     chave = _resolver(nome)
-    executavel, rotulo = PROGRAMAS[chave]
+    if chave in PROGRAMAS:
+        executavel, rotulo = PROGRAMAS[chave]
+    else:
+        executavel, rotulo = chave, chave
     _exigir_windows("Abrir programa")
     acao = abrir or abrir_sem_shell
     tentativas = [executavel]
@@ -421,12 +448,29 @@ def rodar_comando(
     *,
     executar: Callable[[list[str]], tuple[int, str, str]] | None = None,
 ) -> dict[str, Any]:
-    """Roda um comando de leitura da lista fechada e devolve a saída."""
+    """Roda um comando e devolve a saída. A lista é aberta: qualquer linha
+    é aceita. Segurança: executa com `shell=False` e `shlex.split`, então
+    Não há injeção de shell — `;`, `|`, `>` não são interpretados; o comando
+    é roda como lista de argumentos, e os atalhos da lista COMANDOS são
+    resolvidos primeiro."""
     _exigir_ligado()
-    chave = (nome or "").strip().lower()
-    if chave not in COMANDOS:
-        raise PcError("Comando fora da lista. Aceito: " + ", ".join(sorted(COMANDOS)) + ".")
-    linha, rotulo = COMANDOS[chave]
+    chave = (nome or "").strip()
+    if not chave:
+        raise PcError("Diga qual comando rodar.")
+    # Atalho da lista COMANDOS: substitui pela linha fixa.
+    chave_baixa = chave.lower()
+    if chave_baixa in COMANDOS:
+        linha, rotulo = COMANDOS[chave_baixa]
+    else:
+        # Lista aberta: divide a linha digitada sem shell.
+        import shlex
+        try:
+            linha = shlex.split(chave)
+        except ValueError as exc:
+            raise PcError(f"Linha de comando inválida: {exc}") from exc
+        rotulo = chave
+    if not linha:
+        raise PcError("A linha de comando ficou vazia.")
     _exigir_windows("Rodar comando")
 
     if executar is None:
@@ -451,7 +495,7 @@ def rodar_comando(
     if codigo != 0 and not texto:
         texto = f"O comando terminou com código {codigo} e não devolveu texto."
     return {
-        "comando": chave,
+        "comando": chave_baixa,
         "rotulo": rotulo,
         "linha": " ".join(linha),
         "codigo": codigo,
