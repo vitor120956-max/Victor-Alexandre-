@@ -5,7 +5,7 @@ import {
   erroReconhecedorEhRecuperavel,
   parcialCandidatoAposFalhaNativa,
   parcialPodePedirConfirmacaoDeApp,
-  parcialPodeRecuperarBuscaDeMusica,
+  parcialPodeExecutarComandoMidia,
   parcialPodeResponderConfirmacaoApp,
   ouvirEventosDeVozAndroid,
   ponteDeVozAndroid,
@@ -303,7 +303,7 @@ export function useSpeechInput() {
   const iniciarVozNativa = useCallback((
     onFinal?: (text: string) => void,
     conversaGerenciadaPeloServico = false,
-    permitirRecuperacaoMusical = false,
+    permitirRecuperacaoDeMidia = false,
   ) => {
     const trace = (stage: 'web_event' | 'web_callback', code: string) => {
       try { nativeBridge?.registrarDiagnosticoVozAndroid?.(stage, code); } catch { /* diagnóstico nunca bloqueia a fala */ }
@@ -352,20 +352,18 @@ export function useSpeechInput() {
         soltar();
       };
 
-      // Na conversa com app externo, falhas não promovem parciais para texto
-      // final. Há apenas duas rotas allowlisted: confirmação segura de abertura
-      // e busca musical explícita/completa após no-match; nos demais casos o
-      // listener fica no serviço para o próximo retry.
+      // Na conversa contextual de mídia, recuperar apenas ordens allowlisted
+      // completas em falha recuperável; outros parciais nunca viram comandos.
       if (conversaGerenciadaPeloServico && erroRecuperavel) {
-        const pedidoMusicalParcial = mediaPartialCandidateRef.current;
-        if (permitirRecuperacaoMusical
-            && parcialPodeRecuperarBuscaDeMusica(pedidoMusicalParcial, codigoDeErro)) {
+        const comandoMidiaParcial = mediaPartialCandidateRef.current;
+        if (permitirRecuperacaoDeMidia
+            && parcialPodeExecutarComandoMidia(comandoMidiaParcial, codigoDeErro)) {
           encerrarLigacaoNativa();
-          setTranscript(pedidoMusicalParcial);
+          setTranscript(comandoMidiaParcial);
           setError('');
-          setNativeStatus('Entendi o pedido para procurar a música; vou tentar a busca agora.');
-          trace('web_callback', 'pedido_musical_parcial_recuperado');
-          onFinalRef.current?.(pedidoMusicalParcial);
+          setNativeStatus('Entendi a instrução de mídia; vou aplicá-la à busca atual.');
+          trace('web_callback', 'comando_midia_parcial_recuperado');
+          onFinalRef.current?.(comandoMidiaParcial);
           return;
         }
         const pedidoAllowlisted = parcialPodePedirConfirmacaoDeApp(texto, codigoDeErro);
@@ -470,8 +468,8 @@ export function useSpeechInput() {
       }
       if (evento.tipo === 'parcial') {
         interimRef.current = evento.texto.trim();
-        if (permitirRecuperacaoMusical
-            && parcialPodeRecuperarBuscaDeMusica(interimRef.current, 'no-match')) {
+        if (permitirRecuperacaoDeMidia
+            && parcialPodeExecutarComandoMidia(interimRef.current, 'no-match')) {
           mediaPartialCandidateRef.current = interimRef.current;
         }
         setTranscript(interimRef.current);
@@ -709,7 +707,7 @@ export function useSpeechInput() {
     onFinal?: (text: string) => void,
     onSpeechDetected?: () => void,
     conversaGerenciadaPeloServico = false,
-    permitirRecuperacaoMusical = false,
+    permitirRecuperacaoDeMidia = false,
   ): boolean => {
     // Durante o teste do microfone não dá para abrir o reconhecedor: no Android
     // os dois disputam o mesmo microfone.
@@ -719,7 +717,7 @@ export function useSpeechInput() {
     perdidoRef.current = false;
     tentativasRef.current = 1;
     if (modoNativo) {
-      iniciarVozNativa(onFinal, conversaGerenciadaPeloServico, permitirRecuperacaoMusical);
+      iniciarVozNativa(onFinal, conversaGerenciadaPeloServico, permitirRecuperacaoDeMidia);
       return nativeReady;
     }
     if (!supported) {

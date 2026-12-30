@@ -258,7 +258,8 @@ def test_asr_exige_final_valido_e_interacoes_android_sao_idempotentes():
     ponte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java").read_text(encoding="utf-8")
     acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
     assert "[resultadoDoEvento, resultadoFinalAnterior]" in voz
-    assert "parcialPodeExecutarComandoMidia" not in voz and "interimRef.current.trim()" not in hook
+    assert "parcialPodeExecutarComandoMidia" in voz and "interimRef.current.trim()" not in hook
+    assert "permitirRecuperacaoDeMidia" in hook
     assert "nativeTerminalEventHandledRef.current" in hook
     assert "terminal_duplicado_ignorado_" in hook
     assert "INTERACTION_EVENTS_SENT" in ponte and "if (!INTERACTION_EVENTS_SENT.add(eventKey)) return;" in ponte
@@ -442,7 +443,7 @@ def test_variantes_de_app_e_midia_aceitam_frases_do_teste_e_preservam_o_contexto
     assert "entrar|entre" in comandos and "ir|va|vai" in comandos
     assert "acessar|acesse|iniciar|inicie" in comandos
     assert "[resultadoDoEvento, resultadoFinalAnterior]" in voz
-    assert "parcialPodeExecutarComandoMidia" not in voz
+    assert "parcialPodeExecutarComandoMidia" in voz
     assert "interimRef.current.trim()" not in hook[hook.index("const concluir ="):hook.index("const start = useCallback")]
     assert "terminal_duplicado_ignorado_" in hook
     assert "conversationVoice.start(responder, interromperFala, true, conversaAppAndroid.fase === 'midia')" in chat
@@ -613,8 +614,8 @@ def test_conversa_externa_deixa_o_servico_camcorder_ser_o_unico_dono_dos_retries
     assert "conversaGerenciadaPeloServico" in hook
     assert "Listener conectado à conversa CAMCORDER; o serviço foreground controla a captura e os retries." in hook
     assert "parcial_preservado_sem_envio" in hook
-    assert "parcialPodeRecuperarBuscaDeMusica" in hook
-    assert "permitirRecuperacaoMusical" in hook
+    assert "parcialPodeExecutarComandoMidia" in hook
+    assert "permitirRecuperacaoDeMidia" in hook
     assert painel.count("conversationVoice.start(responder, interromperFala, true, conversaAppAndroid.fase === 'midia')") == 2
     assert "scheduleRestart()" in servico
     assert "MediaRecorder.AudioSource.CAMCORDER" in captura

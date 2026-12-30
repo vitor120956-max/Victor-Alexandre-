@@ -1,5 +1,6 @@
 import { detectarPedidoAbrirAppAndroid } from './comandoAndroid';
 import { respostaConfirmacaoAberturaApp } from './confirmacao';
+import { normalizeText } from './utils';
 
 export const EVENTO_DE_VOZ_ANDROID = 'jarvis-native-voice';
 
@@ -170,21 +171,56 @@ export function parcialPodeResponderConfirmacaoApp(texto: string, codigo: string
 }
 
 /**
- * Recovers only an explicit, complete music-search phrase when Android returns
- * no final transcript. This is narrower than general command/chat recovery:
- * the query must be present and the failure must be an ASR no-match.
+ * Reaproveita um parcial somente na conversa contextual de mídia, se o ASR
+ * terminou por silêncio/no-match ou timeout e a fala corresponde a um comando
+ * explícito allowlisted (busca, controle de mídia ou escolha ordinal). Nunca
+ * aceita BUSY/falha fatal nem libera parcial genérico para o chat.
  */
-export function parcialPodeRecuperarBuscaDeMusica(texto: string, codigo: string): boolean {
+export function parcialPodeExecutarComandoMidia(texto: string, codigo: string): boolean {
   const erro = (codigo || '').trim().toLowerCase();
-  if (erro !== 'no-match' && erro !== 'recognizer-7') return false;
+  const encerramentoRecuperavel = erroReconhecedorEhSilencio(erro)
+    || ['capture-timeout', 'recognizer-timeout'].includes(erro);
+  if (!texto.trim() || !encerramentoRecuperavel) return false;
 
-  const normalizado = (texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()
-    .replace(/^(?:(?:ei|oi) )?(?:jarvis )?/, '')
-    .replace(/^por favor /, '');
-  const match = normalizado.match(/^(?:colocar|coloque|coloca|botar|bota|bote) (?:(?:pra|para) tocar )?(?:uma )?musica (?:de )?(.+)$/);
-  const consulta = match?.[1]?.trim() ?? '';
-  return consulta.length >= 2 && !/^(?:de|do|da|dos|das|pra|para|por favor)$/.test(consulta);
+  const comando = normalizeText(texto)
+    .replace(/[^a-z0-9\s]/g, ' ').trim().replace(/\s+/g, ' ')
+    .replace(/^(?:(?:ei|oi|jarvis|assistente|chat)\s+)+/, '')
+    .trim();
+  const ordinal = '(?:primeira|segunda|terceira|quarta|[1-4])';
+  const verbosDeEscolha = '(?:selecione|selecionar|escolha|escolher|coloque|coloca|colocar|bota|bote|botar|poe|ponha)';
+  const escolhaOrdinal = new RegExp(`^(?:${verbosDeEscolha} )?(?:a )?${ordinal}(?: opcao| resultado)?$|^(?:opcao|resultado) (?:numero )?${ordinal}$`).test(comando);
+  const instrucaoDeEscolha = new RegExp(`^${verbosDeEscolha} `).test(comando)
+    || /\b(?:opcao|resultado)\b/.test(comando);
+  if (escolhaOrdinal && instrucaoDeEscolha) return true;
+  const comandosSemArgumento = new Set([
+    'abrir musica', 'ir para musica', 'mostrar musica', 'categoria musica', 'acessar musica',
+    'botar musica', 'bota musica', 'botar uma musica', 'bota uma musica',
+    'colocar musica', 'coloca musica', 'colocar uma musica', 'coloca uma musica',
+    'poe musica', 'por musica', 'poe uma musica', 'por uma musica',
+    'tocar musica', 'tocar uma musica', 'toca musica', 'toca uma musica', 'toque musica',
+    'musica anterior', 'faixa anterior', 'voltar musica', 'voltar faixa', 'faixa passada',
+    'proxima musica', 'proxima faixa', 'pular musica', 'pular faixa', 'faixa seguinte',
+    'pausar', 'pause', 'pausar video', 'retomar', 'reproduzir', 'dar play', 'continuar video',
+  ]);
+  if (comandosSemArgumento.has(comando)) return true;
+
+  if (/\b(?:musica|faixa|video) (?:de|do|da|dos|das|pra|para)$/.test(comando)) return false;
+
+  const prefixosComArgumento = [
+    'tocar ', 'toca ', 'toque ', 'colocar pra tocar ', 'coloca pra tocar ', 'coloque pra tocar ', 'bota pra tocar ', 'bote pra tocar ', 'buscar musica ', 'buscar ',
+    'pesquisar musica ', 'pesquisar ', 'procurar musica ', 'procurar ',
+    'botar uma musica ', 'bota uma musica ', 'botar musica ', 'bota musica ',
+    'colocar uma musica ', 'coloca uma musica ', 'colocar musica ', 'coloca musica ',
+    'colocar ', 'coloca ', 'botar ', 'bota ', 'bote ',
+    'coloque uma musica ', 'coloque musica ', 'coloque ', 'colcar musica ', 'colcar ', 'colque musica ', 'colque ',
+    'reproduzir ', 'reproduza ', 'assistir ', 'ver video ', 'ouvir ', 'escutar ',
+    'poe uma musica ', 'por uma musica ', 'poe musica ', 'por musica ',
+    'musica de ', 'musicas de ', 'video de ', 'video do ', 'outras musicas do ',
+  ];
+  return prefixosComArgumento.some((prefixo) => {
+    const argumento = comando.startsWith(prefixo) ? comando.slice(prefixo.length).trim() : '';
+    return argumento.length >= 2 && !/^(?:de|do|da|dos|das|pra|para)$/.test(argumento);
+  });
 }
 
 export function ouvirEventosDeVozAndroid(aoEvento: (evento: EventoDeVozAndroid) => void): () => void {
