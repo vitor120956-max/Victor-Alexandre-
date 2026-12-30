@@ -1,6 +1,6 @@
 {
  "versao": "0.105.70",
- "gerado": "2026-12-30T15:54:28+00:00",
+ "gerado": "2026-12-30T16:17:18+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -2379,8 +2379,8 @@
    "bytes": 9005
   },
   "server/pc.py": {
-   "sha256": "b7d2a300837f3fc9c1343aaac11a09f028a9e9f80ebb03571f4dcccd96494ab7",
-   "bytes": 23781
+   "sha256": "0fa777bd203e66817b8109eb586b7635b3c87e7e1b6f05b9d2d70351c03e9875",
+   "bytes": 27623
   },
   "server/pesquisa.py": {
    "sha256": "83538e39c42952660e59c589edbf41a50b0e20fe071190fa8f3ba178c3e4bfbf",
@@ -2955,8 +2955,8 @@
    "bytes": 19463
   },
   "server/tests/test_pc.py": {
-   "sha256": "d2f84e46779d4cec2c8cb4193976b84aa6f9295ee72f8ab5c7ce5be307e7f80a",
-   "bytes": 11627
+   "sha256": "f0fb23a6cce38d8df59a5e9a33c86d5929150cec3ac61b99096b43bd1d790cea",
+   "bytes": 14248
   },
   "server/tests/test_pesquisa.py": {
    "sha256": "13c50c971c87095ec2e5525b7771c249e893ef9d2df5b54dee6d064467358f3b",

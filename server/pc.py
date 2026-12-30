@@ -37,9 +37,15 @@ import os
 import shutil
 import subprocess
 import sys
+import wave
 import webbrowser
 from pathlib import Path
 from typing import Any, Callable
+
+try:  # `audioop` é stdlib até 3.12; no 3.13+ o RMS cai para o fallback manual.
+    import audioop
+except ImportError:  # pragma: no cover - Python 3.13+
+    audioop = None  # type: ignore[assignment]
 
 from . import dados
 
@@ -513,10 +519,101 @@ def rodar_comando(
 POWERSHELL_MICROFONE = r"""$ErrorActionPreference='SilentlyContinue'; $d=@(); Get-PnpDevice -Class AudioEndpoint | ForEach-Object { $rp=Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_AudioEndpoint_IsRenderEndpoint -ErrorAction SilentlyContinue; $isInput=$true; if($rp -and $null -ne $rp.Data){ $isInput=($rp.Data -eq 0) }; if($isInput){ $p=Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_IsEnabled -ErrorAction SilentlyContinue; $en=if($p -and $null -ne $p.Data){[int]$p.Data}else{-1}; $d += [pscustomobject]@{Nome=$_.FriendlyName; Status=$_.Status; Habilitado=$en; Id=$_.InstanceId} } }; $hab=@(); foreach($x in $d){ if($x.Habilitado -eq 0){ Enable-PnpDevice -InstanceId $x.Id -Confirm:$false -ErrorAction SilentlyContinue; $hab += $x.Nome } }; @{Dispositivos=$d; Habilitados=$hab} | ConvertTo-Json -Depth 5"""
 
 
+def teste_captura_audio(*, segundos: int = 3) -> dict[str, Any]:
+    """Grava do dispositivo de captura padrão (device 0) e mede o RMS do áudio.
+
+    0.105.84 — a skill `pc.microfone` habilitava dispositivos desabilitados,
+    mas não dizia se o mic **entrega áudio de verdade**. O Windows pode mostrar
+    o dispositivo "ligado/gravando" enquanto o áudio é mudo (volume 0%).
+    Este teste grava alguns segundos com `wave` (stdlib, sem dependências) e
+    calcula o RMS com `audioop`: RMS próximo de zero = captura muda.
+
+    Exige `JARVIS_HOST_PC=1` e Windows. Sem injeção: o dispositivo é o padrão.
+    """
+    _exigir_ligado()
+    _exigir_windows("Testar a captura do microfone")
+
+    import time
+
+    try:
+        onda = wave.open(0, "wb")
+    except Exception as exc:  # noqa: BLE001 - sem dispositivo de captura padrão
+        return {
+            "captura": False,
+            "rms": 0,
+            "resposta": (
+                "Não consegui abrir o dispositivo de captura padrão para gravar. "
+                f"Verifique se há um microfone padrão escolhido nas configurações de som. "
+                f"({type(exc).__name__})"
+            ),
+        }
+    try:
+        onda.setnchannels(1)
+        onda.setsampwidth(2)
+        onda.setframerate(16000)
+        quadros: list[bytes] = []
+        fim = time.time() + segundos
+        while time.time() < fim:
+            quadros.append(onda.readframes(1024))
+    except Exception as exc:  # noqa: BLE001 - erro de gravação
+        return {
+            "captura": False,
+            "rms": 0,
+            "resposta": (
+                "Não consegui gravar do microfone padrão para o teste. "
+                f"({type(exc).__name__})"
+            ),
+        }
+    finally:
+        try:
+            onda.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+    dados = b"".join(quadros)
+    if not dados:
+        return {
+            "captura": False,
+            "rms": 0,
+            "resposta": "A gravação veio vazia: o microfone padrão não entregou áudio.",
+        }
+    rms = _rms_do_audio(dados)
+    mudo = rms < 50  # RMS abaixo de ~50 (em escala 0..32768) = áudio essencialmente mudo
+    if mudo:
+        resposta = (
+            f"**Teste de captura:** o áudio veio **mudo** (RMS={rms}). O dispositivo "
+            "está habilitado, mas não entrega som ao gravador padrão. Verifique qual é o "
+            "dispositivo de **entrada** selecionado (Configurações → Sistema → Som → Entrada) "
+            "e o volume de entrada; pode ser um dispositivo errado ou com volume 0."
+        )
+    else:
+        resposta = (
+            f"**Teste de captura:** o microfone entregou áudio (RMS={rms}) — a captura "
+            "está funcionando."
+        )
+    return {"captura": not mudo, "rms": int(rms), "resposta": resposta}
+
+
+def _rms_do_audio(dados: bytes, *, sample_width: int = 2) -> int:
+    """RMS dos quadros PCM 16-bit. Usa `audioop` quando disponível."""
+    if audioop is not None:
+        return audioop.rms(dados, sample_width)
+    # Fallback (Python 3.13+, sem audioop): média dos quadrados dos samples.
+    n = len(dados) // sample_width
+    if n == 0:
+        return 0
+    soma = 0
+    for i in range(n):
+        o = i * sample_width
+        v = int.from_bytes(dados[o:o + sample_width], "little", signed=True)
+        soma += v * v
+    return int((soma / n) ** 0.5)
+
+
 def diagnostico_microfone(*, executar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> dict[str, Any]:
     """Diagnostica o microfone do PC e o conserta: lista os dispositivos de
-    entrada de áudio, habilita os que estão desabilitados e devolve o
-    relatório em português.
+    entrada de áudio, habilita os que estão desabilitados, testa a captura
+    (RMS) e devolve o relatório em português.
 
     Exige `JARVIS_HOST_PC=1` e Windows. A execução é via PowerShell com
     shell=False (sem injeção). O comando PowerShell é fixo (não vem do usuário),
@@ -597,9 +694,14 @@ def diagnostico_microfone(*, executar: Callable[[list[str]], tuple[int, str, str
             "Conecte um microfone (fone com mic de cabo, headset USB ou mic de PC) e tente de novo."
         )
 
+    # 0.105.84 — além de habilitar, testar se o mic entrega áudio de verdade.
+    teste = teste_captura_audio()
+    resposta = f"{resposta}\n\n{teste['resposta']}"
+
     return {
         "microfones": microfones,
         "habilitados": habilitados,
         "vazio": not bool(texto),
+        "teste": teste,
         "resposta": resposta,
     }
