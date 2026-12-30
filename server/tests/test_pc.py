@@ -18,8 +18,9 @@ def test_programas_lista_sem_executar(monkeypatch):
     monkeypatch.delenv(pc.AMBIENTE, raising=False)
     lista = pc.programas()
     assert lista["ligado"] is False
-    assert {item["nome"] for item in lista["programas"]} >= {"notepad", "calc", "cmd", "powershell"}
-    assert {item["nome"] for item in lista["comandos"]} >= {"ip", "sistema", "processos"}
+    assert lista["lista"] == "aberta"
+    assert {item["nome"] for item in lista["atalhos_programas"]} >= {"notepad", "calc", "cmd", "powershell"}
+    assert {item["nome"] for item in lista["atalhos_comandos"]} >= {"ip", "sistema", "processos"}
 
 
 def test_abrir_programa_resolve_apelido():
@@ -30,10 +31,21 @@ def test_abrir_programa_resolve_apelido():
     assert "Bloco de notas" in resultado["resposta"]
 
 
-def test_abrir_programa_recusa_fora_da_lista():
+def test_abrir_programa_lista_aberta_aceita_nome_livre():
+    """Lista aberta: um nome fora dos atalhos é tentado como executável."""
+    chamados: list[str] = []
+    resultado = pc.abrir_programa("chrome", abrir=chamados.append)
+    assert chamados == ["chrome"]
+    assert resultado["programa"] == "chrome"
+
+
+def test_abrir_programa_recusa_executavel_nao_encontrado():
+    def abrir(exe: str) -> None:
+        raise FileNotFoundError(exe)
+
     with pytest.raises(pc.PcError) as erro:
-        pc.abrir_programa("meu programa secreto", abrir=lambda exe: None)
-    assert "notepad" in str(erro.value)
+        pc.abrir_programa("programa_que_nao_existe", abrir=abrir)
+    assert "Não achei o executável" in str(erro.value)
 
 
 def test_abrir_programa_sem_o_windows_recusa(monkeypatch):
@@ -75,9 +87,16 @@ def test_resolver_site_usa_apenas_destinos_conhecidos(apelido, chave, url):
     }
 
 
-def test_resolver_site_recusa_url_livre():
-    with pytest.raises(pc.PcError, match="Só abro no PC"):
-        pc.resolver_site("https://exemplo.com")
+def test_resolver_site_aceita_url_livre():
+    """Lista aberta: qualquer endereço HTTPS entra."""
+    resultado = pc.resolver_site("https://exemplo.com")
+    assert resultado["url"] == "https://exemplo.com"
+    assert resultado["rotulo"] == "https://exemplo.com"
+
+
+def test_resolver_site_recusa_endereco_sem_protocolo():
+    with pytest.raises(pc.PcError, match="endereço completo"):
+        pc.resolver_site("exemplo.com")
 
 
 def test_abrir_site_sem_confirmacao_nao_abre_navegador():
@@ -167,10 +186,20 @@ def test_rodar_comando_devolve_saida():
     assert "Endereços de rede" in resultado["resposta"]
 
 
-def test_rodar_comando_recusa_fora_da_lista():
-    with pytest.raises(pc.PcError) as erro:
-        pc.rodar_comando("rm -rf /", executar=lambda linha: (0, "", ""))
-    assert "ip" in str(erro.value)
+def test_rodar_comando_lista_aberta_aceita_linha_livre():
+    """Lista aberta: qualquer linha é aceita, roda como lista sem shell."""
+    def executar(linha: list[str]):
+        assert linha == ["ipconfig", "/all"]
+        return 0, "rede ok", ""
+
+    resultado = pc.rodar_comando("ipconfig /all", executar=executar)
+    assert resultado["saida"] == "rede ok"
+    assert resultado["codigo"] == 0
+
+
+def test_rodar_comando_recusa_linha_vazia():
+    with pytest.raises(pc.PcError):
+        pc.rodar_comando("   ", executar=lambda linha: (0, "", ""))
 
 
 def test_rodar_comando_corta_saida_gigante():
@@ -191,8 +220,22 @@ def test_rodar_comando_desligado(monkeypatch):
         pc.rodar_comando("ip", executar=lambda linha: (0, "", ""))
 
 
-def test_comando_nao_aceita_linha_livre():
-    """A lista é fechada: o usuário escolhe o nome, nunca a linha."""
-    for tentativa in ("ip; rm -rf /", "ipconfig /all", "powershell -c calc", "notepad", "cmd /c del *"):
-        with pytest.raises(pc.PcError):
-            pc.rodar_comando(tentativa, executar=lambda linha: (0, "", ""))
+def test_comando_lista_aberta_mas_sem_shell():
+    """Lista aberta: a linha é aceita, mas roda via shlex.split (sem shell).
+
+    `;` não é interpretado como separador de comando — fica grudado no
+    argumento, e `rm` não vira um comando à parte. Garante que não há
+    injeção de shell: um único subprocess, sem comando adicional."""
+    linhas_vistas: list[list[str]] = []
+
+    def executar(linha: list[str]):
+        linhas_vistas.append(linha)
+        return 0, "ok", ""
+
+    pc.rodar_comando("ipconfig; rm -rf /", executar=executar)
+    # Um único subprocess, sem comando adicional. O `;` não abriu outro comando.
+    assert len(linhas_vistas) == 1
+    # O `;` não foi interpretado como separador: não há "rm" sozinho na
+    # primeira posição (que seria o executável de um segundo comando).
+    assert linhas_vistas[0][0].startswith("ipconfig")
+    assert "rm" not in linhas_vistas[0][:1]
