@@ -54,7 +54,12 @@ public class MediaSearchQueryTest {
         assertFalse(MediaResultChoice.isVideoMetadataLine("300 no site"));
         assertTrue(MediaResultChoice.isDurationLabel("3:53"));
         assertTrue(MediaResultChoice.isDurationLabel("2:49"));
+        assertTrue(MediaResultChoice.isDurationLabel("2 minutos e 49 segundos"));
+        assertTrue(MediaResultChoice.isDurationLabel("11 minutos e 20 segundos"));
+        assertTrue(MediaResultChoice.isDurationLabel("1 hora e 5 minutos"));
+        assertTrue(MediaResultChoice.isDurationLabel("4 minutes 12 seconds"));
         assertFalse(MediaResultChoice.isDurationLabel("300 no site"));
+        assertFalse(MediaResultChoice.isDurationLabel("Set dos Casados - MC Kevin, Davi, Hariel"));
 
         String opcao1 = "MC GP, MC J VILA, MC LUUKY - 300 no 7 (DJ YURI PEDRADA) [VIDEOCLIPE OFICIAL] ativei o modo";
         String opcao2 = "MC GP - 300 no 7 (DJ YURI PEDRADA)";
@@ -65,6 +70,11 @@ public class MediaSearchQueryTest {
         assertFalse(MediaResultChoice.isVideoTitleCandidate("Editar sugestão 300 no site", "300 no site"));
         assertFalse(MediaResultChoice.isVideoTitleCandidate("MC GP • 74 mi de visualizações • há 2 anos", "300 no site"));
         assertFalse(MediaResultChoice.isVideoTitleCandidate("3:53", "300 no site"));
+        assertFalse(MediaResultChoice.isVideoTitleCandidate("2 minutos e 49 segundos", "colocar 300 no 7"));
+        assertFalse(MediaResultChoice.isVideoTitleCandidate("10 minutos e 44 segundos", "coloque 7 dos casados"));
+        assertTrue(MediaResultChoice.isVideoTitleCandidate(
+                "Set dos Casados - MC Kevin, Davi, Hariel, Don Juan, Kapela, Marks, G15, Ryan SP, Gaab (GR6 Explode)",
+                "coloque 7 dos casados"));
         assertFalse(MediaResultChoice.isVideoTitleCandidate("Início", "300 no site"));
     }
 

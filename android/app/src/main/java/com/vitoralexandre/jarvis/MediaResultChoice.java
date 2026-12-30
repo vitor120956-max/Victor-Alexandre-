@@ -53,9 +53,13 @@ final class MediaResultChoice {
         return mencionaVisualizacoes && norm.matches(".*\\d.*");
     }
 
-    /** Recognizes a short video duration badge such as "3:53" or "1:02:15". */
+    /** Recognizes duration badges such as "3:53" and spoken durations such as "2 minutos e 49 segundos". */
     static boolean isDurationLabel(String label) {
-        return label != null && label.trim().matches("\\d{1,2}:\\d{2}(:\\d{2})?");
+        if (label == null) return false;
+        String texto = label.trim().toLowerCase(Locale.ROOT);
+        if (texto.matches("\\d{1,2}:\\d{2}(:\\d{2})?")) return true;
+        String norm = normalizeLabel(texto);
+        return norm.matches("(?:\\d+ (?:hora|horas|minuto|minutos|segundo|segundos|hour|hours|minute|minutes|second|seconds)(?: e )?)+");
     }
 
     /** A video title is not metadata, a duration badge, a suggestion, a query echo or a navigation label. */

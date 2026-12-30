@@ -481,7 +481,8 @@ def test_pedido_de_faixa_especifica_pesquisa_seleciona_e_nao_finge_confirmacao()
     assert "primeira_opcao_selecionada" in busca and "opcao_seguinte_selecionada_" in busca
     assert "ordenarResultadosDaBusca(correspondencias)" in busca
     assert "ACTION_CLICK" in busca and "controlePausarVisivel()" in busca
-    assert "MediaResultSelection.wasConfirmed(cliqueAceito, tecladoVisivel, sugestoesVisiveis, playerAtivo)" in busca
+    assert ("MediaResultSelection.wasConfirmed(cliqueAceito, tecladoVisivel, sugestoesVisiveis, playerAtivo)" in busca
+            or "MediaResultSelection.wasConfirmed(\n                cliqueAceito, tecladoVisivel, sugestoesVisiveis, playerAtivo)" in busca)
     assert "acionarReproduzirTudoSeDisponivel()" in busca
     assert "sugestoesDeBuscaVisiveis()" in busca
     assert "isSearchSuggestionResourceId(no.getViewIdResourceName())" in busca
@@ -776,9 +777,46 @@ def test_confirmacao_de_player_inclui_aba_de_notificacoes_e_limita_varredura():
     assert "contemControlePausarNaRaiz(obterRaizDoAppAlvo())" in controle
     assert "contemControlePausarNaJanelaDeNotificacao()" in controle
     assert "AccessibilityWindowInfo.TYPE_SYSTEM" in controle
-    assert "MAX_NOS_TITULO" in titulo and "profundidade > 8" in titulo
+    assert "MAX_NOS_TITULO" in titulo and "profundidade > 10" in titulo
     assert "if (MediaResultChoice.isVideoTitleCandidate(proprio, chaveTermo)) return proprio;" in titulo
     assert "player_fora_da_arvore_acessivel" in acessibilidade
+
+
+def test_confirmacao_de_reproducao_em_segundo_plano_usa_audio_observavel_e_nao_toque():
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    verificacao = acessibilidade[acessibilidade.index("private void verificarResultadoTocado("):]
+    verificacao = verificacao[:verificacao.index("private boolean acionarReproduzirTudoSeDisponivel()")]
+
+    assert "midiaAtivaAntesDoClique = audioDeMidiaAtivo();" in acessibilidade
+    assert "audio.isMusicActive()" in acessibilidade
+    assert "boolean audioIniciadoAposToque = audioDeMidiaAtivo() && !midiaAtivaAntesDoClique;" in verificacao
+    assert "boolean confirmadoPeloAudio = cliqueAceito && !tecladoVisivel && !sugestoesVisiveis" in verificacao
+    assert "reproducao_confirmada_por_audio_em_segundo_plano" in verificacao
+    # A abertura da página do vídeo só é aceita como abertura, nunca como áudio confirmado.
+    assert "pagina_video_aberta_sem_player_acessivel" in verificacao
+    assert "não consigo afirmar que o áudio já começou" in verificacao
+    # O áudio só confirma quando começa depois deste toque.
+    assert "!midiaAtivaAntesDoClique" in verificacao
+
+
+def test_releitura_unica_antes_do_clique_evita_atraso_de_dez_ciclos():
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    bloco = acessibilidade[acessibilidade.index("// Um único candidato logo após o envio"):]
+    bloco = bloco[:bloco.index("if (indiceDesejado == 0 && MediaResultChoice.shouldAskBeforeClick(")]
+
+    assert "&& tentativa == 0) {" in bloco
+    assert "MAX_TENTATIVAS_LISTA_MIDIA) {" not in bloco
+
+
+def test_duracao_falada_nao_e_tratada_como_titulo_de_musica():
+    escolha = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MediaResultChoice.java").read_text(encoding="utf-8")
+    unidade = (ANDROID / "src/test/java/com/vitoralexandre/jarvis/MediaSearchQueryTest.java").read_text(encoding="utf-8")
+
+    assert "static boolean isDurationLabel(String label)" in escolha
+    assert "minuto|minutos|segundo|segundos" in escolha
+    assert "isDurationLabel(titulo)" in escolha
+    assert "MediaResultChoice.isDurationLabel(\"2 minutos e 49 segundos\")" in unidade
+    assert "MediaResultChoice.isVideoTitleCandidate(\"2 minutos e 49 segundos\", \"colocar 300 no 7\")" in unidade
 
 
 def test_lista_ordinal_so_fica_pendente_quando_foi_anunciada_e_escuta_esta_ativa():
