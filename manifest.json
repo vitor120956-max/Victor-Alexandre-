@@ -1,6 +1,6 @@
 {
  "versao": "0.105.80",
- "gerado": "2026-12-30T02:48:06+00:00",
+ "gerado": "2026-12-30T02:52:20+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -1667,8 +1667,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "7e8faacf4993cf7b29be6a70d4e13120d00e365291045265a181a5819eacdf19",
-   "bytes": 251277
+   "sha256": "3d14e1e5bf04334e2450ca12639bec6f34408eae288f2efd6910cb22c912d9f1",
+   "bytes": 251586
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
