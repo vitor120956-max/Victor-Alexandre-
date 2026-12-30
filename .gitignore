@@ -49,3 +49,4 @@ android/**/build/
 
 # Perfil do Chrome próprio do JARVIS (chrome-cdp.bat): dados de login, não do projeto.
 perfil-cdp/
+NOVO-*.md
