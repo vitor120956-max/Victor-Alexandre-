@@ -26,6 +26,8 @@
 - 717/717 testes web (`npm run test:web`), incluindo `recomendacaoMidia.test.ts` (5 casos: detecção, sim/não, extração JSON e texto, “só um dado”, frase/comando).
 - `npx tsc --noEmit` limpo; `npm run build:embutido` ok, `web-dist` regravado na versão 0.105.89.
 - Contratos estáticos: novo `server/tests/test_recomendacao_por_voz.py` (4 casos) — abertura sem anúncio de playlist, aviso antes da IA, `sim` tocando pelo fluxo de mídia, um único dado sorteado; contratos Android seguem passando.
+- CI [52799144266](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52799144266): `Build debug APK (Android 13+)` (JUnit incluído) e `Instrumented media simulator (Android emulator)` passaram em `d39e16e`.
+- Release assinada [android-v0.105.89-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.89-auto-update), versionCode 105089, workflow [52799892881](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52799892881). Full 51.567.255 bytes; BankSafe 51.566.711 bytes; `android-update.json` 244 bytes.
 - JUnit: novo `playsAiSuggestionWithSongAndArtist` em `MediaSearchQueryTest.java` — `tocar Tom de Voz Marília Mendonça` vira a consulta `Tom de Voz Marília Mendonça` (música + artista preservados).
 
 ## Limite honesto
