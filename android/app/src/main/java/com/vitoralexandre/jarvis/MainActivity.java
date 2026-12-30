@@ -134,6 +134,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        JarvisCrashGuard.install(this);
         atividadeAtiva = this;
         getWindow().setStatusBarColor(COR_FUNDO);
         getWindow().setNavigationBarColor(COR_FUNDO);

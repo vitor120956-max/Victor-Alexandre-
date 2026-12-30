@@ -71,12 +71,36 @@ final class MediaResultChoice {
         if (isSearchSuggestionLabel(titulo) || isQueryEchoCandidate(titulo, query)
                 || isVideoMetadataLine(titulo) || isDurationLabel(titulo)) return false;
         String norm = normalizeLabel(titulo);
-        String[] navegacao = {
-                "inicio", "inscricoes", "notificacoes", "voce", "pesquisar", "buscar",
-                "historico", "casa", "explorar", "biblioteca", "home", "subscriptions", "search"
-        };
-        for (String item : navegacao) if (norm.equals(item)) return false;
+        if (isNavigationOrShelfLabel(norm)) return false;
         return true;
+    }
+
+    /**
+     * Rejeita rótulos de navegação, prateleiras de canais e ações do player que
+     * aparecem no meio da lista de resultados (ex.: “Canais de collab”,
+     * “Acessar o canal LEGENDA FUNK”) e não são faixas.
+     */
+    static boolean isNavigationOrShelfLabel(String label) {
+        String norm = normalizeLabel(label);
+        if (norm.isEmpty()) return true;
+        String[] exatos = {
+                "inicio", "inscricoes", "notificacoes", "voce", "pesquisar", "buscar",
+                "historico", "casa", "explorar", "biblioteca", "home", "subscriptions", "search",
+                "canais de collab", "canais em alta", "shorts", "playlists", "mix", "ver todos",
+                "mostrar mais", "reproduzir tudo", "inscrever se", "inscrito", "inscrever",
+                "compartilhar", "salvar", "curtir", "like", "share", "save", "downloads",
+                "comentarios", "comments", "proximo", "anterior", "patrocinado", "publicidade",
+                "channels", "collab channels", "trending channels"
+        };
+        for (String item : exatos) if (norm.equals(item)) return true;
+        String[] trechos = {
+                "acessar o canal", "acessar canal", "ver o canal", "abrir o canal",
+                "canais de collab", "canais em alta", "ir para o canal", "visit channel",
+                "view channel", "go to channel", "canal verificado", "inscrever se no canal"
+        };
+        for (String trecho : trechos) if (norm.contains(trecho)) return true;
+        // Prateleiras e cabeçalhos costumam terminar em "canal" ou "canais".
+        return norm.equals("canal") || norm.equals("canais") || norm.endsWith(" canais");
     }
 
     /** An explicit ordinal may re-evaluate the active query only while that query is still recent. */

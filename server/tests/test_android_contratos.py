@@ -819,6 +819,45 @@ def test_duracao_falada_nao_e_tratada_como_titulo_de_musica():
     assert "MediaResultChoice.isVideoTitleCandidate(\"2 minutos e 49 segundos\", \"colocar 300 no 7\")" in unidade
 
 
+def test_fechamento_inesperado_fica_registrado_para_diagnostico_sem_logcat():
+    guarda = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisCrashGuard.java").read_text(encoding="utf-8")
+    diario = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/VoiceDiagnosticJournal.java").read_text(encoding="utf-8")
+    atividade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    escuta = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java").read_text(encoding="utf-8")
+
+    assert "setDefaultUncaughtExceptionHandler" in guarda
+    assert "static void install(Context context)" in guarda
+    assert "JarvisCrashGuard.install(this);" in atividade
+    assert "JarvisCrashGuard.install(this);" in acessibilidade
+    assert "JarvisCrashGuard.install(this);" in escuta
+    assert "Último fechamento inesperado registrado" in diario
+    assert "JarvisCrashGuard.ultimoFechamento(context)" in diario
+    # A classificação ajuda a separar OOM/ANR de exceção de nó reciclado.
+    assert "OutOfMemoryError" in guarda and "StackOverflowError" in guarda and "NullPointerException" in guarda
+
+
+def test_falha_interna_da_media_nao_derruba_o_servico():
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    assert "private void selecionarResultadoDaBuscaInterno(" in acessibilidade
+    assert "private void verificarResultadoTocadoInterno(" in acessibilidade
+    assert "falha_interna_recuperada_selecao" in acessibilidade
+    assert "falha_interna_recuperada_confirmacao" in acessibilidade
+    assert "catch (Throwable erro)" in acessibilidade
+
+
+def test_prateleiras_de_canal_nao_viram_faixas_da_lista():
+    escolha = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MediaResultChoice.java").read_text(encoding="utf-8")
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    unidade = (ANDROID / "src/test/java/com/vitoralexandre/jarvis/MediaSearchQueryTest.java").read_text(encoding="utf-8")
+
+    assert "static boolean isNavigationOrShelfLabel(String label)" in escolha
+    assert "acessar o canal" in escolha and "canais de collab" in escolha
+    assert "isNavigationOrShelfLabel(norm)" in escolha
+    assert "removerResultadosDuplicadosPorTitulo(correspondencias, chaveTermo)" in acessibilidade
+    assert "rejectsChannelShelvesAndPlayerActionsAsSongTitles" in unidade
+
+
 def test_lista_ordinal_so_fica_pendente_quando_foi_anunciada_e_escuta_esta_ativa():
     acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
     listener = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java").read_text(encoding="utf-8")

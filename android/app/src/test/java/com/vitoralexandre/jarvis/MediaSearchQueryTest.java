@@ -78,6 +78,21 @@ public class MediaSearchQueryTest {
         assertFalse(MediaResultChoice.isVideoTitleCandidate("Início", "300 no site"));
     }
 
+    @Test public void rejectsChannelShelvesAndPlayerActionsAsSongTitles() {
+        assertTrue(MediaResultChoice.isNavigationOrShelfLabel("Canais de collab"));
+        assertTrue(MediaResultChoice.isNavigationOrShelfLabel("Acessar o canal LEGENDA FUNK"));
+        assertTrue(MediaResultChoice.isNavigationOrShelfLabel("Ver todos"));
+        assertTrue(MediaResultChoice.isNavigationOrShelfLabel("Reproduzir tudo"));
+        assertTrue(MediaResultChoice.isNavigationOrShelfLabel("Shorts"));
+        assertFalse(MediaResultChoice.isNavigationOrShelfLabel("LEGENDA FUNK"));
+
+        assertFalse(MediaResultChoice.isVideoTitleCandidate("Canais de collab", "7 dos casados"));
+        assertFalse(MediaResultChoice.isVideoTitleCandidate("Acessar o canal LEGENDA FUNK", "7 dos casados"));
+        assertTrue(MediaResultChoice.isVideoTitleCandidate(
+                "Set dos Casados - MC Kevin, Davi, Hariel, Don Juan, Kapela, Marks, G15, Ryan SP, Gaab",
+                "7 dos casados"));
+    }
+
     @Test public void doesNotConfirmPlaybackWhileSearchOrKeyboardRemainsVisible() {
         assertFalse(MediaResultSelection.wasConfirmed(true, true, false, true));
         assertFalse(MediaResultSelection.wasConfirmed(true, false, true, true));

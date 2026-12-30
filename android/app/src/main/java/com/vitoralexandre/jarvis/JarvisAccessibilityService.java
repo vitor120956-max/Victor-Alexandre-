@@ -253,6 +253,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        JarvisCrashGuard.install(this);
         instancia = this;
         VoiceDiagnosticJournal.record(this, "acessibilidade", "servico_conectado",
                 "Android chamou onServiceConnected para o serviço JARVIS.");
@@ -1884,7 +1885,28 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         selecionarResultadoDaBusca(consultaMediaAtual, comandoOriginal, requestId, 0, indice, true, null, false);
     }
 
+    // Nenhuma falha interna deve fechar o app: a exceção vira resposta falada.
     private void selecionarResultadoDaBusca(String termo, String comandoOriginal, String requestId,
+                                             int tentativa, int indiceDesejado, boolean escolhaExplicita,
+                                             List<String> assinaturasEsperadas,
+                                             boolean selecaoAutomaticaAutorizada) {
+        try {
+            selecionarResultadoDaBuscaInterno(termo, comandoOriginal, requestId, tentativa, indiceDesejado,
+                    escolhaExplicita, assinaturasEsperadas, selecaoAutomaticaAutorizada);
+        } catch (Throwable erro) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "falha_interna_recuperada_selecao",
+                    "A seleção foi interrompida por uma exceção interna; o serviço continuou ativo.");
+            try {
+                concluirComandoMedia(requestId, false,
+                        "Tive uma falha interna ao mexer na lista e parei sem repetir a busca. A interface continua funcionando.",
+                        comandoOriginal);
+            } catch (Throwable ignorado) {
+                // Mesmo a resposta pode falhar; o importante é não derrubar o serviço.
+            }
+        }
+    }
+
+    private void selecionarResultadoDaBuscaInterno(String termo, String comandoOriginal, String requestId,
                                              int tentativa, int indiceDesejado, boolean escolhaExplicita,
                                              List<String> assinaturasEsperadas,
                                              boolean selecaoAutomaticaAutorizada) {
@@ -1939,6 +1961,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         } finally {
             raiz.recycle();
         }
+        removerResultadosDuplicadosPorTitulo(correspondencias, chaveTermo);
         ordenarResultadosDaBusca(correspondencias);
         VoiceDiagnosticJournal.record(this, "acessibilidade", "resultados_visiveis_" + correspondencias.size(),
                 "Contagem de resultados acessíveis da busca; títulos incluídos apenas no diagnóstico opt-in.");
@@ -2020,6 +2043,26 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     }
 
     private void verificarResultadoTocado(String termo, String comandoOriginal, String requestId,
+                                          int indiceDesejado, String tituloEscolhido,
+                                          boolean selecaoAutomaticaAutorizada,
+                                          boolean cliqueAceito, boolean playlistIniciada, int tentativa) {
+        try {
+            verificarResultadoTocadoInterno(termo, comandoOriginal, requestId, indiceDesejado, tituloEscolhido,
+                    selecaoAutomaticaAutorizada, cliqueAceito, playlistIniciada, tentativa);
+        } catch (Throwable erro) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "falha_interna_recuperada_confirmacao",
+                    "A confirmação do player foi interrompida por uma exceção interna; o serviço continuou ativo.");
+            try {
+                concluirComandoMedia(requestId, false,
+                        "Tive uma falha interna ao conferir o player; não afirmo que a reprodução começou.",
+                        comandoOriginal);
+            } catch (Throwable ignorado) {
+                // Sem derrubar o serviço por causa da resposta.
+            }
+        }
+    }
+
+    private void verificarResultadoTocadoInterno(String termo, String comandoOriginal, String requestId,
                                           int indiceDesejado, String tituloEscolhido,
                                           boolean selecaoAutomaticaAutorizada,
                                           boolean cliqueAceito, boolean playlistIniciada, int tentativa) {
@@ -2155,6 +2198,24 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         } finally {
             raiz.recycle();
         }
+    }
+
+    /** Um mesmo título pode aparecer em nós diferentes ao subir a árvore; mantém o primeiro. */
+    private void removerResultadosDuplicadosPorTitulo(List<AccessibilityNodeInfo> resultados, String chaveTermo) {
+        if (resultados.size() < 2) return;
+        List<String> vistos = new ArrayList<>();
+        List<AccessibilityNodeInfo> mantidos = new ArrayList<>();
+        for (AccessibilityNodeInfo no : resultados) {
+            String chave = normalizar(tituloDoResultado(no, chaveTermo));
+            if (!chave.isEmpty() && vistos.contains(chave)) {
+                no.recycle();
+                continue;
+            }
+            if (!chave.isEmpty()) vistos.add(chave);
+            mantidos.add(no);
+        }
+        resultados.clear();
+        resultados.addAll(mantidos);
     }
 
     private List<String> assinaturaDosResultados(List<AccessibilityNodeInfo> resultados, String chaveTermo) {

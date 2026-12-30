@@ -307,6 +307,7 @@ public final class JarvisListeningService extends Service implements CamcorderSp
 
     @Override public void onCreate() {
         super.onCreate();
+        JarvisCrashGuard.install(this);
         activeService = this;
         createNotificationChannel();
         capture = new CamcorderSpeechCapture(this, this);

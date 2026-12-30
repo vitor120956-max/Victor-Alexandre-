@@ -353,8 +353,13 @@ final class VoiceDiagnosticJournal {
                     .append(safe(prefs.getString(KEY_SESSION_ID, ""))).append("/speech-audio.pcm (se houve captura).\n")
                     .append("Transcrições reconhecidas e títulos de resultados (conteúdo opt-in):\n")
                     .append(readDetailedText(context, prefs))
-                    .append("Análise automática: ").append(analisar(events, peak, samples)).append("\n")
-                    .append("Eventos (mais antigo primeiro):\n");
+                    .append("Análise automática: ").append(analisar(events, peak, samples)).append("\n");
+            String ultimoFechamento = JarvisCrashGuard.ultimoFechamento(context);
+            if (!ultimoFechamento.isEmpty()) {
+                out.append("Último fechamento inesperado registrado (sem fala e sem tela):\n")
+                        .append(ultimoFechamento).append("\n");
+            }
+            out.append("Eventos (mais antigo primeiro):\n");
             if (events.length() == 0) out.append("(nenhum evento registrado)\n");
             for (int i = 0; i < events.length(); i++) {
                 JSONObject event = events.optJSONObject(i);
