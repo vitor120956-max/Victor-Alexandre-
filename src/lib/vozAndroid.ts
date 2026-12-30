@@ -169,6 +169,24 @@ export function parcialPodeResponderConfirmacaoApp(texto: string, codigo: string
     && respostaConfirmacaoAberturaApp(texto) !== null;
 }
 
+/**
+ * Recovers only an explicit, complete music-search phrase when Android returns
+ * no final transcript. This is narrower than general command/chat recovery:
+ * the query must be present and the failure must be an ASR no-match.
+ */
+export function parcialPodeRecuperarBuscaDeMusica(texto: string, codigo: string): boolean {
+  const erro = (codigo || '').trim().toLowerCase();
+  if (erro !== 'no-match' && erro !== 'recognizer-7') return false;
+
+  const normalizado = (texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/^(?:(?:ei|oi) )?(?:jarvis )?/, '')
+    .replace(/^por favor /, '');
+  const match = normalizado.match(/^(?:colocar|coloque|coloca|botar|bota|bote) (?:(?:pra|para) tocar )?(?:uma )?musica (?:de )?(.+)$/);
+  const consulta = match?.[1]?.trim() ?? '';
+  return consulta.length >= 2 && !/^(?:de|do|da|dos|das|pra|para|por favor)$/.test(consulta);
+}
+
 export function ouvirEventosDeVozAndroid(aoEvento: (evento: EventoDeVozAndroid) => void): () => void {
   if (typeof window === 'undefined') return () => undefined;
   const eventosVistos = new Set<string>();

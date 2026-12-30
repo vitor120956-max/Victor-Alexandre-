@@ -7,6 +7,7 @@ import {
   erroReconhecedorEhSilencio,
   parcialCandidatoAposFalhaNativa,
   parcialPodePedirConfirmacaoDeApp,
+  parcialPodeRecuperarBuscaDeMusica,
   parcialPodeResponderConfirmacaoApp,
   podeIniciarComandoDeMidiaNaConversa,
   ouvirEventosDeVozAndroid,
@@ -147,6 +148,27 @@ describe('recuperação da fala parcial do reconhecedor Android', () => {
     expect(parcialPodePedirConfirmacaoDeApp('Abrir YouTube ReVanced', 'recognizer-8')).toBe(false);
     expect(parcialPodePedirConfirmacaoDeApp('apague minhas notas', 'recognizer-7')).toBe(false);
     expect(parcialPodePedirConfirmacaoDeApp('Abrir YouTube ReVanced', 'not-allowed')).toBe(false);
+  });
+
+  it.each([
+    ['colocar música J Vila', 'no-match'],
+    ['Jarvis, colocar música de J Vila', 'recognizer-7'],
+    ['botar uma música Set dos Casados', 'no-match'],
+    ['colocar para tocar música de artista X', 'recognizer-7'],
+  ])('recupera só pedido explícito e completo de busca musical no erro no-match: %s', (texto, codigo) => {
+    expect(parcialPodeRecuperarBuscaDeMusica(texto, codigo)).toBe(true);
+  });
+
+  it.each([
+    ['colocar música', 'no-match'],
+    ['colocar música de', 'no-match'],
+    ['você está aí, Jarvis?', 'no-match'],
+    ['entendeu o que eu pedi?', 'recognizer-7'],
+    ['colocar música J Vila', 'recognizer-8'],
+    ['colocar música J Vila', 'recognizer-timeout'],
+    ['abrir YouTube ReVanced', 'no-match'],
+  ])('não promove parcial incompleto, conversa geral, outro erro ou outro comando: %s', (texto, codigo) => {
+    expect(parcialPodeRecuperarBuscaDeMusica(texto, codigo)).toBe(false);
   });
 
   it.each(['sim', 'sim, pode', 'pode'])('aceita o parcial afirmativo curto "%s" somente em confirmação pendente', (texto) => {

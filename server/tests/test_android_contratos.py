@@ -445,7 +445,7 @@ def test_variantes_de_app_e_midia_aceitam_frases_do_teste_e_preservam_o_contexto
     assert "parcialPodeExecutarComandoMidia" not in voz
     assert "interimRef.current.trim()" not in hook[hook.index("const concluir ="):hook.index("const start = useCallback")]
     assert "terminal_duplicado_ignorado_" in hook
-    assert "conversationVoice.start(responder, interromperFala, true)" in chat
+    assert "conversationVoice.start(responder, interromperFala, true, conversaAppAndroid.fase === 'midia')" in chat
     assert 'comando.equals("botar musica")' in acessibilidade
     assert 'comando.equals("colocar musica")' in acessibilidade
     assert '"tocar uma musica "' in acessibilidade
@@ -613,7 +613,9 @@ def test_conversa_externa_deixa_o_servico_camcorder_ser_o_unico_dono_dos_retries
     assert "conversaGerenciadaPeloServico" in hook
     assert "Listener conectado à conversa CAMCORDER; o serviço foreground controla a captura e os retries." in hook
     assert "parcial_preservado_sem_envio" in hook
-    assert painel.count("conversationVoice.start(responder, interromperFala, true)") == 2
+    assert "parcialPodeRecuperarBuscaDeMusica" in hook
+    assert "permitirRecuperacaoMusical" in hook
+    assert painel.count("conversationVoice.start(responder, interromperFala, true, conversaAppAndroid.fase === 'midia')") == 2
     assert "scheduleRestart()" in servico
     assert "MediaRecorder.AudioSource.CAMCORDER" in captura
     assert "android.speech.extra.AUDIO_SOURCE" in captura

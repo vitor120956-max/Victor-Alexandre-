@@ -5,6 +5,7 @@ import {
   erroReconhecedorEhRecuperavel,
   parcialCandidatoAposFalhaNativa,
   parcialPodePedirConfirmacaoDeApp,
+  parcialPodeRecuperarBuscaDeMusica,
   parcialPodeResponderConfirmacaoApp,
   ouvirEventosDeVozAndroid,
   ponteDeVozAndroid,
@@ -121,6 +122,7 @@ export function useSpeechInput() {
   const perdidoRef = useRef(false);
   const nativeActiveRef = useRef(false);
   const nativeTerminalEventHandledRef = useRef(false);
+  const mediaPartialCandidateRef = useRef('');
   const nativeBridgeRef = useRef<PonteDeVozAndroid | null>(null);
   const nativeRemoveListenerRef = useRef<(() => void) | null>(null);
   const timersRef = useRef<{ reinicio?: number; vigilancia?: number }>({});
@@ -298,7 +300,11 @@ export function useSpeechInput() {
     void medirEClassificar(atual.codigo, DURACAO_DA_MEDICAO_MANUAL_MS);
   }, [medirEClassificar]);
 
-  const iniciarVozNativa = useCallback((onFinal?: (text: string) => void, conversaGerenciadaPeloServico = false) => {
+  const iniciarVozNativa = useCallback((
+    onFinal?: (text: string) => void,
+    conversaGerenciadaPeloServico = false,
+    permitirRecuperacaoMusical = false,
+  ) => {
     const trace = (stage: 'web_event' | 'web_callback', code: string) => {
       try { nativeBridge?.registrarDiagnosticoVozAndroid?.(stage, code); } catch { /* diagnóstico nunca bloqueia a fala */ }
     };
@@ -316,6 +322,7 @@ export function useSpeechInput() {
     encerradoRef.current = false;
     perdidoRef.current = false;
     nativeTerminalEventHandledRef.current = false;
+    mediaPartialCandidateRef.current = '';
     finalTextRef.current = '';
     interimRef.current = '';
     onFinalRef.current = onFinal;
@@ -345,10 +352,22 @@ export function useSpeechInput() {
         soltar();
       };
 
-      // Na conversa com app externo, somente a transcrição final pode encerrar
-      // a escuta e chegar ao callback. Em falha/no-match o serviço mantém o
-      // listener para seu próximo retry; parciais ficam apenas na tela.
+      // Na conversa com app externo, falhas não promovem parciais para texto
+      // final. Há apenas duas rotas allowlisted: confirmação segura de abertura
+      // e busca musical explícita/completa após no-match; nos demais casos o
+      // listener fica no serviço para o próximo retry.
       if (conversaGerenciadaPeloServico && erroRecuperavel) {
+        const pedidoMusicalParcial = mediaPartialCandidateRef.current;
+        if (permitirRecuperacaoMusical
+            && parcialPodeRecuperarBuscaDeMusica(pedidoMusicalParcial, codigoDeErro)) {
+          encerrarLigacaoNativa();
+          setTranscript(pedidoMusicalParcial);
+          setError('');
+          setNativeStatus('Entendi o pedido para procurar a música; vou tentar a busca agora.');
+          trace('web_callback', 'pedido_musical_parcial_recuperado');
+          onFinalRef.current?.(pedidoMusicalParcial);
+          return;
+        }
         const pedidoAllowlisted = parcialPodePedirConfirmacaoDeApp(texto, codigoDeErro);
         const confirmacaoAllowlisted = parcialPodeResponderConfirmacaoApp(texto, codigoDeErro);
         if (pedidoAllowlisted || confirmacaoAllowlisted) {
@@ -429,6 +448,7 @@ export function useSpeechInput() {
       trace('web_event', `recebido_${evento.tipo}`);
       if (evento.tipo === 'pronto') {
         nativeTerminalEventHandledRef.current = false;
+        mediaPartialCandidateRef.current = '';
         if (conversaGerenciadaPeloServico) {
           finalTextRef.current = '';
           interimRef.current = '';
@@ -450,6 +470,10 @@ export function useSpeechInput() {
       }
       if (evento.tipo === 'parcial') {
         interimRef.current = evento.texto.trim();
+        if (permitirRecuperacaoMusical
+            && parcialPodeRecuperarBuscaDeMusica(interimRef.current, 'no-match')) {
+          mediaPartialCandidateRef.current = interimRef.current;
+        }
         setTranscript(interimRef.current);
         if (interimRef.current && !speechDetectedForAttemptRef.current) {
           speechDetectedForAttemptRef.current = true;
@@ -681,7 +705,12 @@ export function useSpeechInput() {
     if (texto) onFinalRef.current?.(texto);
   }, [abortar, cancelarSessaoNativa, marcarOuvindo, soltar]);
 
-  const start = useCallback((onFinal?: (text: string) => void, onSpeechDetected?: () => void, conversaGerenciadaPeloServico = false): boolean => {
+  const start = useCallback((
+    onFinal?: (text: string) => void,
+    onSpeechDetected?: () => void,
+    conversaGerenciadaPeloServico = false,
+    permitirRecuperacaoMusical = false,
+  ): boolean => {
     // Durante o teste do microfone não dá para abrir o reconhecedor: no Android
     // os dois disputam o mesmo microfone.
     if (ouvindoRef.current || medindoRef.current || nativeActiveRef.current) return false;
@@ -690,7 +719,7 @@ export function useSpeechInput() {
     perdidoRef.current = false;
     tentativasRef.current = 1;
     if (modoNativo) {
-      iniciarVozNativa(onFinal, conversaGerenciadaPeloServico);
+      iniciarVozNativa(onFinal, conversaGerenciadaPeloServico, permitirRecuperacaoMusical);
       return nativeReady;
     }
     if (!supported) {
