@@ -1,6 +1,6 @@
 {
  "versao": "0.105.86",
- "gerado": "2026-12-30T15:09:18+00:00",
+ "gerado": "2026-12-30T15:16:11+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -365,6 +365,10 @@
   "NOVO-0.105.85.md": {
    "sha256": "ade1fa70a1552cf6f6701f91f5d226b7aeafd262a3fe6031bc0cb378c93c245c",
    "bytes": 5462
+  },
+  "NOVO-0.105.86.md": {
+   "sha256": "e584fe3bbb6b8a25fe8d0dcf7cbadeee310e8145c97f2d922b73dae2fa2b29e9",
+   "bytes": 4170
   },
   "NOVO-0.49.0.md": {
    "sha256": "fe82f7d8d25033c8b4e063023807d3b0c0c1e048b13d66687be4fd783708638d",
@@ -1246,6 +1250,10 @@
    "sha256": "45c3f30823818c0131923fb55daf5a702fb57cf822ef5048213f60d1df352d8e",
    "bytes": 6414
   },
+  "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisCrashGuard.java": {
+   "sha256": "30923b7e708e76119524252f211c055c4239a36a1b4335af0ba9c966b3e96278",
+   "bytes": 7155
+  },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java": {
    "sha256": "00e93d30927d1758aee63fdc1b141ff17e9137a55d078a2c2d8bfe5ecec2a797",
    "bytes": 42144
@@ -1687,8 +1695,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "1ac2d0a8465983c52dfc7998928768b7e40e08784d8fc07ab2302d5820c91485",
-   "bytes": 293677
+   "sha256": "97a399ad61d5d11844ee02c05e972303be1c5394af47023df526a8a5109a2b87",
+   "bytes": 294346
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",

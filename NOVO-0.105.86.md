@@ -26,6 +26,8 @@
 - `npm run build:embutido`: ok, `versao.json` em `0.105.86`.
 - Contratos Android: **47/47**, incluindo `test_fechamento_inesperado_fica_registrado_para_diagnostico_sem_logcat`, `test_falha_interna_da_media_nao_derruba_o_servico` e `test_prateleiras_de_canal_nao_viram_faixas_da_lista`.
 - JUnit: novo `rejectsChannelShelvesAndPlayerActionsAsSongTitles`.
+- CI [52777423943](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52777423943): `Build debug APK` + simulador instrumentado Android 14, head `e725521`.
+- Release assinada [android-v0.105.86-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.86-auto-update), versionCode 105086, workflow [52778225898](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52778225898), com assinatura, continuidade de certificado e `android-latest` validados. Full 51.544.931 bytes; BankSafe 51.544.059 bytes.
 
 ## Limite honesto
 
