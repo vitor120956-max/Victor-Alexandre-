@@ -697,6 +697,10 @@ final class VoiceDiagnosticJournal {
         if (accessibilityRequested && !actionFinished) {
             return "o pedido chegou à Acessibilidade, mas não há resultado final registrado; investigar espera, foco do app ou término da ação.";
         }
+        if (containsCode(events, "selecao_nao_confirmada_busca_visivel")
+                || containsCode(events, "lista_nao_confirmada_sem_clique")) {
+            return "a busca foi enviada, mas a interface continuou exibindo teclado/sugestões de busca; a falha observável está na passagem da entrada da busca para a lista de resultados/candidato, não na validação do app nem na reprodução. Nenhuma seleção nem reprodução foi declarada.";
+        }
         if (actionFailed) {
             return "a falha observável ocorreu depois do encaminhamento, na validação do app/alvo ou na execução da ação; os eventos abaixo mostram a evidência específica, sem inferir que a reprodução começou.";
         }

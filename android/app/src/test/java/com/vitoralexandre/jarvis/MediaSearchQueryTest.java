@@ -39,6 +39,14 @@ public class MediaSearchQueryTest {
         assertFalse(MediaResultChoice.isSearchSuggestionLabel("Sugestão de música"));
     }
 
+    @Test public void rejectsQueryEchoAsVideoCandidate() {
+        assertTrue(MediaResultChoice.isQueryEchoCandidate("300 no site", "300 no site"));
+        assertTrue(MediaResultChoice.isQueryEchoCandidate("  300  NO  site! ", "300 no site"));
+        assertFalse(MediaResultChoice.isQueryEchoCandidate("300 no site - Set dos Casados", "300 no site"));
+        assertFalse(MediaResultChoice.isQueryEchoCandidate("Set dos Casados - MC J Vila", "300 no site"));
+        assertFalse(MediaResultChoice.isQueryEchoCandidate("", "300 no site"));
+    }
+
     @Test public void doesNotConfirmPlaybackWhileSearchOrKeyboardRemainsVisible() {
         assertFalse(MediaResultSelection.wasConfirmed(true, true, false, true));
         assertFalse(MediaResultSelection.wasConfirmed(true, false, true, true));

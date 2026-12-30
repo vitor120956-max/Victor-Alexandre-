@@ -709,6 +709,32 @@ def test_resultados_musicais_ambiguos_perguntam_e_so_clicam_escolha_ordinal():
     assert "[resultadoDoEvento, resultadoFinalAnterior]" in voz
 
 
+def test_selecao_nao_clica_na_entrada_da_busca_nem_em_eco_da_consulta():
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    choice = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MediaResultChoice.java").read_text(encoding="utf-8")
+    diario = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/VoiceDiagnosticJournal.java").read_text(encoding="utf-8")
+    unidade = (ANDROID / "src/test/java/com/vitoralexandre/jarvis/MediaSearchQueryTest.java").read_text(encoding="utf-8")
+
+    inicio = acessibilidade.index("private void selecionarResultadoDaBusca(")
+    fim = acessibilidade.index("private List<String> assinaturaDosResultados", inicio)
+    selecionar = acessibilidade[inicio:fim]
+    inicio_coleta = acessibilidade.index("private void coletarResultadosCorrespondentes(")
+    fim_coleta = acessibilidade.index("private boolean controlePausarVisivel()", inicio_coleta)
+    coleta = acessibilidade[inicio_coleta:fim_coleta]
+
+    assert "if (tecladoDeBuscaVisivel() || sugestoesDeBuscaVisiveis())" in selecionar
+    assert "entrada_busca_ainda_visivel_sem_clique" in selecionar
+    assert "lista_nao_confirmada_sem_clique" in selecionar
+    assert selecionar.index("entrada_busca_ainda_visivel_sem_clique") < selecionar.index("obterRaizDoAppAlvo()")
+    assert "correspondencias.size() == 1 && !escolhaExplicita && !selecaoAutomaticaAutorizada" in selecionar
+    assert selecionar.index("correspondencias.size() == 1") < selecionar.index("performAction(AccessibilityNodeInfo.ACTION_CLICK)")
+    assert "MediaResultChoice.isQueryEchoCandidate(rotuloDoNo(no), termo)" in coleta
+    assert "MediaResultChoice.isQueryEchoCandidate(rotuloDoNo(candidato), termo)" in coleta
+    assert "static boolean isQueryEchoCandidate(String label, String query)" in choice
+    assert "rejectsQueryEchoAsVideoCandidate" in unidade
+    assert "a busca foi enviada, mas a interface continuou exibindo teclado/sugestões de busca" in diario
+
+
 def test_lista_ordinal_so_fica_pendente_quando_foi_anunciada_e_escuta_esta_ativa():
     acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
     listener = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java").read_text(encoding="utf-8")

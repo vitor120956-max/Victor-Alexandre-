@@ -1891,6 +1891,24 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     "A busca foi enviada, mas o YouTube ReVanced deixou de estar em foco; não selecionei um resultado.", comandoOriginal);
             return;
         }
+        // A entrada da busca (teclado/sugestões) não é uma lista de faixas. Clicar
+        // nela reabre a pesquisa e faz sumir as opções de música, então esperar sem tocar.
+        if (tecladoDeBuscaVisivel() || sugestoesDeBuscaVisiveis()) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "entrada_busca_ainda_visivel_sem_clique",
+                    "Teclado ou sugestões da busca ainda estão visíveis; aguardei a lista de resultados sem tocar.");
+            if (tentativa < MAX_TENTATIVAS_LISTA_MIDIA) {
+                principal.postDelayed(() -> selecionarResultadoDaBusca(termo, comandoOriginal, requestId,
+                        tentativa + 1, indiceDesejado, escolhaExplicita, assinaturasEsperadas,
+                        selecaoAutomaticaAutorizada), 600L);
+                return;
+            }
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "lista_nao_confirmada_sem_clique",
+                    "A interface permaneceu na entrada da busca; não toquei em sugestão nem reenviei a pesquisa.");
+            concluirComandoMedia(requestId, false,
+                    "A pesquisa foi enviada, mas a tela continuou nas sugestões da busca; não toquei em nenhuma opção nem repeti a pesquisa.",
+                    comandoOriginal);
+            return;
+        }
         AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
         if (raiz != null && !raiz.refresh()) {
             raiz.recycle();
@@ -1926,6 +1944,16 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             // contra os candidatos atuais e só então é clicado.
             VoiceDiagnosticJournal.record(this, "acessibilidade", "lista_reavaliada_apos_mudanca",
                     "A lista acessível mudou após a pergunta; apliquei a escolha ordinal explícita aos resultados visíveis atuais da mesma consulta.");
+        }
+        // Um único candidato logo após o envio pode ser uma sugestão transitória da busca.
+        // Sem escolha explícita ou autorização genérica, releio uma vez antes de clicar.
+        if (correspondencias.size() == 1 && !escolhaExplicita && !selecaoAutomaticaAutorizada
+                && tentativa < MAX_TENTATIVAS_LISTA_MIDIA) {
+            reciclar(correspondencias);
+            principal.postDelayed(() -> selecionarResultadoDaBusca(termo, comandoOriginal, requestId,
+                    tentativa + 1, indiceDesejado, escolhaExplicita, assinaturasEsperadas,
+                    selecaoAutomaticaAutorizada), 600L);
+            return;
         }
         if (indiceDesejado == 0 && MediaResultChoice.shouldAskBeforeClick(correspondencias.size(),
                 escolhaExplicita || selecaoAutomaticaAutorizada)) {
@@ -2196,6 +2224,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 || isSearchSuggestionResourceId(no.getViewIdResourceName());
         if (!dentroDeSugestaoAtual && no.isVisibleToUser() && !no.isEditable() && !no.isPassword() && !termo.isEmpty()
                 && !MediaResultChoice.isSearchSuggestionLabel(rotuloDoNo(no))
+                && !MediaResultChoice.isQueryEchoCandidate(rotuloDoNo(no), termo)
                 && resultadoContemConsulta(rotuloDoNo(no), termo)) {
             AccessibilityNodeInfo candidato = AccessibilityNodeInfo.obtain(no);
             try {
@@ -2203,10 +2232,12 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 // label is empty. Walk only to its nearest clickable ancestor.
                 for (int nivel = 0; candidato != null && nivel <= 8; nivel++) {
                     // Some YouTube versions expose the editable query as a clickable
-                    // item labelled "Editar sugestão …" without a suggestion-like ID.
-                    // Stop climbing here instead of treating that action as a video card.
+                    // item labelled "Editar sugestão …" without a suggestion-like ID,
+                    // or whose text merely repeats the typed query. Stop climbing here
+                    // instead of treating that action as a video card.
                     if (isSearchSuggestionResourceId(candidato.getViewIdResourceName())
-                            || MediaResultChoice.isSearchSuggestionLabel(rotuloDoNo(candidato))) {
+                            || MediaResultChoice.isSearchSuggestionLabel(rotuloDoNo(candidato))
+                            || MediaResultChoice.isQueryEchoCandidate(rotuloDoNo(candidato), termo)) {
                         candidato.recycle();
                         candidato = null;
                         break;

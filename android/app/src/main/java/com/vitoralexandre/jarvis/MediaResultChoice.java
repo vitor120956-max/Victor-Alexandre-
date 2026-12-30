@@ -27,6 +27,23 @@ final class MediaResultChoice {
         return false;
     }
 
+    /**
+     * Reject a candidate whose label merely echoes the typed query (search-history
+     * row, query suggestion or editable search box) instead of naming a video/track.
+     */
+    static boolean isQueryEchoCandidate(String label, String query) {
+        String chaveRotulo = normalizeLabel(label);
+        String chaveTermo = normalizeLabel(query);
+        return !chaveRotulo.isEmpty() && chaveRotulo.equals(chaveTermo);
+    }
+
+    private static String normalizeLabel(String valor) {
+        if (valor == null) return "";
+        return Normalizer.normalize(valor.trim().toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "").replaceAll("[^a-z0-9 ]", " ")
+                .replaceAll("\\s+", " ").trim();
+    }
+
     /** An explicit ordinal may re-evaluate the active query only while that query is still recent. */
     static boolean canReevaluateCurrentQuery(String query, long nowMs, long queryUpdatedAtMs, long maxAgeMs) {
         return query != null && !query.trim().isEmpty()
