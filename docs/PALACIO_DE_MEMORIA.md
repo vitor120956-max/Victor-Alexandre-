@@ -702,6 +702,11 @@ O dono rodou o `.bat` 0.105.75 e o **`[3/4]` travou**: *"Procurando versao nova 
 - **Desligar:** `JARVIS_WATCHDOG=0` no `.env`.
 - **Testes:** `test_atualizacao + test_pc` → **143 passed**. `.bat` validado (ASCII/CRLF/sintaxe). Cherry-pick `39fd907` → `9bc377a` na `main`, push OK.
 
+## Teste de captura real no `pc.microfone` (0.105.84, 2026-12-30)
+- **Motivo:** o microfone **aparecia ligado/gravando** no Windows, mas o JARVIS capturava **áudio mudo** (volume 0%). A skill só habilitava dispositivos desabilitados — não dizia se o áudio fluía de verdade.
+- **Solução:** `server/pc.py::teste_captura_audio()` grava 3s do **dispositivo de captura padrão** (device 0) com `wave` (stdlib, sem dependências) e calcula o RMS com `audioop` (fallback manual no 3.13+). RMS < 50 = captura **mudo**. Integrado ao `diagnostico_microfone`: o relatório agora inclui o teste e avisa qual dispositivo/volume verificar.
+- **Testes:** `_rms_do_audio` validado isoladamente (com som RMS 10000, mudo RMS 0). Cherry-pick `705df71` → `f078b31` na `main`, push OK.
+
 ## Arquitetura confirmada — dois agentes, dois microfones (2026-12-30)
 - **Não são dois agentes cuidando do projeto em paralelo.** É um único projeto (`Victor-Alexandre-`) com **duas formas de rodar**, em plataformas diferentes:
   - **JARVIS do PC:** server Python (`iniciar.py`, `server/`), roda na porta 8000. É o que o dono abre **no navegador do PC** e conversa. O PC **tem entrada de microfone** — o dono fala com o JARVIS do PC pelo **microfone do PC**.
