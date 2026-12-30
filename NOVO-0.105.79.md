@@ -11,4 +11,4 @@
 
 ## Validação e limite
 
-A versão anterior (0.105.78) foi publicada e assinada. Esta 0.105.79 é apenas uma candidata de código: os 697 testes web em 34 arquivos, build web/embutido e conferência do manifesto (1.057 arquivos) passaram localmente. A CI Android e o reteste físico ainda estão pendentes. Este build não comprova captura, ASR/TTS ao vivo, busca nem reprodução no ReVanced. Não publicar sem autorização específica para esta versão.
+A versão anterior (0.105.78) foi publicada e assinada. Nesta candidata 0.105.79, os 697 testes web em 34 arquivos, build web/embutido e conferência do manifesto (1.057 arquivos) passaram localmente; a CI Android também passou (build de APK e simulador instrumentado Android 14). A usuária instruiu que versões para teste sejam sempre publicadas e assinadas e que todo trabalho seja registrado no Palácio de Memórias. A publicação assinada desta versão está sendo executada por essa autorização. O reteste físico continua pendente; CI/emulação não comprova captura, ASR/TTS ao vivo, busca nem reprodução no ReVanced.
