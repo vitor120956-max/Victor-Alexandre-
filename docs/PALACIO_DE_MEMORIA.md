@@ -670,6 +670,27 @@ O dono rodou o `.bat` 0.105.75 e o **`[3/4]` travou**: *"Procurando versao nova 
 - **0.105.76 ajuste — robocopy direto (ProcessStartInfo também falhava em 3s):** o `ProcessStartInfo` no PC ainda montava a linha de comando de forma incorreta e o robocopy fechava em 3s. **Correção final:** roda o **robocopy direto** no próprio bloco PowerShell (sem processo separado) — `robocopy $r $env:JARVIS_DESTINO /E /XF .env /XD .venv storage node_modules .git /NFL /NDL /NJH /NJS /R:0 /W:0` — e captura `$LASTEXITCODE` para o feedback (`copiado em Xs` ou `robocopy falhou (exit X)`). 13419 bytes, ASCII puro + CRLF. Validado por `scripts/validar-bat.py` (4/4 OK) e suíte `test_atualizacao.py` (109 passed). **Subir no PC:** baixar só o `iniciar-jarvis.bat`, substituir o do `D:\JARVIS`, abrir.
 - **Validador `scripts/validar-bat.py`:** criado para checar os erros que só aparecem no cmd real (ASCII puro, CRLF, `%` balanceado, blocos PowerShell, `goto`→label). **Falsos-positivos confirmados e corrigidos:** `%*` e `%~*` (variáveis batch especiais), fechamento de `-Command` ignorando `\"`, e contagem de parens/chaves ignorando conteúdo dentro de strings aspa-dupla. A checagem de aspas-simples foi **removida** porque o escape do cmd (`\"`) sobrepõe o escape do PowerShell (`\\`), produzindo falsos-positivos em `.bat` válidos. O sandbox Linux não roda `.bat` (sem Wine/PowerShell Core), então a validação estática é o fallback.
 
+## Visão de imagens via OCR (2026-12-30) — não precisa lembrar de novo
+- **O agente da Arena não tem percepção visual direta de imagens.** Quando o usuário anexa uma imagem, o sistema devolve "you do not have vision capabilities" — não é sacanagem, é limitação real do ambiente. **Mas dá para ler o texto da imagem usando o OCR do JARVIS.**
+- **Trajeto para ler uma imagem anexada:**
+  1. A imagem fica em `/tmp/arena-coding-uploads/imagem-N.png` (caminho informado no anexo).
+  2. Rodar: `.venv/bin/python scripts/ocr-imagem.py /tmp/arena-coding-uploads/image-N.png`
+  3. O script (`scripts/ocr-imagem.py`) usa `rapidocr-onnxruntime` (models embarcados, offline). **Dependências necessárias no .venv:** `pip install rapidocr-onnxruntime`. **Atenção:** o `opencv-python` padrão falha no sandbox com `libGL.so.1` (biblioteca de sistema ausente). **Solução:** `pip uninstall opencv-python && pip install opencv-python-headless` (não precisa de libGL).
+  4. O OCR extrai o **texto** da imagem (capturas de tela, avisos, listas). Não interpreta a imagem visualmente — extrai o que está escrito. Serve para capturas de tela com texto (configurações, avisos, listas de dispositivos).
+- **O dono pediu para anotar isso para não ter que lembrar de novo:** o agente **consegue ler imagens via OCR do JARVIS**, não precisa que o dono repita. Sempre que houver uma imagem, usar o OCR acima antes de dizer "não consigo ver".
+- **Lembrar que o OCR é de texto:** se a informação necessária não está em texto na imagem (ex.: um diagrama, um ícone), o OCR não capta — mas para capturas de tela de configurações/avisos, funciona.
+
+## Skill `pc.microfone` — JARVIS diagnostica e conserta o mic do PC (2026-12-30)
+- **Motivo:** o microfone do PC ficava **"Atualmente indisponível"** na aba **Gravação** do `mmsys.cpl`, e o botão **"Definir padrão"** ficava **acinzentado** (sem clicar). O usuário não queria clicar em 5 lugares; pediu que o JARVIS **arrumasse e conferisse tudo sozinho**.
+- **Solução:** nova skill **`pc.microfone`** (`server/pc.py::diagnostico_microfone` + `server/skill_registry.py`). Via **PowerShell** (comando fixo, `shell=False`, sem injeção):
+  1. Lista todos os **endpoints de áudio de captura** (`Get-PnpDevice -Class AudioEndpoint`, filtra entrada pelo `DEVPKEY_Device_AudioEndpoint_IsRenderEndpoint == 0`).
+  2. Em cada, checa `DEVPKEY_Device_IsEnabled` (0 = desabilitado).
+  3. **Habilita** os desabilitados com `Enable-PnpDevice -Confirm:$false`.
+  4. Devolve relatório em português: lista de dispositivos + estado + o que foi habilitado.
+- **Resolve:** dispositivo "indisponível" → vira disponível → botão "Definir padrão" libera. Sem microfone detectado, o relatório avisa "conecte um mic".
+- **Segurança:** o script PowerShell é **fixo** (não vem do usuário), roda `shell=False`; não há superfície de injeção. Exige `JARVIS_HOST_PC=1` + Windows.
+- **Testes:** `server/tests/test_pc.py` → **34 passed** (6 novos: lista+habilita, sem dispositivos, nenhum desabilitado, recusa sem Windows, recusa desligado, comando poro seguro). `test_atualizacao+test_pc` → 138 passed. Commit **`b137497`**, push `0859c04..b137497`.
+
 ## Arquitetura confirmada — dois agentes, dois microfones (2026-12-30)
 - **Não são dois agentes cuidando do projeto em paralelo.** É um único projeto (`Victor-Alexandre-`) com **duas formas de rodar**, em plataformas diferentes:
   - **JARVIS do PC:** server Python (`iniciar.py`, `server/`), roda na porta 8000. É o que o dono abre **no navegador do PC** e conversa. O PC **tem entrada de microfone** — o dono fala com o JARVIS do PC pelo **microfone do PC**.
