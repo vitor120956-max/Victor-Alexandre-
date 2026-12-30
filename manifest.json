@@ -1,6 +1,6 @@
 {
  "versao": "0.105.87",
- "gerado": "2026-12-30T15:52:36+00:00",
+ "gerado": "2026-12-30T16:00:47+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -1203,8 +1203,8 @@
    "bytes": 6858
   },
   "android/README.md": {
-   "sha256": "41e967598ce96d772f8e5721b7f7e07fda4014a4d504caa79ab0789a0e3db7f4",
-   "bytes": 26829
+   "sha256": "baec46507483709d643e4cb7fba77debf26474dacdd4e63bbf9b5a3d37b10eee",
+   "bytes": 27077
   },
   "android/app/build.gradle": {
    "sha256": "325e13b0c70d6cac70b47f03c489e48301de2c4283578dde8c002adace94c007",
@@ -1699,8 +1699,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "f181e4a5c2b6836a7f50390b63667bd13e11802e28774906e5bcfbf4148fd3e9",
-   "bytes": 297738
+   "sha256": "2e5c020860eb32cc6e68bdf7c03c0844951885cef041a450847b4b23b4ca4df6",
+   "bytes": 298492
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
