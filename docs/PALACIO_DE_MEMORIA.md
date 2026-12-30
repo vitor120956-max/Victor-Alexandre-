@@ -2,7 +2,7 @@
 
 ## Instrução permanente da usuária — releases para teste e registro
 - A usuária pediu: **sempre publicar e assinar as versões para que possa testar** e **registrar no Palácio de Memórias tudo o que for feito, produzido, alterado ou modificado**. Considerar isto autorização contínua para publicar/signar candidatos de teste após validação, sem pedir autorização de novo a cada versão. Não confundir publicação/CI com comprovação física; registrar resultado e limites de cada etapa.
-- Aplicação atual: depois de CI aprovada para 0.105.79, será disparado o workflow de release assinado e publicado; registrar aqui tag, URL, run, validação de continuidade de certificado e resultado. Reteste físico pelo canal publicado permanece pendente.
+- Aplicação atual: a 0.105.79 foi publicada e assinada pelo workflow [52652245565](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52652245565), que passou build, validação de metadados e continuidade do certificado contra a release estável. Release pública: [android-v0.105.79-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.79-auto-update); manifesto `android-latest` atualizado. APK completo: 51.527.691 bytes; BankSafe: 51.527.119 bytes. Reteste físico pelo canal publicado permanece pendente.
 
 ## 0.105.79 — perguntas dirigidas ao JARVIS no app externo e retorno de mídia (candidata)
 - **Relato físico após 0.105.78:** o ReVanced abriu e perguntou o que o usuário queria ouvir; após o pedido de uma música, ele não recebeu resposta. Isso localiza o próximo foco depois da abertura, mas não informa se o ASR final chegou, se a Acessibilidade tentou a busca ou se o callback expirou. Não afirmar uma causa física sem relatório do aparelho.
