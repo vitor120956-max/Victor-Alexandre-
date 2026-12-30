@@ -1,6 +1,6 @@
 {
  "versao": "0.105.87",
- "gerado": "2026-12-30T16:00:47+00:00",
+ "gerado": "2026-12-30T16:00:51+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -369,6 +369,10 @@
   "NOVO-0.105.86.md": {
    "sha256": "e584fe3bbb6b8a25fe8d0dcf7cbadeee310e8145c97f2d922b73dae2fa2b29e9",
    "bytes": 4170
+  },
+  "NOVO-0.105.87-esclarecimento-tom-de-voz.md": {
+   "sha256": "5c939562571cd43878fdeac394037ba521283bce8a1258fb6c349fc54ee859df",
+   "bytes": 1506
   },
   "NOVO-0.105.87.md": {
    "sha256": "d70addc6a20e48f05de296db3e6644b2b97787dfb604edf4033aed4b89f39e3c",
