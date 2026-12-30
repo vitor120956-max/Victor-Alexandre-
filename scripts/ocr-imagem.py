@@ -54,35 +54,89 @@ def _pixels_da_caixa(img, caixa: list):
     return img[y0:y1 + 1, x0:x1 + 1]
 
 
-def _classificar_cor(img, caixa: list) -> dict:
-    """Classifica a cor do texto dentro da caixa.
+def _detectar_cores_destaque(img, caixa: list) -> list[str]:
+    """Detecta cores destacadas (icones, setas, indicadores) dentro da caixa.
 
-    UI clara (Windows): texto preto/normal tem brilho (V) baixo; texto
-    desabilitado é cinza (V alto, saturação baixa). Texto branco aparece em
-    fundo escuro (UI escura). Devolve cor hex, rgb, hsv e a classificacao.
+    Pixels coloridos e SATURADOS (S alto, V alto) formam icones/setas/
+    indicadores. O anti-aliasing do texto e ruido tem saturacao baixa — sao
+    excluidos. Uma cor só conta como destaque se ocupar uma proporção mínima
+    da caixa (≥ 2%), para não marcar toda linha com todas as cores.
     """
     import numpy as np
     import cv2
 
     recorte = _pixels_da_caixa(img, caixa)
     if recorte is None or recorte.size == 0:
-        return {"cor": "desconhecida", "hex": "", "classificacao": "desconhecida"}
+        return []
+
+    hsv = cv2.cvtColor(recorte, cv2.COLOR_BGR2HSV)
+    h = hsv[..., 0].astype(int)
+    sat = hsv[..., 1].astype(int)
+    val = hsv[..., 2].astype(int)
+
+    # Cores sólidas de icones/setas: saturadas e claras (não anti-aliasing).
+    masc = (sat > 60) & (val > 60)
+    total = recorte.shape[0] * recorte.shape[1]
+    if masc.sum() == 0 or total == 0:
+        return []
+
+    # Limiar de proporção: a cor deve ocupar ≥ 2% da caixa.
+    limiar = max(1, int(total * 0.02))
+
+    h_v = h[masc]
+
+    def _nome(hue: int) -> str:
+        # OpenCV: H em 0-180. Vermelho ~0-10 e 170-180; amarelo ~20-35;
+        # verde ~35-90; azul ~100-130; roxo ~130-160.
+        if (hue <= 10) or (hue >= 170):
+            return "vermelho"
+        if 20 <= hue <= 35:
+            return "amarelo"
+        if 35 < hue <= 90:
+            return "verde"
+        if 100 <= hue <= 130:
+            return "azul"
+        if 130 < hue <= 160:
+            return "roxo"
+        return "outra"
+
+    contagem: dict[str, int] = {}
+    for hue in h_v:
+        nome = _nome(int(hue))
+        contagem[nome] = contagem.get(nome, 0) + 1
+    # Só devolve cores que passam no limiar de proporção.
+    return sorted(
+        [nome for nome, cnt in contagem.items() if cnt >= limiar],
+        key=lambda k: contagem[k], reverse=True,
+    )
+
+
+def _classificar_cor(img, caixa: list) -> dict:
+    """Classifica a cor do texto e detecta cores destacadas (icones/setas).
+
+    Devolve:
+    - cor: classificação do TEXTO (escuro/cinza/claro/colorido)
+    - cores_destaque: cores de icones/setas presentes (verde, azul, ...)
+    - hex: cor média do texto
+    - possivel_desabilitado: True se o texto for cinza
+    """
+    import numpy as np
+    import cv2
+
+    recorte = _pixels_da_caixa(img, caixa)
+    if recorte is None or recorte.size == 0:
+        return {"cor": "desconhecida", "hex": "", "cores_destaque": [], "classificacao": "desconhecida"}
 
     hsv = cv2.cvtColor(recorte, cv2.COLOR_BGR2HSV)
     v = hsv[..., 2].astype(float)
     s_chan = hsv[..., 1].astype(float)
 
-    # Pixelos de texto: em UI clara, o texto é mais escuro que o fundo.
-    # Exclui o fundo quase-branco (V > 200) e pega os pixelos mais escuros.
-    # Em UI escura, o texto é claro (V alto) sobre fundo escuro — detecta-se
-    # pelo fundo: se a maioria da caixa é escura, inverte a logica.
     media_v = float(v.mean())
     fundo_claro = media_v > 140  # fundo branco/claro -> texto é escuro
 
     if fundo_claro:
         masc_texto = v <= 180
     else:
-        # UI escura: texto é claro (V alto). Pega os pixelos mais claros.
         masc_texto = v >= 100
 
     if masc_texto.sum() == 0:
@@ -97,9 +151,6 @@ def _classificar_cor(img, caixa: list) -> dict:
     h, s, val = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
     s_pct, val_pct = int(round(s * 100)), int(round(val * 100))
 
-    # Classificacao:
-    # UI clara: texto preto -> V baixo ("escuro", normal). Cinza -> V alto, S baixa.
-    # UI escura: texto branco/claro -> V alto, S baixa ("claro", normal).
     if fundo_claro:
         if val_pct < 55:
             classificacao = "escuro"
@@ -122,6 +173,7 @@ def _classificar_cor(img, caixa: list) -> dict:
         "hex": hex_cor,
         "rgb": [r, g, b],
         "hsv": [int(round(h * 100)), s_pct, val_pct],
+        "cores_destaque": _detectar_cores_destaque(img, caixa),
         "possivel_desabilitado": classificacao == "cinza",
     }
 
@@ -160,6 +212,7 @@ def _ocr(imagem: Path):
                 "caixa": [[round(float(x), 1), round(float(y), 1)] for x, y in caixa],
                 "cor": cor["cor"],
                 "hex": cor["hex"],
+                "cores_destaque": cor.get("cores_destaque", []),
                 "possivel_desabilitado": cor.get("possivel_desabilitado", False),
             }
         )
@@ -207,10 +260,21 @@ def _cli(argv: list[str] | None = None) -> int:
     # Texto limpo + marcação de cor por linha.
     for linha in _ordenar_e_agrupar(trechos):
         texto = " ".join(t["texto"].strip() for t in linha if t["texto"].strip())
-        # Cor dominante da linha: marca se algum trecho for "cinza" (desabilitado).
-        cores = [t["cor"] for t in linha]
+        # Cor do texto: marca se algum trecho for "cinza" (desabilitado).
         desabilitado = any(t["possivel_desabilitado"] for t in linha)
-        marca = "  [cinza/possivel desabilitado]" if desabilitado else ""
+        # Cor dominante de destaque (icones/setas): a cor mais frequente entre
+        # os trechos da linha. Mostra a cor principal do ícone, não todas.
+        cores_linha: list[str] = []
+        for t in linha:
+            for c in t.get("cores_destaque", []):
+                if c not in cores_linha:
+                    cores_linha.append(c)
+        marcas: list[str] = []
+        if desabilitado:
+            marcas.append("cinza/possivel desabilitado")
+        if cores_linha:
+            marcas.append(cores_linha[0])  # cor dominante do icone
+        marca = f"  [{', '.join(marcas)}]" if marcas else ""
         print(f"{texto}{marca}")
     return 0
 
