@@ -178,8 +178,68 @@ def _classificar_cor(img, caixa: list) -> dict:
     }
 
 
+def _préprocessar(img) -> tuple:
+    """Preprocessa a imagem para melhorar a leitura de texto em fundos
+    coloridos/variados (baloes, paineis, capturas de tela com fundo colorido).
+
+    A binarizacao adaptativaisola o texto do fundo: separa os tracos do texto
+    do fundo colorido, nivelando o contraste. Devolve a imagem binarizada em
+    BGR (para o OCR) e a imagem em grayscale (para o calculo de contraste).
+    """
+    import cv2
+    import numpy as np
+
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    # Binariazacao adaptativa: cada region é binarizada conforme sua luz local,
+    # lidando com fundo colorido/variado melhor que um threshold global.
+    binaria = cv2.adaptiveThreshold(
+        gray, 255, cv2.THRESH_BINARY, cv2.ADAPTIVE_THRESH_MEAN_C, 31, 15
+    )
+    # Volta para BGR para o RapidOCR (ele aceita gray ou BGR).
+    binaria_bgr = cv2.cvtColor(binaria, cv2.COLOR_GRAY2BGR)
+    return binaria_bgr, gray
+
+
+def _calcular_contraste(img_gray, caixa: list) -> dict:
+    """Calcula o contraste entre texto e fundo dentro da caixa.
+
+    Robusta a qualquer cor de fundo (baloes coloridos, paineis): mede a faixa
+    de brilho dentro da caixa — a diferenca entre o pixel mais claro e o mais
+    escuro. Faixa grande = texto e fundo bem diferentes (alto contraste,
+    texto legivel); faixa pequena = texto e fundo similares (baixo contraste,
+    texto dificil de ler, ex.: texto da mesma cor do fundo).
+    """
+    import numpy as np
+
+    recorte = _pixels_da_caixa(img_gray, caixa)
+    if recorte is None or recorte.size == 0:
+        return {"contraste": "desconhecido", "contraste_pct": -1, "texto_dificil": False}
+
+    vals = recorte.astype(float)
+    p10, p90 = float(np.percentile(vals, 10)), float(np.percentile(vals, 90))
+    amplitude = p90 - p10
+    contraste_pct = int(round(amplitude / 255.0 * 100))
+
+    if contraste_pct >= 50:
+        qualidade = "alto"
+    elif contraste_pct >= 25:
+        qualidade = "medio"
+    else:
+        qualidade = "baixo"
+    return {
+        "contraste": qualidade,
+        "contraste_pct": contraste_pct,
+        "texto_dificil": qualidade == "baixo",
+    }
+
+
 def _ocr(imagem: Path):
-    """Roda o OCR e devolve (trechos, img_cv2). img é a imagem em BGR."""
+    """Roda o OCR e devolve (trechos, img_cv2, img_gray).
+
+    O OCR roda na imagem PRE-PROCESADA (binariazacao adaptativa) para melhor
+    leitura de texto em fundos coloridos/variados. A imagem original e o
+    grayscale sao mantidos para a análise de cor e contraste.
+    """
     try:
         from rapidocr_onnxruntime import RapidOCR
     except ImportError as exc:
@@ -196,15 +256,22 @@ def _ocr(imagem: Path):
     if img is None:
         raise SystemExit(f"Não deu para ler a imagem: {imagem}")
 
+    img_preparada, img_gray = _préprocessar(img)
+
+    # Segundo path temporario com a imagem pre-processada.
+    tmp = Path("/tmp/_jarvis_ocr_preparada.png")
+    cv2.imwrite(str(tmp), img_preparada)
+
     engine = RapidOCR()
-    resultado, _ = engine(str(imagem))
+    resultado, _ = engine(str(tmp))
     if not resultado:
-        return [], img
+        return [], img, img_gray
 
     trechos: list[dict] = []
     for item in resultado:
         caixa, texto, conf = item[0], item[1], float(item[2])
         cor = _classificar_cor(img, caixa)
+        contraste = _calcular_contraste(img_gray, caixa)
         trechos.append(
             {
                 "texto": texto,
@@ -214,9 +281,12 @@ def _ocr(imagem: Path):
                 "hex": cor["hex"],
                 "cores_destaque": cor.get("cores_destaque", []),
                 "possivel_desabilitado": cor.get("possivel_desabilitado", False),
+                "contraste": contraste["contraste"],
+                "contraste_pct": contraste.get("contraste_pct", -1),
+                "texto_dificil": contraste.get("texto_dificil", False),
             }
         )
-    return trechos, img
+    return trechos, img, img_gray
 
 
 def _ordenar_e_agrupar(trechos: list[dict], tolerancia_y: float = 18.0) -> list[list[dict]]:
@@ -244,7 +314,7 @@ def _cli(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    trechos, _img = _ocr(args.imagem)
+    trechos, _img, _img_gray = _ocr(args.imagem)
 
     if args.limpar > 0:
         trechos = [t for t in trechos if t["confianca"] >= args.limpar]
@@ -257,7 +327,7 @@ def _cli(argv: list[str] | None = None) -> int:
         print("Nenhum texto detectado na imagem.")
         return 0
 
-    # Texto limpo + marcação de cor por linha.
+    # Texto limpo + marcação de cor e contraste por linha.
     for linha in _ordenar_e_agrupar(trechos):
         texto = " ".join(t["texto"].strip() for t in linha if t["texto"].strip())
         # Cor do texto: marca se algum trecho for "cinza" (desabilitado).
@@ -269,11 +339,15 @@ def _cli(argv: list[str] | None = None) -> int:
             for c in t.get("cores_destaque", []):
                 if c not in cores_linha:
                     cores_linha.append(c)
+        # Contraste: marca se algum trecho for "baixo" (texto dificil de ler).
+        dificil = any(t.get("texto_dificil") for t in linha)
         marcas: list[str] = []
         if desabilitado:
             marcas.append("cinza/possivel desabilitado")
         if cores_linha:
             marcas.append(cores_linha[0])  # cor dominante do icone
+        if dificil:
+            marcas.append("contraste baixo")
         marca = f"  [{', '.join(marcas)}]" if marcas else ""
         print(f"{texto}{marca}")
     return 0
