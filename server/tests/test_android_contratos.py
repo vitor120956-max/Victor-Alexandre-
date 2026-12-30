@@ -665,7 +665,7 @@ def test_resultados_musicais_ambiguos_perguntam_e_so_clicam_escolha_ordinal():
     assert "assinaturasResultadosAguardandoEscolha = new ArrayList<>(assinaturas)" in pergunta
     assert "Ainda não selecionei nenhuma faixa." in pergunta
     assert "listaDeResultados.append(ordinais[i])" in pergunta
-    assert "rotuloDoNo(resultados.get(i))" in pergunta
+    assert "tituloDoResultado(resultados.get(i)" in pergunta
     assert "opção acessível número " in acessibilidade
     assert "tituloConfirmado" in acessibilidade
     assert "reportMediaChoicePending()" in pergunta
@@ -733,6 +733,34 @@ def test_selecao_nao_clica_na_entrada_da_busca_nem_em_eco_da_consulta():
     assert "static boolean isQueryEchoCandidate(String label, String query)" in choice
     assert "rejectsQueryEchoAsVideoCandidate" in unidade
     assert "a busca foi enviada, mas a interface continuou exibindo teclado/sugestões de busca" in diario
+
+
+def test_lista_de_musicas_e_reconhecida_por_estrutura_sem_exigir_termo_no_titulo():
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    choice = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MediaResultChoice.java").read_text(encoding="utf-8")
+    unidade = (ANDROID / "src/test/java/com/vitoralexandre/jarvis/MediaSearchQueryTest.java").read_text(encoding="utf-8")
+
+    inicio = acessibilidade.index("private void selecionarResultadoDaBusca(")
+    fim = acessibilidade.index("private List<String> assinaturaDosResultados", inicio)
+    selecionar = acessibilidade[inicio:fim]
+    inicio_coleta = acessibilidade.index("private void coletarResultadosEstruturais(")
+    fim_coleta = acessibilidade.index("private void coletarResultadosCorrespondentes(", inicio_coleta)
+    estrutural = acessibilidade[inicio_coleta:fim_coleta]
+
+    assert "coletarResultadosEstruturais(raiz, chaveTermo, correspondencias" in selecionar
+    assert "listaEstrutural = !correspondencias.isEmpty()" in selecionar
+    assert selecionar.index("coletarResultadosEstruturais") < selecionar.index("coletarResultadosCorrespondentes")
+    assert "lista_musicas_reconhecida_por_estrutura" in selecionar
+    assert "tituloDoResultado(resultadoVisivel, chaveTermo)" in selecionar
+    assert "tituloDoResultado(resultado, chaveTermo)" in selecionar
+    assert "tituloDoResultado(resultados.get(i), normalizar(termo))" in acessibilidade
+    assert "private String tituloDoResultado(AccessibilityNodeInfo no, String chaveTermo)" in acessibilidade
+    assert "MediaResultChoice.isVideoMetadataLine(rotuloDoNo(no))" in estrutural
+    assert "MediaResultChoice.isVideoTitleCandidate(" in estrutural
+    assert "adicionarResultadoUnico(candidato, encontrados)" in estrutural
+    assert "static boolean isVideoMetadataLine(String label)" in choice
+    assert "static boolean isVideoTitleCandidate(String label, String query)" in choice
+    assert "recognizesVideoListStructureRegardlessOfQueryText" in unidade
 
 
 def test_lista_ordinal_so_fica_pendente_quando_foi_anunciada_e_escuta_esta_ativa():

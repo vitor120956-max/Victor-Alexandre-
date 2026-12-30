@@ -47,6 +47,27 @@ public class MediaSearchQueryTest {
         assertFalse(MediaResultChoice.isQueryEchoCandidate("", "300 no site"));
     }
 
+    @Test public void recognizesVideoListStructureRegardlessOfQueryText() {
+        assertTrue(MediaResultChoice.isVideoMetadataLine("MC GP • 74 mi de visualizações • há 2 anos"));
+        assertTrue(MediaResultChoice.isVideoMetadataLine("MC GP · 50 mil visualizações · há 1 dia"));
+        assertTrue(MediaResultChoice.isVideoMetadataLine("Artist Name - 12 views - 3 weeks ago"));
+        assertFalse(MediaResultChoice.isVideoMetadataLine("300 no site"));
+        assertTrue(MediaResultChoice.isDurationLabel("3:53"));
+        assertTrue(MediaResultChoice.isDurationLabel("2:49"));
+        assertFalse(MediaResultChoice.isDurationLabel("300 no site"));
+
+        String opcao1 = "MC GP, MC J VILA, MC LUUKY - 300 no 7 (DJ YURI PEDRADA) [VIDEOCLIPE OFICIAL] ativei o modo";
+        String opcao2 = "MC GP - 300 no 7 (DJ YURI PEDRADA)";
+        assertTrue(MediaResultChoice.isVideoTitleCandidate(opcao1, "300 no site"));
+        assertTrue(MediaResultChoice.isVideoTitleCandidate(opcao2, "300 no site"));
+        assertTrue(MediaResultChoice.isVideoTitleCandidate("Outra Artista - Nova Música Oficial", "qualquer outra faixa"));
+        assertFalse(MediaResultChoice.isVideoTitleCandidate("300 no site", "300 no site"));
+        assertFalse(MediaResultChoice.isVideoTitleCandidate("Editar sugestão 300 no site", "300 no site"));
+        assertFalse(MediaResultChoice.isVideoTitleCandidate("MC GP • 74 mi de visualizações • há 2 anos", "300 no site"));
+        assertFalse(MediaResultChoice.isVideoTitleCandidate("3:53", "300 no site"));
+        assertFalse(MediaResultChoice.isVideoTitleCandidate("Início", "300 no site"));
+    }
+
     @Test public void doesNotConfirmPlaybackWhileSearchOrKeyboardRemainsVisible() {
         assertFalse(MediaResultSelection.wasConfirmed(true, true, false, true));
         assertFalse(MediaResultSelection.wasConfirmed(true, false, true, true));

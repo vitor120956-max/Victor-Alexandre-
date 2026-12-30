@@ -44,6 +44,36 @@ final class MediaResultChoice {
                 .replaceAll("\\s+", " ").trim();
     }
 
+    /** Recognizes a video metadata line such as "MC GP • 74 mi de visualizações • há 2 anos". */
+    static boolean isVideoMetadataLine(String label) {
+        String norm = normalizeLabel(label);
+        if (norm.length() < 12 || norm.length() > 300) return false;
+        boolean mencionaVisualizacoes = norm.contains("visualizacoes")
+                || norm.contains("views") || norm.contains("vistas");
+        return mencionaVisualizacoes && norm.matches(".*\\d.*");
+    }
+
+    /** Recognizes a short video duration badge such as "3:53" or "1:02:15". */
+    static boolean isDurationLabel(String label) {
+        return label != null && label.trim().matches("\\d{1,2}:\\d{2}(:\\d{2})?");
+    }
+
+    /** A video title is not metadata, a duration badge, a suggestion, a query echo or a navigation label. */
+    static boolean isVideoTitleCandidate(String label, String query) {
+        if (label == null) return false;
+        String titulo = label.trim();
+        if (titulo.length() < 6 || titulo.length() > 300) return false;
+        if (isSearchSuggestionLabel(titulo) || isQueryEchoCandidate(titulo, query)
+                || isVideoMetadataLine(titulo) || isDurationLabel(titulo)) return false;
+        String norm = normalizeLabel(titulo);
+        String[] navegacao = {
+                "inicio", "inscricoes", "notificacoes", "voce", "pesquisar", "buscar",
+                "historico", "casa", "explorar", "biblioteca", "home", "subscriptions", "search"
+        };
+        for (String item : navegacao) if (norm.equals(item)) return false;
+        return true;
+    }
+
     /** An explicit ordinal may re-evaluate the active query only while that query is still recent. */
     static boolean canReevaluateCurrentQuery(String query, long nowMs, long queryUpdatedAtMs, long maxAgeMs) {
         return query != null && !query.trim().isEmpty()
