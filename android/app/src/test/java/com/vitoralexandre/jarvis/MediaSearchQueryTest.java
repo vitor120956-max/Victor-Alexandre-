@@ -14,6 +14,14 @@ public class MediaSearchQueryTest {
                 JarvisAccessibilityService.extrairConsultaDeMidia("colocar 300 no sete de J Vila"));
     }
 
+    @Test public void playsAiSuggestionWithSongAndArtist() {
+        // O fluxo de recomendação fala "música e artista" e envia o mesmo par como comando de mídia.
+        assertEquals("Tom de Voz Marília Mendonça",
+                JarvisAccessibilityService.extrairConsultaDeMidia("tocar Tom de Voz Marília Mendonça"));
+        assertEquals("Evidências Chitãozinho & Xororó",
+                JarvisAccessibilityService.extrairConsultaDeMidia("tocar Evidências Chitãozinho & Xororó"));
+    }
+
     @Test public void supportsArtistOnlyAndOtherArtistMediaRequests() {
         assertEquals("J Vila", JarvisAccessibilityService.extrairConsultaDeMidia("música de J Vila"));
         assertEquals("J Vila", JarvisAccessibilityService.extrairConsultaDeMidia("músicas de J Vila"));

@@ -11,6 +11,15 @@ import { ApiError, ensinarAgente, esquecerAgente, executePythonSkill, getAIStatu
   requestJogoAnalisar, requestAgenteLocal, requestCancelarAgenteLocal, requestAIChat, requestPesquisa, requestTempo, lerDiagnosticoGoogleCloud } from '../lib/api';
 import { dividirParaFalar } from '../lib/fala';
 import { ehComandoDeMudo } from '../lib/palavraDeAtivacao';
+import {
+  comandoParaTocarSugestao,
+  detectarPedidoDeRecomendacao,
+  escolherIntroducao,
+  extrairSugestaoDaIA,
+  montarFraseSugestao,
+  respostaDeConfirmacaoDaSugestao,
+  type SugestaoMusical,
+} from '../lib/recomendacaoMidia';
 import { juntarPassos, limparMarcacao } from '../lib/vozDiagnostico';
 import { registrarEvento, registrarPedido } from '../lib/vozAgenteDiagnostico';
 import { falarCom, mereceLeituraDoAparelho as mereceLeituraDaVoz, relatorioDaVoz, type RelatorioDaVoz } from '../lib/vozSaida';
@@ -172,6 +181,13 @@ const enderecoDaApi = (): string =>
     : 'http://127.0.0.1:8000';
 
 const AppContext = createContext<AppContextValue | null>(null);
+
+const esperarFimDaFala = async (estaFalando: () => boolean, maxMs = 6000): Promise<void> => {
+  const limite = Date.now() + maxMs;
+  while (estaFalando() && Date.now() < limite) {
+    await new Promise((resolver) => setTimeout(resolver, 150));
+  }
+};
 
 const initialAIStatus: AIStatus = { configured: false, provider: 'Não configurado', model: null, external: true };
 
@@ -629,7 +645,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       definirConversaAppAndroid(conversa);
       const pergunta = evento.app === 'whatsapp'
         ? 'WhatsApp aberto, senhor. Para quem deseja mandar mensagem hoje?'
-        : `${nome} aberto, senhor. Qual música ou vídeo deseja ouvir agora? Também posso abrir uma playlist, se preferir. Se quiser uma sugestão, pergunte: qual música você me recomenda para hoje?`;
+        : `${nome} aberto, senhor. Qual música ou vídeo deseja ouvir agora?`;
       pedidoPorVoz.current = true;
       appendJarvisMessage(pergunta);
       return;
@@ -1994,6 +2010,44 @@ export function AppProvider({ children }: { children: ReactNode }) {
     appendJarvisMessage(reply);
   }, [addNote, addTask, aiStatus.configured, aiStatus.provider, appendJarvisMessage, automations, backendOnline, buildSummary, cancelarAppAndroid, clearMessages, confirmarAppAndroid, detectarPedidoAbrirAppAndroid, ehPedidoDeAbrirAppAndroid, enviarRecusaDeAppAndroid, executeSkill, exportBackup, focus, hostToken, modoDono, logActivity, messages, notes, pendingAndroidApp, pauseFocus, preferences.aiEnabled, preferences.name, preferences.shareContextWithAI, processing, pushToast, pythonSkills, iniciarPedido, refreshBackend, responderComIA, resumeFocus, setPreferences, setTasks, startFocus, stopFocus, tasks, toggleTask]);
 
+  // Sugestão musical aguardando “sim/não” dentro da conversa do YouTube.
+  const sugestaoPendenteRef = useRef<SugestaoMusical | null>(null);
+
+  const pedirRecomendacaoDeMusica = useCallback(() => {
+    appendJarvisMessage('Procurando recomendações para hoje, senhor…');
+    const agora = new Date();
+    const diaSemana = agora.toLocaleDateString('pt-BR', { weekday: 'long' });
+    void (async () => {
+      let temperaturaC: number | null = null;
+      try {
+        const previsao = await requestTempo('', 'hoje');
+        temperaturaC = previsao?.result?.agora?.temperatura ?? null;
+      } catch {
+        temperaturaC = null;
+      }
+      const pedido = [
+        'Sugira UMA música para ouvir agora no YouTube, considerando o gosto brasileiro (funk, sertanejo, pagode, pop) e o que está em alta.',
+        `Contexto: ${agora.getHours()} horas, ${diaSemana}${temperaturaC === null ? '' : `, ${Math.round(temperaturaC)} graus`}.`,
+        'Responda APENAS com JSON: {"musica":"...","artista":"...","genero":"..."} sem explicação.',
+      ].join(' ');
+      try {
+        // A abertura (“Procurando recomendações…”) não pode ser cortada pela
+        // sugestão: o TTS nativo usa fila com descarte, então esperamos a fala.
+        await esperarFimDaFala(() => falandoRef.current);
+        const resposta = await requestAIChat({ message: pedido, history: [] });
+        await esperarFimDaFala(() => falandoRef.current);
+        const sugestao = extrairSugestaoDaIA(resposta?.content ?? '');
+        if (!sugestao) throw new Error('sem_sugestao');
+        sugestaoPendenteRef.current = sugestao;
+        const introducao = escolherIntroducao({ hora: agora.getHours(), diaSemana, temperaturaC });
+        appendJarvisMessage(montarFraseSugestao(introducao, sugestao), 'ai');
+      } catch {
+        sugestaoPendenteRef.current = null;
+        appendJarvisMessage('IA fora do ar. Então o que deseja ouvir hoje, senhor?');
+      }
+    })();
+  }, [appendJarvisMessage]);
+
   const responderConversaAppAndroid = useCallback((rawText: string) => {
     const texto = rawText.trim();
     const conversa = conversaAppAndroidRef.current;
@@ -2116,6 +2170,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    if (conversa.fase === 'midia' && sugestaoPendenteRef.current) {
+      const escolha = respostaDeConfirmacaoDaSugestao(texto);
+      const sugerida = sugestaoPendenteRef.current;
+      if (escolha === 'sim') {
+        sugestaoPendenteRef.current = null;
+        if (!bridge?.executarComandoMedia) {
+          appendJarvisMessage('Não consigo controlar o YouTube por voz nesta interface, senhor.');
+          return;
+        }
+        iniciarAcao('executando-midia', 'executar a sugestão', 'Certo, senhor. Vou procurar a sugestão agora.',
+          (requestId) => bridge.executarComandoMedia?.(comandoParaTocarSugestao(sugerida), requestId), {});
+        return;
+      }
+      if (escolha === 'nao') {
+        sugestaoPendenteRef.current = null;
+        appendJarvisMessage('Então o que deseja ouvir hoje, senhor?');
+        return;
+      }
+      // Outra ordem no lugar de sim/não: descarta a sugestão e segue o pedido novo.
+      sugestaoPendenteRef.current = null;
+    }
+
+    if (conversa.fase === 'midia' && detectarPedidoDeRecomendacao(texto)) {
+      pedirRecomendacaoDeMusica();
+      return;
+    }
+
     if (conversa.fase === 'midia') {
       if (!bridge?.executarComandoMedia) {
         appendJarvisMessage(`Ouvi “${texto}”, senhor, mas não consigo controlar esse app por voz nesta interface.`);
@@ -2129,7 +2210,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (conversa.fase === 'executando-midia') {
       appendJarvisMessage('Ainda estou cuidando do pedido anterior. Aguarde só um instante, senhor.');
     }
-  }, [appendJarvisMessage, definirConversaAppAndroid, sendMessage, setMessages, silenciarJarvis]);
+  }, [appendJarvisMessage, definirConversaAppAndroid, pedirRecomendacaoDeMusica, sendMessage, setMessages, silenciarJarvis]);
 
   const encerrarConversaAppAndroid = useCallback(() => {
     definirConversaAppAndroid(null);

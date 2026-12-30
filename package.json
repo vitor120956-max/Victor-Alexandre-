@@ -1,7 +1,7 @@
 {
   "name": "jarvis-nucleo-pessoal",
   "private": true,
-  "version": "0.105.88",
+  "version": "0.105.89",
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev.mjs",
@@ -37,5 +37,6 @@
     "typescript": "~5.7.2",
     "vite": "^6.1.0",
     "vitest": "^5.0.5"
-  }
+  },
+  "versao": null
 }
