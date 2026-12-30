@@ -27,7 +27,8 @@ Relatório 2 (14:43–14:45, `7 dos casados`):
 - `npm run build:embutido`: ok.
 - Contratos Android: **44/44** (`python3` + `importlib`), incluindo `test_confirmacao_de_reproducao_em_segundo_plano_usa_audio_observavel_e_nao_toque`, `test_releitura_unica_antes_do_clique_evita_atraso_de_dez_ciclos` e `test_duracao_falada_nao_e_tratada_como_titulo_de_musica`.
 - JUnit `MediaSearchQueryTest` atualizado com as strings reais dos relatórios (`2 minutos e 49 segundos`, `10 minutos e 44 segundos`, título real do Set dos Casados).
-- CI e release assinada: conferir no Palácio de Memória.
+- CI [52773872029](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52773872029) falhou só no JUnit (`recognizesVideoListStructureRegardlessOfQueryText`): a regex nova não aceitava duração falada separada por espaço (`4 minutes 12 seconds`). Corrigido em `5f49409`; CI [52774592272](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52774592272) passou com `Build debug APK` e simulador instrumentado Android 14 no head `5f49409`.
+- Release assinada [android-v0.105.85-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.85-auto-update), versionCode 105085, workflow [52775336217](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52775336217), com metadados, assinatura, continuidade de certificado e `android-latest` validados. Full 51.543.795 bytes; BankSafe 51.543.219 bytes.
 
 ## O que ainda não está provado
 
