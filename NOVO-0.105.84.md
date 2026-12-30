@@ -4,7 +4,7 @@
 
 A usuária testou duas músicas diferentes:
 
-1. **Primeiro teste (funcionou até o player):** a busca por `cadeira` abriu a lista e o JARVIS clicou em *Zé Neto e Cristiano – Cadeira Cativa (Vocês e Deus)*. O print da aba de notificações (11:09) mostra a faixa em reprodução (`00:02 / 02:44`). Porém o JARVIS falou que não viu player/mídia e que não ia pesquisar de novo: `controlePausarVisivel()` só lia a árvore do ReVanced em primeiro plano, onde o `Pausar` não aparece — o controle fica no mini-player da notificação.
+1. **Primeiro teste (correção da usuária):** **ela quem tocou manualmente** em *Zé Neto e Cristiano – Cadeira Cativa (Vocês e Deus)* só para mostrar onde o player fica; o JARVIS **não** abriu a faixa automaticamente. O print da aba de notificações (11:09) mostra a faixa em reprodução (`00:02 / 02:44`) ao sair do app, pois o ReVanced toca em segundo plano. O JARVIS falou que não viu player/mídia e que não ia pesquisar de novo: `controlePausarVisivel()` só lia a árvore do ReVanced em primeiro plano, onde `Pausar` não aparece — o controle fica no mini-player da notificação.
 2. **Segundo teste (JARVIS fechou):** ao tentar de novo, apareceu o diálogo do Android “Limpar cache para JARVIS? JARVIS fechou porque este app tem um bug…”, e o vídeo não abriu. **Causa não confirmada sem logcat/relatório**; hipótese: a varredura estrutural nova fazia muitas leituras de nós na thread principal e podia travar/estourar exceção quando a árvore mudava.
 
 ## Mudanças nesta candidata
