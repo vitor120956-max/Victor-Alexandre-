@@ -137,6 +137,54 @@ def _config_de_log() -> dict:
     return config
 
 
+def _watchdog_atualizacao(intervalo_s: int = 300) -> None:
+    """Verifica periodicamente se há versão nova; se houver, aplica e reinicia.
+
+    0.105.82 — o dono queria o JARVIS já aberto puxando as atualizações
+    sozinho, sem fechar o .bat. Roda em thread daemon: a cada `intervalo_s`
+    (padrão 5 min) checa o manifesto da main. Se há versão nova, prepara o
+    delta, aplica em disco e encerra o processo com code 42 — o .bat detecta
+    o 42 e re-lança o server, que sobe com o código novo (a skill, o OCR...).
+    Se alguns arquivos ficaram em uso (falhas), o reinício libera eles e o
+    .bat aplica o restante no próximo início (via _atualizar_sozinho).
+
+    Desligar: JARVIS_WATCHDOG=0 no .env.
+    """
+    import os
+    import threading
+    import time
+
+    from server import atualizacao  # noqa: PLC0415
+
+    ligado = os.environ.get("JARVIS_WATCHDOG", "1").strip().lower()
+    if ligado in {"0", "off", "false", "no"}:
+        return
+
+    def _loop() -> None:
+        while True:
+            try:
+                time.sleep(intervalo_s)
+                checagem = atualizacao.verificar(forcar=True)
+                if not checagem.get("disponivel"):
+                    continue
+                print("\n[JARVIS] Versao nova detectada — aplicando...")
+                preparacao = atualizacao.preparar()
+                if not preparacao.get("preparado", False):
+                    print("[JARVIS] Não foi possível preparar a atualização.")
+                    continue
+                aplicacao = atualizacao.aplicar(confirmado=True)
+                if aplicacao.get("aplicado"):
+                    falhas = aplicacao.get("falharam") or []
+                    print(f"[JARVIS] Atualização {aplicacao.get('versao', '')} aplicada. Reiniciando...")
+                    if falhas:
+                        print(f"[JARVIS] {len(falhas)} arquivo(s) em uso; o .bat aplica o restante no reinício.")
+                    os._exit(42)
+            except Exception as exc:  # noqa: BLE001 - o watchdog não derruba o server
+                print(f"[JARVIS] Watchdog de atualização: {exc}")
+
+    threading.Thread(target=_loop, daemon=True).start()
+
+
 def principal() -> int:
     parser = argparse.ArgumentParser(description="Sobe o JARVIS com Python apenas (sem Node).")
     parser.add_argument("--host", default="127.0.0.1", help="Endereço de escuta (padrão: 127.0.0.1).")
@@ -212,6 +260,10 @@ def principal() -> int:
         print("  AVISO: nenhuma interface compilada encontrada — a API responde, a tela não.")
     print("  Para parar: feche esta janela no X")
     print()
+
+    # 0.105.82 — watchdog de atualização: com o server já subi, checa a
+    # main em tempo de execução e reinicia sozinho quando há versão nova.
+    _watchdog_atualizacao()
 
     # "server.app:app" (e não a factory) importa o módulo uma vez e usa a
     # instância que ele já criou. Com a factory, o módulo era importado e
