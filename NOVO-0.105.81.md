@@ -15,5 +15,6 @@ A .70 era a versão mais próxima do comportamento observado pela usuária: a bu
 ## Validação e limite
 
 - **Passou localmente:** 712 testes web em 34 arquivos; `npm run build:embutido` (182 assets, 2,22 MB); 38 contratos Android; 40 testes de voz/ponte; `git diff --check`.
+- **Passou no CI Android run `52669956471`:** build de APK debug/unsigned release e simulador instrumentado de mídia Android 14.
 - A suíte API/Python completa não foi repetida nesta candidata; a falha independente de estado `test_rota_de_estado_responde_sem_trava` continua anotada no Palácio.
-- **Pendente:** CI Android e validação de APK assinado; reteste físico. Testes determinísticos não comprovam que o serviço offline do aparelho emita o parcial/erro esperados, que a fase da conversa esteja correta no instante da falha, nem que o ReVanced exponha resultados/controle do player. Não declarar reparo físico até a usuária confirmar no aparelho.
+- **Pendente:** instalação e reteste físico pela usuária; esta candidata não foi assinada nem publicada como release. Testes determinísticos e simulador não comprovam que o serviço offline do aparelho emita o parcial/erro esperados, que a fase da conversa esteja correta no instante da falha, nem que o ReVanced exponha resultados/controle do player. Não declarar reparo físico até a usuária confirmar no aparelho.
