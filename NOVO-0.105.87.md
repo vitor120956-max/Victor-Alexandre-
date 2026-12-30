@@ -18,6 +18,8 @@
 - `npm run build:embutido`: ok, `versao.json` em `0.105.87`.
 - Contratos Android: **49/49**, incluindo `test_card_com_publico_ao_vivo_tambem_e_reconhecido_como_musica` e `test_nome_de_musica_sem_verbo_vira_busca_apenas_na_conversa_do_youtube`.
 - JUnit: `recognizesCardsThatShowLiveViewersInsteadOfViewCounts` e `acceptsSongNameWithoutVerbOnlyInsideYoutubeMediaConversation`.
+- CI [52784022970](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52784022970): `Build debug APK` + simulador instrumentado Android 14, head `504f417`.
+- Release assinada [android-v0.105.87-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.87-auto-update), versionCode 105087, workflow [52784759339](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52784759339), com assinatura, continuidade de certificado e `android-latest` validados. Full 51.545.983 bytes; BankSafe 51.545.315 bytes.
 
 ## Limite honesto e o que pedir no reteste
 
