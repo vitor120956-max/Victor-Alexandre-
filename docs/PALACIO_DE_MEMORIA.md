@@ -695,6 +695,13 @@ O dono rodou o `.bat` 0.105.75 e o **`[3/4]` travou**: *"Procurando versao nova 
 - **Segurança:** o script PowerShell é **fixo** (não vem do usuário), roda `shell=False`; não há superfície de injeção. Exige `JARVIS_HOST_PC=1` + Windows.
 - **Testes:** `server/tests/test_pc.py` → **34 passed** (6 novos: lista+habilita, sem dispositivos, nenhum desabilitado, recusa sem Windows, recusa desligado, comando poro seguro). `test_atualizacao+test_pc` → 138 passed. Commit **`b137497`**, push `0859c04..b137497`.
 
+## Watchdog de atualização — JARVIS já aberto puxa a atualização sozinho (0.105.82, 2026-12-30)
+- **Motivo:** após o `.bat` atualizar os arquivos no disco, o **processo antigo continuava na porta 8000** respondendo com código velho (image-36: JARVIS respondia "Não tenho habilidade para diagnosticar o microfone" mesmo com a skill no disco). `iniciar.py` não subia com a porta ocupada, então o usuário precisava **fechar o `.bat` e rodar de novo**.
+- **Solução:** watchdog em tempo de execução. `iniciar.py::_watchdog_atualizacao()` (thread daemon, a cada 5 min) chama `server/atualizacao.py::verificar(forcar=True)`; se há versão nova, chama `preparar()` (baixa só o delta para o palco) e `aplicar(confirmado=True)` (copia para o projeto com backup). Depois, **encerra o processo com `os._exit(42)`**.
+- **`iniciar-jarvis.bat`:** o lançador detecta o exit code **42** e **re-lança o server em loop** (`:subir_loop`), subindo com o código novo — sem o usuário fechar/rodar nada. Arquivos em uso no Windows (falhas) são aplicados pelo `.bat` no próximo início (via `_atualizar_sozinho`).
+- **Desligar:** `JARVIS_WATCHDOG=0` no `.env`.
+- **Testes:** `test_atualizacao + test_pc` → **143 passed**. `.bat` validado (ASCII/CRLF/sintaxe). Cherry-pick `39fd907` → `9bc377a` na `main`, push OK.
+
 ## Arquitetura confirmada — dois agentes, dois microfones (2026-12-30)
 - **Não são dois agentes cuidando do projeto em paralelo.** É um único projeto (`Victor-Alexandre-`) com **duas formas de rodar**, em plataformas diferentes:
   - **JARVIS do PC:** server Python (`iniciar.py`, `server/`), roda na porta 8000. É o que o dono abre **no navegador do PC** e conversa. O PC **tem entrada de microfone** — o dono fala com o JARVIS do PC pelo **microfone do PC**.
