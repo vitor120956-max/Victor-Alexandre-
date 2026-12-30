@@ -819,6 +819,37 @@ def test_duracao_falada_nao_e_tratada_como_titulo_de_musica():
     assert "MediaResultChoice.isVideoTitleCandidate(\"2 minutos e 49 segundos\", \"colocar 300 no 7\")" in unidade
 
 
+def test_playlist_por_nome_e_modo_aleatorio_sem_coordenadas():
+    escolha = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MediaResultChoice.java").read_text(encoding="utf-8")
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    escuta = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java").read_text(encoding="utf-8")
+    unidade = (ANDROID / "src/test/java/com/vitoralexandre/jarvis/MediaSearchQueryTest.java").read_text(encoding="utf-8")
+
+    assert "static boolean isPlaylistRequest(String normalized)" in escolha
+    assert "static String playlistName(String frase)" in escolha
+    assert "static boolean playlistShuffle(String normalized)" in escolha
+    assert "if (MediaResultChoice.isPlaylistRequest(command)) return true;" in escuta
+
+    bloco = acessibilidade[acessibilidade.index("private void iniciarPlaylist("):]
+    bloco = bloco[:bloco.index("private boolean abrirAbaBiblioteca(")]
+    assert "if (MediaResultChoice.isPlaylistRequest(chave))" in acessibilidade
+    assert "encontrarItemDePlaylist(raiz, nome)" in bloco
+    assert "playlist_pedido_recebido" in bloco and "playlist_nao_encontrada" in bloco
+    assert "ACTION_CLICK" in bloco
+    assert "dispatchGesture" not in bloco and "GestureDescription" not in bloco
+
+    reproducao = acessibilidade[acessibilidade.index("private void reproduzirPlaylistAberta("):]
+    reproducao = reproducao[:reproducao.index("private void confirmarPlaylist(")]
+    for rotulo in ('"Aleatório"', '"Shuffle"', '"Reproduzir tudo"'):
+        assert rotulo in reproducao
+    assert "playlist_reproducao_confirmada_pelo_audio" in acessibilidade
+    assert "playlist_reproducao_confirmada_pelo_player" in acessibilidade
+    assert "playlist_reproducao_nao_confirmada" in acessibilidade
+
+    assert "parsesPlaylistRequestsByNameAndShuffle" in unidade
+    assert "recommendationQuestionsAreNotTreatedAsSongNames" in unidade
+
+
 def test_card_com_publico_ao_vivo_tambem_e_reconhecido_como_musica():
     escolha = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MediaResultChoice.java").read_text(encoding="utf-8")
     unidade = (ANDROID / "src/test/java/com/vitoralexandre/jarvis/MediaSearchQueryTest.java").read_text(encoding="utf-8")

@@ -629,7 +629,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       definirConversaAppAndroid(conversa);
       const pergunta = evento.app === 'whatsapp'
         ? 'WhatsApp aberto, senhor. Para quem deseja mandar mensagem hoje?'
-        : `${nome} aberto, senhor. O que deseja ouvir ou assistir hoje?`;
+        : `${nome} aberto, senhor. Qual música ou vídeo deseja ouvir agora? Também posso abrir uma playlist, se preferir. Se quiser uma sugestão, pergunte: qual música você me recomenda para hoje?`;
       pedidoPorVoz.current = true;
       appendJarvisMessage(pergunta);
       return;

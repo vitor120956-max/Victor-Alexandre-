@@ -1737,6 +1737,10 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         VoiceDiagnosticJournal.setPhase(this, "acao_midia", "comando_midia_recebido");
         resultadoMedia = "Não reconheci um comando de mídia seguro; não acionei controles.";
         String chave = normalizar(comando);
+        if (MediaResultChoice.isPlaylistRequest(chave)) {
+            iniciarPlaylist(comando, requestId, 0);
+            return;
+        }
         int indiceEscolhido = MediaResultChoice.requestedIndex(chave);
         if (indiceEscolhido >= 0) {
             processarEscolhaResultadoPendente(requestId, comando, indiceEscolhido);
@@ -1800,6 +1804,197 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     }
 
     /** Search the requested title, then tap its uniquely matching visible result. */
+    /**
+     * Playlist: procura o nome na tela atual, abre "Biblioteca/Você" uma vez se
+     * precisar, toca no item encontrado e só então aciona Aleatório ou Reproduzir tudo.
+     * Nenhum toque por coordenadas e nenhuma repetição automática da busca.
+     */
+    private void iniciarPlaylist(String comando, String requestId, int tentativa) {
+        if (!requestId.equals(pedidoMediaId)) return;
+        if (!modoConversa || !estaAtiva() || pacoteAlvo == null || !pacoteAlvo.equals(pacoteEmPrimeiroPlano())) {
+            concluirComandoMedia(requestId, false,
+                    "O YouTube ReVanced não está em foco; não abri nenhuma playlist.", comando);
+            return;
+        }
+        String chave = normalizar(comando);
+        String nome = MediaResultChoice.playlistName(comando);
+        boolean aleatorio = MediaResultChoice.playlistShuffle(chave);
+        if (nome.isEmpty()) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "playlist_sem_nome",
+                    "Pedido de playlist sem nome reconhecível; nenhum toque foi feito.");
+            concluirComandoMedia(requestId, false,
+                    "Entendi que é uma playlist, mas não peguei o nome. Diga, por exemplo: tocar a playlist 0.1 no modo aleatório.",
+                    comando);
+            return;
+        }
+        if (tentativa == 0) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "playlist_pedido_recebido",
+                    "Pedido de playlist reconhecido; nome omitido; modo aleatório=" + (aleatorio ? "sim" : "não") + ".");
+        }
+        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz == null) {
+            if (tentativa < 2) {
+                principal.postDelayed(() -> iniciarPlaylist(comando, requestId, tentativa + 1), 900L);
+                return;
+            }
+            concluirComandoMedia(requestId, false,
+                    "Não consegui ler a tela do YouTube para procurar a playlist; não toquei em nada.", comando);
+            return;
+        }
+        try {
+            AccessibilityNodeInfo item = encontrarItemDePlaylist(raiz, nome);
+            if (item != null) {
+                boolean tocado = item.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                item.recycle();
+                if (tocado) {
+                    VoiceDiagnosticJournal.record(this, "acessibilidade", "playlist_aberta_por_nome",
+                            "O item de playlist visível foi encontrado pelo nome e o ACTION_CLICK foi aceito.");
+                    principal.postDelayed(() -> reproduzirPlaylistAberta(comando, requestId, aleatorio, 0), 1400L);
+                    return;
+                }
+                VoiceDiagnosticJournal.record(this, "acessibilidade", "playlist_toque_recusado",
+                        "O app recusou o ACTION_CLICK no item da playlist; nenhuma outra ação foi feita.");
+            }
+            if (tentativa == 0 && abrirAbaBiblioteca(raiz)) {
+                VoiceDiagnosticJournal.record(this, "acessibilidade", "playlist_aba_biblioteca_aberta",
+                        "A playlist não estava visível; abri a aba Biblioteca/Você por rótulo para listar as playlists.");
+                principal.postDelayed(() -> iniciarPlaylist(comando, requestId, 1), 1300L);
+                return;
+            }
+            if (tentativa < 2) {
+                principal.postDelayed(() -> iniciarPlaylist(comando, requestId, tentativa + 1), 1000L);
+                return;
+            }
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "playlist_nao_encontrada",
+                    "Nenhum item clicável com o nome da playlist ficou visível; não toquei em nada.");
+            concluirComandoMedia(requestId, false,
+                    "Não encontrei a playlist ‘" + limitar(nome, 60) + "’ na tela do YouTube. Não toquei em nada e não repeti a busca.",
+                    comando);
+        } catch (Throwable erro) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "falha_interna_recuperada_playlist",
+                    "A procura da playlist foi interrompida por uma exceção interna; o serviço continuou ativo.");
+            concluirComandoMedia(requestId, false,
+                    "Tive uma falha interna ao procurar a playlist; nada foi tocado.", comando);
+        } finally {
+            raiz.recycle();
+        }
+    }
+
+    private void reproduzirPlaylistAberta(String comando, String requestId, boolean aleatorio, int tentativa) {
+        if (!requestId.equals(pedidoMediaId)) return;
+        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz == null) {
+            if (tentativa < 2) {
+                principal.postDelayed(() -> reproduzirPlaylistAberta(comando, requestId, aleatorio, tentativa + 1), 900L);
+                return;
+            }
+            concluirComandoMedia(requestId, false,
+                    "Abri a playlist, mas não consegui ler os controles para iniciar a reprodução.", comando);
+            return;
+        }
+        try {
+            String[] rotulos = aleatorio
+                    ? new String[]{"Aleatório", "Aleatorio", "Shuffle", "Reproduzir tudo", "Play all"}
+                    : new String[]{"Reproduzir tudo", "Play all", "Aleatório", "Aleatorio", "Shuffle"};
+            for (String rotulo : rotulos) {
+                List<AccessibilityNodeInfo> botoes = encontrarBotoesPorRotulo(raiz, rotulo);
+                if (botoes.isEmpty()) continue;
+                midiaAtivaAntesDoClique = audioDeMidiaAtivo();
+                boolean acionado = botoes.get(0).performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                reciclar(botoes);
+                if (acionado) {
+                    VoiceDiagnosticJournal.record(this, "acessibilidade", "playlist_reproducao_acionada",
+                            "Controle da playlist acionado por rótulo (" + (aleatorio ? "aleatório/embaralhar" : "reproduzir tudo") + "); playback ainda será verificado.");
+                    principal.postDelayed(() -> confirmarPlaylist(comando, requestId, 0), 1600L);
+                    return;
+                }
+            }
+            if (tentativa < 2) {
+                principal.postDelayed(() -> reproduzirPlaylistAberta(comando, requestId, aleatorio, tentativa + 1), 900L);
+                return;
+            }
+            concluirComandoMedia(requestId, false,
+                    "Abri a playlist, mas não achei o botão de reproduzir nem de aleatório; não toquei em outro item.", comando);
+        } catch (Throwable erro) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "falha_interna_recuperada_playlist_botao",
+                    "A leitura dos controles da playlist falhou por exceção interna; o serviço continuou ativo.");
+            concluirComandoMedia(requestId, false,
+                    "Tive uma falha interna ao iniciar a playlist; confira a tela do YouTube.", comando);
+        } finally {
+            raiz.recycle();
+        }
+    }
+
+    private void confirmarPlaylist(String comando, String requestId, int tentativa) {
+        if (!requestId.equals(pedidoMediaId)) return;
+        boolean playerAtivo = controlePausarVisivel();
+        boolean audioNovo = audioDeMidiaAtivo() && !midiaAtivaAntesDoClique;
+        if (!playerAtivo && !audioNovo && tentativa < 3) {
+            principal.postDelayed(() -> confirmarPlaylist(comando, requestId, tentativa + 1), 800L);
+            return;
+        }
+        if (playerAtivo || audioNovo) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade",
+                    playerAtivo ? "playlist_reproducao_confirmada_pelo_player" : "playlist_reproducao_confirmada_pelo_audio",
+                    "Playlist iniciada e reprodução observada depois do toque; nada foi inferido do toque isolado.");
+            String nome = limitar(MediaResultChoice.playlistName(comando), 60);
+            concluirComandoMedia(requestId, true,
+                    "Abri a playlist ‘" + nome + "’ e iniciei a reprodução; o player está ativo.", comando);
+            return;
+        }
+        VoiceDiagnosticJournal.record(this, "acessibilidade", "playlist_reproducao_nao_confirmada",
+                "A playlist foi aberta e o controle acionado, mas não apareceu Pausar nem áudio novo; não declarei reprodução.");
+        concluirComandoMedia(requestId, false,
+                "Abri a playlist e acionei o controle, mas não consegui confirmar que a reprodução começou; confira a tela do YouTube.",
+                comando);
+    }
+
+    private boolean abrirAbaBiblioteca(AccessibilityNodeInfo raiz) {
+        for (String rotulo : new String[]{"Biblioteca", "Library", "Você", "You"}) {
+            List<AccessibilityNodeInfo> abas = encontrarBotoesPorRotulo(raiz, rotulo);
+            if (abas.size() != 1) {
+                reciclar(abas);
+                continue;
+            }
+            boolean aberta = abas.get(0).performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            reciclar(abas);
+            if (aberta) return true;
+        }
+        return false;
+    }
+
+    private AccessibilityNodeInfo encontrarItemDePlaylist(AccessibilityNodeInfo no, String nome) {
+        return encontrarItemDePlaylist(no, nome, new int[]{0}, 0);
+    }
+
+    private AccessibilityNodeInfo encontrarItemDePlaylist(AccessibilityNodeInfo no, String nome,
+                                                          int[] contagem, int profundidade) {
+        if (no == null || contagem[0]++ >= MAX_NOS || profundidade > 40) return null;
+        try {
+            if (no.isVisibleToUser() && no.isEnabled() && no.isClickable()
+                    && !no.isEditable() && !no.isPassword()) {
+                String rotulo = normalizar(rotuloDoNo(no));
+                if (!rotulo.isEmpty() && rotulo.length() <= 120 && rotulo.contains(nome)
+                        && !MediaResultChoice.isNavigationOrShelfLabel(rotulo)) {
+                    return AccessibilityNodeInfo.obtain(no);
+                }
+            }
+            for (int i = 0; i < no.getChildCount(); i++) {
+                AccessibilityNodeInfo filho = no.getChild(i);
+                if (filho == null) continue;
+                try {
+                    AccessibilityNodeInfo achado = encontrarItemDePlaylist(filho, nome, contagem, profundidade + 1);
+                    if (achado != null) return achado;
+                } finally {
+                    filho.recycle();
+                }
+            }
+        } catch (RuntimeException ignorado) {
+            return null;
+        }
+        return null;
+    }
+
     private void buscarEIniciarMusica(String termo, String requestId, String comandoOriginal) {
         buscarEIniciarMusica(termo, requestId, comandoOriginal, false);
     }

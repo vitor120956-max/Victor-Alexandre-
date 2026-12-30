@@ -78,6 +78,31 @@ public class MediaSearchQueryTest {
         assertFalse(MediaResultChoice.isVideoTitleCandidate("Início", "300 no site"));
     }
 
+    @Test public void parsesPlaylistRequestsByNameAndShuffle() {
+        assertTrue(MediaResultChoice.isPlaylistRequest("colocar entrar na playlist 0.1 no modo aleatorio"));
+        assertTrue(MediaResultChoice.isPlaylistRequest("coloque a playlist favoritas"));
+        assertTrue(MediaResultChoice.isPlaylistRequest("playlist 0.1"));
+        assertTrue(MediaResultChoice.isPlaylistRequest("entrar na playlist sertanejo"));
+        assertFalse(MediaResultChoice.isPlaylistRequest("qual a melhor musica de marilia mendonca"));
+        assertFalse(MediaResultChoice.isPlaylistRequest("tocar tom de voz de marilia mendonca"));
+
+        assertEquals("0 1", MediaResultChoice.playlistName("colocar entrar na playlist 0.1 no modo aleatorio"));
+        assertEquals("favoritas", MediaResultChoice.playlistName("coloque a playlist favoritas no shuffle"));
+        assertEquals("sertanejo", MediaResultChoice.playlistName("entrar na playlist sertanejo"));
+        assertEquals("", MediaResultChoice.playlistName("qual a melhor musica de marilia mendonca"));
+
+        assertTrue(MediaResultChoice.playlistShuffle("colocar a playlist 0.1 no modo aleatorio"));
+        assertTrue(MediaResultChoice.playlistShuffle("playlist favoritas no shuffle"));
+        assertFalse(MediaResultChoice.playlistShuffle("colocar a playlist 0.1"));
+    }
+
+    @Test public void recommendationQuestionsAreNotTreatedAsSongNames() {
+        assertFalse(MediaResultChoice.isBareMediaName("qual a melhor musica de marilia mendonca"));
+        assertFalse(MediaResultChoice.isBareMediaName("qual musica voce me recomenda para hoje"));
+        assertFalse(MediaResultChoice.isBareMediaName("me recomenda uma musica para hoje"));
+        assertTrue(MediaResultChoice.isBareMediaName("tom de voz marilia mendonca"));
+    }
+
     @Test public void recognizesCardsThatShowLiveViewersInsteadOfViewCounts() {
         assertTrue(MediaResultChoice.isVideoMetadataLine("Marília Mendonça ✓ · 77 assistindo"));
         assertTrue(MediaResultChoice.isVideoMetadataLine("LEGENDA FUNK · 1,2 mil assistindo agora"));

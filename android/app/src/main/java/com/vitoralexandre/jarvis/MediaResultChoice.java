@@ -140,6 +140,63 @@ final class MediaResultChoice {
         return palavrasComConteudo >= 2;
     }
 
+    /** Reconhece pedidos de playlist: "colocar a playlist 0.1 no modo aleatório", "entrar na playlist X". */
+    static boolean isPlaylistRequest(String normalized) {
+        if (normalized == null) return false;
+        String command = normalized.trim().replaceFirst("^jarvis\\s+", "").replaceFirst("^por favor\\s+", "");
+        if (!command.contains("playlist") && !command.contains("play list") && !command.contains("lista de reproducao")) {
+            return false;
+        }
+        String[] verbos = {
+                "colocar ", "coloca ", "coloque ", "colque ", "colcar ", "botar ", "bota ", "bote ",
+                "entrar ", "entra ", "entre ", "abrir ", "abre ", "abra ", "tocar ", "toca ", "toque ",
+                "ouvir ", "escutar ", "reproduzir ", "reproduza ", "por ", "poe ", "poem ", "iniciar ",
+                "inicia ", "comecar ", "comeca ", "play "
+        };
+        for (String verbo : verbos) if (command.startsWith(verbo)) return true;
+        return command.startsWith("playlist ") || command.startsWith("minha playlist ")
+                || command.startsWith("na playlist ") || command.startsWith("no modo aleatorio");
+    }
+
+    /** Nome da playlist dito depois da palavra "playlist", sem o pedido de modo aleatório. */
+    static String playlistName(String frase) {
+        if (frase == null) return "";
+        String texto = frase.trim();
+        String minusculo = texto.toLowerCase(Locale.ROOT);
+        int posicao = minusculo.indexOf("playlist");
+        int tamanho = "playlist".length();
+        if (posicao < 0) {
+            posicao = minusculo.indexOf("play list");
+            tamanho = "play list".length();
+        }
+        if (posicao < 0) {
+            posicao = minusculo.indexOf("lista de reprodução");
+            tamanho = "lista de reprodução".length();
+        }
+        if (posicao < 0) return "";
+        String resto = texto.substring(Math.min(posicao + tamanho, texto.length())).trim();
+        String chave = normalizeLabel(resto);
+        String[] cortes = {"no modo aleatorio", "modo aleatorio", "aleatoria", "aleatorio",
+                "no aleatorio", "embaralhada", "embaralhado", "no shuffle", "shuffle", "random"};
+        for (String corte : cortes) {
+            int achou = chave.indexOf(corte);
+            if (achou > 0) {
+                chave = chave.substring(0, achou).trim();
+                break;
+            }
+        }
+        chave = chave.replaceFirst("^(a|o|as|os|minha|meu|sua|seu|da|do|de)\\s+", "").trim();
+        return chave;
+    }
+
+    /** Pediu para tocar a playlist no modo aleatório? */
+    static boolean playlistShuffle(String normalized) {
+        if (normalized == null) return false;
+        String chave = normalizeLabel(normalized);
+        return chave.contains("aleatori") || chave.contains("embaralhad")
+                || chave.contains("shuffle") || chave.contains("random");
+    }
+
     /** An explicit ordinal may re-evaluate the active query only while that query is still recent. */
     static boolean canReevaluateCurrentQuery(String query, long nowMs, long queryUpdatedAtMs, long maxAgeMs) {
         return query != null && !query.trim().isEmpty()
