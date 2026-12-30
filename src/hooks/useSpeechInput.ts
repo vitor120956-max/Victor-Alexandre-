@@ -3,10 +3,11 @@ import { registrarFalhaDeVoz } from '../lib/api';
 import {
   erroReconhecedorEhOcupado,
   erroReconhecedorEhRecuperavel,
-  ouvirEventosDeVozAndroid,
+  parcialCandidatoAposFalhaNativa,
   parcialPodePedirConfirmacaoDeApp,
-  parcialPodeResponderConfirmacaoApp,
   parcialPodeExecutarComandoMidia,
+  parcialPodeResponderConfirmacaoApp,
+  ouvirEventosDeVozAndroid,
   ponteDeVozAndroid,
   reconhecimentoAndroidDisponivel,
   resolverTranscricaoNativa,
@@ -86,8 +87,8 @@ const dormir = (ms: number) => new Promise<void>((resolve) => {
  * - **O Android não derruba a sessão na primeira pausa.** Ele encerra a escuta
  *   depois de uns 3 s de silêncio; a tentativa recomeça sozinha, até três
  *   vezes, sem pedir outro toque.
- * - **Texto que só veio como provisório é aproveitado** quando a sessão
- *   termina sem resultado final.
+ * - **Parciais nunca viram comandos.** Sem callback final válido, o serviço
+ *   preserva o estado diagnóstico e prepara outra tentativa sem executar ações.
  * - **Reconhecedor que não devolve nenhum evento** (acontece no Android) é
  *   percebido por um relógio de 15 s, em vez de o botão ficar ouvindo para
  *   sempre.
@@ -111,8 +112,6 @@ export function useSpeechInput() {
   const finalTextRef = useRef('');
   const interimRef = useRef('');
   const onFinalRef = useRef<((text: string) => void) | undefined>(undefined);
-  const onRecoverablePartialRef = useRef<((text: string) => void) | undefined>(undefined);
-  const aceitarComandoMidiaParcialRef = useRef(false);
   const onSpeechDetectedRef = useRef<(() => void) | undefined>(undefined);
   const speechDetectedForAttemptRef = useRef(false);
   const tentativasRef = useRef(0);
@@ -122,6 +121,8 @@ export function useSpeechInput() {
   const falhaRef = useRef('');
   const perdidoRef = useRef(false);
   const nativeActiveRef = useRef(false);
+  const nativeTerminalEventHandledRef = useRef(false);
+  const mediaPartialCandidateRef = useRef('');
   const nativeBridgeRef = useRef<PonteDeVozAndroid | null>(null);
   const nativeRemoveListenerRef = useRef<(() => void) | null>(null);
   const timersRef = useRef<{ reinicio?: number; vigilancia?: number }>({});
@@ -299,7 +300,11 @@ export function useSpeechInput() {
     void medirEClassificar(atual.codigo, DURACAO_DA_MEDICAO_MANUAL_MS);
   }, [medirEClassificar]);
 
-  const iniciarVozNativa = useCallback((onFinal?: (text: string) => void, conversaGerenciadaPeloServico = false) => {
+  const iniciarVozNativa = useCallback((
+    onFinal?: (text: string) => void,
+    conversaGerenciadaPeloServico = false,
+    permitirRecuperacaoDeMidia = false,
+  ) => {
     const trace = (stage: 'web_event' | 'web_callback', code: string) => {
       try { nativeBridge?.registrarDiagnosticoVozAndroid?.(stage, code); } catch { /* diagnóstico nunca bloqueia a fala */ }
     };
@@ -316,6 +321,8 @@ export function useSpeechInput() {
 
     encerradoRef.current = false;
     perdidoRef.current = false;
+    nativeTerminalEventHandledRef.current = false;
+    mediaPartialCandidateRef.current = '';
     finalTextRef.current = '';
     interimRef.current = '';
     onFinalRef.current = onFinal;
@@ -330,7 +337,13 @@ export function useSpeechInput() {
 
     const concluir = (textoBruto: string, mensagemDeErro = '', codigoDeErro = '') => {
       if (!nativeActiveRef.current) return;
-      const texto = resolverTranscricaoNativa(textoBruto, finalTextRef.current, interimRef.current);
+      const textoFinal = resolverTranscricaoNativa(textoBruto, finalTextRef.current, interimRef.current);
+      // `resolverTranscricaoNativa` descarta o provisório por segurança. Só
+      // reexpomos esse texto depois de erro recuperável para os gates allowlisted
+      // abaixo; sem erro, parcial nunca chega ao callback nem ao chat.
+      const texto = textoFinal || (mensagemDeErro
+        ? parcialCandidatoAposFalhaNativa(interimRef.current, codigoDeErro)
+        : '');
       const erroRecuperavel = Boolean(mensagemDeErro) && erroReconhecedorEhRecuperavel(codigoDeErro);
       const encerrarLigacaoNativa = () => {
         limparSessaoNativa();
@@ -339,38 +352,47 @@ export function useSpeechInput() {
         soltar();
       };
 
-      // Na conversa com um app externo, o foreground service é o único dono
-      // dos retries CAMCORDER. Manter o listener evita um segundo start JS no
-      // mesmo instante do retry nativo e não perde os eventos da próxima tentativa.
+      // Na conversa contextual de mídia, recuperar apenas ordens allowlisted
+      // completas em falha recuperável; outros parciais nunca viram comandos.
       if (conversaGerenciadaPeloServico && erroRecuperavel) {
-        if (texto) {
-          finalTextRef.current = texto;
-          interimRef.current = texto;
-          setTranscript(texto);
-          const parcialSeguro = parcialPodePedirConfirmacaoDeApp(texto, codigoDeErro)
-            || Boolean(onRecoverablePartialRef.current && parcialPodeResponderConfirmacaoApp(texto, codigoDeErro))
-            || Boolean(aceitarComandoMidiaParcialRef.current && onRecoverablePartialRef.current
-              && parcialPodeExecutarComandoMidia(texto, codigoDeErro));
-          if (parcialSeguro) {
-            encerrarLigacaoNativa();
-            // O caminho existente abaixo aplica a allowlist e confirmações.
-          } else {
-            trace('web_callback', 'parcial_preservado_sem_envio');
-            setError('');
-            setNativeStatus('O ASR trouxe apenas um parcial; não enviei como comando. Mantendo a conversa e aguardando a próxima tentativa CAMCORDER.');
-            finalTextRef.current = '';
-            interimRef.current = '';
-            return;
-          }
-        } else {
-          trace('web_callback', 'falha_sem_transcricao');
+        const comandoMidiaParcial = mediaPartialCandidateRef.current;
+        if (permitirRecuperacaoDeMidia
+            && parcialPodeExecutarComandoMidia(comandoMidiaParcial, codigoDeErro)) {
+          encerrarLigacaoNativa();
+          setTranscript(comandoMidiaParcial);
           setError('');
-          setNativeStatus('O ASR não fechou uma transcrição nesta tentativa; o serviço CAMCORDER está preparando outra.');
+          setNativeStatus('Entendi a instrução de mídia; vou aplicá-la à busca atual.');
+          trace('web_callback', 'comando_midia_parcial_recuperado');
+          onFinalRef.current?.(comandoMidiaParcial);
           return;
         }
-      } else {
-        encerrarLigacaoNativa();
+        const pedidoAllowlisted = parcialPodePedirConfirmacaoDeApp(texto, codigoDeErro);
+        const confirmacaoAllowlisted = parcialPodeResponderConfirmacaoApp(texto, codigoDeErro);
+        if (pedidoAllowlisted || confirmacaoAllowlisted) {
+          // Recuperação parcial estritamente limitada ao diálogo de abertura:
+          // pedido cria pergunta; resposta curta confirma. O bridge ainda exige
+          // essa confirmação explícita antes de abrir o pacote Android.
+          encerrarLigacaoNativa();
+          setTranscript(texto);
+          setError('');
+          setNativeStatus(pedidoAllowlisted
+            ? 'Pedido parcial de abertura reconhecido; aguardando confirmação explícita.'
+            : 'Resposta afirmativa parcial reconhecida durante confirmação de abertura.');
+          trace('web_callback', pedidoAllowlisted ? 'pedido_abertura_recuperado' : 'confirmacao_recuperada_parcial');
+          onFinalRef.current?.(texto);
+          return;
+        }
+        if (texto) setTranscript(texto);
+        trace('web_callback', texto ? 'parcial_preservado_sem_envio' : 'falha_sem_transcricao');
+        setError('');
+        setNativeStatus(texto
+          ? 'O ASR trouxe apenas um parcial; não enviei como comando. Mantendo a conversa e aguardando a próxima tentativa CAMCORDER.'
+          : 'O ASR não fechou uma transcrição nesta tentativa; o serviço CAMCORDER está preparando outra.');
+        finalTextRef.current = '';
+        interimRef.current = '';
+        return;
       }
+      encerrarLigacaoNativa();
 
       if (texto) {
         finalTextRef.current = texto;
@@ -378,31 +400,17 @@ export function useSpeechInput() {
         setTranscript(texto);
         setError('');
         if (mensagemDeErro) {
-          const parcialSeguro = parcialPodePedirConfirmacaoDeApp(texto, codigoDeErro);
           const recuperavel = erroReconhecedorEhRecuperavel(codigoDeErro);
           const ocupado = erroReconhecedorEhOcupado(codigoDeErro);
-          if (parcialSeguro) {
+          const pedidoAllowlisted = parcialPodePedirConfirmacaoDeApp(texto, codigoDeErro);
+          const confirmacaoAllowlisted = parcialPodeResponderConfirmacaoApp(texto, codigoDeErro);
+          if (pedidoAllowlisted || confirmacaoAllowlisted) {
             setError('');
-            setNativeStatus('Pedido parcial de abertura reconhecido; aguardando sua confirmação antes de abrir o app.');
-            // A allowlist do Android só cria um pedido de confirmação; não abre
-            // o app até o usuário confirmar explicitamente.
-            trace('web_callback', 'pedido_abertura_recuperado');
+            setNativeStatus(pedidoAllowlisted
+              ? 'Pedido parcial de abertura reconhecido; aguardando sua confirmação antes de abrir o app.'
+              : 'Resposta afirmativa parcial reconhecida durante confirmação de abertura.');
+            trace('web_callback', pedidoAllowlisted ? 'pedido_abertura_recuperado' : 'confirmacao_recuperada_parcial');
             onFinalRef.current?.(texto);
-            return;
-          }
-          if (onRecoverablePartialRef.current && parcialPodeResponderConfirmacaoApp(texto, codigoDeErro)) {
-            setError('');
-            setNativeStatus('Resposta curta reconhecida em parcial; aplicando a confirmação explícita.');
-            trace('web_callback', 'confirmacao_recuperada_parcial');
-            onRecoverablePartialRef.current(texto);
-            return;
-          }
-          if (aceitarComandoMidiaParcialRef.current && onRecoverablePartialRef.current
-              && parcialPodeExecutarComandoMidia(texto, codigoDeErro)) {
-            setError('');
-            setNativeStatus('Comando de mídia explícito recuperado do parcial após silêncio/timeout; executando no app em foco.');
-            trace('web_callback', 'comando_midia_recuperado_parcial');
-            onRecoverablePartialRef.current(texto);
             return;
           }
           trace('web_callback', 'parcial_preservado_sem_envio');
@@ -437,6 +445,8 @@ export function useSpeechInput() {
       }
       trace('web_event', `recebido_${evento.tipo}`);
       if (evento.tipo === 'pronto') {
+        nativeTerminalEventHandledRef.current = false;
+        mediaPartialCandidateRef.current = '';
         if (conversaGerenciadaPeloServico) {
           finalTextRef.current = '';
           interimRef.current = '';
@@ -458,12 +468,23 @@ export function useSpeechInput() {
       }
       if (evento.tipo === 'parcial') {
         interimRef.current = evento.texto.trim();
+        if (permitirRecuperacaoDeMidia
+            && parcialPodeExecutarComandoMidia(interimRef.current, 'no-match')) {
+          mediaPartialCandidateRef.current = interimRef.current;
+        }
         setTranscript(interimRef.current);
         if (interimRef.current && !speechDetectedForAttemptRef.current) {
           speechDetectedForAttemptRef.current = true;
           onSpeechDetectedRef.current?.();
         }
         return;
+      }
+      if (evento.tipo === 'resultado' || evento.tipo === 'parado' || evento.tipo === 'erro') {
+        if (nativeTerminalEventHandledRef.current) {
+          trace('web_event', `terminal_duplicado_ignorado_${evento.tipo}`);
+          return;
+        }
+        nativeTerminalEventHandledRef.current = true;
       }
       if (evento.tipo === 'resultado') {
         concluir(evento.texto);
@@ -615,9 +636,8 @@ export function useSpeechInput() {
 
     recognition.onend = () => {
       if (encerradoRef.current || falhaRef.current) return;
-      // Sem resultado final, o texto provisório ainda vale: é o que o dono
-      // disse e o reconhecedor não teve tempo de fechar.
-      const texto = finalTextRef.current.trim() || interimRef.current.trim();
+      // Fim da sessão sem resultado final não promove o parcial a comando.
+      const texto = finalTextRef.current.trim();
       if (!texto && reagendarRef.current) {
         reagendar();
         return;
@@ -671,7 +691,7 @@ export function useSpeechInput() {
       }
       return;
     }
-    const texto = finalTextRef.current.trim() || interimRef.current.trim();
+    const texto = finalTextRef.current.trim();
     encerradoRef.current = true;
     reagendarRef.current = false;
     microfoneAcessivelRef.current = undefined;
@@ -683,18 +703,21 @@ export function useSpeechInput() {
     if (texto) onFinalRef.current?.(texto);
   }, [abortar, cancelarSessaoNativa, marcarOuvindo, soltar]);
 
-  const start = useCallback((onFinal?: (text: string) => void, onRecoverablePartial?: (text: string) => void, onSpeechDetected?: () => void, aceitarComandoMidiaParcial = false, conversaGerenciadaPeloServico = false): boolean => {
+  const start = useCallback((
+    onFinal?: (text: string) => void,
+    onSpeechDetected?: () => void,
+    conversaGerenciadaPeloServico = false,
+    permitirRecuperacaoDeMidia = false,
+  ): boolean => {
     // Durante o teste do microfone não dá para abrir o reconhecedor: no Android
     // os dois disputam o mesmo microfone.
     if (ouvindoRef.current || medindoRef.current || nativeActiveRef.current) return false;
-    onRecoverablePartialRef.current = onRecoverablePartial;
-    aceitarComandoMidiaParcialRef.current = aceitarComandoMidiaParcial;
     onSpeechDetectedRef.current = onSpeechDetected;
     speechDetectedForAttemptRef.current = false;
     perdidoRef.current = false;
     tentativasRef.current = 1;
     if (modoNativo) {
-      iniciarVozNativa(onFinal, conversaGerenciadaPeloServico);
+      iniciarVozNativa(onFinal, conversaGerenciadaPeloServico, permitirRecuperacaoDeMidia);
       return nativeReady;
     }
     if (!supported) {
@@ -713,8 +736,6 @@ export function useSpeechInput() {
     finalTextRef.current = '';
     interimRef.current = '';
     onFinalRef.current = undefined;
-    onRecoverablePartialRef.current = undefined;
-    aceitarComandoMidiaParcialRef.current = false;
     onSpeechDetectedRef.current = undefined;
     speechDetectedForAttemptRef.current = false;
     perdidoRef.current = false;

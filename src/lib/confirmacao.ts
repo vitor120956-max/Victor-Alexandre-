@@ -53,7 +53,7 @@ export function respostaConfirmacaoAberturaApp(texto: string): 'confirmar' | 'ca
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .trim()
-    .replace(/[.!?,;:]+$/g, '')
+    .replace(/[.!?,;:]+/g, '')
     .trim()
     .replace(/\s+/g, ' ')
     .toLocaleLowerCase('pt-BR');

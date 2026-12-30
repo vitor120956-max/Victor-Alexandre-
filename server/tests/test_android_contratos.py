@@ -252,6 +252,45 @@ def test_ordem_de_midia_falada_no_youtube_em_background_vai_direto_a_acessibilid
     assert "main.removeCallbacks(service.mediaCommandTimeout);" in listener
 
 
+def test_asr_exige_final_valido_e_interacoes_android_sao_idempotentes():
+    voz = (ROOT / "src/lib/vozAndroid.ts").read_text(encoding="utf-8")
+    hook = (ROOT / "src/hooks/useSpeechInput.ts").read_text(encoding="utf-8")
+    ponte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java").read_text(encoding="utf-8")
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    assert "[resultadoDoEvento, resultadoFinalAnterior]" in voz
+    assert "parcialPodeExecutarComandoMidia" in voz and "interimRef.current.trim()" not in hook
+    assert "permitirRecuperacaoDeMidia" in hook
+    assert "nativeTerminalEventHandledRef.current" in hook
+    assert "terminal_duplicado_ignorado_" in hook
+    assert "INTERACTION_EVENTS_SENT" in ponte and "if (!INTERACTION_EVENTS_SENT.add(eventKey)) return;" in ponte
+    assert "if (!active && !hasResources) return;" in ponte
+    assert "MEDIA_REQUESTS_ACCEPTED" in acessibilidade and "if (MEDIA_REQUESTS_ACCEPTED.contains(requestId)) return true;" in acessibilidade
+
+
+def test_simulador_le_e_aciona_arvore_real_de_acessibilidade_android():
+    simulador = (ANDROID / "src/debug/java/com/vitoralexandre/jarvis/MediaRouteSimulatorActivity.java").read_text(encoding="utf-8")
+    teste = (ANDROID / "src/androidTest/java/com/vitoralexandre/jarvis/MediaRouteSimulatorInstrumentedTest.java").read_text(encoding="utf-8")
+    assert "Injetar parcial + final vazio/no-match" in simulador
+    assert "Editar sugestão" in simulador
+    assert "Resultado selecionado " in simulador and "Player: Pausar visível" in simulador
+    assert "partialWithEmptyFinalNeverSubmitsSearchOrSelectsMedia" in teste
+    assert "androidAccessibilityTreeReadsSyntheticSearchAndPlayerScreen" in teste
+    assert "getUiAutomation()" in teste and "findAccessibilityNodeInfosByText" in teste
+    assert "performAction(AccessibilityNodeInfo.ACTION_CLICK)" in teste
+
+
+def test_controle_midia_falha_fechado_quando_acessibilidade_nao_esta_ativa():
+    ponte = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/NativeVoiceBridge.java").read_text(encoding="utf-8")
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    contexto = (ROOT / "src/context/AppContext.tsx").read_text(encoding="utf-8")
+    assert "acessibilidadeDisponivel(activity)" in ponte
+    assert "A Acessibilidade do JARVIS está desligada ou desconectada. Nada foi executado." in ponte
+    inicio = acessibilidade.index("public static boolean acessibilidadeDisponivel")
+    metodo = acessibilidade[inicio:acessibilidade.index("public static boolean sessaoEstaAtiva", inicio)]
+    assert "AccessibilityManager" in metodo and "instancia == null" in metodo
+    assert "if (acessibilidadeOff) setAccessibilitySettingsVisible(true)" in contexto
+
+
 def test_editor_video_android_usa_mediaextractor_e_media_muxer_sem_ffmpeg_desktop():
     splitter = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/NativeVideoSplitter.java").read_text(encoding="utf-8")
     acoes = (ROOT / "server/acoes.py").read_text(encoding="utf-8")
@@ -403,11 +442,11 @@ def test_variantes_de_app_e_midia_aceitam_frases_do_teste_e_preservam_o_contexto
     acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
     assert "entrar|entre" in comandos and "ir|va|vai" in comandos
     assert "acessar|acesse|iniciar|inicie" in comandos
-    assert "parcialPodeExecutarComandoMidia" in voz and "capture-timeout" in voz
-    assert "erroReconhecedorEhSilencio(erro)" in voz
-    assert "'recognizer-timeout'" in voz
-    assert "aceitarComandoMidiaParcialRef.current" in hook
-    assert "conversaAppAndroid.fase === 'midia'" in chat
+    assert "[resultadoDoEvento, resultadoFinalAnterior]" in voz
+    assert "parcialPodeExecutarComandoMidia" in voz
+    assert "interimRef.current.trim()" not in hook[hook.index("const concluir ="):hook.index("const start = useCallback")]
+    assert "terminal_duplicado_ignorado_" in hook
+    assert "conversationVoice.start(responder, interromperFala, true, conversaAppAndroid.fase === 'midia')" in chat
     assert 'comando.equals("botar musica")' in acessibilidade
     assert 'comando.equals("colocar musica")' in acessibilidade
     assert '"tocar uma musica "' in acessibilidade
@@ -442,7 +481,8 @@ def test_pedido_de_faixa_especifica_pesquisa_seleciona_e_nao_finge_confirmacao()
     assert "primeira_opcao_selecionada" in busca and "opcao_seguinte_selecionada_" in busca
     assert "ordenarResultadosDaBusca(correspondencias)" in busca
     assert "ACTION_CLICK" in busca and "controlePausarVisivel()" in busca
-    assert "MediaResultSelection.wasConfirmed(cliqueAceito, tecladoVisivel, sugestoesVisiveis, playerAtivo)" in busca
+    assert ("MediaResultSelection.wasConfirmed(cliqueAceito, tecladoVisivel, sugestoesVisiveis, playerAtivo)" in busca
+            or "MediaResultSelection.wasConfirmed(\n                cliqueAceito, tecladoVisivel, sugestoesVisiveis, playerAtivo)" in busca)
     assert "acionarReproduzirTudoSeDisponivel()" in busca
     assert "sugestoesDeBuscaVisiveis()" in busca
     assert "isSearchSuggestionResourceId(no.getViewIdResourceName())" in busca
@@ -575,7 +615,9 @@ def test_conversa_externa_deixa_o_servico_camcorder_ser_o_unico_dono_dos_retries
     assert "conversaGerenciadaPeloServico" in hook
     assert "Listener conectado à conversa CAMCORDER; o serviço foreground controla a captura e os retries." in hook
     assert "parcial_preservado_sem_envio" in hook
-    assert painel.count("conversationVoice.start(responder, responder, interromperFala, conversaAppAndroid.fase === 'midia', true)") == 2
+    assert "parcialPodeExecutarComandoMidia" in hook
+    assert "permitirRecuperacaoDeMidia" in hook
+    assert painel.count("conversationVoice.start(responder, interromperFala, true, conversaAppAndroid.fase === 'midia')") == 2
     assert "scheduleRestart()" in servico
     assert "MediaRecorder.AudioSource.CAMCORDER" in captura
     assert "android.speech.extra.AUDIO_SOURCE" in captura
@@ -624,7 +666,7 @@ def test_resultados_musicais_ambiguos_perguntam_e_so_clicam_escolha_ordinal():
     assert "assinaturasResultadosAguardandoEscolha = new ArrayList<>(assinaturas)" in pergunta
     assert "Ainda não selecionei nenhuma faixa." in pergunta
     assert "listaDeResultados.append(ordinais[i])" in pergunta
-    assert "rotuloDoNo(resultados.get(i))" in pergunta
+    assert "tituloDoResultado(resultados.get(i)" in pergunta
     assert "opção acessível número " in acessibilidade
     assert "tituloConfirmado" in acessibilidade
     assert "reportMediaChoicePending()" in pergunta
@@ -665,8 +707,155 @@ def test_resultados_musicais_ambiguos_perguntam_e_so_clicam_escolha_ordinal():
     assert "localizar os resultados pela Acessibilidade" in acessibilidade
     assert "asksBeforeClickingWhenSeveralResultsExistAndParsesExplicitOrdinalChoices" in unidade
     assert "repeatsThePreviousSearchOnlyForExplicitRetryPhrases" in unidade
-    assert "selecione|selecionar|escolha|escolher" in voz
-    assert "instrucaoDeEscolha" in voz
+    assert "[resultadoDoEvento, resultadoFinalAnterior]" in voz
+
+
+def test_selecao_nao_clica_na_entrada_da_busca_nem_em_eco_da_consulta():
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    choice = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MediaResultChoice.java").read_text(encoding="utf-8")
+    diario = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/VoiceDiagnosticJournal.java").read_text(encoding="utf-8")
+    unidade = (ANDROID / "src/test/java/com/vitoralexandre/jarvis/MediaSearchQueryTest.java").read_text(encoding="utf-8")
+
+    inicio = acessibilidade.index("private void selecionarResultadoDaBusca(")
+    fim = acessibilidade.index("private List<String> assinaturaDosResultados", inicio)
+    selecionar = acessibilidade[inicio:fim]
+    inicio_coleta = acessibilidade.index("private void coletarResultadosCorrespondentes(")
+    fim_coleta = acessibilidade.index("private boolean controlePausarVisivel()", inicio_coleta)
+    coleta = acessibilidade[inicio_coleta:fim_coleta]
+
+    assert "if (tecladoDeBuscaVisivel() || sugestoesDeBuscaVisiveis())" in selecionar
+    assert "entrada_busca_ainda_visivel_sem_clique" in selecionar
+    assert "lista_nao_confirmada_sem_clique" in selecionar
+    assert selecionar.index("entrada_busca_ainda_visivel_sem_clique") < selecionar.index("obterRaizDoAppAlvo()")
+    assert "correspondencias.size() == 1 && !escolhaExplicita && !selecaoAutomaticaAutorizada" in selecionar
+    assert selecionar.index("correspondencias.size() == 1") < selecionar.index("performAction(AccessibilityNodeInfo.ACTION_CLICK)")
+    assert "MediaResultChoice.isQueryEchoCandidate(rotuloDoNo(no), termo)" in coleta
+    assert "MediaResultChoice.isQueryEchoCandidate(rotuloDoNo(candidato), termo)" in coleta
+    assert "static boolean isQueryEchoCandidate(String label, String query)" in choice
+    assert "rejectsQueryEchoAsVideoCandidate" in unidade
+    assert "a busca foi enviada, mas a interface continuou exibindo teclado/sugestões de busca" in diario
+
+
+def test_lista_de_musicas_e_reconhecida_por_estrutura_sem_exigir_termo_no_titulo():
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    choice = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MediaResultChoice.java").read_text(encoding="utf-8")
+    unidade = (ANDROID / "src/test/java/com/vitoralexandre/jarvis/MediaSearchQueryTest.java").read_text(encoding="utf-8")
+
+    inicio = acessibilidade.index("private void selecionarResultadoDaBusca(")
+    fim = acessibilidade.index("private List<String> assinaturaDosResultados", inicio)
+    selecionar = acessibilidade[inicio:fim]
+    inicio_coleta = acessibilidade.index("private void coletarResultadosEstruturais(")
+    fim_coleta = acessibilidade.index("private void coletarResultadosCorrespondentes(", inicio_coleta)
+    estrutural = acessibilidade[inicio_coleta:fim_coleta]
+
+    assert "coletarResultadosEstruturais(raiz, chaveTermo, correspondencias" in selecionar
+    assert "listaEstrutural = !correspondencias.isEmpty()" in selecionar
+    assert selecionar.index("coletarResultadosEstruturais") < selecionar.index("coletarResultadosCorrespondentes")
+    assert "lista_musicas_reconhecida_por_estrutura" in selecionar
+    assert "tituloDoResultado(resultadoVisivel, chaveTermo)" in selecionar
+    assert "tituloDoResultado(resultado, chaveTermo)" in selecionar
+    assert "tituloDoResultado(resultados.get(i), normalizar(termo))" in acessibilidade
+    assert "private String tituloDoResultado(AccessibilityNodeInfo no, String chaveTermo)" in acessibilidade
+    assert "MediaResultChoice.isVideoMetadataLine(rotuloDoNo(no))" in estrutural
+    assert "MediaResultChoice.isVideoTitleCandidate(" in estrutural
+    assert "adicionarResultadoUnico(candidato, encontrados)" in estrutural
+    assert "static boolean isVideoMetadataLine(String label)" in choice
+    assert "static boolean isVideoTitleCandidate(String label, String query)" in choice
+    assert "recognizesVideoListStructureRegardlessOfQueryText" in unidade
+
+
+def test_confirmacao_de_player_inclui_aba_de_notificacoes_e_limita_varredura():
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+
+    inicio = acessibilidade.index("private boolean controlePausarVisivel()")
+    fim = acessibilidade.index("private void concluirComandoMedia(", inicio)
+    controle = acessibilidade[inicio:fim]
+    inicio_titulo = acessibilidade.index("private String tituloDoResultado(")
+    fim_titulo = acessibilidade.index("private void solicitarEscolhaResultado(", inicio_titulo)
+    titulo = acessibilidade[inicio_titulo:fim_titulo]
+
+    assert "contemControlePausarNaRaiz(obterRaizDoAppAlvo())" in controle
+    assert "contemControlePausarNaJanelaDeNotificacao()" in controle
+    assert "AccessibilityWindowInfo.TYPE_SYSTEM" in controle
+    assert "MAX_NOS_TITULO" in titulo and "profundidade > 10" in titulo
+    assert "if (MediaResultChoice.isVideoTitleCandidate(proprio, chaveTermo)) return proprio;" in titulo
+    assert "player_fora_da_arvore_acessivel" in acessibilidade
+
+
+def test_confirmacao_de_reproducao_em_segundo_plano_usa_audio_observavel_e_nao_toque():
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    verificacao = acessibilidade[acessibilidade.index("private void verificarResultadoTocado("):]
+    verificacao = verificacao[:verificacao.index("private boolean acionarReproduzirTudoSeDisponivel()")]
+
+    assert "midiaAtivaAntesDoClique = audioDeMidiaAtivo();" in acessibilidade
+    assert "audio.isMusicActive()" in acessibilidade
+    assert "boolean audioIniciadoAposToque = audioDeMidiaAtivo() && !midiaAtivaAntesDoClique;" in verificacao
+    assert "boolean confirmadoPeloAudio = cliqueAceito && !tecladoVisivel && !sugestoesVisiveis" in verificacao
+    assert "reproducao_confirmada_por_audio_em_segundo_plano" in verificacao
+    # A abertura da página do vídeo só é aceita como abertura, nunca como áudio confirmado.
+    assert "pagina_video_aberta_sem_player_acessivel" in verificacao
+    assert "não consigo afirmar que o áudio já começou" in verificacao
+    # O áudio só confirma quando começa depois deste toque.
+    assert "!midiaAtivaAntesDoClique" in verificacao
+
+
+def test_releitura_unica_antes_do_clique_evita_atraso_de_dez_ciclos():
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    bloco = acessibilidade[acessibilidade.index("// Um único candidato logo após o envio"):]
+    bloco = bloco[:bloco.index("if (indiceDesejado == 0 && MediaResultChoice.shouldAskBeforeClick(")]
+
+    assert "&& tentativa == 0) {" in bloco
+    assert "MAX_TENTATIVAS_LISTA_MIDIA) {" not in bloco
+
+
+def test_duracao_falada_nao_e_tratada_como_titulo_de_musica():
+    escolha = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MediaResultChoice.java").read_text(encoding="utf-8")
+    unidade = (ANDROID / "src/test/java/com/vitoralexandre/jarvis/MediaSearchQueryTest.java").read_text(encoding="utf-8")
+
+    assert "static boolean isDurationLabel(String label)" in escolha
+    assert "minuto|minutos|segundo|segundos" in escolha
+    assert "isDurationLabel(titulo)" in escolha
+    assert "MediaResultChoice.isDurationLabel(\"2 minutos e 49 segundos\")" in unidade
+    assert "MediaResultChoice.isVideoTitleCandidate(\"2 minutos e 49 segundos\", \"colocar 300 no 7\")" in unidade
+
+
+def test_fechamento_inesperado_fica_registrado_para_diagnostico_sem_logcat():
+    guarda = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisCrashGuard.java").read_text(encoding="utf-8")
+    diario = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/VoiceDiagnosticJournal.java").read_text(encoding="utf-8")
+    atividade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MainActivity.java").read_text(encoding="utf-8")
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    escuta = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java").read_text(encoding="utf-8")
+
+    assert "setDefaultUncaughtExceptionHandler" in guarda
+    assert "static void install(Context context)" in guarda
+    assert "JarvisCrashGuard.install(this);" in atividade
+    assert "JarvisCrashGuard.install(this);" in acessibilidade
+    assert "JarvisCrashGuard.install(this);" in escuta
+    assert "Último fechamento inesperado registrado" in diario
+    assert "JarvisCrashGuard.ultimoFechamento(context)" in diario
+    # A classificação ajuda a separar OOM/ANR de exceção de nó reciclado.
+    assert "OutOfMemoryError" in guarda and "StackOverflowError" in guarda and "NullPointerException" in guarda
+
+
+def test_falha_interna_da_media_nao_derruba_o_servico():
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    assert "private void selecionarResultadoDaBuscaInterno(" in acessibilidade
+    assert "private void verificarResultadoTocadoInterno(" in acessibilidade
+    assert "falha_interna_recuperada_selecao" in acessibilidade
+    assert "falha_interna_recuperada_confirmacao" in acessibilidade
+    assert "catch (Throwable erro)" in acessibilidade
+
+
+def test_prateleiras_de_canal_nao_viram_faixas_da_lista():
+    escolha = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/MediaResultChoice.java").read_text(encoding="utf-8")
+    acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
+    unidade = (ANDROID / "src/test/java/com/vitoralexandre/jarvis/MediaSearchQueryTest.java").read_text(encoding="utf-8")
+
+    assert "static boolean isNavigationOrShelfLabel(String label)" in escolha
+    assert "acessar o canal" in escolha and "canais de collab" in escolha
+    assert "isNavigationOrShelfLabel(norm)" in escolha
+    assert "removerResultadosDuplicadosPorTitulo(correspondencias, chaveTermo)" in acessibilidade
+    assert "rejectsChannelShelvesAndPlayerActionsAsSongTitles" in unidade
 
 
 def test_lista_ordinal_so_fica_pendente_quando_foi_anunciada_e_escuta_esta_ativa():

@@ -10,7 +10,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 EXPECTED_TESTS = {
-    "emulatorReplaysScreenSyntheticMicrophoneAsrTtsAndSecondResultPlayback",
+    "emulatorReplaysScreenSyntheticMicrophoneAsrTtsAndSeparatePlayerConfirmation",
     "emulatorHonorsSimulatedMicrophonePermissionDenial",
 }
 

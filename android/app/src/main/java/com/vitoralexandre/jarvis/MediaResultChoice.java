@@ -27,6 +27,82 @@ final class MediaResultChoice {
         return false;
     }
 
+    /**
+     * Reject a candidate whose label merely echoes the typed query (search-history
+     * row, query suggestion or editable search box) instead of naming a video/track.
+     */
+    static boolean isQueryEchoCandidate(String label, String query) {
+        String chaveRotulo = normalizeLabel(label);
+        String chaveTermo = normalizeLabel(query);
+        return !chaveRotulo.isEmpty() && chaveRotulo.equals(chaveTermo);
+    }
+
+    private static String normalizeLabel(String valor) {
+        if (valor == null) return "";
+        return Normalizer.normalize(valor.trim().toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "").replaceAll("[^a-z0-9 ]", " ")
+                .replaceAll("\\s+", " ").trim();
+    }
+
+    /** Recognizes a video metadata line such as "MC GP • 74 mi de visualizações • há 2 anos". */
+    static boolean isVideoMetadataLine(String label) {
+        String norm = normalizeLabel(label);
+        if (norm.length() < 12 || norm.length() > 300) return false;
+        boolean mencionaVisualizacoes = norm.contains("visualizacoes")
+                || norm.contains("views") || norm.contains("vistas");
+        return mencionaVisualizacoes && norm.matches(".*\\d.*");
+    }
+
+    /** Recognizes duration badges such as "3:53" and spoken durations such as "2 minutos e 49 segundos". */
+    static boolean isDurationLabel(String label) {
+        if (label == null) return false;
+        String texto = label.trim().toLowerCase(Locale.ROOT);
+        if (texto.matches("\\d{1,2}:\\d{2}(:\\d{2})?")) return true;
+        String norm = normalizeLabel(texto);
+        return norm.matches("(?:\\d+\\s*(?:hora|horas|minuto|minutos|segundo|segundos"
+                + "|hour|hours|minute|minutes|second|seconds)\\s*(?:e\\s+)?)+");
+    }
+
+    /** A video title is not metadata, a duration badge, a suggestion, a query echo or a navigation label. */
+    static boolean isVideoTitleCandidate(String label, String query) {
+        if (label == null) return false;
+        String titulo = label.trim();
+        if (titulo.length() < 6 || titulo.length() > 300) return false;
+        if (isSearchSuggestionLabel(titulo) || isQueryEchoCandidate(titulo, query)
+                || isVideoMetadataLine(titulo) || isDurationLabel(titulo)) return false;
+        String norm = normalizeLabel(titulo);
+        if (isNavigationOrShelfLabel(norm)) return false;
+        return true;
+    }
+
+    /**
+     * Rejeita rótulos de navegação, prateleiras de canais e ações do player que
+     * aparecem no meio da lista de resultados (ex.: “Canais de collab”,
+     * “Acessar o canal LEGENDA FUNK”) e não são faixas.
+     */
+    static boolean isNavigationOrShelfLabel(String label) {
+        String norm = normalizeLabel(label);
+        if (norm.isEmpty()) return true;
+        String[] exatos = {
+                "inicio", "inscricoes", "notificacoes", "voce", "pesquisar", "buscar",
+                "historico", "casa", "explorar", "biblioteca", "home", "subscriptions", "search",
+                "canais de collab", "canais em alta", "shorts", "playlists", "mix", "ver todos",
+                "mostrar mais", "reproduzir tudo", "inscrever se", "inscrito", "inscrever",
+                "compartilhar", "salvar", "curtir", "like", "share", "save", "downloads",
+                "comentarios", "comments", "proximo", "anterior", "patrocinado", "publicidade",
+                "channels", "collab channels", "trending channels"
+        };
+        for (String item : exatos) if (norm.equals(item)) return true;
+        String[] trechos = {
+                "acessar o canal", "acessar canal", "ver o canal", "abrir o canal",
+                "canais de collab", "canais em alta", "ir para o canal", "visit channel",
+                "view channel", "go to channel", "canal verificado", "inscrever se no canal"
+        };
+        for (String trecho : trechos) if (norm.contains(trecho)) return true;
+        // Prateleiras e cabeçalhos costumam terminar em "canal" ou "canais".
+        return norm.equals("canal") || norm.equals("canais") || norm.endsWith(" canais");
+    }
+
     /** An explicit ordinal may re-evaluate the active query only while that query is still recent. */
     static boolean canReevaluateCurrentQuery(String query, long nowMs, long queryUpdatedAtMs, long maxAgeMs) {
         return query != null && !query.trim().isEmpty()
@@ -75,7 +151,7 @@ final class MediaResultChoice {
 
     static boolean isSelectionCommand(String normalizedCommand) {
         if (normalizedCommand == null) return false;
-        String command = normalizedCommand.trim().toLowerCase(Locale.ROOT);
+        String command = normalizeChoiceCommand(normalizedCommand);
         boolean explicitVerb = command.matches("^(?:por favor )?(?:selecione|selecionar|escolha|escolher|toque|tocar|coloque|coloca|colocar|bota|bote|botar|poe|ponha)\\s+.*$");
         boolean namesOption = command.matches(".*\\b(?:opcao|resultado|faixa)\\b.*");
         return requestedIndex(command) >= 0 && (explicitVerb || namesOption);
@@ -84,7 +160,7 @@ final class MediaResultChoice {
     /** Returns a zero-based option index, or -1 when the command is not an ordinal choice. */
     static int requestedIndex(String normalizedCommand) {
         if (normalizedCommand == null) return -1;
-        String command = normalizedCommand.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+        String command = normalizeChoiceCommand(normalizedCommand);
         command = command.replaceFirst("^(?:por favor )?(?:selecione|selecionar|escolha|escolher|toque|tocar|coloque|coloca|colocar|bota|bote|botar|poe|ponha)\\s+", "");
         command = command.replaceFirst("^(?:a|o|na|no)\\s+", "");
         command = command.replaceFirst("^(?:opcao|resultado|faixa)\\s+(?:numero\\s+)?", "");
@@ -97,5 +173,11 @@ final class MediaResultChoice {
             case "quarta": case "quarto": case "4": case "4a": case "quatro": return 3;
             default: return -1;
         }
+    }
+
+    private static String normalizeChoiceCommand(String command) {
+        return Normalizer.normalize(command.trim().toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "").replaceAll("[^a-z0-9 ]", " ")
+                .replaceAll("\\s+", " ").trim();
     }
 }

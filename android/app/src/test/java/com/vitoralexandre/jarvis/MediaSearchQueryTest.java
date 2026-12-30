@@ -39,6 +39,60 @@ public class MediaSearchQueryTest {
         assertFalse(MediaResultChoice.isSearchSuggestionLabel("Sugestão de música"));
     }
 
+    @Test public void rejectsQueryEchoAsVideoCandidate() {
+        assertTrue(MediaResultChoice.isQueryEchoCandidate("300 no site", "300 no site"));
+        assertTrue(MediaResultChoice.isQueryEchoCandidate("  300  NO  site! ", "300 no site"));
+        assertFalse(MediaResultChoice.isQueryEchoCandidate("300 no site - Set dos Casados", "300 no site"));
+        assertFalse(MediaResultChoice.isQueryEchoCandidate("Set dos Casados - MC J Vila", "300 no site"));
+        assertFalse(MediaResultChoice.isQueryEchoCandidate("", "300 no site"));
+    }
+
+    @Test public void recognizesVideoListStructureRegardlessOfQueryText() {
+        assertTrue(MediaResultChoice.isVideoMetadataLine("MC GP • 74 mi de visualizações • há 2 anos"));
+        assertTrue(MediaResultChoice.isVideoMetadataLine("MC GP · 50 mil visualizações · há 1 dia"));
+        assertTrue(MediaResultChoice.isVideoMetadataLine("Artist Name - 12 views - 3 weeks ago"));
+        assertFalse(MediaResultChoice.isVideoMetadataLine("300 no site"));
+        assertTrue(MediaResultChoice.isDurationLabel("3:53"));
+        assertTrue(MediaResultChoice.isDurationLabel("2:49"));
+        assertTrue(MediaResultChoice.isDurationLabel("2 minutos e 49 segundos"));
+        assertTrue(MediaResultChoice.isDurationLabel("11 minutos e 20 segundos"));
+        assertTrue(MediaResultChoice.isDurationLabel("1 hora e 5 minutos"));
+        assertTrue(MediaResultChoice.isDurationLabel("4 minutes 12 seconds"));
+        assertFalse(MediaResultChoice.isDurationLabel("300 no site"));
+        assertFalse(MediaResultChoice.isDurationLabel("Set dos Casados - MC Kevin, Davi, Hariel"));
+
+        String opcao1 = "MC GP, MC J VILA, MC LUUKY - 300 no 7 (DJ YURI PEDRADA) [VIDEOCLIPE OFICIAL] ativei o modo";
+        String opcao2 = "MC GP - 300 no 7 (DJ YURI PEDRADA)";
+        assertTrue(MediaResultChoice.isVideoTitleCandidate(opcao1, "300 no site"));
+        assertTrue(MediaResultChoice.isVideoTitleCandidate(opcao2, "300 no site"));
+        assertTrue(MediaResultChoice.isVideoTitleCandidate("Outra Artista - Nova Música Oficial", "qualquer outra faixa"));
+        assertFalse(MediaResultChoice.isVideoTitleCandidate("300 no site", "300 no site"));
+        assertFalse(MediaResultChoice.isVideoTitleCandidate("Editar sugestão 300 no site", "300 no site"));
+        assertFalse(MediaResultChoice.isVideoTitleCandidate("MC GP • 74 mi de visualizações • há 2 anos", "300 no site"));
+        assertFalse(MediaResultChoice.isVideoTitleCandidate("3:53", "300 no site"));
+        assertFalse(MediaResultChoice.isVideoTitleCandidate("2 minutos e 49 segundos", "colocar 300 no 7"));
+        assertFalse(MediaResultChoice.isVideoTitleCandidate("10 minutos e 44 segundos", "coloque 7 dos casados"));
+        assertTrue(MediaResultChoice.isVideoTitleCandidate(
+                "Set dos Casados - MC Kevin, Davi, Hariel, Don Juan, Kapela, Marks, G15, Ryan SP, Gaab (GR6 Explode)",
+                "coloque 7 dos casados"));
+        assertFalse(MediaResultChoice.isVideoTitleCandidate("Início", "300 no site"));
+    }
+
+    @Test public void rejectsChannelShelvesAndPlayerActionsAsSongTitles() {
+        assertTrue(MediaResultChoice.isNavigationOrShelfLabel("Canais de collab"));
+        assertTrue(MediaResultChoice.isNavigationOrShelfLabel("Acessar o canal LEGENDA FUNK"));
+        assertTrue(MediaResultChoice.isNavigationOrShelfLabel("Ver todos"));
+        assertTrue(MediaResultChoice.isNavigationOrShelfLabel("Reproduzir tudo"));
+        assertTrue(MediaResultChoice.isNavigationOrShelfLabel("Shorts"));
+        assertFalse(MediaResultChoice.isNavigationOrShelfLabel("LEGENDA FUNK"));
+
+        assertFalse(MediaResultChoice.isVideoTitleCandidate("Canais de collab", "7 dos casados"));
+        assertFalse(MediaResultChoice.isVideoTitleCandidate("Acessar o canal LEGENDA FUNK", "7 dos casados"));
+        assertTrue(MediaResultChoice.isVideoTitleCandidate(
+                "Set dos Casados - MC Kevin, Davi, Hariel, Don Juan, Kapela, Marks, G15, Ryan SP, Gaab",
+                "7 dos casados"));
+    }
+
     @Test public void doesNotConfirmPlaybackWhileSearchOrKeyboardRemainsVisible() {
         assertFalse(MediaResultSelection.wasConfirmed(true, true, false, true));
         assertFalse(MediaResultSelection.wasConfirmed(true, false, true, true));
@@ -61,6 +115,13 @@ public class MediaSearchQueryTest {
         assertEquals("mega funk", JarvisAccessibilityService.extrairConsultaDeMidia("tocar mega funk"));
         assertEquals("set dos casados", JarvisAccessibilityService.extrairConsultaDeMidia("tocar o set dos casados"));
         assertEquals("mega funk", JarvisAccessibilityService.extrairConsultaDeMidia("coloca pra tocar mega funk"));
+    }
+
+    @Test public void recognizesColocarMusicaWithOrWithoutWakeWordAndExtractsItsTitle() {
+        assertTrue(JarvisListeningService.isMediaRequest("colocar a música tal"));
+        assertTrue(JarvisListeningService.isMediaRequest("jarvis colocar tal música"));
+        assertEquals("tal", JarvisAccessibilityService.extrairConsultaDeMidia("colocar a música tal"));
+        assertEquals("tal música", JarvisAccessibilityService.extrairConsultaDeMidia("Jarvis, colocar tal música"));
     }
 
     @Test public void recognizesNaturalMediaRequestsWithoutWakeWord() {

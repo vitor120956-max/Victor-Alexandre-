@@ -6,7 +6,6 @@ import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.app.role.RoleManager;
 import android.app.AppOpsManager;
-import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -29,7 +28,6 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.accessibility.AccessibilityManager;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
 import android.webkit.SslErrorHandler;
@@ -136,6 +134,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        JarvisCrashGuard.install(this);
         atividadeAtiva = this;
         getWindow().setStatusBarColor(COR_FUNDO);
         getWindow().setNavigationBarColor(COR_FUNDO);
@@ -314,26 +313,7 @@ public final class MainActivity extends Activity {
     }
 
     boolean acessibilidadeDoJarvisAtivaAgora() {
-        // Consulta o estado reportado pelo Android a cada ação. A instância conectada
-        // também é necessária: serviço marcado como habilitado, mas ainda desconectado,
-        // não pode agir.
-        return servicoAcessibilidadeHabilitado() && JarvisAccessibilityService.servicoConectado();
-    }
-
-    private boolean servicoAcessibilidadeHabilitado() {
-        AccessibilityManager manager = (AccessibilityManager) getSystemService(ACCESSIBILITY_SERVICE);
-        if (manager == null) return false;
-        ComponentName esperado = new ComponentName(this, JarvisAccessibilityService.class);
-        List<AccessibilityServiceInfo> habilitados = manager.getEnabledAccessibilityServiceList(
-                AccessibilityServiceInfo.FEEDBACK_ALL_MASK);
-        for (AccessibilityServiceInfo info : habilitados) {
-            if (info.getResolveInfo() == null || info.getResolveInfo().serviceInfo == null) continue;
-            ComponentName atual = new ComponentName(
-                    info.getResolveInfo().serviceInfo.packageName,
-                    info.getResolveInfo().serviceInfo.name);
-            if (esperado.equals(atual)) return true;
-        }
-        return false;
+        return JarvisAccessibilityService.acessibilidadeDisponivel(this);
     }
 
     void abrirConfiguracoesAcessibilidade() {

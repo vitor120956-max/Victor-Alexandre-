@@ -7,11 +7,13 @@ import android.accessibilityservice.GestureDescription;
 import android.app.ActivityManager;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
@@ -20,6 +22,7 @@ import android.graphics.Path;
 import android.graphics.Rect;
 import android.hardware.HardwareBuffer;
 import android.os.BatteryManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
@@ -36,6 +39,7 @@ import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
 import android.view.Display;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -95,6 +99,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private static final long INTERVALO_HISTORICO_MS = 520L;
     private static final long LIMITE_COMANDO_VOZ_MS = 15000L;
     private static final int MAX_NOS = 600;
+    private static final int MAX_NOS_TITULO = 120;
     private static final int MAX_TENTATIVAS_LISTA_MIDIA = 10;
     private static final int MAX_TENTATIVAS_CONFIRMACAO_RESULTADO = 6;
     private static final int INTERVALO_CONFIRMACAO_RESULTADO_MS = 650;
@@ -119,6 +124,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private static final String GOOGLE_DIAGNOSTICS_FILENAME = "google-project-diagnostics.json";
 
     private static volatile JarvisAccessibilityService instancia;
+    private static final LinkedHashSet<String> MEDIA_REQUESTS_ACCEPTED = new LinkedHashSet<>();
 
     private final Handler principal = new Handler(Looper.getMainLooper());
     private volatile String googleProjectStatus = "idle";
@@ -170,6 +176,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private String consultaMediaAtual;
     private long consultaMediaAtualizadaEm;
     private int indiceResultadoMediaAtual = -1;
+    private boolean midiaAtivaAntesDoClique = false;
     private String consultaMediaAguardandoEscolha;
     private List<String> assinaturasResultadosAguardandoEscolha = new ArrayList<>();
     private long escolhaResultadoExpiraEm;
@@ -246,6 +253,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        JarvisCrashGuard.install(this);
         instancia = this;
         VoiceDiagnosticJournal.record(this, "acessibilidade", "servico_conectado",
                 "Android chamou onServiceConnected para o serviço JARVIS.");
@@ -394,6 +402,24 @@ public final class JarvisAccessibilityService extends AccessibilityService {
 
     public static boolean servicoConectado() {
         return instancia != null;
+    }
+
+    /** Accessibility is actionable only when Android lists the component and its service instance is connected. */
+    public static boolean acessibilidadeDisponivel(Context context) {
+        if (context == null || instancia == null) return false;
+        AccessibilityManager manager = (AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE);
+        if (manager == null) return false;
+        ComponentName esperado = new ComponentName(context, JarvisAccessibilityService.class);
+        List<AccessibilityServiceInfo> habilitados = manager.getEnabledAccessibilityServiceList(
+                AccessibilityServiceInfo.FEEDBACK_ALL_MASK);
+        for (AccessibilityServiceInfo info : habilitados) {
+            if (info.getResolveInfo() == null || info.getResolveInfo().serviceInfo == null) continue;
+            ComponentName atual = new ComponentName(
+                    info.getResolveInfo().serviceInfo.packageName,
+                    info.getResolveInfo().serviceInfo.name);
+            if (esperado.equals(atual)) return true;
+        }
+        return false;
     }
 
     public static boolean sessaoEstaAtiva() {
@@ -638,9 +664,20 @@ public final class JarvisAccessibilityService extends AccessibilityService {
 
     public static boolean executarComandoMedia(String comando, String requestId) {
         JarvisAccessibilityService atual = instancia;
-        if (atual == null || !atual.modoConversa) return false;
-        atual.principal.post(() -> atual.executarComandoMediaNaUi(comando, requestId));
-        return true;
+        if (atual == null || !atual.modoConversa || requestId == null || requestId.trim().isEmpty()) return false;
+        synchronized (MEDIA_REQUESTS_ACCEPTED) {
+            if (MEDIA_REQUESTS_ACCEPTED.contains(requestId)) return true;
+            MEDIA_REQUESTS_ACCEPTED.add(requestId);
+            while (MEDIA_REQUESTS_ACCEPTED.size() > 256) {
+                String oldest = MEDIA_REQUESTS_ACCEPTED.iterator().next();
+                MEDIA_REQUESTS_ACCEPTED.remove(oldest);
+            }
+        }
+        boolean queued = atual.principal.post(() -> atual.executarComandoMediaNaUi(comando, requestId));
+        if (!queued) {
+            synchronized (MEDIA_REQUESTS_ACCEPTED) { MEDIA_REQUESTS_ACCEPTED.remove(requestId); }
+        }
+        return queued;
     }
 
     private boolean googleProjectSessionIsCurrent(long sessao) {
@@ -1848,7 +1885,28 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         selecionarResultadoDaBusca(consultaMediaAtual, comandoOriginal, requestId, 0, indice, true, null, false);
     }
 
+    // Nenhuma falha interna deve fechar o app: a exceção vira resposta falada.
     private void selecionarResultadoDaBusca(String termo, String comandoOriginal, String requestId,
+                                             int tentativa, int indiceDesejado, boolean escolhaExplicita,
+                                             List<String> assinaturasEsperadas,
+                                             boolean selecaoAutomaticaAutorizada) {
+        try {
+            selecionarResultadoDaBuscaInterno(termo, comandoOriginal, requestId, tentativa, indiceDesejado,
+                    escolhaExplicita, assinaturasEsperadas, selecaoAutomaticaAutorizada);
+        } catch (Throwable erro) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "falha_interna_recuperada_selecao",
+                    "A seleção foi interrompida por uma exceção interna; o serviço continuou ativo.");
+            try {
+                concluirComandoMedia(requestId, false,
+                        "Tive uma falha interna ao mexer na lista e parei sem repetir a busca. A interface continua funcionando.",
+                        comandoOriginal);
+            } catch (Throwable ignorado) {
+                // Mesmo a resposta pode falhar; o importante é não derrubar o serviço.
+            }
+        }
+    }
+
+    private void selecionarResultadoDaBuscaInterno(String termo, String comandoOriginal, String requestId,
                                              int tentativa, int indiceDesejado, boolean escolhaExplicita,
                                              List<String> assinaturasEsperadas,
                                              boolean selecaoAutomaticaAutorizada) {
@@ -1856,6 +1914,24 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         if (!modoConversa || !estaAtiva() || pacoteAlvo == null || !pacoteAlvo.equals(pacoteEmPrimeiroPlano())) {
             concluirComandoMedia(requestId, false,
                     "A busca foi enviada, mas o YouTube ReVanced deixou de estar em foco; não selecionei um resultado.", comandoOriginal);
+            return;
+        }
+        // A entrada da busca (teclado/sugestões) não é uma lista de faixas. Clicar
+        // nela reabre a pesquisa e faz sumir as opções de música, então esperar sem tocar.
+        if (tecladoDeBuscaVisivel() || sugestoesDeBuscaVisiveis()) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "entrada_busca_ainda_visivel_sem_clique",
+                    "Teclado ou sugestões da busca ainda estão visíveis; aguardei a lista de resultados sem tocar.");
+            if (tentativa < MAX_TENTATIVAS_LISTA_MIDIA) {
+                principal.postDelayed(() -> selecionarResultadoDaBusca(termo, comandoOriginal, requestId,
+                        tentativa + 1, indiceDesejado, escolhaExplicita, assinaturasEsperadas,
+                        selecaoAutomaticaAutorizada), 600L);
+                return;
+            }
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "lista_nao_confirmada_sem_clique",
+                    "A interface permaneceu na entrada da busca; não toquei em sugestão nem reenviei a pesquisa.");
+            concluirComandoMedia(requestId, false,
+                    "A pesquisa foi enviada, mas a tela continuou nas sugestões da busca; não toquei em nenhuma opção nem repeti a pesquisa.",
+                    comandoOriginal);
             return;
         }
         AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
@@ -1870,22 +1946,36 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             concluirComandoMedia(requestId, false, "Não consegui reler a lista para verificar sua escolha; não toquei em nenhum resultado.", comandoOriginal);
             return;
         }
+        String chaveTermo = normalizar(termo);
         List<AccessibilityNodeInfo> correspondencias = new ArrayList<>();
+        boolean listaEstrutural;
         try {
-            coletarResultadosCorrespondentes(raiz, normalizar(termo), correspondencias, new int[]{0}, 0, false);
+            // A lista de faixas muda a cada pesquisa e os títulos não precisam
+            // conter literalmente o termo digitado (ex.: "300 no site" → "300 no 7").
+            // Reconhecer primeiro os cards pela estrutura de metadados de vídeo.
+            coletarResultadosEstruturais(raiz, chaveTermo, correspondencias, new int[]{0}, 0, false);
+            listaEstrutural = !correspondencias.isEmpty();
+            if (!listaEstrutural) {
+                coletarResultadosCorrespondentes(raiz, chaveTermo, correspondencias, new int[]{0}, 0, false);
+            }
         } finally {
             raiz.recycle();
         }
+        removerResultadosDuplicadosPorTitulo(correspondencias, chaveTermo);
         ordenarResultadosDaBusca(correspondencias);
         VoiceDiagnosticJournal.record(this, "acessibilidade", "resultados_visiveis_" + correspondencias.size(),
-                "Contagem de resultados acessíveis que correspondem à busca; títulos incluídos apenas no diagnóstico opt-in.");
+                "Contagem de resultados acessíveis da busca; títulos incluídos apenas no diagnóstico opt-in.");
+        if (listaEstrutural) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "lista_musicas_reconhecida_por_estrutura",
+                    "Cards de vídeo identificados por título e metadados de visualizações, sem exigir que o título contenha o termo digitado.");
+        }
         List<String> titulosVisiveis = new ArrayList<>();
         for (AccessibilityNodeInfo resultadoVisivel : correspondencias) {
-            String titulo = rotuloDoNo(resultadoVisivel);
+            String titulo = tituloDoResultado(resultadoVisivel, chaveTermo);
             if (titulo != null && !titulo.trim().isEmpty()) titulosVisiveis.add(titulo.trim());
         }
         VoiceDiagnosticJournal.recordMediaTitles(this, "resultados YouTube", titulosVisiveis);
-        List<String> assinaturasAtuais = assinaturaDosResultados(correspondencias);
+        List<String> assinaturasAtuais = assinaturaDosResultados(correspondencias, chaveTermo);
         if (assinaturasEsperadas != null && !assinaturasEsperadas.equals(assinaturasAtuais)) {
             // A escolha ordinal explícita vale para a lista viva da mesma consulta.
             // Rolar a tela altera os limites e os itens visíveis; isso não deve virar
@@ -1893,6 +1983,17 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             // contra os candidatos atuais e só então é clicado.
             VoiceDiagnosticJournal.record(this, "acessibilidade", "lista_reavaliada_apos_mudanca",
                     "A lista acessível mudou após a pergunta; apliquei a escolha ordinal explícita aos resultados visíveis atuais da mesma consulta.");
+        }
+        // Um único candidato logo após o envio pode ser uma sugestão transitória da busca.
+        // Sem escolha explícita ou autorização genérica, releio uma única vez (600 ms)
+        // antes de clicar, sem repetir isso em todos os ciclos de espera da lista.
+        if (correspondencias.size() == 1 && !escolhaExplicita && !selecaoAutomaticaAutorizada
+                && tentativa == 0) {
+            reciclar(correspondencias);
+            principal.postDelayed(() -> selecionarResultadoDaBusca(termo, comandoOriginal, requestId,
+                    tentativa + 1, indiceDesejado, escolhaExplicita, assinaturasEsperadas,
+                    selecaoAutomaticaAutorizada), 600L);
+            return;
         }
         if (indiceDesejado == 0 && MediaResultChoice.shouldAskBeforeClick(correspondencias.size(),
                 escolhaExplicita || selecaoAutomaticaAutorizada)) {
@@ -1918,7 +2019,10 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         }
         limparEscolhaResultadoPendente();
         AccessibilityNodeInfo resultado = correspondencias.get(indiceDesejado);
-        String tituloEscolhido = rotuloDoNo(resultado).trim();
+        String tituloEscolhido = tituloDoResultado(resultado, chaveTermo).trim();
+        // Estado observável antes do toque: só aceito o áudio ativo como prova de
+        // reprodução quando ele começa depois do clique nesta tentativa.
+        midiaAtivaAntesDoClique = audioDeMidiaAtivo();
         boolean tocado = resultado.performAction(AccessibilityNodeInfo.ACTION_CLICK);
         if (tocado) {
             VoiceDiagnosticJournal.record(this, "acessibilidade",
@@ -1942,17 +2046,49 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                                           int indiceDesejado, String tituloEscolhido,
                                           boolean selecaoAutomaticaAutorizada,
                                           boolean cliqueAceito, boolean playlistIniciada, int tentativa) {
+        try {
+            verificarResultadoTocadoInterno(termo, comandoOriginal, requestId, indiceDesejado, tituloEscolhido,
+                    selecaoAutomaticaAutorizada, cliqueAceito, playlistIniciada, tentativa);
+        } catch (Throwable erro) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "falha_interna_recuperada_confirmacao",
+                    "A confirmação do player foi interrompida por uma exceção interna; o serviço continuou ativo.");
+            try {
+                concluirComandoMedia(requestId, false,
+                        "Tive uma falha interna ao conferir o player; não afirmo que a reprodução começou.",
+                        comandoOriginal);
+            } catch (Throwable ignorado) {
+                // Sem derrubar o serviço por causa da resposta.
+            }
+        }
+    }
+
+    private void verificarResultadoTocadoInterno(String termo, String comandoOriginal, String requestId,
+                                          int indiceDesejado, String tituloEscolhido,
+                                          boolean selecaoAutomaticaAutorizada,
+                                          boolean cliqueAceito, boolean playlistIniciada, int tentativa) {
         if (!requestId.equals(pedidoMediaId)) return;
         boolean tecladoVisivel = tecladoDeBuscaVisivel();
         boolean sugestoesVisiveis = sugestoesDeBuscaVisiveis();
         boolean playerAtivo = controlePausarVisivel();
+        boolean audioIniciadoAposToque = audioDeMidiaAtivo() && !midiaAtivaAntesDoClique;
         if (!playerAtivo && !tecladoVisivel && !sugestoesVisiveis && tentativa == 0
                 && acionarReproduzirTudoSeDisponivel()) {
             principal.postDelayed(() -> verificarResultadoTocado(termo, comandoOriginal, requestId,
                     indiceDesejado, tituloEscolhido, selecaoAutomaticaAutorizada, cliqueAceito, true, 1), 1300L);
             return;
         }
-        if (!MediaResultSelection.wasConfirmed(cliqueAceito, tecladoVisivel, sugestoesVisiveis, playerAtivo)) {
+        boolean confirmadoPeloPlayer = MediaResultSelection.wasConfirmed(
+                cliqueAceito, tecladoVisivel, sugestoesVisiveis, playerAtivo);
+        // Reprodução em segundo plano: o ReVanced toca sem expor o player na árvore
+        // do app. O fluxo de áudio de mídia ativo é um sinal observável do sistema,
+        // e só vale quando começou depois deste toque.
+        boolean confirmadoPeloAudio = cliqueAceito && !tecladoVisivel && !sugestoesVisiveis
+                && audioIniciadoAposToque;
+        // Última etapa honesta: a busca saiu da tela e a página do vídeo abriu,
+        // mesmo sem controle de player acessível. Isso confirma a abertura, não o áudio.
+        boolean paginaVideoAberta = cliqueAceito && !tecladoVisivel && !sugestoesVisiveis
+                && !confirmadoPeloPlayer && !confirmadoPeloAudio && paginaDeVideoVisivel();
+        if (!confirmadoPeloPlayer && !confirmadoPeloAudio && !paginaVideoAberta) {
             if (tentativa < MAX_TENTATIVAS_CONFIRMACAO_RESULTADO) {
                 principal.postDelayed(() -> verificarResultadoTocado(termo, comandoOriginal, requestId,
                         indiceDesejado, tituloEscolhido, selecaoAutomaticaAutorizada, cliqueAceito,
@@ -1960,6 +2096,10 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 return;
             }
             boolean buscaAindaVisivel = tecladoVisivel || sugestoesVisiveis;
+            if (!buscaAindaVisivel) {
+                VoiceDiagnosticJournal.record(this, "acessibilidade", "player_fora_da_arvore_acessivel",
+                        "A tela saiu da busca, mas não apareceu Pausar na árvore, não houve áudio novo e a página do vídeo não foi reconhecida; não declarei seleção nem reprodução.");
+            }
             VoiceDiagnosticJournal.record(this, "acessibilidade",
                     buscaAindaVisivel ? "selecao_nao_confirmada_busca_visivel" : "selecao_nao_confirmada_sem_player",
                     buscaAindaVisivel
@@ -1975,10 +2115,18 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         String codigoSelecao = selecaoAutomaticaAutorizada
                 ? "resultado_automatico_selecionado"
                 : (indiceDesejado == 0 ? "primeira_opcao_selecionada" : "opcao_seguinte_selecionada_" + indiceDesejado);
-        VoiceDiagnosticJournal.record(this, "acessibilidade", codigoSelecao,
-                playlistIniciada
-                        ? "O controle Reproduzir tudo foi aceito e o player mostrou Pausar; reprodução confirmada."
-                        : "O player mostrou Pausar após o clique; reprodução confirmada.");
+        if (confirmadoPeloPlayer) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade", codigoSelecao,
+                    playlistIniciada
+                            ? "O controle Reproduzir tudo foi aceito e o player mostrou Pausar; reprodução confirmada."
+                            : "O player mostrou Pausar após o clique; reprodução confirmada.");
+        } else if (confirmadoPeloAudio) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "reproducao_confirmada_por_audio_em_segundo_plano",
+                    "O sistema passou a reportar fluxo de áudio de mídia ativo depois deste toque; o player roda em segundo plano e não expõe Pausar na árvore. Reprodução confirmada pelo áudio, não pelo toque.");
+        } else {
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "pagina_video_aberta_sem_player_acessivel",
+                    "A busca saiu da tela e a página do vídeo abriu, mas não apareceu Pausar nem áudio novo; declarei apenas a abertura, sem afirmar reprodução.");
+        }
         String escolha = indiceDesejado == 0 ? "primeira opção acessível" : "opção acessível número " + (indiceDesejado + 1);
         String tituloConfirmado = tituloEscolhido == null || tituloEscolhido.trim().isEmpty()
                 ? "" : " (‘" + limitar(tituloEscolhido.trim(), 90) + "’)";
@@ -1986,9 +2134,45 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 ? "Como você autorizou a escolha automática, usei o primeiro resultado musical acessível"
                 : "Pesquisei ‘" + limitar(termo, 60) + "’, selecionei a " + escolha + tituloConfirmado;
         if (playlistIniciada) mensagem += " e toquei em Reproduzir tudo";
-        mensagem += "; o player exibiu Pausar, indicando que a reprodução foi iniciada.";
+        if (confirmadoPeloPlayer) {
+            mensagem += "; o player exibiu Pausar, indicando que a reprodução foi iniciada.";
+        } else if (confirmadoPeloAudio) {
+            mensagem += "; o player roda em segundo plano, sem controle na tela, mas o áudio de mídia do sistema ficou ativo depois do toque, então a reprodução começou.";
+        } else {
+            mensagem += "; a página do vídeo abriu, mas o player está em segundo plano e sem controle acessível, então não consigo afirmar que o áudio já começou.";
+        }
         concluirComandoMedia(requestId, true, mensagem, comandoOriginal);
     }
+
+    private boolean audioDeMidiaAtivo() {
+        try {
+            AudioManager audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            return audio != null && audio.isMusicActive();
+        } catch (RuntimeException ignorado) {
+            return false;
+        }
+    }
+
+    private boolean paginaDeVideoVisivel() {
+        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz == null) return false;
+        try {
+            for (String rotulo : new String[]{"Curtir", "Like", "Compartilhar", "Share",
+                    "Inscrever-se", "Subscribe", "Salvar", "Comentários", "Comments"}) {
+                List<AccessibilityNodeInfo> achados = encontrarBotoesPorRotulo(raiz, rotulo);
+                if (!achados.isEmpty()) {
+                    reciclar(achados);
+                    return true;
+                }
+            }
+            return false;
+        } catch (RuntimeException ignorado) {
+            return false;
+        } finally {
+            raiz.recycle();
+        }
+    }
+
 
     private boolean acionarReproduzirTudoSeDisponivel() {
         AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
@@ -2016,16 +2200,67 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         }
     }
 
-    private List<String> assinaturaDosResultados(List<AccessibilityNodeInfo> resultados) {
+    /** Um mesmo título pode aparecer em nós diferentes ao subir a árvore; mantém o primeiro. */
+    private void removerResultadosDuplicadosPorTitulo(List<AccessibilityNodeInfo> resultados, String chaveTermo) {
+        if (resultados.size() < 2) return;
+        List<String> vistos = new ArrayList<>();
+        List<AccessibilityNodeInfo> mantidos = new ArrayList<>();
+        for (AccessibilityNodeInfo no : resultados) {
+            String chave = normalizar(tituloDoResultado(no, chaveTermo));
+            if (!chave.isEmpty() && vistos.contains(chave)) {
+                no.recycle();
+                continue;
+            }
+            if (!chave.isEmpty()) vistos.add(chave);
+            mantidos.add(no);
+        }
+        resultados.clear();
+        resultados.addAll(mantidos);
+    }
+
+    private List<String> assinaturaDosResultados(List<AccessibilityNodeInfo> resultados, String chaveTermo) {
         List<String> assinaturas = new ArrayList<>();
         for (AccessibilityNodeInfo resultado : resultados) {
             Rect limites = new Rect();
             resultado.getBoundsInScreen(limites);
-            String rotulo = normalizar(rotuloDoNo(resultado));
+            String rotulo = normalizar(tituloDoResultado(resultado, chaveTermo));
             String id = resultado.getViewIdResourceName();
             assinaturas.add(rotulo + "|" + (id == null ? "" : id) + "|" + limites.flattenToString());
         }
         return assinaturas;
+    }
+
+    private String tituloDoResultado(AccessibilityNodeInfo no, String chaveTermo) {
+        try {
+            String proprio = rotuloDoNo(no);
+            if (MediaResultChoice.isVideoTitleCandidate(proprio, chaveTermo)) return proprio;
+            String titulo = encontrarTituloEmSubarvore(no, chaveTermo, new int[]{0}, 0);
+            return titulo != null ? titulo : proprio;
+        } catch (RuntimeException ignorado) {
+            return "";
+        }
+    }
+
+    private String encontrarTituloEmSubarvore(AccessibilityNodeInfo no, String chaveTermo,
+                                              int[] contagem, int profundidade) {
+        if (no == null || contagem[0]++ >= MAX_NOS_TITULO || profundidade > 10) return null;
+        if (no.isVisibleToUser()
+                && MediaResultChoice.isVideoTitleCandidate(rotuloDoNo(no), chaveTermo)) {
+            return rotuloDoNo(no);
+        }
+        for (int i = 0; i < no.getChildCount(); i++) {
+            AccessibilityNodeInfo filho = no.getChild(i);
+            if (filho == null) continue;
+            try {
+                String titulo = encontrarTituloEmSubarvore(filho, chaveTermo, contagem, profundidade + 1);
+                if (titulo != null) return titulo;
+            } catch (RuntimeException ignorado) {
+                // Nó invalidado durante a leitura; não propagar falha ao serviço.
+            } finally {
+                filho.recycle();
+            }
+        }
+        return null;
     }
 
     private void solicitarEscolhaResultado(String requestId, String termo,
@@ -2049,7 +2284,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 listaDeResultados.append("; ");
             }
             instrucoes.append("‘coloque a ").append(ordinais[i]).append(" opção’");
-            String titulo = rotuloDoNo(resultados.get(i));
+            String titulo = tituloDoResultado(resultados.get(i), normalizar(termo));
             if (titulo == null || titulo.trim().isEmpty()) titulo = "título não legível";
             listaDeResultados.append(ordinais[i]).append(": ‘").append(limitar(titulo.trim(), 90)).append("’");
         }
@@ -2154,6 +2389,56 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         return compactoTermo.length() >= 4 && compactoRotulo.contains(compactoTermo);
     }
 
+    private void coletarResultadosEstruturais(AccessibilityNodeInfo no, String chaveTermo,
+                                              List<AccessibilityNodeInfo> encontrados,
+                                              int[] contagem, int profundidade, boolean dentroDeSugestao) {
+        if (no == null || contagem[0]++ >= MAX_NOS || profundidade > 40 || encontrados.size() > 3) return;
+        boolean dentroDeSugestaoAtual = dentroDeSugestao
+                || isSearchSuggestionResourceId(no.getViewIdResourceName());
+        if (!dentroDeSugestaoAtual && no.isVisibleToUser()
+                && MediaResultChoice.isVideoMetadataLine(rotuloDoNo(no))) {
+            AccessibilityNodeInfo candidato = AccessibilityNodeInfo.obtain(no);
+            try {
+                for (int nivel = 0; candidato != null && nivel <= 8; nivel++) {
+                    if (isSearchSuggestionResourceId(candidato.getViewIdResourceName())
+                            || MediaResultChoice.isSearchSuggestionLabel(rotuloDoNo(candidato))) {
+                        candidato.recycle();
+                        candidato = null;
+                        break;
+                    }
+                    if (candidato.isVisibleToUser() && candidato.isEnabled() && candidato.isClickable()
+                            && !candidato.isEditable() && !candidato.isPassword()
+                            && !isSearchSuggestionResourceId(candidato.getViewIdResourceName())
+                            && !MediaResultChoice.isSearchSuggestionLabel(rotuloDoNo(candidato))
+                            && MediaResultChoice.isVideoTitleCandidate(
+                                    tituloDoResultado(candidato, chaveTermo), chaveTermo)) {
+                        adicionarResultadoUnico(candidato, encontrados);
+                        break;
+                    }
+                    AccessibilityNodeInfo pai = candidato.getParent();
+                    candidato.recycle();
+                    candidato = pai;
+                }
+            } catch (RuntimeException ignorado) {
+                // A árvore do app pode mudar durante a leitura; não derrubar o serviço.
+            } finally {
+                if (candidato != null) candidato.recycle();
+            }
+        }
+        for (int i = 0; i < no.getChildCount() && encontrados.size() <= 3; i++) {
+            AccessibilityNodeInfo filho = no.getChild(i);
+            if (filho == null) continue;
+            try {
+                coletarResultadosEstruturais(filho, chaveTermo, encontrados, contagem,
+                        profundidade + 1, dentroDeSugestaoAtual);
+            } catch (RuntimeException ignorado) {
+                // Nó filho invalidado pela atualização da tela; seguir com os demais.
+            } finally {
+                filho.recycle();
+            }
+        }
+    }
+
     private void coletarResultadosCorrespondentes(AccessibilityNodeInfo no, String termo,
                                                     List<AccessibilityNodeInfo> encontrados,
                                                     int[] contagem, int profundidade,
@@ -2163,6 +2448,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 || isSearchSuggestionResourceId(no.getViewIdResourceName());
         if (!dentroDeSugestaoAtual && no.isVisibleToUser() && !no.isEditable() && !no.isPassword() && !termo.isEmpty()
                 && !MediaResultChoice.isSearchSuggestionLabel(rotuloDoNo(no))
+                && !MediaResultChoice.isQueryEchoCandidate(rotuloDoNo(no), termo)
                 && resultadoContemConsulta(rotuloDoNo(no), termo)) {
             AccessibilityNodeInfo candidato = AccessibilityNodeInfo.obtain(no);
             try {
@@ -2170,10 +2456,12 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 // label is empty. Walk only to its nearest clickable ancestor.
                 for (int nivel = 0; candidato != null && nivel <= 8; nivel++) {
                     // Some YouTube versions expose the editable query as a clickable
-                    // item labelled "Editar sugestão …" without a suggestion-like ID.
-                    // Stop climbing here instead of treating that action as a video card.
+                    // item labelled "Editar sugestão …" without a suggestion-like ID,
+                    // or whose text merely repeats the typed query. Stop climbing here
+                    // instead of treating that action as a video card.
                     if (isSearchSuggestionResourceId(candidato.getViewIdResourceName())
-                            || MediaResultChoice.isSearchSuggestionLabel(rotuloDoNo(candidato))) {
+                            || MediaResultChoice.isSearchSuggestionLabel(rotuloDoNo(candidato))
+                            || MediaResultChoice.isQueryEchoCandidate(rotuloDoNo(candidato), termo)) {
                         candidato.recycle();
                         candidato = null;
                         break;
@@ -2204,7 +2492,13 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     }
 
     private boolean controlePausarVisivel() {
-        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (contemControlePausarNaRaiz(obterRaizDoAppAlvo())) return true;
+        // Em alguns apps de mídia o controle Pausar fica apenas no mini-player
+        // da aba de notificações, fora da árvore do app em primeiro plano.
+        return contemControlePausarNaJanelaDeNotificacao();
+    }
+
+    private boolean contemControlePausarNaRaiz(AccessibilityNodeInfo raiz) {
         if (raiz == null) return false;
         try {
             for (String rotulo : new String[]{"Pausar", "Pause", "Pause video", "Pausar vídeo"}) {
@@ -2218,6 +2512,26 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         } finally {
             raiz.recycle();
         }
+    }
+
+    private boolean contemControlePausarNaJanelaDeNotificacao() {
+        List<AccessibilityWindowInfo> janelas = getWindows();
+        if (janelas == null) return false;
+        boolean encontrado = false;
+        try {
+            for (AccessibilityWindowInfo janela : janelas) {
+                if (janela.getType() != AccessibilityWindowInfo.TYPE_SYSTEM) continue;
+                if (contemControlePausarNaRaiz(janela.getRoot())) {
+                    encontrado = true;
+                    break;
+                }
+            }
+        } catch (RuntimeException ignorado) {
+            // Janelas transitórias podem desaparecer; não presumir reprodução.
+        } finally {
+            for (AccessibilityWindowInfo janela : janelas) janela.recycle();
+        }
+        return encontrado;
     }
 
     private void concluirComandoMedia(String requestId, boolean sucesso, String mensagem, String comandoOriginal) {

@@ -14,9 +14,9 @@ import { ehComandoDeMudo } from '../lib/palavraDeAtivacao';
 import { juntarPassos, limparMarcacao } from '../lib/vozDiagnostico';
 import { registrarEvento, registrarPedido } from '../lib/vozAgenteDiagnostico';
 import { falarCom, mereceLeituraDoAparelho as mereceLeituraDaVoz, relatorioDaVoz, type RelatorioDaVoz } from '../lib/vozSaida';
-import { ponteDeVozAndroid, ouvirEventosDeVozAndroid } from '../lib/vozAndroid';
+import { ponteDeVozAndroid, ouvirEventosDeVozAndroid, podeIniciarComandoDeMidiaNaConversa } from '../lib/vozAndroid';
 import { transcreverPcmWhisper } from '../lib/transcricaoWhisper';
-import { detectarPedidoAbrirAppAndroid, ehPedidoDeAbrirAppAndroid, nomeDoAppAndroid, PRAZO_DE_CONFIRMACAO_DE_APP_MS, type AppAndroidPermitido } from '../lib/comandoAndroid';
+import { detectarPedidoAbrirAppAndroid, ehPedidoDeAbrirAppAndroid, ehPerguntaDePresencaJarvis, extrairFalaDirigidaAoJarvis, nomeDoAppAndroid, PRAZO_DE_CONFIRMACAO_DE_APP_MS, type AppAndroidPermitido } from '../lib/comandoAndroid';
 import { rotuloDoPedido, type Etapa } from '../lib/progresso';
 import type { AIStatus, JogoLista, PythonSkill, SkillExecution } from '../lib/api';
 import { montarRespostaAgente, respostaVeioDeSkill } from '../lib/agenteResposta';
@@ -580,7 +580,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     cancelarProcessamento();
     interromperFala();
     if (evento.comando === 'presente') {
-      appendJarvisMessage('Estou aqui. Pode falar, estou ouvindo.');
+      pedidoPorVoz.current = true;
+      appendJarvisMessage('Estou, senhor. Às suas ordens.');
     } else if (evento.comando === 'parar') {
       const message: ChatMessage = {
         id: createId('message'),
@@ -652,9 +653,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }), [definirConversaAppAndroid]);
 
   useEffect(() => ouvirEventosDeVozAndroid((evento) => {
+    if (evento.tipo === 'interacao-app-iniciada') {
+      const atual = conversaAppAndroidRef.current;
+      if (!atual || !podeIniciarComandoDeMidiaNaConversa(atual.fase, atual.requestId, evento.requestId)) return;
+      pedidoPorVoz.current = true;
+      definirConversaAppAndroid({ ...atual, fase: 'executando-midia', requestId: evento.requestId });
+      appendJarvisMessage(evento.mensagem);
+      return;
+    }
     if (evento.tipo !== 'interacao-app') return;
     const atual = conversaAppAndroidRef.current;
     if (!atual || atual.requestId !== evento.requestId) return;
+    // Cada interação contextual nasceu de uma fala; a resposta em voz alta
+    // não depende da preferência global de TTS ou da última conversa do chat.
+    pedidoPorVoz.current = true;
     try { ponteDeVozAndroid()?.registrarDiagnosticoVozAndroid?.('acao_app', `resultado_${evento.acao}_${evento.ok ? 'ok' : 'falha'}`); } catch { /* diagnóstico local opcional */ }
     const limpa = { ...atual, requestId: undefined };
     if (evento.acao === 'selecionar-contato') {
@@ -690,6 +702,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     if (evento.acao === 'comando-midia') {
       definirConversaAppAndroid({ ...limpa, fase: 'midia' });
+      const acessibilidadeOff = !evento.ok && Boolean(evento.mensagem?.includes('Acessibilidade do JARVIS'));
+      if (acessibilidadeOff) setAccessibilitySettingsVisible(true);
       appendJarvisMessage(evento.mensagem || 'Entendido, senhor. Quer ouvir ou assistir a mais alguma coisa?');
     }
   }), [appendJarvisMessage, definirConversaAppAndroid]);
@@ -1985,24 +1999,38 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const conversa = conversaAppAndroidRef.current;
     if (!texto || !conversa || conversa.requestId) return;
     try { ponteDeVozAndroid()?.registrarDiagnosticoVozAndroid?.('conversa', `entrada_${conversa.fase}`); } catch { /* diagnóstico não pode interromper o comando */ }
+    const comandoLimpo = normalizeText(texto).replace(/^(?:(?:ei|oi|jarvis|assistente|chat)[,\s:-]+)+/, '').trim();
+    const falaDirigida = extrairFalaDirigidaAoJarvis(texto);
+    const perguntaDePresenca = ehPerguntaDePresencaJarvis(texto)
+      || Boolean(falaDirigida && ehPerguntaDePresencaJarvis(falaDirigida));
+    const encerrarConversa = /^(?:parar|encerrar|sair|finalizar) (?:a )?conversa(?: com o jarvis)?$/.test(comandoLimpo)
+      || /^(?:voltar|fechar) (?:ao|para o) jarvis$/.test(comandoLimpo);
+    if (falaDirigida && !perguntaDePresenca && !ehComandoDeMudo(comandoLimpo) && !encerrarConversa) {
+      // sendMessage registra a pergunta no histórico; não duplica a transcrição bruta.
+      vozDoProximo.current = true;
+      sendMessage(falaDirigida);
+      return;
+    }
     pedidoPorVoz.current = true;
     vozDoProximo.current = false;
     setMessages((current) => [...current, {
       id: createId('message'), role: 'user' as const, content: texto, timestamp: new Date().toISOString(),
     }].slice(-120));
 
-    const comandoLimpo = normalizeText(texto).replace(/^(?:(?:ei|oi|jarvis|assistente|chat)[,\s:-]+)+/, '').trim();
     if (ehComandoDeMudo(comandoLimpo)) {
       definirConversaAppAndroid(null);
       try { ponteDeVozAndroid()?.encerrarConversaApp?.(); } catch { /* o mudo também interrompe a sessão local */ }
       silenciarJarvis();
       return;
     }
-    if (/^(?:parar|encerrar|sair|finalizar) (?:a )?conversa(?: com o jarvis)?$/.test(comandoLimpo)
-        || /^(?:voltar|fechar) (?:ao|para o) jarvis$/.test(comandoLimpo)) {
+    if (encerrarConversa) {
       definirConversaAppAndroid(null);
       try { ponteDeVozAndroid()?.encerrarConversaApp?.(); } catch { /* a resposta ainda pode ser falada */ }
       appendJarvisMessage('Entendido, senhor. Encerrei a conversa por voz; não farei novas ações.');
+      return;
+    }
+    if (perguntaDePresenca) {
+      appendJarvisMessage('Estou, senhor. Às suas ordens.');
       return;
     }
 
@@ -2101,7 +2129,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (conversa.fase === 'executando-midia') {
       appendJarvisMessage('Ainda estou cuidando do pedido anterior. Aguarde só um instante, senhor.');
     }
-  }, [appendJarvisMessage, definirConversaAppAndroid, setMessages, silenciarJarvis]);
+  }, [appendJarvisMessage, definirConversaAppAndroid, sendMessage, setMessages, silenciarJarvis]);
 
   const encerrarConversaAppAndroid = useCallback(() => {
     definirConversaAppAndroid(null);

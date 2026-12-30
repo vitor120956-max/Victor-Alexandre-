@@ -38,6 +38,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.text.Normalizer;
 import java.util.Set;
@@ -66,6 +67,7 @@ public final class NativeVoiceBridge {
     private static final int MAX_PENDING_SERVICE_EVENTS = 32;
     private static final AtomicLong NEXT_EVENT_ID = new AtomicLong();
     private static final ArrayDeque<String> PENDING_SERVICE_EVENTS = new ArrayDeque<>();
+    private static final LinkedHashSet<String> INTERACTION_EVENTS_SENT = new LinkedHashSet<>();
 
     private final MainActivity activity;
     private final WebView webView;
@@ -413,6 +415,11 @@ public final class NativeVoiceBridge {
         String comando = texto == null ? "" : texto.trim();
         String id = requestId == null ? "" : requestId.trim();
         if (comando.isEmpty() || comando.length() > 500 || !idValido(id)) return;
+        if (!JarvisAccessibilityService.acessibilidadeDisponivel(activity)) {
+            emitirInteracao(id, "comando-midia", false,
+                    "A Acessibilidade do JARVIS está desligada ou desconectada. Nada foi executado. Ative JARVIS em Configurações → Acessibilidade e volte ao app para tentar novamente.", "", "");
+            return;
+        }
         if (!JarvisAccessibilityService.executarComandoMedia(comando, id)) {
             emitirInteracao(id, "comando-midia", false, "Não consegui controlar o app de mídia nesta tela; não iniciei nenhum conteúdo.", "", "");
         }
@@ -454,9 +461,28 @@ public final class NativeVoiceBridge {
         return id != null && !id.isEmpty() && id.length() <= 100;
     }
 
+    static void iniciarInteracaoMedia(String requestId, String mensagem) {
+        NativeVoiceBridge bridge = atual;
+        if (bridge == null || requestId == null || requestId.trim().isEmpty()) return;
+        JSONObject event = new JSONObject();
+        bridge.put(event, "tipo", "interacao-app-iniciada");
+        bridge.put(event, "requestId", requestId);
+        bridge.put(event, "acao", "comando-midia");
+        bridge.put(event, "mensagem", mensagem == null ? "Entendido, senhor. Vou procurar isso agora." : mensagem);
+        bridge.emit(event);
+    }
+
     static void emitirInteracao(String requestId, String acao, boolean ok, String mensagem, String contato, String texto) {
         NativeVoiceBridge bridge = atual;
         if (bridge == null) return;
+        String eventKey = (requestId == null ? "" : requestId) + ":" + (acao == null ? "" : acao);
+        synchronized (INTERACTION_EVENTS_SENT) {
+            if (!INTERACTION_EVENTS_SENT.add(eventKey)) return;
+            while (INTERACTION_EVENTS_SENT.size() > 256) {
+                String oldest = INTERACTION_EVENTS_SENT.iterator().next();
+                INTERACTION_EVENTS_SENT.remove(oldest);
+            }
+        }
         String codigoAcao = ok ? "acao_reportada_como_sucesso" : "acao_reportada_como_falha";
         VoiceDiagnosticJournal.record(bridge.activity, "acao_app", codigoAcao,
                 ok ? "A camada de Acessibilidade reportou sucesso; conteúdo/contato omitido." : "A camada de Acessibilidade reportou falha; conteúdo/contato omitido.");
@@ -977,10 +1003,10 @@ public final class NativeVoiceBridge {
     }
 
     private void fail(String code, String message) {
-        if (!active && ("capture-timeout".equals(code) || "recognizer-timeout".equals(code))) return;
         boolean hasResources = recorder != null || recognizer != null || inputPipe != null || outputPipe != null || pipeOutput != null;
-        if (active || hasResources) release(true);
-        // Notify JavaScript only after this bridge has released the previous recognizer.
+        if (!active && !hasResources) return;
+        release(true);
+        // Notify JavaScript only once and only after the previous session is released.
         emitError(code, message);
     }
 

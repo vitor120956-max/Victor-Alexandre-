@@ -22,6 +22,7 @@ export type EventoDeVozAndroid =
   | { tipo: 'fala'; estado: 'iniciada' | 'concluida' | 'erro'; codigo?: string; mensagem?: string }
   | { tipo: 'verificacao-app'; requestId: string; app: 'whatsapp' | 'youtube' | 'youtube-revanced'; permitido: boolean; mensagem?: string }
   | { tipo: 'acao-app'; requestId: string; app: 'whatsapp' | 'youtube' | 'youtube-revanced'; resultado: 'aberto' | 'nao-encontrado' | 'acessibilidade-desligada' | 'erro'; mensagem?: string; packageId?: string; conversaSolicitada?: boolean; controleTelaSolicitado?: boolean }
+  | { tipo: 'interacao-app-iniciada'; requestId: string; acao: 'comando-midia'; mensagem: string }
   | { tipo: 'interacao-app'; requestId: string; acao: 'selecionar-contato' | 'preparar-mensagem' | 'enviar-mensagem' | 'comando-midia' | 'encerrar-conversa'; ok: boolean; mensagem: string; contato?: string; texto?: string }
   | { tipo: 'conversa-encerrada'; mensagem: string }
   | { tipo: 'transcricao-midia'; arquivo: string; texto: string }
@@ -33,6 +34,14 @@ export type EventoDeVozAndroid =
   | { tipo: 'transcricao-midia-erro'; mensagem: string }
   | { tipo: 'compartilhamento-pagina'; texto: string }
   | { tipo: 'erro'; codigo: string; mensagem: string };
+
+export function podeIniciarComandoDeMidiaNaConversa(
+  fase: string,
+  requestIdAtual: string | undefined,
+  requestIdNovo: string,
+): boolean {
+  return fase === 'midia' && !requestIdAtual && Boolean(requestIdNovo.trim());
+}
 
 export interface PonteDeVozAndroid {
   /** True only when API 33+, the on-device service, and permission path are available. */
@@ -98,16 +107,13 @@ export function reconhecimentoAndroidDisponivel(ponte = ponteDeVozAndroid()): bo
   }
 }
 
-/**
- * O reconhecedor do Android pode entregar uma transcrição parcial e encerrar
- * com erro antes do resultado final. Preserve o melhor texto que ele já deu.
- */
+/** Somente resultados finais podem alimentar comandos; parciais ficam para exibição/diagnóstico. */
 export function resolverTranscricaoNativa(
   resultadoDoEvento: string,
   resultadoFinalAnterior: string,
-  transcricaoParcial: string,
+  _transcricaoParcial: string,
 ): string {
-  return [resultadoDoEvento, resultadoFinalAnterior, transcricaoParcial]
+  return [resultadoDoEvento, resultadoFinalAnterior]
     .map((texto) => texto.trim())
     .find(Boolean) ?? '';
 }
@@ -131,36 +137,44 @@ export function erroReconhecedorEhRecuperavel(codigo: string): boolean {
 }
 
 /**
- * Partial speech is normally never dispatched as a command. A narrow exception
- * is safe for the allowlisted Android app-opening flow: it can only ask for
- * explicit confirmation, and the app is not launched until that confirmation.
+ * Guarda um parcial apenas como candidato para os gates estritos de confirmação
+ * de abertura. Ele nunca vira resultado final por conta própria; busy e erros
+ * fatais não liberam esse candidato.
  */
-export function parcialPodePedirConfirmacaoDeApp(texto: string, codigo: string): boolean {
-  const normalizado = (codigo || '').trim().toLowerCase();
-  return Boolean(texto.trim())
-    && erroReconhecedorEhRecuperavel(normalizado)
-    && !erroReconhecedorEhOcupado(normalizado)
-    && detectarPedidoAbrirAppAndroid(texto) !== null;
+export function parcialCandidatoAposFalhaNativa(textoParcial: string, codigo: string): string {
+  const texto = (textoParcial || '').trim();
+  return texto && erroReconhecedorEhRecuperavel(codigo) && !erroReconhecedorEhOcupado(codigo)
+    ? texto
+    : '';
 }
 
 /**
- * Durante uma confirmação pendente, um resultado parcial recuperável pode
- * concluir apenas uma resposta curta explícita. Nunca converte outro comando
- * ou fala ambígua em autorização para abrir o app.
+ * Uma fala parcial não é comando em geral. Exceção estreita: uma frase
+ * reconhecida como abertura de app allowlisted só cria o pedido de confirmação;
+ * nunca abre nada sem a resposta afirmativa seguinte.
  */
-export function parcialPodeResponderConfirmacaoApp(texto: string, codigo: string): boolean {
-  const normalizado = (codigo || '').trim().toLowerCase();
+export function parcialPodePedirConfirmacaoDeApp(texto: string, codigo: string): boolean {
+  const erro = (codigo || '').trim().toLowerCase();
   return Boolean(texto.trim())
-    && erroReconhecedorEhRecuperavel(normalizado)
-    && !erroReconhecedorEhOcupado(normalizado)
+    && erroReconhecedorEhRecuperavel(erro)
+    && !erroReconhecedorEhOcupado(erro)
+    && detectarPedidoAbrirAppAndroid(texto) !== null;
+}
+
+/** Só aceita parciais curtos afirmativos enquanto a confirmação de abertura está pendente. */
+export function parcialPodeResponderConfirmacaoApp(texto: string, codigo: string): boolean {
+  const erro = (codigo || '').trim().toLowerCase();
+  return Boolean(texto.trim())
+    && erroReconhecedorEhRecuperavel(erro)
+    && !erroReconhecedorEhOcupado(erro)
     && respostaConfirmacaoAberturaApp(texto) !== null;
 }
 
 /**
- * Reaproveita uma frase de mídia somente quando o reconhecedor terminou sem
- * resultado final por silêncio/no-match ou timeout, e o parcial corresponde a
- * um comando explícito da allowlist. Nunca aceita BUSY nem fala genérica. A
- * chamada só é habilitada no modo de conversa de mídia.
+ * Reaproveita um parcial somente na conversa contextual de mídia, se o ASR
+ * terminou por silêncio/no-match ou timeout e a fala corresponde a um comando
+ * explícito allowlisted (busca, controle de mídia ou escolha ordinal). Nunca
+ * aceita BUSY/falha fatal nem libera parcial genérico para o chat.
  */
 export function parcialPodeExecutarComandoMidia(texto: string, codigo: string): boolean {
   const erro = (codigo || '').trim().toLowerCase();
@@ -190,6 +204,8 @@ export function parcialPodeExecutarComandoMidia(texto: string, codigo: string): 
   ]);
   if (comandosSemArgumento.has(comando)) return true;
 
+  if (/\b(?:musica|faixa|video) (?:de|do|da|dos|das|pra|para)$/.test(comando)) return false;
+
   const prefixosComArgumento = [
     'tocar ', 'toca ', 'toque ', 'colocar pra tocar ', 'coloca pra tocar ', 'coloque pra tocar ', 'bota pra tocar ', 'bote pra tocar ', 'buscar musica ', 'buscar ',
     'pesquisar musica ', 'pesquisar ', 'procurar musica ', 'procurar ',
@@ -203,7 +219,7 @@ export function parcialPodeExecutarComandoMidia(texto: string, codigo: string): 
   ];
   return prefixosComArgumento.some((prefixo) => {
     const argumento = comando.startsWith(prefixo) ? comando.slice(prefixo.length).trim() : '';
-    return argumento.length >= 2;
+    return argumento.length >= 2 && !/^(?:de|do|da|dos|das|pra|para)$/.test(argumento);
   });
 }
 

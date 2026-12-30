@@ -19,7 +19,7 @@ describe('confirmação do chat', () => {
 });
 
 describe('confirmação falada para abrir app', () => {
-  it.each(['sim', 'pode', 'pd', 'pod', 'pode sim', 'isso', 'ok'])('aceita “%s”', (texto) => {
+  it.each(['sim', 'sim, pode', 'pode', 'pd', 'pod', 'pode sim', 'isso', 'ok'])('aceita “%s”', (texto) => {
     expect(respostaConfirmacaoAberturaApp(texto)).toBe('confirmar');
   });
 

@@ -1,5 +1,13 @@
 # Registro de implementações dos APKs
 
+## Release assinada Android 0.105.77 — restaurar o fluxo falado de confirmação de abertura
+
+- Regressão reconhecida: 0.105.76 deixou de encaminhar parciais ASR allowlisted para pedir confirmação de abertura e para aceitar resposta curta com confirmação pendente. Em relatórios com parcial + `no-match`/timeout, isso impedia a pergunta/abertura que o usuário relatou já ter funcionado antes. Também removia pontuação somente no fim, rejeitando “sim, pode”.
+- Correção limitada: recuperar apenas pedido de app na allowlist (cria pendência e pergunta; não abre) e resposta curta durante pendência. Reconhecedor ocupado/falha fatal, parcial genérico e comando ambíguo continuam sem ação. A abertura exige “sim”/equivalente explícito; a pergunta vocal passa pelo TTS do pedido falado.
+- Testes: Web 683/34, build web/TS e artefatos embutidos passaram; Android CI [52569647411](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52569647411) passou build e simulador instrumentado. PR #66 continua aberta; commits do código e preparação na branch Arena. Nota técnica: `NOVO-0.105.77.md`.
+- Publicação assinada [android-v0.105.77-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.77-auto-update), versionCode `105077`, workflow [52570369482](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/52570369482). CI passou build Full/BankSafe, metadados e continuidade do certificado; canal `android-latest` atualizado. APK Full 51.525.987 bytes; BankSafe 51.525.435 bytes; manifesto 244 bytes, SHA-256 `49ed76991183b021494b8f9d7a60532f0a68fba7ac61fafce9748b153e3e5b31`, igual nos assets versionado e estável.
+- **Reteste físico da 0.105.77 continua pendente** pelo canal estável; publicação e simulador não comprovam TTS/ASR nem fluxo físico.
+
 ## Release assinada Android 0.105.75 — filtrar ação “Editar sugestão” como falso resultado
 
 - Relatório da 0.105.74: eventos ASR final vazios/no-match, parciais ordinais recuperados; a árvore acessível retornou uma ação de edição de sugestão como candidato. O toque foi aceito, mas não houve controle Pausar, portanto seleção/reprodução não foram comprovadas.

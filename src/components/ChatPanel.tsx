@@ -112,9 +112,8 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
         setInput('');
         responderConfirmacaoAppPorVoz(texto);
       };
-      // Só resgata parciais que sejam uma resposta explícita curta; outros
-      // parciais seguem sem envio, como antes.
-      voice.start(responder, responder);
+      // A confirmação só segue com resultado final do reconhecedor.
+      voice.start(responder);
     }, 0);
     return () => {
       window.clearTimeout(startTimer);
@@ -144,7 +143,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
         setInput('');
         responderConfirmacaoAppPorVoz(texto);
       };
-      voice.start(responder, responder);
+      voice.start(responder);
     }, atrasoMs);
     return () => window.clearTimeout(retry);
   }, [falando, pendingAndroidApp, pendingAndroidExpiresAt, responderConfirmacaoAppPorVoz, vozSilenciada, voice.error, voice.nativeStatus, voice.relatorio, voice.start]);
@@ -173,7 +172,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
         setInput('');
         responderConversaAppAndroid(texto);
       };
-      conversationVoice.start(responder, responder, interromperFala, conversaAppAndroid.fase === 'midia', true);
+      conversationVoice.start(responder, interromperFala, true, conversaAppAndroid.fase === 'midia');
     }, 450);
     return () => window.clearTimeout(iniciar);
   }, [androidActionBusy, conversaAppAndroid?.fase, conversaAppAndroid?.id, conversaAppAndroid?.requestId, conversationVoice.cancel, conversationVoice.listening, conversationVoice.start, falando, interromperFala, pendingAndroidApp, processing, responderConversaAppAndroid, vozSilenciada]);
@@ -197,7 +196,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
           setInput('');
           responderConversaAppAndroid(texto);
         };
-        conversationVoice.start(responder, responder, interromperFala, conversaAppAndroid.fase === 'midia', true);
+        conversationVoice.start(responder, interromperFala, true, conversaAppAndroid.fase === 'midia');
       }
     }, atrasoMs);
     return () => window.clearTimeout(retry);
@@ -332,7 +331,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
         )}
         {accessibilitySettingsVisible && (
           <div className="chat-action-confirmation" role="group" aria-label="Acessibilidade desligada">
-            <span>Nada foi executado. Ative o serviço do JARVIS para permitir esta ação.</span>
+            <span>Nada foi executado. Em Configurações → Acessibilidade, ative o serviço JARVIS e volte ao app.</span>
             <button type="button" className="button button-primary" onClick={abrirConfiguracoesAcessibilidade}>Abrir Configurações de Acessibilidade</button>
           </div>
         )}
