@@ -1,6 +1,6 @@
 {
  "versao": "0.105.84",
- "gerado": "2026-12-30T14:18:21+00:00",
+ "gerado": "2026-12-30T14:23:38+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -359,8 +359,8 @@
    "bytes": 3995
   },
   "NOVO-0.105.84.md": {
-   "sha256": "19cb45bde86dad7c1def7348500ede55aa20c6937a858de3e252d1308debaa92",
-   "bytes": 3097
+   "sha256": "dccb5c75423054bc12f3cb316aa17922756153d0e3b6c17492c68bb02d1e3e5b",
+   "bytes": 3155
   },
   "NOVO-0.49.0.md": {
    "sha256": "fe82f7d8d25033c8b4e063023807d3b0c0c1e048b13d66687be4fd783708638d",
@@ -1235,8 +1235,8 @@
    "bytes": 7272
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java": {
-   "sha256": "8def78dcf6beae06b09959f65fdfec557fde2689e85af95ad9c1a234a3580dac",
-   "bytes": 261685
+   "sha256": "dce7c075064f9304aa62fdc3035a4103942c8352f55daa0f65a77194aab9c75b",
+   "bytes": 261673
   },
   "android/app/src/main/java/com/vitoralexandre/jarvis/JarvisBackendService.java": {
    "sha256": "45c3f30823818c0131923fb55daf5a702fb57cf822ef5048213f60d1df352d8e",
@@ -1683,8 +1683,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "25f3113fc6d1919e04264d5cc99e1f6bc7f8e5bff9c2608a07a805941da979ac",
-   "bytes": 281873
+   "sha256": "a61324b74c2c100d4a4c477ac22981fa483b813e00e18f92b206201526a910f4",
+   "bytes": 281930
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -2599,8 +2599,8 @@
    "bytes": 21181
   },
   "server/tests/test_android_contratos.py": {
-   "sha256": "f8b6e03683d36ae69ce2825eff8c4379edb4862a18eb34d23cfb2d65f024a08b",
-   "bytes": 54403
+   "sha256": "ad4ced9abc772e7b550a06d9b990133a3ed7570edabc0e3a96d7008dcac59fd5",
+   "bytes": 54391
   },
   "server/tests/test_android_instrumented_reports.py": {
    "sha256": "38da4236a3d199a2f48bfe81bb96eb323a4af106b12da191f0ff263e213dba6a",

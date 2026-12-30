@@ -775,7 +775,7 @@ def test_confirmacao_de_player_inclui_aba_de_notificacoes_e_limita_varredura():
 
     assert "contemControlePausarNaRaiz(obterRaizDoAppAlvo())" in controle
     assert "contemControlePausarNaJanelaDeNotificacao()" in controle
-    assert "AccessibilityWindowInfo.TYPE_NOTIFICATION_SHADE" in controle
+    assert "AccessibilityWindowInfo.TYPE_SYSTEM" in controle
     assert "MAX_NOS_TITULO" in titulo and "profundidade > 8" in titulo
     assert "if (MediaResultChoice.isVideoTitleCandidate(proprio, chaveTermo)) return proprio;" in titulo
     assert "player_fora_da_arvore_acessivel" in acessibilidade

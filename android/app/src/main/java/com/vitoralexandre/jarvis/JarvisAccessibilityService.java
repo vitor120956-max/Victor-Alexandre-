@@ -2397,7 +2397,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         boolean encontrado = false;
         try {
             for (AccessibilityWindowInfo janela : janelas) {
-                if (janela.getType() != AccessibilityWindowInfo.TYPE_NOTIFICATION_SHADE) continue;
+                if (janela.getType() != AccessibilityWindowInfo.TYPE_SYSTEM) continue;
                 if (contemControlePausarNaRaiz(janela.getRoot())) {
                     encontrado = true;
                     break;
