@@ -311,3 +311,91 @@ def test_microfone_diagnostico_comando_poro_seguro():
     assert linhas[0][0] == "powershell"
     assert "-Command" in linhas[0]
     # O script é fixo — não contém nada vindo do usuário.
+
+
+# 0.105.84 — teste de captura real (RMS). O `wave` é fakeado: nada grava.
+
+class _FakeWave:
+    def __init__(self, dados: bytes):
+        self._dados = dados
+        self.fechado = False
+
+    def setnchannels(self, _n):
+        pass
+
+    def setsampwidth(self, _n):
+        pass
+
+    def setframerate(self, _n):
+        pass
+
+    def readframes(self, _n):
+        return self._dados
+
+    def close(self):
+        self.fechado = True
+
+
+class _FakeWaveModule:
+    def __init__(self, dados: bytes):
+        self._dados = dados
+
+    def open(self, _device, _mode):
+        return _FakeWave(self._dados)
+
+
+def _audio_com_som() -> bytes:
+    # 16-bit PCM: samples alternados altos → RMS alto.
+    return b"".join(int(10000 * (1 if i % 2 else -1)).to_bytes(2, "little", signed=True)
+                    for i in range(64))
+
+
+def test_teste_captura_audio_com_som(monkeypatch):
+    monkeypatch.setattr(pc, "wave", _FakeWaveModule(_audio_com_som()))
+    monkeypatch.setattr(pc, "audioop", None)  # força o fallback manual de RMS
+    resultado = pc.teste_captura_audio()
+    assert resultado["captura"] is True
+    assert resultado["rms"] > 50
+    assert "entregou áudio" in resultado["resposta"]
+
+
+def test_teste_captura_audio_mudo(monkeypatch):
+    monkeypatch.setattr(pc, "wave", _FakeWaveModule(b"\x00\x00" * 64))
+    monkeypatch.setattr(pc, "audioop", None)
+    resultado = pc.teste_captura_audio()
+    assert resultado["captura"] is False
+    assert resultado["rms"] == 0
+    assert "mudo" in resultado["resposta"]
+
+
+def test_teste_captura_audio_sem_dispositivo(monkeypatch):
+    def _abrir(_d, _m):
+        raise RuntimeError("sem dispositivo")
+
+    monkeypatch.setattr(pc.wave, "open", _abrir, raising=False)
+    resultado = pc.teste_captura_audio()
+    assert resultado["captura"] is False
+    assert "dispositivo de captura padrão" in resultado["resposta"]
+
+
+def test_teste_captura_audio_recusa_sem_windows(monkeypatch):
+    monkeypatch.setattr(pc.sys, "platform", "linux")
+    with pytest.raises(pc.PcError):
+        pc.teste_captura_audio()
+
+
+def test_microfone_diagnostico_inclui_teste_de_captura(monkeypatch):
+    monkeypatch.setattr(pc, "wave", _FakeWaveModule(b"\x00\x00" * 32))
+    monkeypatch.setattr(pc, "audioop", None)
+
+    def executar(linha: list[str]):
+        return 0, (
+            '{"Dispositivos":[{"Nome":"Microfone","Status":"OK","Habilitado":1,"Id":"X"}],'
+            '"Habilitados":[]}'
+        ), ""
+
+    resultado = pc.diagnostico_microfone(executar=executar)
+    assert "teste" in resultado
+    assert resultado["teste"]["captura"] is False
+    assert "mudo" in resultado["resposta"]
+
