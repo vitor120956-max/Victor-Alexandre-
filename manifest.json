@@ -1,6 +1,6 @@
 {
  "versao": "0.105.70",
- "gerado": "2026-12-30T05:26:29+00:00",
+ "gerado": "2026-12-30T15:34:46+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -1607,8 +1607,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "1fe943b2ad0631b01b6c699f469b73dc5a80b3d13a63099f5e94eb41779d421e",
-   "bytes": 231795
+   "sha256": "c65216f99ebd5cc6fa9bb866e5d42f93d39ed9b418c565f21ae6449fa8b66245",
+   "bytes": 236286
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1819,12 +1819,12 @@
    "bytes": 547
   },
   "iniciar-jarvis.bat": {
-   "sha256": "2f3681d170fa849c4ad36a1da4487e3671555b33b00770c793bf90e6bdcef590",
-   "bytes": 13453
+   "sha256": "217005a3b5b724f84a5b51ba49b28ba7308dbd71168a17ae38903a19cb5395bc",
+   "bytes": 13746
   },
   "iniciar.py": {
-   "sha256": "b094f89faae1b4af3d8102c9a875ecfd6fd9c8cb6149dea3de1ba9f360c92837",
-   "bytes": 9676
+   "sha256": "0c35a636e537f53ffce7f74e2daa278db70e512d1e7439d94ac1b689dac996c0",
+   "bytes": 12042
   },
   "instalar-driver-celular.bat": {
    "sha256": "28e3a1a165dc80c8cddb4f29bf9d16acf0f05e0ac2ca75854df268f83231d799",
@@ -1927,8 +1927,8 @@
    "bytes": 4665
   },
   "scripts/ocr-imagem.py": {
-   "sha256": "5f3594074e416ee74f07640de53e112308e5943e5dd79aa02312d7be8bb70bff",
-   "bytes": 2500
+   "sha256": "cec9a288f494c8cce41e5fd75a195b95ff6a722b98eae62d47dbe3732671d547",
+   "bytes": 13073
   },
   "scripts/python.mjs": {
    "sha256": "a2187aa26a68c73ece3505409f3a94d12c1d45c1a429e32b6f7079db22749c1f",

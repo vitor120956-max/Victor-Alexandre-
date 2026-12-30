@@ -214,6 +214,7 @@ echo         Na proxima vez ele se atualiza sozinho antes de subir.
 echo         Para parar: feche esta janela no X.
 echo         O endereco para abrir no CELULAR aparece aqui embaixo (o IP do PC).
 echo.
+:subir_loop
 start "" /min powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "for($i=0;$i -lt 120;$i++){ try { $r=Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8000/api/health' -TimeoutSec 2; if($r.StatusCode -eq 200){ Start-Process cmd -ArgumentList '/c','start','','http://localhost:8000'; break } } catch {}; Start-Sleep -Milliseconds 500 }"
 
 REM 0.99.22 - escuta na rede: o dono usa o JARVIS pelo celular (o PC nao tem
@@ -221,6 +222,13 @@ REM microfone). Em 127.0.0.1 o telefone nao consegue abrir a pagina.
 ".venv\Scripts\python.exe" iniciar.py --host 0.0.0.0
 set CODIGO=%errorlevel%
 echo.
+REM 0.105.82 - o server reiniciou sozinho (codigo 42) por aplicacao de
+REM update. Re-lanca de novo com o codigo novo, sem o dono fechar nada.
+if "%CODIGO%"=="42" (
+    echo   [JARVIS] Atualizacao aplicada - reiniciando com o codigo novo...
+    echo.
+    goto subir_loop
+)
 if not "%CODIGO%"=="0" goto saiu_com_erro
 echo   A janela do JARVIS foi fechada.
 echo.
