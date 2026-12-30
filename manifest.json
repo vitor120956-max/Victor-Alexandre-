@@ -1,6 +1,6 @@
 {
  "versao": "0.105.70",
- "gerado": "2026-12-30T03:04:02+00:00",
+ "gerado": "2026-12-30T03:05:49+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -1603,8 +1603,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "e8f727b8cc9ac8b278fb5ea893a784e4e3412bfcdd9eb88ddca69edd2e92214d",
-   "bytes": 224217
+   "sha256": "029d4c6a2de5ac0cfb593b79cf6a66ebc9a0bae52d1002dfe22187b79d5c8837",
+   "bytes": 225583
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1949,6 +1949,10 @@
   "scripts/termux-update.sh": {
    "sha256": "3a9bcd0c71aee44f38f6e56bf255db8ecc7132dcfc7fff5252276b59c377d903",
    "bytes": 1096
+  },
+  "scripts/validar-bat.py": {
+   "sha256": "e9fda865afedd0d5603cfc53f69d37be0779e7f3da0c34752277eae771f64637",
+   "bytes": 6374
   },
   "scripts/verificar-chunks.mjs": {
    "sha256": "21fab2b271f620251675749a7dec0f9b129ec2d2ead767c1123c319748e6b9c7",
