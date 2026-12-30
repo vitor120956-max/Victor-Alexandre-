@@ -503,3 +503,103 @@ def rodar_comando(
         "vazio": not bool(texto),
         "resposta": f"{rotulo} — `{' '.join(linha)}`\n\n{texto}" if texto else f"{rotulo}: o comando não devolveu texto.",
     }
+
+
+# Diagnóstico do microfone: lista os dispositivos de entrada de áudio,
+# habilita os que estão desabilitados e devolve o relatório. Via PowerShell,
+# shell=False (sem injeção). Filtra endpoints de captura (entrada) pelo
+# DEVPKEY_Device_AudioEndpoint_IsRenderEndpoint (0 = captura/entrada); se o
+# key não existir num sistema, inclui o endpoint como fallback seguro.
+POWERSHELL_MICROFONE = r"""$ErrorActionPreference='SilentlyContinue'; $d=@(); Get-PnpDevice -Class AudioEndpoint | ForEach-Object { $rp=Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_AudioEndpoint_IsRenderEndpoint -ErrorAction SilentlyContinue; $isInput=$true; if($rp -and $null -ne $rp.Data){ $isInput=($rp.Data -eq 0) }; if($isInput){ $p=Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_IsEnabled -ErrorAction SilentlyContinue; $en=if($p -and $null -ne $p.Data){[int]$p.Data}else{-1}; $d += [pscustomobject]@{Nome=$_.FriendlyName; Status=$_.Status; Habilitado=$en; Id=$_.InstanceId} } }; $hab=@(); foreach($x in $d){ if($x.Habilitado -eq 0){ Enable-PnpDevice -InstanceId $x.Id -Confirm:$false -ErrorAction SilentlyContinue; $hab += $x.Nome } }; @{Dispositivos=$d; Habilitados=$hab} | ConvertTo-Json -Depth 5"""
+
+
+def diagnostico_microfone(*, executar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> dict[str, Any]:
+    """Diagnostica o microfone do PC e o conserta: lista os dispositivos de
+    entrada de áudio, habilita os que estão desabilitados e devolve o
+    relatório em português.
+
+    Exige `JARVIS_HOST_PC=1` e Windows. A execução é via PowerShell com
+    shell=False (sem injeção). O comando PowerShell é fixo (não vem do usuário),
+    então não há superfície de injeção."""
+    _exigir_ligado()
+    _exigir_windows("Diagnosticar o microfone")
+
+    if executar is None:
+        def executar(argumentos: list[str]) -> tuple[int, str, str]:
+            try:
+                concluido = subprocess.run(
+                    argumentos,
+                    shell=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=TIMEOUT,
+                    errors="replace",
+                )
+            except FileNotFoundError as exc:
+                raise PcError("O PowerShell não existe neste PC.") from exc
+            except subprocess.TimeoutExpired as exc:
+                raise PcError(f"O diagnóstico do microfone passou de {TIMEOUT}s e foi interrompido.") from exc
+            return concluido.returncode, concluido.stdout, concluido.stderr
+
+    codigo, saida, erro = executar(
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command", POWERSHELL_MICROFONE]
+    )
+    texto = (saida or "").strip()
+    if not texto:
+        texto = (erro or "").strip()
+    if not texto:
+        return {
+            "microfones": [],
+            "habilitados": [],
+            "vazio": True,
+            "resposta": "O diagnóstico do microfone não devolveu texto. Verifique o PowerShell no PC.",
+        }
+
+    import json
+
+    try:
+        dados = json.loads(texto)
+    except (ValueError, TypeError):
+        return {
+            "microfones": [],
+            "habilitados": [],
+            "vazio": False,
+            "resposta": f"Não deu para interpretar o diagnóstico do microfone.\n\n{_cortar(texto)}",
+        }
+
+    dispositivos = dados.get("Dispositivos") or []
+    habilitados = dados.get("Habilitados") or []
+    microfones = []
+    for item in dispositivos:
+        microfones.append({
+            "nome": str(item.get("Nome", "")),
+            "status": str(item.get("Status", "")),
+            "habilitado": item.get("Habilitado"),
+        })
+
+    if microfones:
+        linhas = ["**Diagnóstico do microfone do PC**", ""]
+        for m in microfones:
+            h = m["habilitado"]
+            estado = "habilitado" if h == 1 else ("desabilitado" if h == 0 else "desconhecido")
+            linhas.append(f"• {m['nome']} — {estado} (status: {m['status']})")
+        if habilitados:
+            linhas.append("")
+            linhas.append(f"**Habilitados pelo JARVIS:** {', '.join(str(x) for x in habilitados)}")
+        else:
+            linhas.append("")
+            linhas.append("Nenhum dispositivo estava desabilitado; nada a habilitar.")
+        resposta = "\n".join(linhas)
+    else:
+        resposta = (
+            "**Diagnóstico do microfone do PC**\n\n"
+            "Nenhum dispositivo de entrada de áudio foi encontrado. "
+            "Conecte um microfone (fone com mic de cabo, headset USB ou mic de PC) e tente de novo."
+        )
+
+    return {
+        "microfones": microfones,
+        "habilitados": habilitados,
+        "vazio": not bool(texto),
+        "resposta": resposta,
+    }

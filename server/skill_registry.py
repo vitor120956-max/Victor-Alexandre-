@@ -2457,6 +2457,15 @@ class PcComandoInput(BaseModel):
     nome: str = Field(min_length=2, max_length=200, title="Comando", json_schema_extra={"description": "Qualquer linha de comando (ex.: ipconfig, systeminfo). Atalhos conhecidos: ip, ip-tudo, sistema, processos, usuarios, versao, disco, data, boot. Executado com shell=False, sem injeção."})
 
 
+class PcMicrofoneInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    acao: Literal["diagnostico"] = Field(
+        default="diagnostico",
+        title="Ação",
+        json_schema_extra={"description": "diagnostico: lista os dispositivos de entrada de áudio e habilita os que estiverem desabilitados, devolvendo o relatório."},
+    )
+
+
 class PcEnergiaInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     acao: Literal["diagnostico", "desligar", "hibernar", "suspender", "cancelar", "acordar"] = Field(
@@ -5524,6 +5533,15 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         except pc.PcError as exc:
             raise SkillError(str(exc)) from exc
 
+    def pc_microfone_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, PcMicrofoneInput)
+        if dry_run:
+            return {"diagnosticaria": "o microfone do PC", "nota": "Simulação: nada foi executado."}
+        try:
+            return pc.diagnostico_microfone()
+        except pc.PcError as exc:
+            raise SkillError(str(exc)) from exc
+
     def celular_mapeamento_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
         assert isinstance(data, CelularMapeamentoInput)
         if data.acao == "explicar":
@@ -7821,6 +7839,7 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         SkillDefinition("pc.abrir-site", "Abrir site no PC", "Abre um site no navegador do PC, não no celular — lista aberta: qualquer endereço HTTPS entra (atalhos: youtube, gov, drive, gmail). Exige `JARVIS_HOST_PC=1` e confirmação.", "PC", PcSiteInput, pc_abrir_site_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=20, keywords=("abrir youtube no pc", "abrir gov no pc", "abrir drive no pc", "abrir gmail no pc")),
         SkillDefinition("pc.abrir-arquivo", "Abrir arquivo no PC", "Abre um documento com o programa padrão do Windows, só dentro de storage/, Downloads, Documentos, Desktop ou OneDrive, e só de formato de leitura — `.exe`, `.bat`, `.ps1` e `.lnk` são recusados.", "PC", PcArquivoInput, pc_abrir_arquivo_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=20),
         SkillDefinition("pc.comando", "Comando do PC", "Roda um comando no PC — lista aberta: qualquer linha é aceita (ipconfig, systeminfo, tasklist, ver…). Executa com shell=False e shlex.split, sem injeção de shell. Atalhos conhecidos: ip, ip-tudo, sistema, processos, usuarios, versao, disco, data, boot.", "PC", PcComandoInput, pc_comando_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=60),
+        SkillDefinition("pc.microfone", "Diagnosticar e consertar o microfone do PC", "Lista os dispositivos de entrada de áudio do PC, habilita os que estão desabilitados ('indisponíveis') e devolve o relatório. Resolve o caso do microfone que fica 'Atualmente indisponível' e o botão 'Definir padrão' travado. Usa PowerShell com shell=False (comando fixo, sem injeção). Exige `JARVIS_HOST_PC=1`; no Linux/macOS a skill recusa e explica.", "PC", PcMicrofoneInput, pc_microfone_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=30, keywords=("microfone", "mic", "áudio de entrada", "gravação", "microfone indisponível", "consertar microfone")),
         SkillDefinition(
             "celular.orientacao",
             "Tela do celular: vertical ou horizontal",
