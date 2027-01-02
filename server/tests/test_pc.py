@@ -295,6 +295,35 @@ def test_microfone_diagnostico_desligado(monkeypatch):
         pc.diagnostico_microfone(executar=lambda linha: (0, "", ""))
 
 
+def test_iniciar_liga_camadas_mesmo_com_env_de_chaves():
+    """0.105.91 — o PC do dono subiu na 0.105.90 com a camada desligada.
+
+    O `iniciar-jarvis.bat` só fazia `set JARVIS_HOST_PC=1` quando o `.env`
+    **não existia**; com `.env` só de chaves (o caso real), os braços
+    ficavam desligados e a skill recusava. O padrão é LIGADO salvo linha
+    explícita no `.env` (aí quem manda é o `.env`: o .bat desliga a
+    variável dele e o `load_dotenv` lê o valor de lá)."""
+    raiz = Path(__file__).resolve().parents[2]
+    texto = (raiz / "iniciar-jarvis.bat").read_text(encoding="ascii")
+    assert 'if not exist ".env" if not defined JARVIS_HOST_PC' not in texto
+    assert 'if not exist ".env" if not defined JARVIS_HOST_CELULAR' not in texto
+    assert 'findstr /B /L /C:"JARVIS_HOST_PC="' in texto
+    assert 'findstr /B /L /C:"JARVIS_HOST_CELULAR="' in texto
+    assert "set JARVIS_HOST_PC=1" in texto
+
+
+def test_recusa_da_camada_indica_o_remedio_certo(monkeypatch):
+    """O recado mandava abrir o `arrumar-pc.bat` — que NÃO liga a camada
+    do PC (ele só roda a limpeza com `JARVIS_HOST_ARRUMAR` no próprio
+    processo). Quem liga é o `iniciar-jarvis.bat`."""
+    monkeypatch.delenv(pc.AMBIENTE, raising=False)
+    with pytest.raises(pc.PcError) as excinfo:
+        pc.diagnostico_microfone(executar=lambda linha: (0, "", ""))
+    mensagem = str(excinfo.value)
+    assert "iniciar-jarvis.bat" in mensagem
+    assert "arrumar-pc.bat" not in mensagem
+
+
 def test_microfone_diagnostico_comando_poro_seguro():
     """O PowerShell do diagnóstico é um comando fixo: não há injeção."""
     def executar(linha: list[str]):

@@ -11,12 +11,17 @@ if not defined JARVIS_HOST_ARRUMAR set JARVIS_HOST_ARRUMAR=1
 REM Celular ligado (0.95.14): sem isto, "descobre o celular na rede" respondia
 REM "esta desligado" e mandava o dono digitar `set` no prompt. O padrao e
 REM ligado; para desligar, JARVIS_HOST_CELULAR=0 no .env.
-if not exist ".env" if not defined JARVIS_HOST_CELULAR set JARVIS_HOST_CELULAR=1
+REM 0.105.91 - padrao LIGADO mesmo com .env (chaves): so desliga quem
+REM escreveu a linha no .env. Antes era "if not exist .env" e o PC do
+REM dono (com .env so de chaves) subia com os bracos desligados.
+if not defined JARVIS_HOST_CELULAR set JARVIS_HOST_CELULAR=1
+if exist ".env" findstr /B /L /C:"JARVIS_HOST_CELULAR=" ".env" >nul 2>nul && set JARVIS_HOST_CELULAR=
 REM PC ligado (0.99.22): sem isto, pedir pelo celular "abre o bloco de notas" respondia
 REM "a camada do PC esta desligada". O dono pediu confianca na rede de casa: quem
 REM alcanca a API na mesma rede pode abrir programa, com confirmacao em cada pedido.
 REM Para desligar, JARVIS_HOST_PC=0 no .env.
-if not exist ".env" if not defined JARVIS_HOST_PC set JARVIS_HOST_PC=1
+if not defined JARVIS_HOST_PC set JARVIS_HOST_PC=1
+if exist ".env" findstr /B /L /C:"JARVIS_HOST_PC=" ".env" >nul 2>nul && set JARVIS_HOST_PC=
 
 echo.
 echo   JARVIS - iniciar
