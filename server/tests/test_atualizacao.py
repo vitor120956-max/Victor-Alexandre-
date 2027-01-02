@@ -174,6 +174,38 @@ def test_comparar_acha_o_alterado_o_novo_e_a_sobra(projeto: Path):
     assert diferenca["extras"] == ["server/sobra.py"]
 
 
+def test_hashes_locais_reaproveita_cache_por_stat(tmp_path, monkeypatch):
+    """0.105.96 — PC velho do dono: a checagem automática do watchdog roda
+    a cada poucos minutos; hashear a árvore inteira toda vez pesava sem
+    necessidade. Stat igual reaproveita; stat mudou, hasheia de novo."""
+    projeto = tmp_path / "projeto"
+    (projeto / "server").mkdir(parents=True)
+    alvo = projeto / "server" / "app.py"
+    alvo.write_text("print('app')\n", encoding="utf-8")
+
+    reais = {"n": 0}
+    hash_real = atualizacao.hash_arquivo
+
+    def contando(caminho):
+        reais["n"] += 1
+        return hash_real(caminho)
+
+    monkeypatch.setattr(atualizacao, "hash_arquivo", contando)
+    primeiro = atualizacao.hashes_locais(projeto)
+    chamadas = reais["n"]
+    assert chamadas >= 1
+    segundo = atualizacao.hashes_locais(projeto)
+    assert segundo == primeiro
+    assert reais["n"] == chamadas, "stat igual não devia rehashear"
+
+    alvo.write_text("print('app2')\n", encoding="utf-8")
+    stat = alvo.stat()
+    os.utime(alvo, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+    terceiro = atualizacao.hashes_locais(projeto)
+    assert terceiro["server/app.py"] != primeiro["server/app.py"]
+    assert reais["n"] > chamadas
+
+
 def test_comparar_recusa_manifesto_vazio():
     with pytest.raises(ValueError):
         atualizacao.comparar({"arquivos": {}}, {})

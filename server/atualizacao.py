@@ -355,15 +355,67 @@ def gerar_manifesto(*, raiz: Path | None = None, versao: str = "", agora: dateti
     }
 
 
+def _cache_de_hashes(base: Path) -> Path:
+    return base / "storage" / "atualizacao" / "hash-cache.json"
+
+
 def hashes_locais(raiz: Path | None = None) -> dict[str, str]:
-    """`caminho -> sha256` do que está no disco agora (só o gerenciável)."""
+    """`caminho -> sha256` do que está no disco agora (só o gerenciável).
+
+    0.105.96 — com cache por (mtime_ns, tamanho) em
+    `storage/atualizacao/hash-cache.json`: o watchdog roda esta varredura
+    a cada checagem automática, e hashear os ~1170 arquivos toda vez
+    pesava no PC velho do dono sem necessidade. Arquivo com stat igual ao
+    da última vez reaproveita o hash; mudou stat, hasheia de novo. O
+    compromisso é o caso patológico de conteúdo trocado mantendo tamanho
+    e mtime_ns idênticos — a aplicação de atualização sempre reescreve o
+    arquivo (mtime muda), então o delta real não é afetado."""
     base = Path(raiz) if raiz is not None else Path(__file__).resolve().parents[1]
+    caminho_cache = _cache_de_hashes(base)
+    cache: dict[str, Any] = {}
+    try:
+        lido = json.loads(caminho_cache.read_text(encoding="utf-8"))
+        if isinstance(lido, dict):
+            cache = lido
+    except (OSError, ValueError):
+        cache = {}
     saida: dict[str, str] = {}
+    mudou = False
     for relativo in arquivos_gerenciaveis(base):
+        puro = relativo.as_posix()
+        caminho = base / relativo
         try:
-            saida[relativo.as_posix()] = hash_arquivo(base / relativo)
+            stat = caminho.stat()
         except OSError:
             continue
+        entrada = cache.get(puro)
+        if (
+            isinstance(entrada, list) and len(entrada) == 3
+            and entrada[0] == stat.st_mtime_ns and entrada[1] == stat.st_size
+            and isinstance(entrada[2], str)
+        ):
+            saida[puro] = entrada[2]
+            continue
+        try:
+            digest = hash_arquivo(caminho)
+        except OSError:
+            continue
+        saida[puro] = digest
+        cache[puro] = [stat.st_mtime_ns, stat.st_size, digest]
+        mudou = True
+    obsoletas = [chave for chave in cache if chave not in saida]
+    if obsoletas:
+        for chave in obsoletas:
+            del cache[chave]
+        mudou = True
+    if mudou:
+        try:
+            caminho_cache.parent.mkdir(parents=True, exist_ok=True)
+            caminho_cache.write_text(
+                json.dumps(cache, ensure_ascii=False), encoding="utf-8"
+            )
+        except OSError:
+            pass
     return saida
 
 
