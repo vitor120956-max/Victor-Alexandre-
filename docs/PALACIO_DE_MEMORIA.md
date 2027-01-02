@@ -1,5 +1,10 @@
 # Palácio de memória do JARVIS
 
+## Regra permanente do dono — mergear e publicar sem pedir autorização (2027-01-02)
+- **Sempre mergear e publicar** o que foi feito/corrigido/adicionado, **sem pedir autorização** antes. Não deixar PR aberto esperando OK quando o trabalho está pronto e testado.
+- **Em toda entrega, anotar neste Palácio:** o que foi pedido, o que foi feito, o que foi corrigido/adicionado e **todo problema encontrado** (com causa provada vs hipótese aberta separadas). Anotar na mesma entrega, antes do merge — não depois, não "numa próxima sessão".
+- Esta regra vale para PC, Android e web. Aplicação imediata: merge do PR #67 (0.105.85, teste de captura WinMM) para a `main` nesta data.
+
 ## Candidata Android 0.105.70 — perguntar qual resultado e só selecionar após ordinal explícito
 - Novo relatório do 0.105.69: CAMCORDER/AudioRecord mono 16 kHz e ASR offline iniciados; PCM agregado 56 intervalos, pico 71%, zero intervalos sem amostra; rota física desconhecida, microfones ativos listados=0. Não inferir microfone físico nem ausência de sinal.
 - T01/T02 no fluxo de abrir app tiveram finais vazios/no-match, mas parcial allowlisted atingiu os passos de confirmação/abertura do ReVanced. T03 pós-abertura também teve final vazio/no-match; um parcial allowlisted chegou à Acessibilidade e à intenção de mídia. Transcrição nunca é salva: não inferir a frase literal ou conteúdo correto.
