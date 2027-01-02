@@ -766,6 +766,13 @@ O dono rodou o `.bat` 0.105.75 e o **`[3/4]` travou**: *"Procurando versao nova 
 - **Testes:** `test_pc.py` **44 passed** (novos: script lê endpoints; endpoint desabilitado que falhou; ativado pelo JARVIS; sem-presença manda checar o jack).
 - **Pendente físico:** rodar no PC atualizado, dizer "sim, pode" à confirmação, reabrir Som → Gravação, ativar/definir padrão o Microfone se faltar, e retestar pico/reconhecimento. Escrita no registro sem elevação pode falhar — nesse caso o relatório manda o clique manual exato, em vez de fingir conserto. Reconhecimento continua **não confirmado** sem esse reteste.
 
+## Selo travado em 0.105.75: versão canônica destravada para 0.105.89 (2027-01-02)
+- **Problema encontrado (tela do PC, 01:48):** o topo do JARVIS seguia mostrando `v0.105.75` mesmo depois das melhorias .82–.88 publicadas. Causa provada: a versão canônica (`package.json`, única fonte — backend e `web-dist/versao.json` derivam dela) estava **congelada em 0.105.75** desde a candidata Android; as melhorias posteriores foram mergeadas sem bump, então o selo não tinha como mudar — o dono não conseguia distinguir "PC não atualizou" de "atualizou e o número é o mesmo".
+- **Correção:** bump da versão canônica para **0.105.89** (`package.json` + `package-lock.json`), selos dos `.bat` atualizados para o mesmo número (`teclado-pelo-pc.bat`, `conferir-versao.bat` — estavam em 0.105.70, com o teste de selo já falhando na `main`), build embutido regenerado (`versao.json` 0.105.89) e manifesto regenerado (1169 arquivos). O Gradle deriva `versionName`/`versionCode` do `package.json` (105089 na próxima build Android; nenhum APK é publicado por esta mudança).
+- **Problema encontrado junto:** `iniciar-jarvis.bat` estava com CRLF misto no blob (171 CRLF em 187 linhas; o teste ASCII/CRLF já falhava na `main` neste checkout). Normalizado para CRLF puro sem mudar texto (`git diff --ignore-cr-at-eol` vazio nesse arquivo).
+- **Testes:** `test_versao_unica` + `test_pc` + selo do `.bat` + ASCII/CRLF = **48 passed**. (O `test_banner_mostra_o_estado_do_celular` falha neste sandbox por falta de `fastapi` no venv descartável — ambiente, não o repositório.)
+- **Pendente no PC:** atualizar (watchdog se já estiver em .82+; senão `iniciar-jarvis.bat` uma vez) e recarregar — só então o topo passa a mostrar `v0.105.89`. Daqui não dá para afirmar a build instalada dele pelo selo antigo.
+
 ## Como atualizar este palácio
 
 Acrescente apenas fatos úteis em sessões futuras: problema observado, causa confirmada, correção/commit, validações e o que ainda falta. Se o aparelho confirmar que funciona, atualize o estado aberto acima e anote as condições do teste. Se uma regressão reaparecer, registre o sintoma e o teste que a impede — não apenas a aparência desejada.
