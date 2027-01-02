@@ -64,8 +64,9 @@ def ligado() -> bool:
 def _exigir_ligado() -> None:
     if not ligado():
         raise EnergiaError(
-            "A camada do PC está desligada. Abra **arrumar-pc.bat** (duplo clique) "
-            "e feche esta janela: ele liga sozinho."
+            "A camada do PC está desligada. Feche a janela do JARVIS e abra "
+            "**iniciar-jarvis.bat** (duplo clique): ele liga a camada sozinho. "
+            "Para desligar de propósito, `JARVIS_HOST_PC=0` no `.env`."
         )
 
 
