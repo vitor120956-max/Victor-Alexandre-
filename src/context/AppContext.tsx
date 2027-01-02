@@ -10,6 +10,7 @@ import { ApiError, ensinarAgente, esquecerAgente, executePythonSkill, getAIStatu
   requestJogosWeb,
   requestJogoAnalisar, requestAgenteLocal, requestCancelarAgenteLocal, requestAIChat, requestPesquisa, requestTempo, lerDiagnosticoGoogleCloud } from '../lib/api';
 import { dividirParaFalar } from '../lib/fala';
+import { abaEstaVelha, VERSAO_DA_ABA } from '../lib/versaoDaTela';
 import { ehComandoDeMudo } from '../lib/palavraDeAtivacao';
 import { juntarPassos, limparMarcacao } from '../lib/vozDiagnostico';
 import { registrarEvento, registrarPedido } from '../lib/vozAgenteDiagnostico';
@@ -101,6 +102,9 @@ interface AppContextValue {
   backendVersion: string | null;
   /** Tela servida: nome da pasta, versão carimbada e se é mais velha que o servidor. */
   interfaceServida: { pasta: string; versao: string | null; velha: boolean };
+  /** 0.105.109 — versão gravada NESTA aba e se ela ficou para trás do servidor. */
+  versaoDaAba: string;
+  abaVelha: boolean;
   modoDono: boolean;
   pythonSkills: PythonSkill[];
   aiStatus: AIStatus;
@@ -2271,6 +2275,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     backendOnline,
     backendVersion,
     interfaceServida,
+    versaoDaAba: VERSAO_DA_ABA,
+    abaVelha: backendOnline && abaEstaVelha(VERSAO_DA_ABA, backendVersion),
     modoDono,
     pythonSkills,
     aiStatus,

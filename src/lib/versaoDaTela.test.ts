@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { estadoDaVersao } from './versaoDaTela';
+import pacote from '../../package.json';
+import { abaEstaVelha, estadoDaVersao, VERSAO_DA_ABA } from './versaoDaTela';
 
 /**
  * 0.99.27 — o dono mandou três prints com a correção "não aplicada". A tela que
@@ -20,7 +21,7 @@ describe('estadoDaVersao', () => {
     expect(estado.telaNova).toBe(false);
     expect(estado.texto).toContain('TELA v0.99.24');
     expect(estado.texto).toContain('velha');
-    expect(estado.detalhe).toContain('atualizar.bat');
+    expect(estado.detalhe).toContain('ciclo automático');
   });
 
   it('avisa que a tela é mais nova quando o disco atualizou e o processo não reiniciou (0.105.97)', () => {
@@ -77,5 +78,26 @@ describe('estadoDaVersao — bundle velho com número novo (0.99.28)', () => {
 
   it('sem o aviso do servidor, número igual continua sendo "tudo bem"', () => {
     expect(estadoDaVersao(true, '0.99.27', '0.99.27', false).velha).toBe(false);
+  });
+});
+
+
+describe('abaEstaVelha / VERSAO_DA_ABA (0.105.109)', () => {
+  it('a versão gravada na aba é a do package.json (define do Vite)', () => {
+    expect(VERSAO_DA_ABA).toBe(pacote.version);
+  });
+
+  it('aba mais velha que o servidor é detectada — inclusive 9 vs 10', () => {
+    expect(abaEstaVelha('0.105.104', '0.105.108')).toBe(true);
+    expect(abaEstaVelha('0.105.9', '0.105.10')).toBe(true);
+    expect(abaEstaVelha('0.99.24', '0.99.27')).toBe(true);
+  });
+
+  it('não acusa à toa: igual, mais nova ou ilegível é false', () => {
+    expect(abaEstaVelha('0.105.108', '0.105.108')).toBe(false);
+    expect(abaEstaVelha('0.105.109', '0.105.108')).toBe(false);
+    expect(abaEstaVelha('', '0.105.108')).toBe(false);
+    expect(abaEstaVelha('0.105.108', null)).toBe(false);
+    expect(abaEstaVelha('sem-versao', '0.105.108')).toBe(false);
   });
 });

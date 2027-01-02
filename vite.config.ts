@@ -1,6 +1,15 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
+
+// 0.105.109 — a versão desta ABA, gravada no build a partir do package.json.
+// É o que separa "o disco está velho" (o /api/health enxerga) de "esta aba
+// está velha" (JS antigo em memória depois que o servidor atualizou
+// sozinho) — o caso real dos prints do dono.
+const versaoDoPacote = JSON.parse(
+  readFileSync(fileURLToPath(new URL('./package.json', import.meta.url)), 'utf-8'),
+).version as string;
 
 const apiProxy = {
   '/api': {
@@ -9,6 +18,7 @@ const apiProxy = {
 };
 
 export default defineConfig({
+  define: { __VERSAO_DA_TELA__: JSON.stringify(versaoDoPacote) },
   worker: { format: 'es' },
   optimizeDeps: { esbuildOptions: { target: 'esnext' } },
   build: {
