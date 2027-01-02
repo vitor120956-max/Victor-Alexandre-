@@ -69,6 +69,8 @@ export interface RelatorioDaFalha {
   medido: boolean;
   nivel: number;
   pico: number;
+  /** Dispositivo que o navegador abriu na medição, quando ele o nomeou. */
+  dispositivo?: string;
   /** O que o JARVIS leu do aparelho pelo `adb` (só leitura), quando houver. */
   aparelho?: AparelhoLido;
 }
@@ -134,6 +136,36 @@ export function classificarNivel(pico: number): FaixaDeNivel {
   if (!(pico >= LIMIAR_MUDO)) return 'mudo';
   if (pico < LIMIAR_BAIXO) return 'baixo';
   return 'normal';
+}
+
+/**
+ * 0.105.86 — entradas de loopback/mixagem não são microfone.
+ *
+ * No PC do dono, o navegador abriu "Padrão - Áudio CD (VIA HD Audio)" como
+ * entrada: é a gravação do que **sai** da placa de som. Ela fica em silêncio
+ * com a placa parada (pico 0% na medição e no teste de chamada), o bip de
+ * saída funciona, e o relatório antigo só falava de celular ("painel rápido",
+ * WhatsApp, USB-C) — caminho errado para quem está no Windows. Reconhecer o
+ * nome troca o texto para o ajuste certo: escolher o mic real como entrada
+ * padrão. Lista conservadora: só nomes conhecidos de loopback/mixagem.
+ */
+const PADROES_DE_LOOPBACK: readonly string[] = [
+  'audio cd',
+  'cd audio',
+  'stereo mix',
+  'mixagem',
+  'o que voce ouve',
+  'what u hear',
+  'loopback',
+];
+
+export function ehEntradaDeLoopback(nome?: string | null): boolean {
+  if (!nome) return false;
+  const normalizado = nome
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  return PADROES_DE_LOOPBACK.some((padrao) => normalizado.includes(padrao));
 }
 
 const ERROS_DE_PERMISSAO = new Set(['notallowederror', 'securityerror']);
@@ -260,7 +292,23 @@ function textoDaCausa(causa: CausaDaFalha, entrada: EntradaDaFalha, medicao: Med
         texto: 'O analisador de áudio ficou indisponível ou suspenso. Ainda não dá para concluir se o microfone está mudo.',
         passos: ['Toque em “Testar de novo” com a página aberta. Se repetir, recarregue o JARVIS no Chrome.'],
       };
-    case 'mudo':
+    case 'mudo': {
+      // 0.105.86 — abriu uma entrada de loopback ("Áudio CD", "Mixagem"): não
+      // é microfone mudo, é o dispositivo errado. O caminho é o do Windows,
+      // não o do celular.
+      const dispositivoLoopback = medicao?.dispositivo;
+      if (ehEntradaDeLoopback(dispositivoLoopback)) {
+        return {
+          titulo: 'A entrada aberta não é um microfone',
+          texto: `O navegador abriu "${dispositivoLoopback}" e ficou em silêncio (pico ${pico}). Áudio CD e Mixagem estéreo gravam o que sai da placa de som, não a sua voz: por isso o bip sai e nada volta.`,
+          passos: [
+            'No Windows: Configurações → Sistema → Som → Entrada — escolha o microfone de verdade (headset, USB ou da placa), nunca "Áudio CD" nem "Mixagem estéreo".',
+            'Fale e veja a barra de volume da entrada mexer. Sem mexer, o Windows também não está ouvindo esse microfone.',
+            'Confira no Gravador de Voz do Windows: grave 5 segundos e ouça. Se sair mudo lá, é o dispositivo ou o volume 0 — não o JARVIS.',
+            'Depois toque em Testar de novo (ou no microfone de novo) e fale durante a barra.',
+          ],
+        };
+      }
       return {
         titulo: 'O microfone não entregou som',
         texto: `Durante o teste o microfone ficou em silêncio (pico ${pico}). Se você estava falando, o microfone de gravação do aparelho está mudo para os apps.`,
@@ -277,6 +325,7 @@ function textoDaCausa(causa: CausaDaFalha, entrada: EntradaDaFalha, medicao: Med
           'Na dúvida, toque em **Testar de novo** e fale durante a barra.',
         ],
       };
+    }
     case 'baixo':
       return {
         titulo: 'O microfone entregou um som muito baixo',
@@ -336,6 +385,7 @@ export function relatorioDaFalha(entrada: EntradaDaFalha): RelatorioDaFalha {
     medido: Boolean(medicao?.feita),
     nivel: medicao?.feita ? medicao.nivel : 0,
     pico: medicao?.feita ? medicao.pico : 0,
+    ...(medicao?.feita && medicao.dispositivo ? { dispositivo: medicao.dispositivo } : {}),
   };
 }
 

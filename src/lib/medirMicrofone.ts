@@ -24,6 +24,12 @@ export interface MedicaoDoMicrofone {
   pico: number;
   /** Nome do erro do `getUserMedia` (`NotAllowedError`, `NotReadableError`…). */
   erro?: string;
+  /**
+   * 0.105.86 — rótulo da faixa que o navegador abriu (ex.: "Padrão - Áudio CD
+   * (VIA HD Audio)"). É o que separa "o microfone está mudo" de "abriu um
+   * dispositivo virtual de loopback, que nem microfone é".
+   */
+  dispositivo?: string;
 }
 
 export interface AnalisadorDeAudio {
@@ -31,6 +37,8 @@ export interface AnalisadorDeAudio {
   ler: () => ArrayLike<number>;
   /** Solta o microfone. Chamado sempre, mesmo quando a medição falha. */
   parar: () => void;
+  /** Rótulo do dispositivo aberto, quando o navegador o expõe. */
+  dispositivo?: string;
 }
 
 export interface OpcoesDaMedicao {
@@ -73,6 +81,7 @@ export async function medirCom(
   const intervalo = opcoes.intervaloMs ?? 80;
   const agora = opcoes.agora ?? (() => Date.now());
   const dormir = opcoes.dormir ?? dormirPadrao;
+  const dispositivo = analisador.dispositivo?.trim() || undefined;
   let somaDosNiveis = 0;
   let quadros = 0;
   let pico = 0;
@@ -87,7 +96,12 @@ export async function medirCom(
       opcoes.aoNivel?.(quadro.nivel, pico);
       await dormir(intervalo);
     }
-    return { feita: true, nivel: quadros ? somaDosNiveis / quadros : 0, pico };
+    return {
+      feita: true,
+      nivel: quadros ? somaDosNiveis / quadros : 0,
+      pico,
+      ...(dispositivo ? { dispositivo } : {}),
+    };
   } catch (erro) {
     return { feita: false, nivel: 0, pico: 0, erro: nomeDoErro(erro) };
   } finally {
@@ -125,6 +139,18 @@ export async function abrirAnalisadorDoMicrofone(): Promise<AnalisadorDeAudio> {
   const stream = await midia.getUserMedia({
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
   });
+  // 0.105.86 — o rótulo diz QUAL dispositivo abriu ("Áudio CD", "Microfone
+  // (Realtek…)"): sem ele, uma entrada de loopback muda parece mic mudo.
+  // Leitura defensiva: stream sem o rótulo não pode derrubar a medição.
+  let dispositivo: string | undefined;
+  try {
+    const faixasDeAudio = typeof stream.getAudioTracks === 'function'
+      ? stream.getAudioTracks()
+      : stream.getTracks().filter((faixa) => faixa.kind === 'audio');
+    dispositivo = faixasDeAudio[0]?.label?.trim() || undefined;
+  } catch {
+    dispositivo = undefined;
+  }
   let contexto: AudioContext | null = null;
   let fonte: MediaStreamAudioSourceNode | null = null;
   let liberado = false;
@@ -181,6 +207,7 @@ export async function abrirAnalisadorDoMicrofone(): Promise<AnalisadorDeAudio> {
         return buffer;
       },
       parar: liberar,
+      ...(dispositivo ? { dispositivo } : {}),
     };
   } catch (erro) {
     // Se AudioContext ou qualquer nó falhar depois de abrir o microfone, não

@@ -4,6 +4,7 @@ import {
   LIMIAR_MUDO,
   classificarFalha,
   classificarNivel,
+  ehEntradaDeLoopback,
   juntarPassos,
   limparMarcacao,
   mereceLeituraDoAparelho,
@@ -37,6 +38,24 @@ describe('classificarNivel', () => {
   it('valor inválido é mudo, não "normal" por accidente', () => {
     expect(classificarNivel(Number.NaN)).toBe('mudo');
     expect(classificarNivel(-1)).toBe('mudo');
+  });
+});
+
+describe('ehEntradaDeLoopback', () => {
+  it('reconhece os nomes de loopback/mixagem do Windows', () => {
+    expect(ehEntradaDeLoopback('Padrão - Áudio CD (VIA HD Audio)')).toBe(true);
+    expect(ehEntradaDeLoopback('Comunicações - Áudio CD (VIA HD Audio)')).toBe(true);
+    expect(ehEntradaDeLoopback('Mixagem estéreo')).toBe(true);
+    expect(ehEntradaDeLoopback('Stereo Mix (Realtek)')).toBe(true);
+    expect(ehEntradaDeLoopback('O que você ouve')).toBe(true);
+  });
+
+  it('não confunde microfone de verdade com loopback', () => {
+    expect(ehEntradaDeLoopback('Microfone (Realtek(R) Audio)')).toBe(false);
+    expect(ehEntradaDeLoopback('Headset USB (Jabra)')).toBe(false);
+    expect(ehEntradaDeLoopback('')).toBe(false);
+    expect(ehEntradaDeLoopback(undefined)).toBe(false);
+    expect(ehEntradaDeLoopback(null)).toBe(false);
   });
 });
 
@@ -152,6 +171,24 @@ describe('relatorioDaFalha', () => {
     // O passo do botão é o mesmo que o servidor manda: `juntarPassos` funde os dois.
     const doServidor = 'No painel rápido do celular, confira se **“Acesso ao microfone”** está ligado. Com ele desligado, todo app recebe silêncio.';
     expect(juntarPassos(relatorio.passos, [doServidor])).toEqual(relatorio.passos);
+  });
+
+  it('entrada de loopback muda: o problema é o dispositivo, não o mic do celular', () => {
+    const relatorio = relatorioDaFalha({
+      ...base,
+      codigo: 'fim',
+      medicao: { feita: true, nivel: 0, pico: 0, dispositivo: 'Padrão - Áudio CD (VIA HD Audio)' },
+    });
+
+    expect(relatorio.causa).toBe('mudo');
+    expect(relatorio.dispositivo).toBe('Padrão - Áudio CD (VIA HD Audio)');
+    expect(relatorio.titulo).toBe('A entrada aberta não é um microfone');
+    expect(relatorio.texto).toContain('Áudio CD (VIA HD Audio)');
+    expect(relatorio.passos.join(' ')).toContain('Som → Entrada');
+    expect(relatorio.passos.join(' ')).toContain('Gravador de Voz do Windows');
+    // Nada do caminho de celular para quem está no PC.
+    expect(relatorio.passos.join(' ')).not.toContain('painel rápido do celular');
+    expect(relatorio.passos.join(' ')).not.toContain('WhatsApp');
   });
 
   it('microfone bom e sem texto diz as duas coisas', () => {
