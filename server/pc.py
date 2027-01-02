@@ -52,6 +52,13 @@ from . import dados
 AMBIENTE = "JARVIS_HOST_PC"
 MAX_SAIDA = 4_000
 TIMEOUT = 25
+# 0.105.94 — o diagnóstico do microfone NÃO usa o TIMEOUT genérico: o
+# PowerShell frio enumerando PnP (Get-PnpDevice + propriedades por
+# dispositivo) e os endpoints do registro passa fácil dos 25 s num PC
+# lento — evidência na tela do dono (02:35): "O diagnóstico do microfone
+# passou de 25s e foi interrompido" com a camada já ligada. Timeout
+# próprio, folgado; o genérico continua valendo para rodar_comando.
+TIMEOUT_MICROFONE = 90
 
 # nome interno → (executável, rótulo em português)
 PROGRAMAS: dict[str, tuple[str, str]] = {
@@ -808,13 +815,13 @@ def diagnostico_microfone(
                     shell=False,
                     capture_output=True,
                     text=True,
-                    timeout=TIMEOUT,
+                    timeout=TIMEOUT_MICROFONE,
                     errors="replace",
                 )
             except FileNotFoundError as exc:
                 raise PcError("O PowerShell não existe neste PC.") from exc
             except subprocess.TimeoutExpired as exc:
-                raise PcError(f"O diagnóstico do microfone passou de {TIMEOUT}s e foi interrompido.") from exc
+                raise PcError(f"O diagnóstico do microfone passou de {TIMEOUT_MICROFONE}s e foi interrompido.") from exc
             return concluido.returncode, concluido.stdout, concluido.stderr
 
     codigo, saida, erro = executar(
