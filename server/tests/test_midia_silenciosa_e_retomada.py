@@ -149,3 +149,41 @@ def test_card_com_metadados_de_video_e_aceito_mesmo_sem_titulo_no_filtro():
     for descarte in ("isVideoMetadataLine", "isDurationLabel", "isSearchSuggestionLabel", "isNavigationOrShelfLabel"):
         assert descarte in reserva
     assert "limpo.length() > melhor[0].length()" in reserva
+
+
+def test_album_playlist_ou_trilha_aberta_toca_a_primeira_faixa_da_lista():
+    """Prints de 02:43 (0.105.94): o pedido “menos é mais” abriu a playlist
+    “TRILHA - Parte 1 (Ao Vivo)” e o fluxo parou nela. Contêiner não é faixa:
+    desce um nível e toca a primeira faixa; sem faixa, sai, rola e pega a
+    primeira opção abaixo do contêiner."""
+    acessibilidade = ACESSIBILIDADE.read_text(encoding="utf-8")
+    verificacao = acessibilidade[acessibilidade.index("private void verificarResultadoTocadoInterno("):]
+    verificacao = verificacao[:verificacao.index("private boolean acionarReproduzirTudoSeDisponivel()")]
+
+    assert "paginaDeConteinerVisivel()" in verificacao
+    assert "conteiner_de_midia_aberto_nivel_" in verificacao
+    assert "tocarPrimeiraOpcaoDeLista(termo, null, \"conteiner_primeira_faixa\")" in verificacao
+    assert "sairDoConteinerETocarOpcaoAbaixo(" in verificacao
+    # “Reproduzir tudo” é rótulo de ação e deixou de ser acionado automaticamente.
+    assert "&& acionarReproduzirTudoSeDisponivel())" not in verificacao
+
+    assert "MediaResultChoice.isCollectionMetadataLine" in acessibilidade
+    assert "private boolean cardDescreveColecao(" in acessibilidade
+    assert "if (cardDescreveColecao(card)) continue;" in acessibilidade
+
+    saida = acessibilidade[acessibilidade.index("private void sairDoConteinerETocarOpcaoAbaixo("):]
+    saida = saida[:saida.index("private void procurarOpcaoAbaixoDoConteiner(")]
+    assert "GLOBAL_ACTION_BACK" in saida
+    assert "procurarOpcaoAbaixoDoConteiner(" in saida
+
+    abaixo = acessibilidade[acessibilidade.index("private void procurarOpcaoAbaixoDoConteiner("):]
+    abaixo = abaixo[:abaixo.index("private boolean rolarConteudoParaBaixo()")]
+    assert "conteiner_ainda_aberto_apos_volta" in abaixo
+    assert "conteiner_opcao_abaixo" in abaixo
+    assert "rolarConteudoParaBaixo()" in abaixo
+    # Rolagem por ação de acessibilidade, nunca gesto por coordenada.
+    assert "ACTION_SCROLL_FORWARD" in acessibilidade
+    rolagem = acessibilidade[acessibilidade.index("private boolean rolarConteudoParaBaixo()"):]
+    rolagem = rolagem[:rolagem.index("private AccessibilityNodeInfo procurarNoRolavel(")]
+    assert "procurarNoRolavel(raiz" in rolagem
+    assert "MotionEvent" not in rolagem and "gesture" not in rolagem.lower()

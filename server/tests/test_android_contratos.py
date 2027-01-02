@@ -486,7 +486,10 @@ def test_pedido_de_faixa_especifica_pesquisa_seleciona_e_nao_finge_confirmacao()
     assert "ACTION_CLICK" in busca and "controlePausarVisivel()" in busca
     assert ("MediaResultSelection.wasConfirmed(cliqueAceito, tecladoVisivel, sugestoesVisiveis, playerAtivo)" in busca
             or "MediaResultSelection.wasConfirmed(\n                cliqueAceito, tecladoVisivel, sugestoesVisiveis, playerAtivo)" in busca)
-    assert "acionarReproduzirTudoSeDisponivel()" in busca
+    # 0.105.94: ao abrir álbum/playlist/trilha o fluxo desce para a primeira
+    # faixa em vez de acionar o rótulo de ação "Reproduzir tudo".
+    assert "conteiner_de_midia_aberto_nivel_" in busca
+    assert "&& acionarReproduzirTudoSeDisponivel())" not in busca
     assert "sugestoesDeBuscaVisiveis()" in busca
     assert "isSearchSuggestionResourceId(no.getViewIdResourceName())" in busca
     assert "MediaResultChoice.isSearchSuggestionLabel(rotuloDoNo(no))" in busca

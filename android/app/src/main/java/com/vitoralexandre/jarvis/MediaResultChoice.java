@@ -61,6 +61,21 @@ final class MediaResultChoice {
         return mencionaPublico && norm.matches(".*\\d.*");
     }
 
+    /**
+     * 0.105.94 — página/card de contêiner: álbum, playlist ou trilha.
+     * O print de 02:43 mostrou o JARVIS parando em “TRILHA - Parte 1 (Ao Vivo)”
+     * (“Álbum · 9 vídeos · 67.380 visualizações”). Contêiner não é faixa, mas
+     * também não é erro: é um nível a descer.
+     */
+    static boolean isCollectionMetadataLine(String label) {
+        String norm = normalizeLabel(label);
+        if (norm.length() < 8 || norm.length() > 300) return false;
+        boolean colecao = norm.contains("album") || norm.contains("playlist") || norm.contains("trilha");
+        boolean quantidade = norm.contains("video") || norm.contains("videos")
+                || norm.contains("faixa") || norm.contains("faixas") || norm.contains("musica");
+        return colecao && quantidade;
+    }
+
     /** Recognizes duration badges such as "3:53" and spoken durations such as "2 minutos e 49 segundos". */
     static boolean isDurationLabel(String label) {
         if (label == null) return false;

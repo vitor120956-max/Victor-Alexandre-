@@ -70,6 +70,17 @@ public class MediaSearchQueryTest {
         assertFalse(MediaResultChoice.isQueryEchoCandidate("", "300 no site"));
     }
 
+    @Test public void recognizesAlbumPlaylistAndTrilhaAsContainerLines() {
+        // Print de 02:43 (0.105.94): a página da trilha mostra
+        // "Álbum · 9 vídeos · 67.380 visualizações" — contêiner, não faixa.
+        assertTrue(MediaResultChoice.isCollectionMetadataLine("Álbum · 9 vídeos · 67.380 visualizações"));
+        assertTrue(MediaResultChoice.isCollectionMetadataLine("Playlist · 12 vídeos"));
+        assertTrue(MediaResultChoice.isCollectionMetadataLine("Trilha • 8 faixas"));
+        assertFalse(MediaResultChoice.isCollectionMetadataLine("Playlist · Atualizado há 4 dias"));
+        assertFalse(MediaResultChoice.isCollectionMetadataLine("MC GP • 74 mi de visualizações • há 2 anos"));
+        assertFalse(MediaResultChoice.isCollectionMetadataLine("Grupo Menos É Mais - Cadê a Localização"));
+    }
+
     @Test public void recognizesVideoListStructureRegardlessOfQueryText() {
         assertTrue(MediaResultChoice.isVideoMetadataLine("MC GP • 74 mi de visualizações • há 2 anos"));
         assertTrue(MediaResultChoice.isVideoMetadataLine("MC GP · 50 mil visualizações · há 1 dia"));

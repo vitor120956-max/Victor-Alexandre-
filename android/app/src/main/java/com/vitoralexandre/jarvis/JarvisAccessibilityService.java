@@ -106,6 +106,12 @@ public final class JarvisAccessibilityService extends AccessibilityService {
      * “resultados_visiveis_0” treze vezes numa tela cheia de resultados).
      */
     private static final int MAX_NOS_RESULTADOS = 4000;
+    /**
+     * 0.105.94 — quantas vezes o fluxo pode descer de contêiner (álbum/playlist/
+     * trilha) antes de desistir. Duas descidas cobrem resultado → trilha → faixa
+     * sem transformar o comando numa navegação sem fim.
+     */
+    private static final int MAX_DESCIDAS_CONTEINER = 2;
     private static final int MAX_PROFUNDIDADE_RESULTADOS = 60;
     private static final int MAX_TENTATIVAS_LISTA_MIDIA = 10;
     private static final int MAX_TENTATIVAS_CONFIRMACAO_RESULTADO = 6;
@@ -188,6 +194,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private String consultaMediaAtual;
     private long consultaMediaAtualizadaEm;
     private int indiceResultadoMediaAtual = -1;
+    /** 0.105.94 — contador de descidas em contêiner nesta busca. */
+    private int nivelConteinerMedia = 0;
     private boolean midiaAtivaAntesDoClique = false;
     private String consultaMediaAguardandoEscolha;
     private List<String> assinaturasResultadosAguardandoEscolha = new ArrayList<>();
@@ -2077,6 +2085,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         consultaMediaAtual = termo.trim();
         consultaMediaAtualizadaEm = SystemClock.elapsedRealtime();
         indiceResultadoMediaAtual = -1;
+        nivelConteinerMedia = 0;
         buscarOpcaoDaConsulta(consultaMediaAtual, 0, requestId, comandoOriginal, selecaoAutomaticaAutorizada);
     }
 
@@ -2342,10 +2351,28 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         boolean sugestoesVisiveis = sugestoesDeBuscaVisiveis();
         boolean playerAtivo = controlePausarVisivel();
         boolean audioIniciadoAposToque = audioDeMidiaAtivo() && !midiaAtivaAntesDoClique;
-        if (!playerAtivo && !tecladoVisivel && !sugestoesVisiveis && tentativa == 0
-                && acionarReproduzirTudoSeDisponivel()) {
-            principal.postDelayed(() -> verificarResultadoTocado(termo, comandoOriginal, requestId,
-                    indiceDesejado, tituloEscolhido, selecaoAutomaticaAutorizada, cliqueAceito, true, 1), 1300L);
+        // 0.105.94 — “menos é mais” abriu a playlist “TRILHA - Parte 1 (Ao Vivo)”
+        // e o fluxo parou nela (prints de 02:43). Álbum/playlist/trilha é contêiner:
+        // desce um nível e toca a primeira faixa. Sem faixa acionável, sai da página,
+        // rola e toca a primeira opção abaixo do contêiner.
+        boolean telaDeColecao = cliqueAceito && !tecladoVisivel && !sugestoesVisiveis
+                && !playerAtivo && !audioIniciadoAposToque && paginaDeConteinerVisivel();
+        if (telaDeColecao) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade",
+                    "conteiner_de_midia_aberto_nivel_" + nivelConteinerMedia,
+                    "A tela aberta é álbum/playlist/trilha, não uma faixa; vou tocar a primeira faixa da lista.");
+            String tituloFaixa = nivelConteinerMedia < MAX_DESCIDAS_CONTEINER
+                    ? tocarPrimeiraOpcaoDeLista(termo, null, "conteiner_primeira_faixa")
+                    : null;
+            if (tituloFaixa != null) {
+                nivelConteinerMedia++;
+                principal.postDelayed(() -> verificarResultadoTocado(termo, comandoOriginal, requestId,
+                        indiceDesejado, tituloFaixa, selecaoAutomaticaAutorizada, cliqueAceito,
+                        playlistIniciada, 0), 1300L);
+                return;
+            }
+            sairDoConteinerETocarOpcaoAbaixo(termo, comandoOriginal, requestId, tituloEscolhido,
+                    selecaoAutomaticaAutorizada);
             return;
         }
         boolean confirmadoPeloPlayer = MediaResultSelection.wasConfirmed(
@@ -2483,6 +2510,194 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     }
 
 
+    /**
+     * 0.105.94 — página de álbum/playlist/trilha: o botão “Reproduzir tudo” é a
+     * assinatura mais segura, e a linha “Álbum · 9 vídeos · 67.380 visualizações”
+     * cobre as telas que não expõem o botão. A lista de resultados da busca não
+     * exibe nenhuma das duas, então não há falso positivo ali.
+     */
+    private boolean paginaDeConteinerVisivel() {
+        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz == null) return false;
+        try {
+            List<AccessibilityNodeInfo> botoes = new ArrayList<>();
+            for (String rotulo : new String[]{"Reproduzir tudo", "Play all", "Reproducir todo"}) {
+                botoes = encontrarBotoesPorRotulo(raiz, rotulo);
+                if (!botoes.isEmpty()) break;
+            }
+            if (!botoes.isEmpty()) {
+                reciclar(botoes);
+                return true;
+            }
+            return contemLinhaDeColecao(raiz, new int[]{0}, 0);
+        } catch (RuntimeException ignorado) {
+            return false;
+        } finally {
+            raiz.recycle();
+        }
+    }
+
+    private boolean contemLinhaDeColecao(AccessibilityNodeInfo no, int[] contagem, int profundidade) {
+        if (no == null || contagem[0]++ >= MAX_NOS_RESULTADOS || profundidade > 40) return false;
+        try {
+            if (no.isVisibleToUser() && MediaResultChoice.isCollectionMetadataLine(rotuloDoNo(no))) return true;
+            for (int i = 0; i < no.getChildCount(); i++) {
+                AccessibilityNodeInfo filho = no.getChild(i);
+                if (filho == null) continue;
+                try {
+                    if (contemLinhaDeColecao(filho, contagem, profundidade + 1)) return true;
+                } finally {
+                    filho.recycle();
+                }
+            }
+        } catch (RuntimeException ignorado) {
+            // Nó invalidado no meio da leitura; seguir com o resto.
+        }
+        return false;
+    }
+
+    /**
+     * Toca a primeira opção de uma lista de faixas na tela (a primeira da trilha,
+     * ou a primeira abaixo do contêiner quando ele falhou). Devolve o título
+     * tocado, ou null quando nada foi aceito.
+     */
+    private String tocarPrimeiraOpcaoDeLista(String termo, String tituloIgnorado, String codigoJournal) {
+        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz == null) return null;
+        List<AccessibilityNodeInfo> cards = new ArrayList<>();
+        try {
+            coletarResultadosEstruturais(raiz, normalizar(termo), cards, new int[]{0}, 0, false, new int[4]);
+        } catch (RuntimeException ignorado) {
+            // Segue com os cards já coletados.
+        } finally {
+            raiz.recycle();
+        }
+        try {
+            ordenarResultadosDaBusca(cards);
+            String chaveIgnorada = normalizar(tituloIgnorado);
+            for (AccessibilityNodeInfo card : cards) {
+                // O cabeçalho do álbum também traz “67.380 visualizações”; ele não é
+                // faixa e seria o primeiro candidato da própria página do contêiner.
+                if (cardDescreveColecao(card)) continue;
+                String titulo = tituloDoResultado(card, normalizar(termo));
+                if (titulo == null || titulo.trim().isEmpty()) continue;
+                String escolhido = titulo.trim();
+                if (!chaveIgnorada.isEmpty() && normalizar(escolhido).equals(chaveIgnorada)) continue;
+                midiaAtivaAntesDoClique = audioDeMidiaAtivo();
+                boolean tocado = card.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                VoiceDiagnosticJournal.record(this, "acessibilidade",
+                        codigoJournal + "_" + (tocado ? "aceita" : "recusada"),
+                        "ACTION_CLICK na primeira opção da lista aberta; título salvo apenas no diagnóstico opt-in.");
+                // Um card pode recusar o clique e o seguinte aceitar; só desiste
+                // depois de percorrer a lista visível.
+                if (tocado) return escolhido;
+            }
+            VoiceDiagnosticJournal.record(this, "acessibilidade", codigoJournal + "_sem_opcao_acionavel",
+                    "A lista aberta não ofereceu nenhuma faixa clicável; não toquei em nada.");
+            return null;
+        } finally {
+            reciclar(cards);
+        }
+    }
+
+    /**
+     * Sem faixa acionável dentro do contêiner: sai da página, rola a tela uma vez
+     * e toca a primeira opção abaixo do álbum/playlist/trilha — o que a usuária
+     * pediu em 02:47.
+     */
+    private void sairDoConteinerETocarOpcaoAbaixo(String termo, String comandoOriginal, String requestId,
+                                                  String tituloConteiner, boolean selecaoAutomaticaAutorizada) {
+        boolean voltou = performGlobalAction(GLOBAL_ACTION_BACK);
+        VoiceDiagnosticJournal.record(this, "acessibilidade",
+                "conteiner_saida_" + (voltou ? "aceita" : "recusada") + "_para_opcao_abaixo",
+                "Saí da página do contêiner para procurar a primeira opção abaixo dele; nenhuma faixa foi tocada ainda.");
+        principal.postDelayed(() -> procurarOpcaoAbaixoDoConteiner(termo, comandoOriginal, requestId,
+                tituloConteiner, selecaoAutomaticaAutorizada, 0), 1400L);
+    }
+
+    private void procurarOpcaoAbaixoDoConteiner(String termo, String comandoOriginal, String requestId,
+                                                String tituloConteiner, boolean selecaoAutomaticaAutorizada,
+                                                int rolagens) {
+        if (!requestId.equals(pedidoMediaId)) return;
+        if (pacoteAlvo == null || !pacoteAlvo.equals(pacoteEmPrimeiroPlano())) {
+            concluirComandoMedia(requestId, false, "Não consegui abrir a música agora, senhor.", comandoOriginal);
+            return;
+        }
+        if (paginaDeConteinerVisivel()) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "conteiner_ainda_aberto_apos_volta",
+                    "A página do contêiner continuou aberta depois do BACK; parei sem tocar em outra tela.");
+            concluirComandoMedia(requestId, false, "Não consegui abrir a música agora, senhor.", comandoOriginal);
+            return;
+        }
+        String titulo = tocarPrimeiraOpcaoDeLista(termo, tituloConteiner, "conteiner_opcao_abaixo");
+        if (titulo != null) {
+            principal.postDelayed(() -> verificarResultadoTocado(termo, comandoOriginal, requestId, 0,
+                    titulo, selecaoAutomaticaAutorizada, true, false, 0), 1300L);
+            return;
+        }
+        if (rolagens < 1 && rolarConteudoParaBaixo()) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "conteiner_lista_rolada_para_baixo",
+                    "Nenhuma opção abaixo do contêiner estava visível; rolei a lista uma vez.");
+            principal.postDelayed(() -> procurarOpcaoAbaixoDoConteiner(termo, comandoOriginal, requestId,
+                    tituloConteiner, selecaoAutomaticaAutorizada, rolagens + 1), 1200L);
+            return;
+        }
+        VoiceDiagnosticJournal.record(this, "acessibilidade", "conteiner_sem_faixa_nem_opcao_abaixo",
+                "O contêiner abriu sem faixa acionável e a lista abaixo não ofereceu outra música; parei sem novo toque.");
+        concluirComandoMedia(requestId, false, "Não consegui abrir a música agora, senhor.", comandoOriginal);
+    }
+
+    /** Um card cuja subárvore descreve álbum/playlist/trilha é cabeçalho, não faixa. */
+    private boolean cardDescreveColecao(AccessibilityNodeInfo card) {
+        return contemLinhaDeColecao(card, new int[]{0}, 0);
+    }
+
+    /** Rolagem por ação de acessibilidade no nó rolável — sem gesto por coordenada. */
+    private boolean rolarConteudoParaBaixo() {
+        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz == null) return false;
+        try {
+            AccessibilityNodeInfo rolavel = procurarNoRolavel(raiz, new int[]{0}, 0);
+            if (rolavel == null) return false;
+            try {
+                return rolavel.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+            } finally {
+                rolavel.recycle();
+            }
+        } catch (RuntimeException ignorado) {
+            return false;
+        } finally {
+            raiz.recycle();
+        }
+    }
+
+    private AccessibilityNodeInfo procurarNoRolavel(AccessibilityNodeInfo no, int[] contagem, int profundidade) {
+        if (no == null || contagem[0]++ >= MAX_NOS_RESULTADOS || profundidade > 40) return null;
+        try {
+            if (no.isVisibleToUser() && no.isScrollable()) return AccessibilityNodeInfo.obtain(no);
+            for (int i = 0; i < no.getChildCount(); i++) {
+                AccessibilityNodeInfo filho = no.getChild(i);
+                if (filho == null) continue;
+                try {
+                    AccessibilityNodeInfo achado = procurarNoRolavel(filho, contagem, profundidade + 1);
+                    if (achado != null) return achado;
+                } finally {
+                    filho.recycle();
+                }
+            }
+        } catch (RuntimeException ignorado) {
+            // Segue com os demais nós.
+        }
+        return null;
+    }
+
+    /**
+     * 0.105.94 — o acionamento automático de “Reproduzir tudo” saiu do fluxo:
+     * a usuária decidiu que, ao abrir um álbum/playlist/trilha, o JARVIS toca a
+     * primeira faixa da lista. O método fica como utilidade para telas de coleção
+     * sem lista exposta e é exercitado pelos contratos; nenhum rótulo de ação é
+     * tocado no caminho normal.
+     */
     private boolean acionarReproduzirTudoSeDisponivel() {
         AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
         if (raiz == null) return false;

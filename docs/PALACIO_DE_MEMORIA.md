@@ -7,6 +7,18 @@
 - **Não fazer:** apresentar método implementado, teste unitário, emulador ou CI como prova de sucesso físico; chamar tentativa sem resultado visível de “quase funcionando”; inferir seleção/reprodução pelo simples fato de uma tela/lista/vídeo estar visível; atribuir a falha ao parser se o texto nem chegou ao filtro; reinstalar/desinstalar versão antiga sem preservar dados; remover gates de segurança ou tratar qualquer parcial arbitrário como comando.
 - **Regra de encerramento:** só marcar um defeito corrigido após a usuária relatar que o mesmo cenário funcionou na versão identificada. Se regressar, abrir novo item ligado ao anterior, preservar a tentativa e primeiro comparar a última versão observada funcionando com a primeira versão falha. “Nunca mais” é a meta; prevenção concreta exige teste de regressão repetível, mas não se deve prometer risco zero.
 
+## Candidata 0.105.94 — álbum/playlist/trilha é contêiner: descer para a primeira faixa (2027-01-02)
+- **(1) Versão/aparelho:** `0.105.93-auto-update` instalada; prints de 02:43 (WhatsApp recebidos pela usuária) e decisão dela às 02:47.
+- **(2) Passos/frases:** abrir YouTube ReVanced; “menos é mais” (nome do grupo/álbum). O fluxo abriu o primeiro card encontrado.
+- **(3) Esperado:** tocar uma música e ficar em silêncio no sucesso.
+- **(4) Observado:** abriu a página do canal e depois a playlist “TRILHA - Parte 1 (Ao Vivo)” e **parou nela**; nenhuma faixa tocada.
+- **(5) Evidência:** print 1 — canal “Grupo Menos É Mais · 5,83 mi de inscritos”, primeiro card “TRILHA - Parte 1 (Ao Vivo) · Playlist · Atualizado há 4 dias”. Print 2 — página “TRILHA - Parte 1 (Ao Vivo) · Álbum · 9 vídeos · 67.380 visualizações”, botão “Reproduzir tudo” e faixas “Cadê a Localização 2:58 / 9,5 mi de visualizações”, “Brinda Aê 2:53 / 474 mil”, “Gilete no Box 3:13 / 217 mil”.
+- **(6) Causa:** o toque no card de playlist foi aceito e o fluxo de confirmação não tinha nenhum caminho para página de contêiner: sem player na árvore, sem áudio novo e sem “página de vídeo”, ele encerrava ali.
+- **(7) Mudanças:** `paginaDeConteinerVisivel` (botão “Reproduzir tudo” OU linha álbum/playlist/trilha + N vídeos/faixas); `tocarPrimeiraOpcaoDeLista` desce e toca a primeira faixa, descartando o cabeçalho do álbum (`cardDescreveColecao`); sem faixa, `sairDoConteinerETocarOpcaoAbaixo` faz BACK, relê, ignora o contêiner e toca a primeira opção abaixo, rolando uma vez com `ACTION_SCROLL_FORWARD`; limite `MAX_DESCIDAS_CONTEINER = 2`; o acionamento automático de “Reproduzir tudo” saiu do fluxo.
+- **(8) Testes:** JUnit `recognizesAlbumPlaylistAndTrilhaAsContainerLines`; contrato `test_album_playlist_ou_trilha_aberta_toca_a_primeira_faixa_da_lista`; 65 contratos verdes; build embutido 0.105.94; web 717/717; `tsc` limpo.
+- **(9) Reteste pendente:** “coloca menos é mais” deve tocar a primeira faixa da trilha e ficar em silêncio; senão, sair da trilha, rolar e tocar o vídeo abaixo.
+- **(10) Instruções:** **fazer** — contêiner não é faixa; primeira faixa sempre; ao falhar, sair e pegar a primeira abaixo. **Evitar** — declarar seleção por abertura de página; acionar “Reproduzir tudo” como caminho normal; gesto por coordenada.
+
 ## Candidata 0.105.93 — card aceito pela prova de metadados (título recusado pelo filtro) (2027-01-02)
 - **(1) Versão/aparelho:** `0.105.92-auto-update`, Android API 36; relatório de 05:18 (sessão 9b54eeb7) + print 02:18 (busca “7 dos casados” com resultados).
 - **(2) Passos/frases:** abrir YouTube ReVanced (“sim pode”); “coloque 7 dos casados” (recuperado de parcial; ASR final vazio em quase todas as tentativas; T05/T06 deram `recognizer-7`).
