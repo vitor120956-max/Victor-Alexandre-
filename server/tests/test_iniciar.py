@@ -284,6 +284,17 @@ def test_abrir_sozinho_com_o_windows_tem_ligar_e_desligar():
     assert "JARVIS.lnk" in desliga
 
 
+def test_watchdog_checa_em_2_minutos_e_diz_no_console():
+    """0.105.102 — o dono relatou "ta demorando demais" esperando a .101:
+    o watchdog checava a cada 300 s e, sem versão nova, não imprimia nada
+    — silêncio indistinguível de travamento. Intervalo menor + linha por
+    checagem no console (a janela que ele já lê)."""
+    texto = (RAIZ / "iniciar.py").read_text(encoding="utf-8")
+    watchdog = texto[texto.index("def _watchdog_atualizacao"):]
+    assert "intervalo_s: int = 120" in watchdog
+    assert "Watchdog: sem versao nova" in watchdog
+
+
 def test_principal_chama_bracos_e_atalho():
     """0.105.99 — a chamada dos braços no principal() se perdeu numa edição
     em paralelo da .93 (o helper existia e era testado, mas quem subia pelo

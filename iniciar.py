@@ -231,7 +231,7 @@ def _config_de_log() -> dict:
     return config
 
 
-def _watchdog_atualizacao(intervalo_s: int = 300) -> None:
+def _watchdog_atualizacao(intervalo_s: int = 120) -> None:
     """Verifica periodicamente se há versão nova; se houver, aplica e reinicia.
 
     0.105.82 — o dono queria o JARVIS já aberto puxando as atualizações
@@ -272,6 +272,10 @@ def _watchdog_atualizacao(intervalo_s: int = 300) -> None:
                 primeira = False
                 checagem = atualizacao.verificar(forcar=True)
                 if not checagem.get("disponivel"):
+                    # 0.105.102 — silêncio parecia travamento ("ta demorando
+                    # demais" — dono esperando a .101): cada checagem diz no
+                    # console que está viva e em que versão segue.
+                    print(f"[JARVIS] Watchdog: sem versao nova ({atualizacao.VERSAO} segue no ar).")
                     continue
                 print("\n[JARVIS] Versao nova detectada — aplicando...")
                 preparacao = atualizacao.preparar()
