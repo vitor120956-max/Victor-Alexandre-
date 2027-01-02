@@ -38,12 +38,25 @@ export function estadoDaVersao(
   const velha = telaVelha || (Boolean(tela) && Boolean(backendVersion) && tela !== backendVersion);
   if (velha) {
     const mesmoNumero = tela === servidor;
+    // 0.105.97 — divergência nem sempre é tela velha: quando os arquivos
+    // atualizaram e o processo antigo não reiniciou, a tela servida é
+    // MAIS NOVA que o servidor (disco .95, processo .93). Chamar de
+    // "velha" e mandar atualizar.bat era o conselho errado nos dois casos.
+    const numeros = (txt: string) => txt.split('.').map((p) => Number.parseInt(p, 10) || 0);
+    const a = numeros(tela);
+    const b = numeros(servidor);
+    const telaMaisNova =
+      !mesmoNumero &&
+      (a[0] ?? 0) * 1_000_000 + (a[1] ?? 0) * 1_000 + (a[2] ?? 0) >
+        (b[0] ?? 0) * 1_000_000 + (b[1] ?? 0) * 1_000 + (b[2] ?? 0);
     return {
-      texto: `v${servidor} · TELA ${mesmoNumero ? 'VELHA' : `v${tela} (velha)`}`,
+      texto: `v${servidor} · TELA ${mesmoNumero ? 'VELHA' : `v${tela} (${telaMaisNova ? 'nova no disco' : 'velha'})`}`,
       velha: true,
       detalhe: mesmoNumero
         ? `A tela diz ser a ${tela}, mas o código compilado dela é outro: rode atualizar.bat e recarregue.`
-        : `A tela servida é a ${tela} e o servidor é ${servidor}: rode atualizar.bat e recarregue.`,
+        : telaMaisNova
+          ? `A tela servida é a ${tela}, mais nova que o servidor (${servidor}): os arquivos já atualizaram, mas o processo antigo não reiniciou. Feche a janela do JARVIS e abra de novo.`
+          : `A tela servida é a ${tela} e o servidor é ${servidor}: rode atualizar.bat e recarregue.`,
     };
   }
   return {

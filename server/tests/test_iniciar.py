@@ -246,6 +246,16 @@ def test_watchdog_reinicia_sozinho_sem_depender_do_bat():
     assert "os._exit(42)" in texto  # plano B, para quem subiu pelo .bat
 
 
+def test_iniciar_encerra_a_versao_antiga_em_vez_de_desistir():
+    """0.105.97 — disco .95 com o processo .93 preso na porta (sem janela
+    para "fechar no X"): quem mandou subir pelo iniciar.py encerra a
+    versão antiga identificada pelo /api/health e segue, em vez de só
+    imprimir instruções e sair."""
+    texto = (RAIZ / "iniciar.py").read_text(encoding="utf-8")
+    assert 'situacao["estado"] == "jarvis_antiga"' in texto
+    assert "_instancia.encerrar(porta=args.porta)" in texto
+
+
 def test_bracos_padrao_ligam_mesmo_com_env_so_de_chaves(tmp_path, monkeypatch):
     """0.105.93 — quem liga os braços é o `iniciar.py`, não só o `.bat`:
     subir direto (ou voltar por reinício desacoplado) com `.env` só de

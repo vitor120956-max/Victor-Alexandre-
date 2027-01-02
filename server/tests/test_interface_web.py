@@ -121,6 +121,19 @@ def test_estado_acusa_tela_mais_velha(tmp_path):
     assert "0.76.1" in (quadro["aviso"] or "") and "0.79.1" in (quadro["aviso"] or "")
 
 
+def test_estado_acusa_tela_mais_nova_que_o_servidor(tmp_path):
+    """0.105.97 — disco .95 com processo .93 no ar (a atualização aplicou,
+    o reinício falhou): o aviso tem de dizer "não reiniciou", não mandar
+    baixar de novo o que já está no disco."""
+    _pasta(tmp_path, "web-dist", "0.105.95")
+    quadro = interface_web.estado(tmp_path, versao_servidor="0.105.93")
+    assert quadro["desatualizada"] is True
+    aviso = quadro["aviso"] or ""
+    assert "mais nova" in aviso
+    assert "não reiniciou" in aviso
+    assert "atualizar.bat" not in aviso
+
+
 def test_estado_calado_quando_bate(tmp_path):
     _pasta(tmp_path, "web-dist", "0.79.1")
     quadro = interface_web.estado(tmp_path, versao_servidor="0.79.1")

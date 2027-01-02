@@ -289,6 +289,21 @@ def principal() -> int:
         _atualizar_sozinho()
 
     situacao = _situacao_da_porta(args.host, args.porta)
+    if situacao["estado"] == "jarvis_antiga":
+        # 0.105.97 — a versão antiga é ESTE projeto, identificada pelo
+        # /api/health (`jarvis-python-api`), e quem chamou este iniciar.py
+        # acabou de mandar subir: encerra a antiga (sem janela visível é
+        # impossível "fechar no X", era o caso do dono: disco .95, processo
+        # .93 preso) e segue. `encerrar()` só mata PID de quem se identifica
+        # como JARVIS na porta — nunca outro programa.
+        try:
+            from server import instancia as _instancia  # noqa: PLC0415
+
+            print(f"  Encerrando o JARVIS antigo ({situacao.get('versao_rodando')}) para subir esta pasta...")
+            _instancia.encerrar(porta=args.porta)
+            situacao = _situacao_da_porta(args.host, args.porta)
+        except Exception as exc:  # noqa: BLE001 - segue para o aviso completo abaixo
+            print(f"  [atualizacao] nao consegui encerrar a versao antiga ({type(exc).__name__}); seguindo.")
     if situacao["estado"] != "livre":
         print()
         print(f"  {situacao['titulo']}")
