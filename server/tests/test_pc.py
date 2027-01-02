@@ -515,26 +515,32 @@ def test_microfone_diagnostico_script_usa_nome_amigavel_do_endpoint():
 
 
 def test_microfone_diagnostico_script_tenta_definir_padrao():
-    """0.105.99 — pedido do dono: o JARVIS faz tudo sozinho. O script tenta
-    definir o endpoint ativo como padrão via IPolicyConfigVista
-    (SetDefaultEndpoint), com try/catch total: falhou, o JSON sai igual e o
-    relatório manda o clique manual."""
-    assert "SetDefaultEndpoint" in pc.POWERSHELL_MICROFONE
-    assert "PadraoDefinido" in pc.POWERSHELL_MICROFONE
-    assert "PadraoFalhou" in pc.POWERSHELL_MICROFONE
-    assert "{0.0.1.00000000}" in pc.POWERSHELL_MICROFONE
+    """0.105.101 — definir padrão saiu do script principal: invocação
+    separada (crash contido no subprocesso), tentando a interface Vista e
+    a do Windows 7+; o script principal só emite o Id do endpoint. O
+    Windows do dono devolveu E_NOINTERFACE na Vista (print das 06:18)."""
+    assert "SetDefaultEndpoint" not in pc.POWERSHELL_MICROFONE
+    assert "Id=('{0.0.1.00000000}.'" in pc.POWERSHELL_MICROFONE
+    assert "SetDefaultEndpoint" in pc.POWERSHELL_DEFINIR_PADRAO
+    assert "870A36D2-9378-41DA-8DCB-074E6CFFFFFF" in pc.POWERSHELL_DEFINIR_PADRAO
+    assert "167E6F3B-C35F-4E47-A4AB-CEA463CCB842" in pc.POWERSHELL_DEFINIR_PADRAO
+    assert "__ENDPOINT_ID__" in pc.POWERSHELL_DEFINIR_PADRAO
 
 
 def test_microfone_diagnostico_padrao_definido_pelo_jarvis():
+    chamadas: list[str] = []
+
     def executar(linha: list[str]):
+        chamadas.append(linha[-1])
+        if "SetDefaultEndpoint" in linha[-1]:
+            return 0, "OK vista", ""
         return 0, (
             '{"Dispositivos":[{"Nome":"Microfone","Status":"OK","Habilitado":1,"Id":"X"}],'
             '"Habilitados":[],'
-            '"Endpoints":[{"Nome":"Microfone","Estado":"ativo"}],'
+            '"Endpoints":[{"Nome":"Microfone","Estado":"ativo",'
+            '"Id":"{0.0.1.00000000}.{1ee3a00d-02a8-4b5b-9c9a-0123456789ab}"}],'
             '"EndpointsAtivados":[],'
-            '"EndpointsFalharam":[],'
-            '"PadraoDefinido":"Microfone",'
-            '"PadraoFalhou":""}'
+            '"EndpointsFalharam":[]}'
         ), ""
 
     # Áudio audível (1000/-1000 alternado): a captura abriu no padrão novo.
@@ -545,17 +551,22 @@ def test_microfone_diagnostico_padrao_definido_pelo_jarvis():
     assert resultado["teste"]["captura"] is True
     assert "definido pelo JARVIS" in resultado["resposta"]
     assert "falta definir o padrão" not in resultado["resposta"]
+    assert len(chamadas) == 2
+    assert "1ee3a00d-02a8-4b5b-9c9a-0123456789ab" in chamadas[1]
 
 
 def test_microfone_diagnostico_sem_padrao_manda_definir_padrao():
-    """0.105.98 — o caso real: endpoint ativo no Som, mas waveInOpen código
-    2 (nenhum captura padrão — o Áudio CD era o padrão e foi desabilitado).
-    O relatório tem de mandar o clique exato de Definir padrão."""
+    """0.105.98/0.105.101 — microfone ativo, o JARVIS tentou as duas vias e
+    o Windows recusou: o erro aparece no relatório e o clique exato de
+    Definir padrão no microfone é o passo que falta."""
     def executar(linha: list[str]):
+        if "SetDefaultEndpoint" in linha[-1]:
+            return 1, "", "E_NOINTERFACE nas duas vias"
         return 0, (
             '{"Dispositivos":[{"Nome":"Microfone","Status":"OK","Habilitado":1,"Id":"X"}],'
             '"Habilitados":[],'
-            '"Endpoints":[{"Nome":"Microfone","Estado":"ativo"}],'
+            '"Endpoints":[{"Nome":"Microfone","Estado":"ativo",'
+            '"Id":"{0.0.1.00000000}.{1ee3a00d-02a8-4b5b-9c9a-0123456789ab}"}],'
             '"EndpointsAtivados":[],'
             '"EndpointsFalharam":[]}'
         ), ""
@@ -565,7 +576,53 @@ def test_microfone_diagnostico_sem_padrao_manda_definir_padrao():
 
     resultado = pc.diagnostico_microfone(executar=executar, gravar=gravar_falha)
     assert resultado["teste"]["captura"] is False
-    assert "falta definir o padrão" in resultado["resposta"]
-    assert "Definir padrão" in resultado["resposta"]
+    assert resultado["padrao_definido"] == ""
+    assert "E_NOINTERFACE" in resultado["resposta"]
+    assert "Falta definir o padrão na mão" in resultado["resposta"]
     assert "Microfone" in resultado["resposta"]
+
+
+def test_microfone_diagnostico_microfone_desconectado_manda_plugar():
+    """0.105.101 — o caso real do print das 06:18: "Microfone —
+    desconectado" (nada no jack) com loopbacks ativos. Loopback como
+    padrão gravaria o som do PC, não a voz: o JARVIS nem tenta definir
+    padrão nele; o relatório aponta o passo físico (jack traseiro)."""
+    def executar(linha: list[str]):
+        if "SetDefaultEndpoint" in linha[-1]:
+            raise AssertionError("loopback nunca vira alvo de Definir padrão")
+        return 0, (
+            '{"Dispositivos":['
+            '{"Nome":"Mixagem estéreo (VIA HD Audio)","Status":"Unknown","Habilitado":-1,"Id":"M"},'
+            '{"Nome":"Áudio CD (VIA HD Audio)","Status":"Unknown","Habilitado":-1,"Id":"C"}],'
+            '"Habilitados":[],'
+            '"Endpoints":['
+            '{"Nome":"Microfone","Estado":"desconectado",'
+            '"Id":"{0.0.1.00000000}.{1ee3a00d-02a8-4b5b-9c9a-0123456789ab}"},'
+            '{"Nome":"Mixagem estéreo","Estado":"ativo",'
+            '"Id":"{0.0.1.00000000}.{2ee3a00d-02a8-4b5b-9c9a-0123456789ab}"},'
+            '{"Nome":"Áudio CD","Estado":"ativo",'
+            '"Id":"{0.0.1.00000000}.{3ee3a00d-02a8-4b5b-9c9a-0123456789ab}"}],'
+            '"EndpointsAtivados":[],'
+            '"EndpointsFalharam":[]}'
+        ), ""
+
+    def gravar_falha(_segundos):
+        raise RuntimeError("waveInOpen falhou (código 2)")
+
+    resultado = pc.diagnostico_microfone(executar=executar, gravar=gravar_falha)
+    assert resultado["padrao_definido"] == ""
+    assert "Falta o microfone detectado" in resultado["resposta"]
+    assert "traseiro" in resultado["resposta"]
+    assert "Não consegui definir o padrão pelo JARVIS" not in resultado["resposta"]
+
+
+def test_tentar_definir_padrao_rejeita_id_invalido_sem_chamar_powershell():
+    def executar_que_falha(linha: list[str]):
+        raise AssertionError("não devia chamar o PowerShell com id inválido")
+
+    nome, erro = pc._tentar_definir_padrao(
+        {"nome": "Microfone", "id": "lixo; rm -rf /"}, executar=executar_que_falha
+    )
+    assert nome == ""
+    assert "id" in erro
 

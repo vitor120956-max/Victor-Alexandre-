@@ -34,6 +34,7 @@ skill responde que está desligada e explica como ligar.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -524,8 +525,20 @@ def rodar_comando(
 # shell=False (sem injeção). Filtra endpoints de captura (entrada) pelo
 # DEVPKEY_Device_AudioEndpoint_IsRenderEndpoint (0 = captura/entrada); se o
 # key não existir num sistema, inclui o endpoint como fallback seguro.
-POWERSHELL_MICROFONE = r"""$ErrorActionPreference='SilentlyContinue'; $d=@(); Get-PnpDevice -Class AudioEndpoint | ForEach-Object { $rp=Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_AudioEndpoint_IsRenderEndpoint -ErrorAction SilentlyContinue; $isInput=$false; if($rp -and $null -ne $rp.Data){ $isInput=($rp.Data -eq 0) } elseif($_.FriendlyName -notmatch '(?i)alto.falantes|speakers|headphone|fones|spdif|sa.da|output'){ $isInput=$true }; if($isInput){ $p=Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_IsEnabled -ErrorAction SilentlyContinue; $en=if($p -and $null -ne $p.Data){[int]$p.Data}else{-1}; $d += [pscustomobject]@{Nome=$_.FriendlyName; Status=$_.Status; Habilitado=$en; Id=$_.InstanceId} } }; $hab=@(); foreach($x in $d){ if($x.Habilitado -eq 0){ Enable-PnpDevice -InstanceId $x.Id -Confirm:$false -ErrorAction SilentlyContinue; $hab += $x.Nome } }; $eps=@(); $habEp=@(); $falEp=@(); $alvoId=''; $alvoNome=''; $padraoDefinido=''; $padraoFalhou=''; $base='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Capture'; if(Test-Path $base){ Get-ChildItem $base | ForEach-Object { $st=$null; try{$st=(Get-ItemProperty -Path $_.PSPath -Name DeviceState -ErrorAction Stop).DeviceState}catch{}; $nome=''; try{$nome=(Get-ItemProperty -Path ($_.PSPath+'\Properties') -ErrorAction Stop).'{a45c254e-df1c-4efd-8020-67d146a850e0},2'}catch{}; $nomes=@(); if(-not $nome){ try{(Get-ItemProperty -Path ($_.PSPath+'\Properties') -ErrorAction Stop).PSObject.Properties | ForEach-Object { if($_.Value -is [string] -and $_.Value){$nomes+=$_.Value} }}catch{} }; $estado='desconhecido'; if($null -ne $st){ if(($st -band 1) -eq 1){$estado='ativo'}elseif(($st -band 2) -eq 2){$estado='desabilitado'}elseif(($st -band 4) -eq 4){$estado='nao-presente'}elseif(($st -band 8) -eq 8){$estado='desconectado'} }; if(-not $nome){ $nome=($nomes | Where-Object {$_ -match '(?i)microfone|entrada|mixagem|linha|aux|headset'} | Select-Object -First 1) }; if(-not $nome){$nome=($nomes | Select-Object -First 1)}; if($estado -eq 'desabilitado'){ try{ Set-ItemProperty -Path $_.PSPath -Name DeviceState -Value 1 -Type DWord -ErrorAction Stop; $habEp+=$nome; $estado='ativo' }catch{ $falEp+=$nome } }; if($estado -eq 'ativo'){ if((-not $alvoId) -or ($alvoNome -notmatch '(?i)microfone|mic' -and $nome -match '(?i)microfone|mic')){ $alvoId='{0.0.1.00000000}.'+$_.PSChildName; $alvoNome=$nome } }; $eps += [pscustomobject]@{Nome=$nome; Estado=$estado; DeviceState=$st} } }; if($alvoId -and -not $padraoDefinido){ try{
-$cs = @"
+POWERSHELL_MICROFONE = r"""$ErrorActionPreference='SilentlyContinue'; $d=@(); Get-PnpDevice -Class AudioEndpoint | ForEach-Object { $rp=Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_AudioEndpoint_IsRenderEndpoint -ErrorAction SilentlyContinue; $isInput=$false; if($rp -and $null -ne $rp.Data){ $isInput=($rp.Data -eq 0) } elseif($_.FriendlyName -notmatch '(?i)alto.falantes|speakers|headphone|fones|spdif|sa.da|output'){ $isInput=$true }; if($isInput){ $p=Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_IsEnabled -ErrorAction SilentlyContinue; $en=if($p -and $null -ne $p.Data){[int]$p.Data}else{-1}; $d += [pscustomobject]@{Nome=$_.FriendlyName; Status=$_.Status; Habilitado=$en; Id=$_.InstanceId} } }; $hab=@(); foreach($x in $d){ if($x.Habilitado -eq 0){ Enable-PnpDevice -InstanceId $x.Id -Confirm:$false -ErrorAction SilentlyContinue; $hab += $x.Nome } }; $eps=@(); $habEp=@(); $falEp=@(); $base='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Capture'; if(Test-Path $base){ Get-ChildItem $base | ForEach-Object { $st=$null; try{$st=(Get-ItemProperty -Path $_.PSPath -Name DeviceState -ErrorAction Stop).DeviceState}catch{}; $nome=''; try{$nome=(Get-ItemProperty -Path ($_.PSPath+'\Properties') -ErrorAction Stop).'{a45c254e-df1c-4efd-8020-67d146a850e0},2'}catch{}; $nomes=@(); if(-not $nome){ try{(Get-ItemProperty -Path ($_.PSPath+'\Properties') -ErrorAction Stop).PSObject.Properties | ForEach-Object { if($_.Value -is [string] -and $_.Value){$nomes+=$_.Value} }}catch{} }; $estado='desconhecido'; if($null -ne $st){ if(($st -band 1) -eq 1){$estado='ativo'}elseif(($st -band 2) -eq 2){$estado='desabilitado'}elseif(($st -band 4) -eq 4){$estado='nao-presente'}elseif(($st -band 8) -eq 8){$estado='desconectado'} }; if(-not $nome){ $nome=($nomes | Where-Object {$_ -match '(?i)microfone|entrada|mixagem|linha|aux|headset'} | Select-Object -First 1) }; if(-not $nome){$nome=($nomes | Select-Object -First 1)}; if($estado -eq 'desabilitado'){ try{ Set-ItemProperty -Path $_.PSPath -Name DeviceState -Value 1 -Type DWord -ErrorAction Stop; $habEp+=$nome; $estado='ativo' }catch{ $falEp+=$nome } }; $eps += [pscustomobject]@{Nome=$nome; Estado=$estado; DeviceState=$st; Id=('{0.0.1.00000000}.'+$_.PSChildName)} } }; @{Dispositivos=$d; Habilitados=$hab; Endpoints=$eps; EndpointsAtivados=$habEp; EndpointsFalharam=$falEp} | ConvertTo-Json -Depth 5"""
+
+
+# 0.105.101 — definir o padrão em invocação SEPARADA do diagnóstico: se o
+# COM/Add-Type matar o PowerShell no meio, morre só este passo (o relatório
+# principal já tinha voltado). Tenta a interface Vista e a do Windows 7+
+# (IPolicyConfig, GUID 167E6F3B...): o Windows do dono devolveu
+# E_NOINTERFACE na Vista — as builds novas aposentaram esse IID, mas o
+# coclass é o mesmo. O __ENDPOINT_ID__ é conferido por regex no Python
+# antes de entrar aqui.
+POWERSHELL_DEFINIR_PADRAO = r"""$ErrorActionPreference='SilentlyContinue'
+$id='__ENDPOINT_ID__'
+$erros=@()
+$vista = @"
 using System;
 using System.Runtime.InteropServices;
 [ComImport, Guid("870A36D2-9378-41DA-8DCB-074E6CFFFFFF")]
@@ -541,17 +554,45 @@ public interface IPolicyConfigVista {
 }
 [ComImport, Guid("294935CE-F637-4E7C-A41B-AB255460B862")]
 public class PolicyConfigVistaClient {}
-public static class PadraoAudio {
+public static class PadraoAudioVista {
  public static void Definir(string id) {
   var pc = (IPolicyConfigVista)new PolicyConfigVistaClient();
   foreach (int r in new int[] { 0, 1, 2 }) {
    int hr = pc.SetDefaultEndpoint(id, r);
-   if (hr != 0) throw new Exception("SetDefaultEndpoint hr=" + hr);
+   if (hr != 0) throw new Exception("hr=" + hr);
   }
  }
 }
 "@
-Add-Type -TypeDefinition $cs -ErrorAction Stop; [PadraoAudio]::Definir($alvoId); $padraoDefinido=$alvoNome }catch{ $padraoFalhou=[string]$_.Exception.Message } }; @{Dispositivos=$d; Habilitados=$hab; Endpoints=$eps; EndpointsAtivados=$habEp; EndpointsFalharam=$falEp; PadraoDefinido=$padraoDefinido; PadraoFalhou=$padraoFalhou} | ConvertTo-Json -Depth 5"""
+try { Add-Type -TypeDefinition $vista -ErrorAction Stop; [PadraoAudioVista]::Definir($id); Write-Output 'OK vista'; exit 0 } catch { $erros += ('vista: ' + $_.Exception.Message) }
+$win7 = @"
+using System;
+using System.Runtime.InteropServices;
+[ComImport, Guid("167E6F3B-C35F-4E47-A4AB-CEA463CCB842")]
+public interface IPolicyConfig {
+ int GetMixFormat(IntPtr a, int b, out IntPtr c);
+ int SetMixFormat(IntPtr a, IntPtr b, ref Guid c);
+ int GetDeviceFormFactor(IntPtr a, out int b);
+ int GetDeviceId(int a, IntPtr b, out string c);
+ int SetDefaultEndpoint(string a, int b);
+ int GetDefaultEndpoint(int a, int b, out string c);
+ int SetEndpointVisibility(IntPtr a, int b);
+ int GetEndpointVisibility(IntPtr a, out int b);
+}
+[ComImport, Guid("294935CE-F637-4E7C-A41B-AB255460B862")]
+public class PolicyConfigClient {}
+public static class PadraoAudioWin7 {
+ public static void Definir(string id) {
+  var pc = (IPolicyConfig)new PolicyConfigClient();
+  foreach (int r in new int[] { 0, 1, 2 }) {
+   int hr = pc.SetDefaultEndpoint(id, r);
+   if (hr != 0) throw new Exception("hr=" + hr);
+  }
+ }
+}
+"@
+try { Add-Type -TypeDefinition $win7 -ErrorAction Stop; [PadraoAudioWin7]::Definir($id); Write-Output 'OK win7'; exit 0 } catch { $erros += ('win7: ' + $_.Exception.Message) }
+Write-Output ('FALHOU ' + ($erros -join ' | '))"""
 
 
 def _gravar_pcm_winmm(segundos: int = 3) -> bytes:
@@ -819,6 +860,55 @@ def _endpoint_do_dispositivo(nome: str, endpoints: list[dict[str, Any]]) -> dict
     return None
 
 
+# 0.105.101 — microfone DE VERDADE para o JARVIS: nome de microfone/headset
+# e nunca loopback. O print das 06:18 do dono mostrou o quadro real:
+# "Microfone — desconectado" (nada no jack) com Mixagem estéreo e Áudio CD
+# ativos. Definir padrão num loopback faria o gravador ouvir o som do PC,
+# não a voz do dono.
+_RE_MICROFONE_REAL = re.compile(
+    r"microfone|microphone|headset|(?<![a-zA-Z])mic(?![a-zA-Z])", re.IGNORECASE
+)
+_RE_LOOPBACK = re.compile(
+    r"mixagem|estéreo|estereo|áudio cd|audio cd|loopback|what you hear|spdif", re.IGNORECASE
+)
+_ID_DE_ENDPOINT = re.compile(r"^\{0\.0\.\d+\.\d+\}\.\{[0-9a-fA-F-]+\}$")
+
+
+def _endpoint_microfone_real(endpoints: list[dict]) -> dict | None:
+    """O endpoint ativo que é microfone de verdade (loopback não conta)."""
+    for ep in endpoints:
+        nome = str(ep.get("nome") or "")
+        if (
+            ep.get("estado") == "ativo"
+            and _RE_MICROFONE_REAL.search(nome)
+            and not _RE_LOOPBACK.search(nome)
+        ):
+            return ep
+    return None
+
+
+def _tentar_definir_padrao(alvo: dict, *, executar) -> tuple[str, str]:
+    """Tenta definir `alvo` como captura padrão (script separado).
+
+    Devolve (nome_definido, erro). O id é conferido por regex antes de
+    entrar no script — id vindo do relatório nunca vira texto de comando
+    sem passar por aqui.
+    """
+    eid = str(alvo.get("id") or "")
+    if not _ID_DE_ENDPOINT.match(eid):
+        return "", "endpoint sem id utilizável no relatório (não tentei adivinhar)"
+    script = POWERSHELL_DEFINIR_PADRAO.replace("__ENDPOINT_ID__", eid)
+    try:
+        codigo, saida, erro = executar(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script]
+        )
+    except Exception as exc:  # noqa: BLE001 - o passo é acessório; o relatório manda
+        return "", f"a tentativa falhou antes de responder: {exc}"[:400]
+    texto = (saida or "").strip() or (erro or "").strip()
+    if codigo == 0 and texto.startswith("OK"):
+        return str(alvo.get("nome") or "Microfone"), ""
+    return "", (texto or "o PowerShell não respondeu")[:400]
+
 def diagnostico_microfone(
     *,
     executar: Callable[[list[str]], tuple[int, str, str]] | None = None,
@@ -883,17 +973,22 @@ def diagnostico_microfone(
     # o dispositivo pode estar habilitado no Gerenciador e o endpoint seguir
     # "Atualmente indisponível" (desabilitado) ou sem presença (nada no jack).
     endpoints = [
-        {"nome": str(item.get("Nome") or ""), "estado": str(item.get("Estado") or "desconhecido")}
+        {"nome": str(item.get("Nome") or ""), "estado": str(item.get("Estado") or "desconhecido"), "id": str(item.get("Id") or "")}
         for item in _como_lista(dados.get("Endpoints"))
         if isinstance(item, dict)
     ]
     endpoints_ativados = [str(x) for x in _como_lista(dados.get("EndpointsAtivados"))]
     endpoints_falharam = [str(x) for x in _como_lista(dados.get("EndpointsFalharam"))]
-    # 0.105.99 — o próprio diagnóstico tenta definir o microfone ativo como
-    # padrão (IPolicyConfigVista no script). Deu certo: a captura logo
-    # abaixo já abre nele. Falhou: fica o passo manual no fim.
-    padrao_definido = str(dados.get("PadraoDefinido") or "")
-    padrao_falhou = str(dados.get("PadraoFalhou") or "")
+    # 0.105.101 — definir o padrão é invocação separada (script 2), só
+    # para microfone real ativo. O caso real do dono (06:18): Microfone
+    # desconectado + loopbacks ativos — loopback como padrão gravaria o
+    # som do PC, não a voz; sem microfone ativo, o passo que falta é
+    # físico (jack) e o relatório o diz no fim.
+    padrao_definido = ""
+    padrao_falhou = ""
+    alvo_padrao = _endpoint_microfone_real(endpoints)
+    if alvo_padrao is not None:
+        padrao_definido, padrao_falhou = _tentar_definir_padrao(alvo_padrao, executar=executar)
     microfones = []
     for item in dispositivos:
         if not isinstance(item, dict):
@@ -971,18 +1066,41 @@ def diagnostico_microfone(
     teste = teste_captura_audio(gravar=gravar)
     resposta = f"{resposta}\n\n{teste['resposta']}"
     if not teste.get("captura") and not padrao_definido:
-        # 0.105.98 — o caso real do dono (relatório colado no chat): endpoint
-        # "ativo" no Som, mas waveInOpen código 2 — nenhum dispositivo de
-        # captura definido como PADRÃO (o Áudio CD era o padrão e foi
-        # desabilitado). O relatório tem de mandar o clique exato, não só
-        # "verifique se há microfone padrão".
-        ativos = [ep["nome"] or "Microfone" for ep in endpoints if ep["estado"] == "ativo"]
-        alvo = ativos[0] if ativos else "Microfone"
-        resposta += (
-            f"\n\n**Para o JARVIS conseguir gravar, falta definir o padrão:** "
-            f"abra Som → aba Gravação → botão direito em **{alvo}** → **Definir padrão** "
-            f"(se estiver desabilitado, Ativar antes). Depois rode o diagnóstico de novo."
-        )
+        # 0.105.101 — três casos, três conselhos (mandar "Definir padrão"
+        # no loopback era o erro da .98/.99: ele grava o som do PC).
+        mic_ativo = _endpoint_microfone_real(endpoints)
+        mic_no_jack = [
+            ep["nome"] or "Microfone"
+            for ep in endpoints
+            if ep["estado"] in {"desconectado", "nao-presente"}
+            and _RE_MICROFONE_REAL.search(ep["nome"] or "")
+            and not _RE_LOOPBACK.search(ep["nome"] or "")
+        ]
+        if mic_ativo is not None:
+            # microfone ativo existe; o JARVIS já tentou virar o padrão e
+            # o erro está no relatório — falta o clique na mão.
+            resposta += (
+                f"\n\n**Falta definir o padrão na mão:** abra Som → aba Gravação → "
+                f"botão direito em **{mic_ativo['nome'] or 'Microfone'}** → **Definir padrão**. "
+                "Depois rode o diagnóstico de novo."
+            )
+        elif mic_no_jack:
+            resposta += (
+                "\n\n**Falta o microfone detectado (este passo é físico):** "
+                f"**{', '.join(mic_no_jack)}** está desconectado no Som — o mais "
+                "provável é cabo fora do jack. Pluga o microfone no jack "
+                "cor-de-rosa **traseiro** (atrás do PC; o frontal de placa "
+                "antiga costuma não estar ligado à placa) e rode o "
+                "diagnóstico de novo falando perto do microfone."
+            )
+        else:
+            ativos = [ep["nome"] or "Microfone" for ep in endpoints if ep["estado"] == "ativo"]
+            alvo = ativos[0] if ativos else "Microfone"
+            resposta += (
+                f"\n\n**Para o JARVIS conseguir gravar, falta definir o padrão:** "
+                f"abra Som → aba Gravação → botão direito em **{alvo}** → **Definir padrão** "
+                f"(se estiver desabilitado, Ativar antes). Depois rode o diagnóstico de novo."
+            )
 
     return {
         "microfones": microfones,
