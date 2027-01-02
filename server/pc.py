@@ -1013,6 +1013,261 @@ def _diagnostico_chrome_microfone() -> list[str]:
         return []
 
 
+# 0.105.108 — o braço que o dono autorizou ("eu autorizo" fechar o Chrome
+# e editar com ele fechado): girar o seletor interno do Chrome de fora para
+# dentro. Ordem segura: fecha a janela do Chrome (WM_CLOSE, sem derrubar a
+# sessão), faz backup do Preferences, troca o microfone guardado e reabre o
+# Chrome já na página do JARVIS. Se não fechar, aborta sem editar nada.
+
+_CHAVES_DEVICE_ID = {
+    "device_id", "deviceid", "_device_id", "selected_device_id",
+    "selected_device", "audio_device_id", "mic_device_id",
+    "microphone_device_id", "input_device_id",
+}
+
+_POWERSHELL_FECHAR_CHROME = "\n".join([
+    "$procs = Get-Process chrome -ErrorAction SilentlyContinue",
+    "if (-not $procs) { 'FECHADO'; exit 0 }",
+    "foreach ($proc in $procs) { try { $proc.CloseMainWindow() | Out-Null } catch {} }",
+    "$limite = (Get-Date).AddSeconds(20)",
+    "while ((Get-Process chrome -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $limite)) { Start-Sleep -Milliseconds 500 }",
+    "if (Get-Process chrome -ErrorAction SilentlyContinue) { 'ABERTO' } else { 'FECHADO' }",
+])
+
+
+def _url_local_valida(url: str) -> str:
+    """Só reabre em cima de URL local do JARVIS (loopback): nada de o braço
+    virar lançador de qualquer endereço vindo da requisição."""
+    if not url or len(url) > 500:
+        return ""
+    try:
+        from urllib.parse import urlparse
+
+        partes = urlparse(url)
+    except ValueError:
+        return ""
+    if partes.scheme not in {"http", "https"}:
+        return ""
+    if (partes.hostname or "") not in {"127.0.0.1", "localhost", "::1"}:
+        return ""
+    return url
+
+
+def _coletar_trocas(valor: Any, caminho: tuple, device_id: str, plano: list, escopo_global: bool, profundidade: int = 0) -> None:
+    limite = 6 if escopo_global else 5
+    if profundidade > limite:
+        return
+    if isinstance(valor, dict):
+        for chave, item in valor.items():
+            nome = str(chave).lower()
+            if isinstance(item, str) and item and item != device_id:
+                if escopo_global:
+                    if "mic" in nome and "device" in nome:
+                        plano.append((caminho + (chave,), item))
+                elif nome in _CHAVES_DEVICE_ID or nome == "id" or ("device" in nome and "mic" in nome):
+                    plano.append((caminho + (chave,), item))
+            _coletar_trocas(item, caminho + (chave,), device_id, plano, escopo_global, profundidade + 1)
+    elif isinstance(valor, list):
+        for indice, item in enumerate(valor):
+            _coletar_trocas(item, caminho + (indice,), device_id, plano, escopo_global, profundidade + 1)
+
+
+def _plano_troca_microfone(dados: Any, device_id: str) -> list[tuple[tuple, str]]:
+    """Onde o Chrome guardou o microfone escolhido, para trocar pelo novo.
+
+    Escopo A: exceções `media_stream_mic` dos sites locais (127.0.0.1/
+    localhost) — chave de dispositivo (`device_id`, `selected_device_id`,
+    `id`...) com valor texto. Escopo B (só se A não achou nada): chave
+    global com `mic`+`device` no nome, até 6 níveis. Pura e testável."""
+    plano: list[tuple[tuple, str]] = []
+    try:
+        excecoes = (
+            dados.get("profile", {})
+            .get("content_settings", {})
+            .get("exceptions", {})
+            .get("media_stream_mic", {})
+        )
+    except AttributeError:
+        excecoes = {}
+    if isinstance(excecoes, dict):
+        for origem, entrada in excecoes.items():
+            if "127.0.0.1" in str(origem) or "localhost" in str(origem):
+                base = ("profile", "content_settings", "exceptions", "media_stream_mic", str(origem))
+                _coletar_trocas(entrada, base, device_id, plano, escopo_global=False)
+    if plano:
+        return plano
+    _coletar_trocas(dados, (), device_id, plano, escopo_global=True)
+    return plano
+
+
+def _aplicar_plano(dados: Any, plano: list[tuple[tuple, str]], device_id: str) -> None:
+    for caminho, _anterior in plano:
+        alvo = dados
+        try:
+            for parte in caminho[:-1]:
+                alvo = alvo[parte]
+            alvo[caminho[-1]] = device_id
+        except (KeyError, IndexError, TypeError):
+            continue
+
+
+def _caminhos_preferences_chrome() -> list[Path]:
+    base_local = os.environ.get("LOCALAPPDATA", "")
+    if not base_local:
+        return []
+    raiz = Path(base_local) / "Google" / "Chrome" / "User Data"
+    if not raiz.is_dir():
+        return []
+    perfis = [raiz / "Default"] + sorted(raiz.glob("Profile *"))
+    return [perfil / "Preferences" for perfil in perfis if (perfil / "Preferences").is_file()]
+
+
+def definir_microfone_do_chrome(
+    device_id: str,
+    rotulo: str = "",
+    url_para_reabrir: str = "",
+    *,
+    executar: Callable[[list[str]], tuple[int, str, str]] | None = None,
+    fechar: Callable[[], bool] | None = None,
+    reabrir: Callable[[str], bool] | None = None,
+    agora: Any = None,
+) -> dict[str, Any]:
+    """0.105.108 — faz o Chrome do dono usar ESTE microfone, sem a mão dele:
+    fecha o Chrome pela janela (CloseMainWindow, até 20s; se não fechar,
+    aborta sem editar), backup do `Preferences`, troca o valor guardado do
+    microfone e reabre o Chrome na página do JARVIS. Autorizado pelo dono
+    (sessão 0.105.108 no Palácio). `fechar`/`reabrir`/`executar` injetáveis
+    nos testes; em produção são PowerShell fixo e Popen do chrome.exe."""
+    _exigir_ligado()
+    _exigir_windows("Ajustar o microfone do Chrome")
+    device_id = (device_id or "").strip()
+    if not device_id or len(device_id) > 256 or any(ord(c) < 32 for c in device_id):
+        raise PcError("O microfone escolhido não veio identificado; escolha um microfone no seletor e tente de novo.")
+    url = _url_local_valida(url_para_reabrir or "")
+    arquivos = _caminhos_preferences_chrome()
+    if not arquivos:
+        raise PcError("Não achei o arquivo de configuração do Chrome neste PC para ajustar.")
+
+    if agora is None:
+        from datetime import datetime as _datetime
+
+        agora = _datetime.now()
+
+    if executar is None:
+        def executar(argumentos: list[str]) -> tuple[int, str, str]:
+            try:
+                concluido = subprocess.run(
+                    argumentos, shell=False, capture_output=True, text=True,
+                    timeout=60, errors="replace",
+                )
+            except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+                raise PcError("Não consegui falar com o PowerShell para fechar o Chrome.") from exc
+            return concluido.returncode, concluido.stdout, concluido.stderr
+
+    if fechar is None:
+        def fechar() -> bool:
+            _codigo, saida, _erro = executar(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", _POWERSHELL_FECHAR_CHROME]
+            )
+            return "FECHADO" in (saida or "")
+
+    if reabrir is None:
+        def reabrir(alvo: str) -> bool:
+            exe = caminho_do_programa("chrome.exe")
+            if not exe:
+                return False
+            try:
+                subprocess.Popen([exe] + ([alvo] if alvo else []), shell=False, close_fds=True)
+                return True
+            except OSError:
+                return False
+
+    if not fechar():
+        return {
+            "ok": False,
+            "fechou": False,
+            "trocas": [],
+            "backups": [],
+            "reabriu": False,
+            "resposta": (
+                "**Não ajustei o microfone do Chrome:** ele não fechou sozinho em 20s, "
+                "então não editei nada. Feche o Chrome você mesmo (fecha a janela) e toque de novo."
+            ),
+        }
+
+    import json as _json
+
+    trocas: list[str] = []
+    backups: list[str] = []
+    notas: list[str] = []
+    try:
+        for arquivo in arquivos:
+            try:
+                dados = _json.loads(arquivo.read_text(encoding="utf-8", errors="replace"))
+            except (OSError, ValueError):
+                notas.append(f"não consegui ler o Preferences de {arquivo.parent.name}")
+                continue
+            plano = _plano_troca_microfone(dados, device_id)
+            if not plano:
+                continue
+            carimbo = agora.strftime("%Y%m%d-%H%M%S")
+            destino = arquivo.with_name(f"Preferences.jarvis-backup-{carimbo}")
+            contador = 2
+            while destino.exists():
+                destino = arquivo.with_name(f"Preferences.jarvis-backup-{carimbo}-{contador}")
+                contador += 1
+            try:
+                shutil.copy2(arquivo, destino)
+                _aplicar_plano(dados, plano, device_id)
+                temporario = arquivo.with_name(arquivo.name + ".jarvis-tmp")
+                temporario.write_text(_json.dumps(dados, ensure_ascii=False), encoding="utf-8")
+                temporario.replace(arquivo)
+            except OSError as exc:
+                notas.append(f"falhou ao gravar em {arquivo.parent.name} ({exc.__class__.__name__})")
+                continue
+            backups.append(destino.name)
+            for caminho, _anterior in plano:
+                texto_caminho = " › ".join(str(parte) for parte in caminho)
+                if len(texto_caminho) > 140:
+                    texto_caminho = texto_caminho[:140] + "…"
+                trocas.append(f"{arquivo.parent.name}: {texto_caminho}")
+    finally:
+        reabriu = reabrir(url)
+
+    nome_mic = rotulo or "microfone escolhido"
+    if trocas:
+        linhas = [
+            f"**Chrome ajustado pelo JARVIS para usar:** {nome_mic}",
+            "",
+            f"• Backup guardado: {', '.join(backups)}",
+            f"• Troquei o microfone guardado em {len(trocas)} lugar(es):",
+        ]
+        linhas.extend(f"• {troca}" for troca in trocas)
+    else:
+        linhas = [
+            "**Chrome fechado e reaberto, mas sem campo conhecido para trocar.**",
+            "",
+            "Não achei um lugar conhecido (exceções do microfone dos sites locais ou chave "
+            "global de dispositivo) com o microfone guardado nos Preferences dele. O bloco "
+            "'O que o JARVIS enxerga na configuração do Chrome' do diagnóstico mostra o "
+            "formato real guardado — com ele na mão, o ajuste mira no campo certo.",
+        ]
+    if notas:
+        linhas.append(f"• Avisos: {'; '.join(notas)}")
+    linhas.append(
+        "• O Chrome foi reaberto na página do JARVIS." if reabriu
+        else "• Não consegui reabrir o Chrome sozinho — abra o Chrome que o JARVIS volta aqui."
+    )
+    return {
+        "ok": bool(trocas),
+        "fechou": True,
+        "trocas": trocas,
+        "backups": backups,
+        "reabriu": reabriu,
+        "resposta": "\n".join(linhas),
+    }
+
+
 def diagnostico_microfone(
     *,
     executar: Callable[[list[str]], tuple[int, str, str]] | None = None,

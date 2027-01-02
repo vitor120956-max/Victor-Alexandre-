@@ -723,3 +723,114 @@ def test_diagnostico_chrome_sem_chrome_nao_inventa(monkeypatch, tmp_path):
     assert pc._diagnostico_chrome_microfone() == []
     monkeypatch.delenv("LOCALAPPDATA", raising=False)
     assert pc._diagnostico_chrome_microfone() == []
+
+
+def _prefs_com_device(valor: str) -> dict:
+    return {
+        "profile": {
+            "content_settings": {
+                "exceptions": {
+                    "media_stream_mic": {
+                        "https://127.0.0.1:8765,*": {"setting": {"device_id": valor}}
+                    }
+                }
+            }
+        }
+    }
+
+
+def test_plano_troca_microfone_escopo_local_e_global():
+    dados = _prefs_com_device("velho")
+    plano = pc._plano_troca_microfone(dados, "novo1")
+    assert len(plano) == 1
+    pc._aplicar_plano(dados, plano, "novo1")
+    assert (
+        dados["profile"]["content_settings"]["exceptions"]["media_stream_mic"][
+            "https://127.0.0.1:8765,*"
+        ]["setting"]["device_id"]
+        == "novo1"
+    )
+    # Escopo A vazio → escopo B (chave global mic+device)
+    global_dados = {"webkit": {"webprefs": {"default_microphone_device_id": "velho2"}}}
+    plano_b = pc._plano_troca_microfone(global_dados, "novo2")
+    assert len(plano_b) == 1
+    # Sem campo conhecido → plano vazio (nada é inventado)
+    assert pc._plano_troca_microfone({"profile": {}}, "novo3") == []
+
+
+def test_definir_microfone_do_chrome_fecha_edita_com_backup_e_reabre(monkeypatch, tmp_path):
+    import json as _json
+    from datetime import datetime
+
+    perfil = tmp_path / "Google" / "Chrome" / "User Data" / "Default"
+    perfil.mkdir(parents=True)
+    arquivo = perfil / "Preferences"
+    arquivo.write_text(_json.dumps(_prefs_com_device("velho")), encoding="utf-8")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    reaberturas: list[str] = []
+
+    resultado = pc.definir_microfone_do_chrome(
+        "via-hd-audio-id",
+        "Microfone (VIA HD Audio)",
+        "http://127.0.0.1:8765/",
+        fechar=lambda: True,
+        reabrir=lambda alvo: reaberturas.append(alvo) or True,
+        agora=datetime(2027, 1, 2, 7, 15, 0),
+    )
+    assert resultado["ok"] is True
+    assert resultado["fechou"] is True
+    assert resultado["reabriu"] is True
+    assert reaberturas == ["http://127.0.0.1:8765/"]
+    assert resultado["backups"] == ["Preferences.jarvis-backup-20270102-071500"]
+    assert (perfil / "Preferences.jarvis-backup-20270102-071500").is_file()
+    dados = _json.loads(arquivo.read_text(encoding="utf-8"))
+    assert (
+        dados["profile"]["content_settings"]["exceptions"]["media_stream_mic"][
+            "https://127.0.0.1:8765,*"
+        ]["setting"]["device_id"]
+        == "via-hd-audio-id"
+    )
+    assert "Chrome ajustado pelo JARVIS" in resultado["resposta"]
+
+
+def test_definir_microfone_do_chrome_aborta_sem_editar_se_chrome_nao_fecha(monkeypatch, tmp_path):
+    import json as _json
+
+    perfil = tmp_path / "Google" / "Chrome" / "User Data" / "Default"
+    perfil.mkdir(parents=True)
+    arquivo = perfil / "Preferences"
+    original = _json.dumps(_prefs_com_device("velho"))
+    arquivo.write_text(original, encoding="utf-8")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+
+    resultado = pc.definir_microfone_do_chrome(
+        "via-hd-audio-id", "", "http://127.0.0.1:8765/",
+        fechar=lambda: False,
+        reabrir=lambda alvo: (_ for _ in ()).throw(AssertionError("não devia reabrir")),
+    )
+    assert resultado["ok"] is False
+    assert resultado["fechou"] is False
+    assert arquivo.read_text(encoding="utf-8") == original
+
+
+def test_definir_microfone_do_chrome_sem_campo_nao_reescreve_mas_reabre(monkeypatch, tmp_path):
+    import json as _json
+
+    perfil = tmp_path / "Google" / "Chrome" / "User Data" / "Default"
+    perfil.mkdir(parents=True)
+    arquivo = perfil / "Preferences"
+    original = _json.dumps({"profile": {"content_settings": {"exceptions": {"media_stream_mic": {"https://127.0.0.1:8765,*": {"setting": 1}}}}}})
+    arquivo.write_text(original, encoding="utf-8")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    reaberturas: list[str] = []
+
+    resultado = pc.definir_microfone_do_chrome(
+        "via-hd-audio-id", "Microfone (VIA HD Audio)", "http://127.0.0.1:8765/",
+        fechar=lambda: True,
+        reabrir=lambda alvo: reaberturas.append(alvo) or True,
+    )
+    assert resultado["ok"] is False
+    assert resultado["trocas"] == []
+    assert arquivo.read_text(encoding="utf-8") == original
+    assert reaberturas == ["http://127.0.0.1:8765/"]
+    assert "sem campo conhecido" in resultado["resposta"]

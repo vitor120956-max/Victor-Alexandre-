@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { classNames } from '../lib/utils';
-import { lerModoDeChamadaDoAparelho, type ModoDoAparelho } from '../lib/api';
+import { executePythonSkill, lerModoDeChamadaDoAparelho, type ModoDoAparelho } from '../lib/api';
 import {
   testarChamada,
   type FaseDaChamada,
@@ -89,6 +89,8 @@ export function BlocoDaChamadaDoMicrofone({ causa }: { causa: CausaDaFalha }) {
 export function SeletorDeMicrofoneDoRelatorio() {
   const [lista, setLista] = useState<MicrofoneDoNavegador[]>([]);
   const [escolhido, setEscolhido] = useState<string>(() => microfonePreferido());
+  const [ajustandoChrome, setAjustandoChrome] = useState(false);
+  const [avisoChrome, setAvisoChrome] = useState('');
   useEffect(() => {
     let vivo = true;
     void listarMicrofonesDoNavegador().then((l) => {
@@ -128,6 +130,39 @@ export function SeletorDeMicrofoneDoRelatorio() {
           <option key={m.deviceId} value={m.deviceId}>{m.rotulo}</option>
         ))}
       </select>
+      {/* 0.105.108 — braço autorizado pelo dono: o JARVIS fecha o Chrome,
+          ajusta o microfone guardado (com backup) e reabre nesta página.
+          A resposta some quando o Chrome fecha — é esperado. */}
+      <button
+        type="button"
+        className="voice-report-remeasure"
+        disabled={!escolhido || ajustandoChrome}
+        title={
+          escolhido
+            ? 'O JARVIS fecha o Chrome, ajusta o microfone guardado (com backup) e reabre aqui'
+            : 'Escolha primeiro um microfone específico (não o Padrão)'
+        }
+        onClick={() => {
+          const rotulo = lista.find((m) => m.deviceId === escolhido)?.rotulo ?? '';
+          setAjustandoChrome(true);
+          setAvisoChrome('Fechando o Chrome para ajustar o microfone guardado — ele reabre sozinho nesta página…');
+          void executePythonSkill(
+            'pc.microfone_chrome',
+            { device_id: escolhido, rotulo, url: window.location.href },
+            { confirmed: true },
+          )
+            .then(() => {
+              setAvisoChrome('Chrome ajustado — se esta página não reabrir sozinha, abra o Chrome que o JARVIS volta aqui.');
+            })
+            .catch(() => {
+              setAvisoChrome('O Chrome fechou para o ajuste e deve reabrir nesta página.');
+            })
+            .finally(() => setAjustandoChrome(false));
+        }}
+      >
+        {ajustandoChrome ? 'Ajustando o Chrome…' : 'Fazer o Chrome usar este microfone (fecha e reabre sozinho)'}
+      </button>
+      {avisoChrome ? <p>{avisoChrome}</p> : null}
     </div>
   );
 }
