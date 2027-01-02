@@ -7,6 +7,18 @@
 - **Não fazer:** apresentar método implementado, teste unitário, emulador ou CI como prova de sucesso físico; chamar tentativa sem resultado visível de “quase funcionando”; inferir seleção/reprodução pelo simples fato de uma tela/lista/vídeo estar visível; atribuir a falha ao parser se o texto nem chegou ao filtro; reinstalar/desinstalar versão antiga sem preservar dados; remover gates de segurança ou tratar qualquer parcial arbitrário como comando.
 - **Regra de encerramento:** só marcar um defeito corrigido após a usuária relatar que o mesmo cenário funcionou na versão identificada. Se regressar, abrir novo item ligado ao anterior, preservar a tentativa e primeiro comparar a última versão observada funcionando com a primeira versão falha. “Nunca mais” é a meta; prevenção concreta exige teste de regressão repetível, mas não se deve prometer risco zero.
 
+## Candidata 0.105.93 — card aceito pela prova de metadados (título recusado pelo filtro) (2027-01-02)
+- **(1) Versão/aparelho:** `0.105.92-auto-update`, Android API 36; relatório de 05:18 (sessão 9b54eeb7) + print 02:18 (busca “7 dos casados” com resultados).
+- **(2) Passos/frases:** abrir YouTube ReVanced (“sim pode”); “coloque 7 dos casados” (recuperado de parcial; ASR final vazio em quase todas as tentativas; T05/T06 deram `recognizer-7`).
+- **(3) Esperado:** tocar a primeira opção e não falar nada no sucesso.
+- **(4) Observado:** “Não consegui abrir a música agora, senhor.” (fala curta correta), sem toque. Pergunta da usuária: “a gente já não tinha consertado essa parte de abrir música?”.
+- **(5) Evidência (precisa):** `#229` busca enviada → `#243` `busca_envio_observado`; `#246` **`estrutura_sem_resultados_metadados_3_sem_clicavel_0_clicavel_sem_titulo_3_nos_49`** repetido; `#247` `resultados_visiveis_0`; `#289` `opcao_solicitada_indisponivel_0`.
+- **(6) Causa:** os 3 cards com metadados de visualizações foram encontrados e havia card clicável, mas `isVideoTitleCandidate` recusou o título nos 3 casos → 0 candidatos. Não é a falha de busca (que já está corrigida e comprovada) e nem a de varredura (ampliada na 0.105.92).
+- **(7) Mudanças:** `ancestralClicavelDoResultado` aceita o card com metadados mesmo sem título aprovado (contando `clicavel_sem_titulo`); `textoDeTituloDoCard`/`coletarTextoSemFiltro` dão título de reserva (texto legível mais longo, sem metadados/duração/sugestão/ação); toque automático na primeira opção e silêncio no sucesso mantidos.
+- **(8) Testes:** web 717/717, `tsc` limpo, build embutido 0.105.93, 63 contratos verdes (novo `test_card_com_metadados_de_video_e_aceito_mesmo_sem_titulo_no_filtro`).
+- **(9) Reteste pendente:** “coloca 7 dos casados” deve tocar o primeiro card em silêncio; depois testar a recomendação.
+- **(10) Instruções:** **fazer** — responder sempre as perguntas da usuária antes de mexer em código; aceitar card por metadados; manter gates de canal/sugestão/ação. **Evitar** — dizer que “já estava corrigido” sem apontar qual elo falhou; prometer sucesso físico sem reteste.
+
 ## Candidata 0.105.92 — lista de resultados ilegível na tela cheia e primeira opção não tocada (2027-01-02)
 - **(1) Versão/aparelho:** `0.105.91-auto-update`, Android API 36; relatório de 04:42 (sessão 48d2e181) + prints 01:39/01:40 (busca “isso Sorriso Maroto” e “Mix 7 dos casados”).
 - **(2) Passos/frases:** abrir YouTube ReVanced (“abrir YouTube ReVanced” + “sim pode”); “coloque Mix 7 dos casados” (recuperado de parcial, final ASR vazio); tentar outra música depois de pausar manualmente.

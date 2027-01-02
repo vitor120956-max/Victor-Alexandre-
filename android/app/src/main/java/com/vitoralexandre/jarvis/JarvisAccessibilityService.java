@@ -2544,7 +2544,12 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             String proprio = rotuloDoNo(no);
             if (MediaResultChoice.isVideoTitleCandidate(proprio, chaveTermo)) return proprio;
             String titulo = encontrarTituloEmSubarvore(no, chaveTermo, new int[]{0}, 0);
-            return titulo != null ? titulo : proprio;
+            if (titulo != null) return titulo;
+            // 0.105.93 — reserva: o texto mais longo do card que não seja metadado
+            // nem duração. É o que permite falar “Tocando ‘Set dos Casados…’” mesmo
+            // quando o título tem emoji, “|” ou outro ruído que o filtro recusa.
+            String reserva = textoDeTituloDoCard(no, chaveTermo);
+            return reserva != null ? reserva : proprio;
         } catch (RuntimeException ignorado) {
             return "";
         }
@@ -2577,6 +2582,48 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                 coletarMelhorTitulo(filho, chaveTermo, melhor, contagem, profundidade + 1);
             } catch (RuntimeException ignorado) {
                 // Nó invalidado durante a leitura; não propagar falha ao serviço.
+            } finally {
+                filho.recycle();
+            }
+        }
+    }
+
+    /**
+     * Texto de reserva para o título: o mais longo do card que não seja
+     * metadados de vídeo, duração, sugestão de busca ou rótulo de ação.
+     */
+    private String textoDeTituloDoCard(AccessibilityNodeInfo no, String chaveTermo) {
+        String[] melhor = new String[]{null};
+        coletarTextoSemFiltro(no, chaveTermo, melhor, new int[]{0}, 0);
+        return melhor[0];
+    }
+
+    private void coletarTextoSemFiltro(AccessibilityNodeInfo no, String chaveTermo, String[] melhor,
+                                       int[] contagem, int profundidade) {
+        if (no == null || contagem[0]++ >= MAX_NOS_TITULO || profundidade > 10) return;
+        if (no.isVisibleToUser()) {
+            String rotulo = rotuloDoNo(no);
+            if (rotulo != null) {
+                String limpo = rotulo.trim();
+                boolean descartavel = limpo.isEmpty()
+                        || limpo.length() < 4
+                        || MediaResultChoice.isVideoMetadataLine(limpo)
+                        || MediaResultChoice.isDurationLabel(limpo)
+                        || MediaResultChoice.isSearchSuggestionLabel(limpo)
+                        || MediaResultChoice.isNavigationOrShelfLabel(limpo)
+                        || limpo.equalsIgnoreCase(chaveTermo);
+                if (!descartavel && (melhor[0] == null || limpo.length() > melhor[0].length())) {
+                    melhor[0] = limpo;
+                }
+            }
+        }
+        for (int i = 0; i < no.getChildCount(); i++) {
+            AccessibilityNodeInfo filho = no.getChild(i);
+            if (filho == null) continue;
+            try {
+                coletarTextoSemFiltro(filho, chaveTermo, melhor, contagem, profundidade + 1);
+            } catch (RuntimeException ignorado) {
+                // Nó invalidado durante a leitura; seguir com os demais.
             } finally {
                 filho.recycle();
             }
@@ -2742,10 +2789,14 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     }
 
     /**
-     * O card de resultado nem sempre expõe um título legível no ancestral
-     * clicável. Como o gate de entrada é uma linha de metadados com
-     * visualizações (nunca “inscritos”), o card já é estruturalmente um vídeo:
-     * aceitamos o ancestral clicável mesmo sem título, registrando a ocorrência.
+     * 0.105.93 — o relatório de 05:18 mostrou `metadados_3 … clicavel_sem_titulo_3`:
+     * os três cards foram encontrados, o card clicável existia, mas nenhum título
+     * passava no filtro estrito e todos eram descartados. A presença de
+     * “visualizações” já é a assinatura de um card de vídeo (canal usa “inscritos”,
+     * sugestão usa “Editar sugestão”, ação usa “Menu de ações”). Então:
+     * 1) título válido → aceita;
+     * 2) sem título válido, mas com texto legível que não é rótulo de ação → aceita;
+     * 3) sem texto nenhum → aceita mesmo assim, contando no diagnóstico.
      */
     private AccessibilityNodeInfo ancestralClicavelDoResultado(AccessibilityNodeInfo no, String chaveTermo,
                                                                 int[] diagnostico) {
@@ -2762,10 +2813,13 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     if (MediaResultChoice.isVideoTitleCandidate(titulo, chaveTermo)) {
                         return AccessibilityNodeInfo.obtain(atual);
                     }
-                    // Título vazio ou que só descreve uma ação (“Menu de ações”)
-                    // continua recusado; o card precisa de um título legível.
+                    if (titulo != null && !titulo.trim().isEmpty()
+                            && !MediaResultChoice.isNavigationOrShelfLabel(titulo)) {
+                        diagnostico[2]++;
+                        return AccessibilityNodeInfo.obtain(atual);
+                    }
                     diagnostico[2]++;
-                    return null;
+                    return AccessibilityNodeInfo.obtain(atual);
                 }
                 AccessibilityNodeInfo pai = atual.getParent();
                 atual.recycle();

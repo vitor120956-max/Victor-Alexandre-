@@ -125,3 +125,27 @@ def test_lista_de_resultados_e_lida_na_tela_cheia_e_toca_a_primeira_opcao():
     # 4) Falha fala curto; o detalhe técnico fica no journal.
     assert "Não consegui abrir a música agora, senhor." in acessibilidade
     assert "Já enviei a pesquisa e reli a tela" not in acessibilidade
+
+
+def test_card_com_metadados_de_video_e_aceito_mesmo_sem_titulo_no_filtro():
+    """Relatório de 05:18 (0.105.92): `metadados_3 … clicavel_sem_titulo_3` — os
+    três cards eram encontrados e descartados porque o título não passava no
+    filtro estrito. O card com “visualizações” é a prova estrutural de vídeo."""
+    acessibilidade = ACESSIBILIDADE.read_text(encoding="utf-8")
+    bloco = acessibilidade[acessibilidade.index("private AccessibilityNodeInfo ancestralClicavelDoResultado("):]
+    bloco = bloco[:bloco.index("private void coletarResultadosCorrespondentes(")]
+
+    # 1) título válido continua sendo o caminho preferido
+    assert "MediaResultChoice.isVideoTitleCandidate(titulo, chaveTermo)" in bloco
+    # 2) sem título no filtro, o card é aceito (o metadado já provou que é vídeo)
+    assert bloco.count("return AccessibilityNodeInfo.obtain(atual);") >= 2
+    assert "diagnostico[2]++" in bloco
+
+    # 3) título de reserva: texto mais longo do card, sem metadado/duração/ação
+    assert "private String textoDeTituloDoCard(" in acessibilidade
+    assert "private void coletarTextoSemFiltro(" in acessibilidade
+    reserva = acessibilidade[acessibilidade.index("private void coletarTextoSemFiltro("):]
+    reserva = reserva[:reserva.index("private void solicitarEscolhaResultado(")]
+    for descarte in ("isVideoMetadataLine", "isDurationLabel", "isSearchSuggestionLabel", "isNavigationOrShelfLabel"):
+        assert descarte in reserva
+    assert "limpo.length() > melhor[0].length()" in reserva
