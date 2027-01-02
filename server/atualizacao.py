@@ -238,12 +238,24 @@ def _base() -> str:
     # do fork é do usuário.
     ref_antiga = BASE_ANTIGA.split("/arena/")[-1] if "/arena/" in BASE_ANTIGA else ""
     repos = "vitor120956-max/Victor-Alexandre-"
+    cfg = configurada.lower()
     baixa_antiga = (
         ref_antiga
-        and ref_antiga.lower() in configurada.lower()
-        and repos.lower() in configurada.lower()
+        and ref_antiga.lower() in cfg
+        and repos.lower() in cfg
     )
-    if not configurada or configurada.lower() == BASE_ANTIGA.lower() or baixa_antiga:
+    # 0.105.90 — a classe inteira, não só a cb946edc: qualquer branch de
+    # sessão arena/<...> DESTE repositório gravada no .env é fonte morta
+    # (branch de sessão é efêmera; quem publica é a main). O PC do dono
+    # seguiu mostrando v0.105.75 depois da 0.105.89 na main: com a URL
+    # apontando para uma sessão arquivada qualquer, o updater continuava
+    # servindo o manifesto velho e nunca via a versão nova. Fork (outro
+    # repositório) com branch arena/ continua respeitado — a guarda é o
+    # nome do repo aparecer na URL.
+    branch_arena_do_repo = repos.lower() in cfg and any(
+        marca in cfg for marca in ("/arena/", "ref=arena/", "ref=arena%2f", "%2farena%2f")
+    )
+    if not configurada or cfg == BASE_ANTIGA.lower() or baixa_antiga or branch_arena_do_repo:
         return BASE_PADRAO
     return configurada
 

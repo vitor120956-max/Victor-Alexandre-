@@ -161,9 +161,15 @@ def _watchdog_atualizacao(intervalo_s: int = 300) -> None:
         return
 
     def _loop() -> None:
+        primeira = True
         while True:
             try:
-                time.sleep(intervalo_s)
+                # 0.105.90 — a primeira checagem vem ~20 s depois de subir,
+                # não só após o intervalo inteiro: versão publicada com o
+                # JARVIS já aberto era vista até 5 min depois, e nesse meio
+                # tempo o topo seguia mostrando a versão antiga.
+                time.sleep(20 if primeira else intervalo_s)
+                primeira = False
                 checagem = atualizacao.verificar(forcar=True)
                 if not checagem.get("disponivel"):
                     continue

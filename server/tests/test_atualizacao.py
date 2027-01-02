@@ -1179,6 +1179,38 @@ def test_base_neutraliza_url_do_codeload_com_branch_antiga(monkeypatch):
     assert atualizacao._base() == atualizacao.BASE_PADRAO
 
 
+def test_base_neutraliza_qualquer_branch_arena_do_repo(monkeypatch):
+    """0.105.90 — o PC seguiu mostrando v0.105.75 depois da 0.105.89 na main.
+
+    A neutralização olhava só a branch arquivada `cb946edc`. Qualquer outra
+    branch de sessão arena/<...> deste repo gravada no `.env` continuava
+    sendo servida como fonte: branch de sessão é efêmera, o manifesto dela
+    congela, e o updater nunca vê a versão nova publicada. Vale para as
+    três rotas (raw, API, codeload)."""
+    urls = (
+        "https://raw.githubusercontent.com/vitor120956-max/Victor-Alexandre-"
+        "/arena/51917443-victor-alexandre",
+        "https://api.github.com/repos/vitor120956-max/Victor-Alexandre-"
+        "/contents?ref=arena/56f0b249-victor-alexandre",
+        "https://codeload.github.com/vitor120956-max/Victor-Alexandre-"
+        "/zip/refs/heads/arena/qualquer-sessao",
+    )
+    for url in urls:
+        monkeypatch.setenv("JARVIS_ATUALIZACAO_URL", url)
+        assert atualizacao._base() == atualizacao.BASE_PADRAO, url
+
+
+def test_base_nao_neutraliza_branch_arena_de_outro_repo(monkeypatch):
+    """Fork com branch arena/ própria continua respeitado: a guarda é o
+    nome DESTE repositório aparecer na URL, não a palavra arena."""
+    de_fork = (
+        "https://raw.githubusercontent.com/outro/dono/"
+        "arena/51917443-victor-alexandre"
+    )
+    monkeypatch.setenv("JARVIS_ATUALIZACAO_URL", de_fork)
+    assert atualizacao._base() == de_fork
+
+
 def test_carregar_env_do_atualizador_carrega_url_do_dotenv(tmp_path, monkeypatch):
     """0.105.66 — o updater é um subprocesso próprio (`--auto`) que não passa
     por `create_app`. Sem carregar `.env`, uma `JARVIS_ATUALIZACAO_URL` gravada
