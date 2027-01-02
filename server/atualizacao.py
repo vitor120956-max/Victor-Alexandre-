@@ -1610,6 +1610,12 @@ def reiniciar(
     que está respondendo na porta e, se não for a nova, tenta de novo
     (encerrar + subir) até `tentativas` rodadas. Cada passo fica em
     `storage/atualizacao/reinicio.log`.
+
+    0.105.110 — falha de `encerrar` (PID não achado, porta ainda respondendo)
+    NÃO é terminal na primeira rodada: as seguintes tentam de novo (era o
+    estado travado do print do dono: disco .105, processo .104, ninguém
+    tentando). Terminal continua sendo: quem responde não é o JARVIS
+    (segurança) e erro ao subir depois de encerrar.
     """
     import sys  # noqa: PLC0415
 
@@ -1638,14 +1644,18 @@ def reiniciar(
     total = max(int(tentativas), 1)
     encerrado: dict[str, Any] = {}
     estado = "muda"
+    ultimo_motivo = ""
+    abriu = False
     for rodada in range(1, total + 1):
         encerrado = encerrar(porta=porta)
         if not encerrado.get("encerrado"):
-            if rodada == 1:
+            motivo = str(encerrado.get("motivo") or "")
+            ultimo_motivo = motivo
+            if motivo.startswith("Quem responde na porta não é o JARVIS"):
+                # Segurança: nunca brigar com outro programa pela porta.
                 _log_reinicio(
                     raiz,
-                    f"reiniciar porta {porta}: processo antigo não encerrou: "
-                    f"{encerrado.get('motivo') or 'sem motivo'}",
+                    f"reiniciar porta {porta}: quem responde não é o JARVIS — abortando sem tocar em nada",
                 )
                 return {
                     "reiniciado": False,
@@ -1653,17 +1663,27 @@ def reiniciar(
                     "tentativas": rodada,
                     "plano": plano,
                     "encerrado": encerrado,
-                    "motivo": encerrado.get("motivo") or "Não consegui encerrar o processo antigo.",
+                    "motivo": motivo,
                 }
-            # Rodadas seguintes: a porta pode já estar livre (ninguém
-            # respondendo) — aí "não encerrou" é o estado esperado e a
-            # subida é a única coisa que falta.
+            if not encerrado.get("porta_livre"):
+                # 0.105.110 — encerrar falhou de verdade (PID não achado no
+                # PowerShell frio do PC antigo, porta ainda respondendo):
+                # a próxima rodada tenta de novo em vez de desistir na
+                # primeira. Era o estado do print do dono: processo .104
+                # preso com o disco já na .105 e ninguém tentando.
+                _log_reinicio(
+                    raiz,
+                    f"reiniciar porta {porta}: rodada {rodada} — encerrar falhou "
+                    f"({motivo or 'sem motivo'}); tentando de novo",
+                )
+                continue
             _log_reinicio(
                 raiz,
                 f"reiniciar porta {porta}: rodada {rodada}, encerrar devolveu "
-                f"'{encerrado.get('motivo') or 'porta livre'}' — subindo mesmo assim",
+                f"'{motivo or 'porta livre'}' — subindo mesmo assim",
             )
         try:
+            abriu = True
             abrir([sys.executable, "iniciar.py", "--sem-atualizar"], raiz)
         except OSError as exc:
             _log_reinicio(raiz, f"reiniciar porta {porta}: rodada {rodada} não subiu: {exc}")
@@ -1697,17 +1717,25 @@ def reiniciar(
         raiz,
         f"reiniciar porta {porta}: DESISTI após {total} rodadas; última confirmação: {estado}",
     )
+    if not abriu:
+        motivo_final = (
+            f"Não consegui encerrar o processo antigo em {total} rodadas"
+            + (f": {ultimo_motivo}" if ultimo_motivo else "")
+            + ". O rastro completo está em storage/atualizacao/reinicio.log."
+        )
+    else:
+        motivo_final = (
+            f"Subi o processo novo {total}x, mas a versão {VERSAO} não passou a "
+            f"responder na porta {porta} (última confirmação: {estado}). "
+            "O rastro completo está em storage/atualizacao/reinicio.log."
+        )
     return {
         "reiniciado": False,
         "confirmado": False,
         "tentativas": total,
         "plano": plano,
         "encerrado": encerrado,
-        "motivo": (
-            f"Subi o processo novo {total}x, mas a versão {VERSAO} não passou a "
-            f"responder na porta {porta} (última confirmação: {estado}). "
-            "O rastro completo está em storage/atualizacao/reinicio.log."
-        ),
+        "motivo": motivo_final,
     }
 
 def reiniciar_desacoplado(

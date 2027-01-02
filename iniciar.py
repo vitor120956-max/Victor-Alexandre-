@@ -295,7 +295,13 @@ def _watchdog_atualizacao(intervalo_s: int = 120) -> None:
                     reinicio = atualizacao.reiniciar_desacoplado()
                     if reinicio.get("reiniciado"):
                         print("[JARVIS] Reinício automático lançado (sem precisar de .bat).")
-                        return
+                        # 0.105.110 — NÃO morrer aqui: se o filho não conseguir
+                        # trocar o processo (caso real do dono: disco .105,
+                        # processo .104 preso e nenhum watchdog tentando), a
+                        # próxima checagem aplica o restante e tenta o
+                        # reinício de novo — até trocar. Se trocar, este
+                        # processo morre e a thread vai junto.
+                        continue
                     print("[JARVIS] Reinício desacoplado falhou; tentando via código 42 (o .bat relança).")
                     os._exit(42)
             except Exception as exc:  # noqa: BLE001 - o watchdog não derruba o server

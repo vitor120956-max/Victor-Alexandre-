@@ -1836,3 +1836,62 @@ def test_o_manifesto_e_conferido_antes_de_publicar():
 
     assert "--conferir" in gerador
     assert "está velho" in gerador
+
+
+def test_reiniciar_tenta_encerrar_de_novo_quando_o_pid_some_na_primeira(tmp_path):
+    """0.105.110 — print real do dono (image-10): disco .105, processo .104
+    preso porque o filho de reinício desistiu na primeira falha de encerrar
+    (busca de PID vazia). Rodadas seguintes tentam encerrar de novo."""
+    from server import atualizacao
+
+    rodadas = {"encerrar": 0, "abrir": 0}
+
+    def encerrar_instavel(*, porta):
+        rodadas["encerrar"] += 1
+        if rodadas["encerrar"] < 3:
+            return {
+                "encerrado": False,
+                "motivo": "O JARVIS responde, mas não achei o processo dono da porta (netstat vazio — nem o PowerShell achou).",
+                "porta_livre": False,
+            }
+        return {"encerrado": True, "fechados": [4321], "porta_livre": True}
+
+    def abrir_falso(argumentos, cwd):
+        rodadas["abrir"] += 1
+
+    resultado = atualizacao.reiniciar(
+        porta=8000,
+        projeto=tmp_path,
+        encerrar=encerrar_instavel,
+        abrir=abrir_falso,
+        confirmar=lambda porta: "nova",
+    )
+    assert resultado["reiniciado"] is True
+    assert resultado["confirmado"] is True
+    assert resultado["tentativas"] == 3
+    assert rodadas["abrir"] == 1
+
+
+def test_reiniciar_desiste_honesto_quando_encerrar_nunca_libera(tmp_path):
+    """0.105.110 — encerrar falhando em todas as rodadas: desiste sem mentir,
+    sem subir nada por cima de uma porta ocupada, e com o rastro em disco."""
+    from server import atualizacao
+
+    def abrir_proibido(*_a):
+        raise AssertionError("não devia subir com a porta ocupada")
+
+    resultado = atualizacao.reiniciar(
+        porta=8000,
+        projeto=tmp_path,
+        encerrar=lambda *, porta: {
+            "encerrado": False,
+            "motivo": "Mandei encerrar, mas a porta ainda responde.",
+            "porta_livre": False,
+        },
+        abrir=abrir_proibido,
+        tentativas=2,
+    )
+    assert resultado["reiniciado"] is False
+    assert resultado["tentativas"] == 2
+    assert "Não consegui encerrar o processo antigo" in resultado["motivo"]
+    assert "reinicio.log" in resultado["motivo"]

@@ -305,17 +305,23 @@ def encerrar_pid(pid: int, timeout: int = 20) -> bool:
     """`taskkill /PID` — só para PID que o chamador já confirmou ser o JARVIS."""
     if platform.system() != "Windows":
         raise InstanciaError("Encerrar processo é do Windows; aqui não se aplica.")
-    try:
-        concluido = subprocess.run(
-            ["taskkill", "/PID", str(int(pid)), "/F"],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            creationflags=CRIACAO_SEM_JANELA if hasattr(subprocess, "CREATE_NO_WINDOW") else 0,
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise InstanciaError(f"Não consegui encerrar o PID {pid}.") from exc
-    return concluido.returncode == 0
+    def _rodar(argumentos: list[str]) -> int:
+        try:
+            concluido = subprocess.run(
+                argumentos,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                creationflags=CRIACAO_SEM_JANELA if hasattr(subprocess, "CREATE_NO_WINDOW") else 0,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise InstanciaError(f"Não consegui encerrar o PID {pid}.") from exc
+        return concluido.returncode
+
+    if _rodar(["taskkill", "/PID", str(int(pid)), "/F"]) == 0:
+        return True
+    # 0.105.110 — o PID direto recusou: a árvore inteira ("/T") costuma ir.
+    return _rodar(["taskkill", "/PID", str(int(pid)), "/T", "/F"]) == 0
 
 
 def encerrar(porta: int = 8000, *, espera: float = 8.0) -> dict[str, Any]:
@@ -326,7 +332,7 @@ def encerrar(porta: int = 8000, *, espera: float = 8.0) -> dict[str, Any]:
     """
     health = ler_health(porta=porta)
     if health is None:
-        return {"encerrado": False, "motivo": "Não há JARVIS respondendo nessa porta."}
+        return {"encerrado": False, "porta_livre": True, "motivo": "Não há JARVIS respondendo nessa porta."}
     if health.get("service") != SERVICO:
         return {
             "encerrado": False,
@@ -334,6 +340,15 @@ def encerrar(porta: int = 8000, *, espera: float = 8.0) -> dict[str, Any]:
         }
     versao = health.get("version")
     pids = pids_na_porta(porta)
+    # 0.105.110 — no PC antigo o PowerShell pode demorar na primeira vez e a
+    # busca voltar vazia com o JARVIS respondendo na porta (foi o que travou
+    # a atualização do dono: disco .105, processo .104). Procurar de novo
+    # antes de declarar que não sabe o PID.
+    tentativas_pid = 0
+    while not pids and tentativas_pid < 2:
+        tentativas_pid += 1
+        time.sleep(0.7)
+        pids = pids_na_porta(porta)
     if not pids:
         return {
             "encerrado": False,
