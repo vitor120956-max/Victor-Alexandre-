@@ -10,6 +10,7 @@ import {
 } from '../lib/chamadaDeTeste';
 import { LIMIAR_BAIXO, mereceTesteDaChamada, type CausaDaFalha } from '../lib/vozDiagnostico';
 import {
+  escolherMicrofoneAutomatico,
   listarMicrofonesDoNavegador,
   microfonePreferido,
   salvarMicrofonePreferido,
@@ -91,7 +92,17 @@ export function SeletorDeMicrofoneDoRelatorio() {
   useEffect(() => {
     let vivo = true;
     void listarMicrofonesDoNavegador().then((l) => {
-      if (vivo) setLista(l);
+      if (!vivo) return;
+      setLista(l);
+      // 0.105.106 — sem escolha salva, o JARVIS escolhe sozinho o microfone
+      // de verdade pelo nome (nunca loopback): zero clique em configuração.
+      if (!microfonePreferido()) {
+        const automatico = escolherMicrofoneAutomatico(l);
+        if (automatico) {
+          setEscolhido(automatico);
+          salvarMicrofonePreferido(automatico);
+        }
+      }
     });
     return () => {
       vivo = false;

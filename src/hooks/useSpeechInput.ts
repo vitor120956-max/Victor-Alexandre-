@@ -13,9 +13,21 @@ import {
   type EventoDeVozAndroid,
   type PonteDeVozAndroid,
 } from '../lib/vozAndroid';
-import { medirMicrofone, microfonePreferido, type AnalisadorDeAudio, type MedicaoDoMicrofone } from '../lib/medirMicrofone';
+import {
+  definirGravarComMicrofone,
+  deveAtivarGravacao,
+  garantirMicrofonePreferido,
+  gravarComMicrofoneEscolhido,
+  listarMicrofonesDoNavegador,
+  medirMicrofone,
+  microfonePreferido,
+  type AnalisadorDeAudio,
+  type MedicaoDoMicrofone,
+} from '../lib/medirMicrofone';
+import { comecarAGravar, type GravadorAtivo } from '../lib/gravarAudio';
+import { transcreverPcmWhisper } from '../lib/transcricaoWhisper';
 import { liberarMicrofone, novoNomeDeMicrofone, pedirMicrofone } from '../lib/microfone';
-import { juntarPassos, limparMarcacao, mereceLeituraDoAparelho, relatorioDaFalha, type RelatorioDaFalha } from '../lib/vozDiagnostico';
+import { juntarPassos, limparMarcacao, mereceLeituraDoAparelho, pareceCelular, relatorioDaFalha, type RelatorioDaFalha } from '../lib/vozDiagnostico';
 import { registrarEvento } from '../lib/vozAgenteDiagnostico';
 
 interface RecognitionResultLike {
@@ -108,6 +120,9 @@ export function useSpeechInput() {
 
   const recognitionRef = useRef<RecognitionLike | null>(null);
   const analisadorRef = useRef<AnalisadorDeAudio | null>(null);
+  const gravadorRef = useRef<GravadorAtivo | null>(null);
+  const gravadorTimerRef = useRef<number | null>(null);
+  const transcrevendoRef = useRef(false);
   const finalTextRef = useRef('');
   const interimRef = useRef('');
   const onFinalRef = useRef<((text: string) => void) | undefined>(undefined);
@@ -222,6 +237,7 @@ export function useSpeechInput() {
     pedirMicrofone(nomeRef.current, perder);
 
     let medicao: MedicaoDoMicrofone | null = null;
+    let deviceIdMedicao = '';
     if (supported && seguro && !modoNativo) {
       // O serviço de voz do Android precisa de um instante para soltar o microfone.
       await dormir(PAUSA_ANTES_DE_MEDIR_MS);
@@ -229,10 +245,17 @@ export function useSpeechInput() {
         soltar();
         return;
       }
+      // 0.105.106 — sem escolha salva, o JARVIS escolhe sozinho o microfone
+      // de verdade da lista do navegador (nome de microfone, nunca loopback)
+      // e mede nele: zero clique do dono em tela de configuração.
+      if (!microfonePreferido() && typeof navigator !== 'undefined' && !pareceCelular(navigator.userAgent)) {
+        garantirMicrofonePreferido(await listarMicrofonesDoNavegador());
+      }
+      deviceIdMedicao = microfonePreferido();
       medicao = await medirMicrofone({
         duracaoMs,
         // 0.105.105 — mede no microfone escolhido no seletor do relatório.
-        deviceId: microfonePreferido() || undefined,
+        deviceId: deviceIdMedicao || undefined,
         aoAbrir: (analisador) => {
           analisadorRef.current = analisador;
         },
@@ -256,8 +279,23 @@ export function useSpeechInput() {
       medicao,
       microfoneAcessivel: microfoneAcessivelRef.current,
     });
-    relatorioRef.current = novo;
-    setRelatorio(novo);
+    // 0.105.106 — o microfone escolhido entregou som na medição, mas quem
+    // falhou foi o reconhecedor no padrão mudo do navegador: daqui em
+    // diante o botão grava com ESTE microfone e transcreve local (Whisper),
+    // sem o dono tocar em configuração nenhuma.
+    const noCelularAqui = typeof navigator !== 'undefined' && pareceCelular(navigator.userAgent);
+    const ativouGravacao = deveAtivarGravacao(medicao, deviceIdMedicao, noCelularAqui);
+    if (ativouGravacao) definirGravarComMicrofone(true);
+    const relatorioFinal: RelatorioDaFalha = ativouGravacao
+      ? {
+          ...novo,
+          passos: juntarPassos(novo.passos, [
+            'O microfone escolhido entregou som na medição. A partir de agora o botão de microfone grava com ele e transcreve aqui mesmo (Whisper local, sem internet) — toque no microfone e fale, sem configurar nada.',
+          ]),
+        }
+      : novo;
+    relatorioRef.current = relatorioFinal;
+    setRelatorio(relatorioFinal);
     setError(novo.texto);
 
     if (!mereceLeituraDoAparelho(novo.causa)) return;
@@ -270,8 +308,8 @@ export function useSpeechInput() {
     });
     if (!montadoRef.current || perdidoRef.current || !leitura) return;
     const comAparelho: RelatorioDaFalha = {
-      ...novo,
-      passos: juntarPassos(novo.passos, leitura.passos),
+      ...relatorioFinal,
+      passos: juntarPassos(relatorioFinal.passos, leitura.passos),
       aparelho: {
         resumo: limparMarcacao(leitura.resumo),
         passos: leitura.passos.map(limparMarcacao),
@@ -673,7 +711,125 @@ export function useSpeechInput() {
     }
   }, [abortar, encerrarComFalha, limparTimers, marcarOuvindo, perder, soltar]);
 
+  const descartarGravacao = useCallback(() => {
+    if (gravadorTimerRef.current) {
+      window.clearTimeout(gravadorTimerRef.current);
+      gravadorTimerRef.current = null;
+    }
+    try {
+      gravadorRef.current?.pararSemEntregar();
+    } catch {
+      // Já parado.
+    }
+    gravadorRef.current = null;
+    if (montadoRef.current) {
+      marcarOuvindo(false);
+      setNivelAoVivo(0);
+    }
+  }, [marcarOuvindo]);
+
+  const finalizarGravacao = useCallback(async () => {
+    const gravador = gravadorRef.current;
+    if (!gravador) return;
+    gravadorRef.current = null;
+    if (gravadorTimerRef.current) {
+      window.clearTimeout(gravadorTimerRef.current);
+      gravadorTimerRef.current = null;
+    }
+    let pcm: Uint8Array;
+    try {
+      pcm = await gravador.parar();
+    } catch {
+      soltar();
+      marcarOuvindo(false);
+      setNivelAoVivo(0);
+      setError('Não consegui terminar a gravação do microfone.');
+      return;
+    }
+    soltar();
+    marcarOuvindo(false);
+    setNivelAoVivo(0);
+    if (!montadoRef.current || perdidoRef.current) return;
+    transcrevendoRef.current = true;
+    let texto = '';
+    try {
+      texto = await transcreverPcmWhisper(pcm, (mensagem) => {
+        if (montadoRef.current) setError(mensagem);
+      });
+    } catch {
+      transcrevendoRef.current = false;
+      if (montadoRef.current) setError('Não consegui transcrever o que foi gravado.');
+      return;
+    }
+    transcrevendoRef.current = false;
+    if (!montadoRef.current || perdidoRef.current) return;
+    setError('');
+    const limpo = texto.trim();
+    if (!limpo) {
+      void encerrarComFalha('fim');
+      return;
+    }
+    encerradoRef.current = true;
+    onFinalRef.current?.(limpo);
+    registrarEvento('envio', 'useSpeechInput.finalizarGravacao', 'ok', {
+      detalhe: 'áudio do microfone escolhido transcrito localmente e entregue',
+      texto: limpo,
+      origem: 'falado',
+    });
+  }, [encerrarComFalha, marcarOuvindo, soltar]);
+
+  const iniciarGravacao = useCallback(
+    async (onFinal?: (text: string) => void) => {
+      if (transcrevendoRef.current) return;
+      onFinalRef.current = onFinal;
+      perdidoRef.current = false;
+      tentativasRef.current = 1;
+      encerradoRef.current = false;
+      pedirMicrofone(nomeRef.current, descartarGravacao);
+      setTranscript('');
+      setError('');
+      relatorioRef.current = null;
+      setRelatorio(null);
+      try {
+        const gravador = await comecarAGravar({
+          deviceId: microfonePreferido() || undefined,
+          aoNivel: (pico) => {
+            if (montadoRef.current && !perdidoRef.current) setNivelAoVivo(pico);
+          },
+        });
+        if (!montadoRef.current || perdidoRef.current || encerradoRef.current) {
+          gravador.pararSemEntregar();
+          return;
+        }
+        gravadorRef.current = gravador;
+        marcarOuvindo(true);
+        registrarEvento('ativacao', 'useSpeechInput.iniciarGravacao', 'ok', {
+          detalhe: 'gravação com o microfone escolhido (transcrição local)',
+        });
+        // Teto de segurança: ninguém fica gravando para sempre sem querer.
+        gravadorTimerRef.current = window.setTimeout(() => {
+          void finalizarGravacao();
+        }, 60_000);
+      } catch (erro) {
+        // O microfone escolhido sumiu ou recusou: volta ao reconhecedor
+        // nesta tentativa e desliga o caminho automático.
+        definirGravarComMicrofone(false);
+        soltar();
+        marcarOuvindo(false);
+        registrarEvento('ativacao', 'useSpeechInput.iniciarGravacao', 'falhou', {
+          detalhe: `gravação com o microfone escolhido falhou (${erro instanceof Error ? erro.name : 'erro'})`,
+        });
+        iniciarTentativa(onFinal);
+      }
+    },
+    [descartarGravacao, finalizarGravacao, iniciarTentativa, marcarOuvindo, soltar],
+  );
+
   const stop = useCallback(() => {
+    if (gravadorRef.current) {
+      void finalizarGravacao();
+      return;
+    }
     if (nativeActiveRef.current) {
       try {
         nativeBridgeRef.current?.parar();
@@ -695,8 +851,13 @@ export function useSpeechInput() {
     // Tocar de novo com texto na tela é "pronto, pode enviar" — o que a 0.103.0
     // já fazia ao pedir o resultado final ao reconhecedor.
     if (texto) onFinalRef.current?.(texto);
-  }, [abortar, cancelarSessaoNativa, marcarOuvindo, soltar]);
+  }, [abortar, cancelarSessaoNativa, finalizarGravacao, marcarOuvindo, soltar]);
 
+  // 0.105.106 — caminho automático quando o padrão do navegador está mudo
+  // mas o microfone escolhido entrega som (medição acima): grava com ESTE
+  // dispositivo e transcreve com o Whisper local. O `SpeechRecognition` não
+  // escolhe dispositivo — por isso ele segue sendo o caminho quando não há
+  // microfone escolhido provado.
   const start = useCallback((onFinal?: (text: string) => void, onRecoverablePartial?: (text: string) => void, onSpeechDetected?: () => void, aceitarComandoMidiaParcial = false, conversaGerenciadaPeloServico = false): boolean => {
     // Durante o teste do microfone não dá para abrir o reconhecedor: no Android
     // os dois disputam o mesmo microfone.
@@ -711,13 +872,19 @@ export function useSpeechInput() {
       iniciarVozNativa(onFinal, conversaGerenciadaPeloServico);
       return nativeReady;
     }
+    // 0.105.106 — padrão do navegador provado mudo e microfone escolhido
+    // provado bom: grava nele e transcreve local, sem configuração manual.
+    if (!modoNativo && gravarComMicrofoneEscolhido()) {
+      void iniciarGravacao(onFinal);
+      return true;
+    }
     if (!supported) {
       iniciarTentativa(onFinal); // mantém a mensagem diagnóstica do botão manual
       return false;
     }
     iniciarTentativa(onFinal);
     return true;
-  }, [iniciarTentativa, iniciarVozNativa, modoNativo, nativeReady, supported]);
+  }, [iniciarGravacao, iniciarTentativa, iniciarVozNativa, modoNativo, nativeReady, supported]);
 
   /** Cancels a session silently, discarding callbacks and any stale status. */
   const cancel = useCallback(() => {
@@ -733,6 +900,7 @@ export function useSpeechInput() {
     speechDetectedForAttemptRef.current = false;
     perdidoRef.current = false;
     microfoneAcessivelRef.current = undefined;
+    descartarGravacao();
     cancelarSessaoNativa();
     abortar();
     limparTimers();
@@ -768,6 +936,7 @@ export function useSpeechInput() {
       montadoRef.current = false;
       medindoRef.current = false;
       encerradoRef.current = true;
+      descartarGravacao();
       cancelarSessaoNativa();
       abortar();
       soltar();
