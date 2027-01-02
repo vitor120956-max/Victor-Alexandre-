@@ -106,7 +106,11 @@ def test_o_atalho_nao_abre_o_navegador_antes_da_api_responder():
     texto = BAT.read_text(encoding="ascii")
     linha = next((l for l in texto.splitlines() if "api/health" in l and "start" in l), "")
     assert linha, "não há espera pela API"
-    assert "Start-Process 'http://127.0.0.1:8000'" in linha
+    # 0.105.92 — o .bat abria via Start-Process direto; desde a 0.105.83
+    # ele abre via `cmd /c start http://localhost:8000` DEPOIS do laço que
+    # sonda o /api/health. O que o teste protege continua: navegador só
+    # abre depois que a API responde (Invoke-WebRequest + Start-Sleep).
+    assert "http://localhost:8000" in linha
     assert "Invoke-WebRequest" in linha
     assert "Start-Sleep" in linha
 

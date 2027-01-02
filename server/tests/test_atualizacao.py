@@ -1423,6 +1423,51 @@ def test_conferir_arvore_conta_import_indireto(tmp_path):
     assert atualizacao.conferir_arvore(tmp_path)["ok"] is True
 
 
+def test_conferir_arvore_aceita_nome_definido_em_ramo_if(tmp_path):
+    """0.105.92 — o caso real que segurou a 0.105.91 no PC do dono.
+
+    `pydantic_compat.py` define BaseModel/Field/... dentro de
+    `if _MAJOR >= 2: ... else: ...`. O conferidor só olhava o corpo
+    principal do módulo, via 13 imports "quebrados" numa árvore sã e o
+    automático desfazia a atualização inteira, sempre."""
+    pasta = tmp_path / "server"
+    pasta.mkdir()
+    (pasta / "compat.py").write_text(
+        "import pydantic as _p\n"
+        "_MAJOR = int(_p.VERSION.split('.', 1)[0])\n"
+        "if _MAJOR >= 2:\n"
+        "    from pydantic import BaseModel, Field\n"
+        "else:\n"
+        "    class BaseModel(_p.BaseModel):\n"
+        "        pass\n"
+        "    def Field(**kw):\n"
+        "        return None\n",
+        encoding="utf-8",
+    )
+    (pasta / "usa.py").write_text(
+        "from .compat import BaseModel, Field\n", encoding="utf-8"
+    )
+    assert atualizacao.conferir_arvore(tmp_path)["ok"] is True
+
+
+def test_conferir_arvore_nao_conta_nome_so_definido_dentro_de_funcao(tmp_path):
+    """Descer nos ramos de módulo não vale descer em `def`: nome que só
+    existe dentro de uma função NÃO é importável do módulo."""
+    pasta = tmp_path / "server"
+    pasta.mkdir()
+    (pasta / "limite.py").write_text(
+        "def _fabrica():\n"
+        "    class SoLocal:\n"
+        "        pass\n"
+        "    return SoLocal\n",
+        encoding="utf-8",
+    )
+    (pasta / "usa.py").write_text("from .limite import SoLocal\n", encoding="utf-8")
+    resultado = atualizacao.conferir_arvore(tmp_path)
+    assert resultado["ok"] is False
+    assert resultado["problemas"][0]["falta"] == "SoLocal"
+
+
 def test_desfazer_sem_backup_nao_estoura(tmp_path):
     resultado = atualizacao.desfazer(raiz=tmp_path, projeto=tmp_path)
     assert resultado["desfeito"] is False
@@ -1551,6 +1596,45 @@ def test_auto_atualizar_desfaz_quando_a_arvore_nao_fecha(tmp_path, monkeypatch):
     assert resultado["desfeito"] is True
     assert "LeanError" in resultado["motivo"]
     assert "Voltei" in resultado["resumo"]
+
+
+def test_auto_nao_desfaz_por_problema_fora_dos_arquivos_mexidos(tmp_path, monkeypatch):
+    """0.105.92 — import quebrado entre arquivos que a atualização NÃO
+    tocou não pode desfazer a atualização (era o falso positivo do
+    pydantic_compat segurando a 0.105.91 no PC do dono). O caso
+    LeanError acima continua barrado: lá o `em` está nos mexidos."""
+    projeto = tmp_path / "projeto"
+    (projeto / "server").mkdir(parents=True)
+    (projeto / "server" / "sumiu.py").write_text(
+        "class Outra:\n    pass\n", encoding="utf-8"
+    )
+    (projeto / "server" / "quebrado.py").write_text(
+        "from .sumiu import Falta\n", encoding="utf-8"
+    )
+    (projeto / "server" / "outro.py").write_text("VELHO = 1\n", encoding="utf-8")
+
+    monkeypatch.setattr(atualizacao, "auto_ligado", lambda *a, **k: True)
+    monkeypatch.setattr(
+        atualizacao, "verificar",
+        lambda **k: {"checou": True, "disponivel": True, "local": "0.99.3", "remota": "0.99.4"},
+    )
+    monkeypatch.setattr(
+        atualizacao, "preparar",
+        lambda **k: {"preparado": True, "remota": "0.99.4", "baixados": 1},
+    )
+    monkeypatch.setattr(
+        atualizacao, "aplicar",
+        lambda **k: {"versao": "0.99.4", "substituidos": ["server/outro.py"], "adicionados": []},
+    )
+
+    def _nao_pode_desfazer(**_k):
+        raise AssertionError("desfazer não devia ser chamado")
+
+    monkeypatch.setattr(atualizacao, "desfazer", _nao_pode_desfazer)
+
+    resultado = atualizacao.auto_atualizar(projeto=projeto)
+    assert resultado["atualizou"] is True
+    assert resultado["para"] == "0.99.4"
 
 
 # 0.99.13 — o manifesto em disco tem de descrever o repositório de verdade.
