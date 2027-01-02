@@ -541,7 +541,7 @@ $erros=@()
 $vista = @"
 using System;
 using System.Runtime.InteropServices;
-[ComImport, Guid("870A36D2-9378-41DA-8DCB-074E6CFFFFFF")]
+[ComImport, Guid("870A36D2-9378-41DA-8DCB-074E6CFFFFFF"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 public interface IPolicyConfigVista {
  int GetMixFormat(IntPtr a, int b, out IntPtr c);
  int SetMixFormat(IntPtr a, IntPtr b, ref Guid c);
@@ -568,7 +568,7 @@ try { Add-Type -TypeDefinition $vista -ErrorAction Stop; [PadraoAudioVista]::Def
 $win7 = @"
 using System;
 using System.Runtime.InteropServices;
-[ComImport, Guid("167E6F3B-C35F-4E47-A4AB-CEA463CCB842")]
+[ComImport, Guid("167E6F3B-C35F-4E47-A4AB-CEA463CCB842"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 public interface IPolicyConfig {
  int GetMixFormat(IntPtr a, int b, out IntPtr c);
  int SetMixFormat(IntPtr a, IntPtr b, ref Guid c);
@@ -907,7 +907,10 @@ def _tentar_definir_padrao(alvo: dict, *, executar) -> tuple[str, str]:
     texto = (saida or "").strip() or (erro or "").strip()
     if codigo == 0 and texto.startswith("OK"):
         return str(alvo.get("nome") or "Microfone"), ""
-    return "", (texto or "o PowerShell não respondeu")[:400]
+    erro = texto or "o PowerShell não respondeu"
+    if len(erro) > 650:
+        erro = erro[:300] + " … " + erro[-300:]
+    return "", erro
 
 def diagnostico_microfone(
     *,
@@ -1036,15 +1039,9 @@ def diagnostico_microfone(
                 f"**Não consegui ativar pelo JARVIS:** {', '.join(endpoints_falharam)}. "
                 "Ative na mão: Som → aba Gravação → botão direito no Microfone → Ativar; depois Definir padrão."
             )
-        if padrao_definido:
-            linhas.append("")
-            linhas.append(
-                f"**Microfone padrão definido pelo JARVIS:** {padrao_definido} "
-                "(o teste de captura abaixo já usou ele)."
-            )
-        elif padrao_falhou:
-            linhas.append("")
-            linhas.append(f"**Não consegui definir o padrão pelo JARVIS:** {padrao_falhou}")
+        # 0.105.103 — as linhas do padrão vão DEPOIS do teste de captura:
+        # com a captura funcionando, "não consegui definir" é ruído, não erro
+        # (caso real: RMS=60 com o E_NOINTERFACE parecendo problema).
         sem_presenca = [ep["nome"] or "(sem nome)" for ep in endpoints if ep["estado"] in {"nao-presente", "desconectado"}]
         if sem_presenca:
             linhas.append("")
@@ -1065,6 +1062,17 @@ def diagnostico_microfone(
     # 0.105.85 — a gravação é WinMM real (injetável nos testes).
     teste = teste_captura_audio(gravar=gravar)
     resposta = f"{resposta}\n\n{teste['resposta']}"
+    if padrao_definido:
+        resposta += f"\n\n**Microfone padrão definido pelo JARVIS:** {padrao_definido} (o teste de captura usou ele)."
+    elif padrao_falhou:
+        if teste.get("captura"):
+            resposta += (
+                "\n\n**O padrão atual do Windows já serviu para gravar** — o JARVIS "
+                "tentou ajustar o padrão e foi recusado, mas a captura funcionou; "
+                "não precisa mexer em nada."
+            )
+        else:
+            resposta += f"\n\n**Não consegui definir o padrão pelo JARVIS:** {padrao_falhou}"
     if not teste.get("captura") and not padrao_definido:
         # 0.105.101 — três casos, três conselhos (mandar "Definir padrão"
         # no loopback era o erro da .98/.99: ele grava o som do PC).

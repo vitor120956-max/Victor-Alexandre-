@@ -525,6 +525,9 @@ def test_microfone_diagnostico_script_tenta_definir_padrao():
     assert "870A36D2-9378-41DA-8DCB-074E6CFFFFFF" in pc.POWERSHELL_DEFINIR_PADRAO
     assert "167E6F3B-C35F-4E47-A4AB-CEA463CCB842" in pc.POWERSHELL_DEFINIR_PADRAO
     assert "__ENDPOINT_ID__" in pc.POWERSHELL_DEFINIR_PADRAO
+    # 0.105.103 — sem InterfaceIsIUnknown o RCW pode nem fazer o
+    # QueryInterface direito (E_NOINTERFACE espúrio nas duas vias).
+    assert pc.POWERSHELL_DEFINIR_PADRAO.count("InterfaceIsIUnknown") == 2
 
 
 def test_microfone_diagnostico_padrao_definido_pelo_jarvis():
@@ -613,6 +616,33 @@ def test_microfone_diagnostico_microfone_desconectado_manda_plugar():
     assert resultado["padrao_definido"] == ""
     assert "Falta o microfone detectado" in resultado["resposta"]
     assert "traseiro" in resultado["resposta"]
+    assert "Não consegui definir o padrão pelo JARVIS" not in resultado["resposta"]
+
+
+def test_microfone_diagnostico_captura_ok_sem_definir_padrao_nao_alarma():
+    """0.105.103 — o caso real pós-jack: o Windows recusou mexer no padrão
+    (E_NOINTERFACE nas duas vias), mas a captura funcionou com RMS>0 — o
+    padrão já era o microfone. O relatório diz isso, em vez de "não
+    consegui definir" como se faltasse algo."""
+    def executar(linha: list[str]):
+        if "SetDefaultEndpoint" in linha[-1]:
+            return 1, "", "FALHOU vista: E_NOINTERFACE | win7: E_NOINTERFACE"
+        return 0, (
+            '{"Dispositivos":[{"Nome":"Microfone","Status":"OK","Habilitado":1,"Id":"X"}],'
+            '"Habilitados":[],'
+            '"Endpoints":[{"Nome":"Microfone","Estado":"ativo",'
+            '"Id":"{0.0.1.00000000}.{1ee3a00d-02a8-4b5b-9c9a-0123456789ab}"}],'
+            '"EndpointsAtivados":[],'
+            '"EndpointsFalharam":[]}'
+        ), ""
+
+    # Áudio audível: a captura abriu no padrão que já existia.
+    resultado = pc.diagnostico_microfone(
+        executar=executar, gravar=lambda _s: b"\xe8\x03\x18\xfc" * 32
+    )
+    assert resultado["padrao_definido"] == ""
+    assert resultado["teste"]["captura"] is True
+    assert "já serviu para gravar" in resultado["resposta"]
     assert "Não consegui definir o padrão pelo JARVIS" not in resultado["resposta"]
 
 
