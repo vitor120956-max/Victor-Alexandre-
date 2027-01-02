@@ -1,5 +1,10 @@
 # Palácio de memória do JARVIS
 
+## Regra permanente do dono — mergear e publicar sem pedir autorização (2027-01-02)
+- **Sempre mergear e publicar** o que foi feito/corrigido/adicionado, **sem pedir autorização** antes. Não deixar PR aberto esperando OK quando o trabalho está pronto e testado.
+- **Em toda entrega, anotar neste Palácio:** o que foi pedido, o que foi feito, o que foi corrigido/adicionado e **todo problema encontrado** (com causa provada vs hipótese aberta separadas). Anotar na mesma entrega, antes do merge — não depois, não "numa próxima sessão".
+- Esta regra vale para PC, Android e web. Aplicação imediata: merge do PR #67 (0.105.85, teste de captura WinMM) para a `main` nesta data.
+
 ## Candidata Android 0.105.70 — perguntar qual resultado e só selecionar após ordinal explícito
 - Novo relatório do 0.105.69: CAMCORDER/AudioRecord mono 16 kHz e ASR offline iniciados; PCM agregado 56 intervalos, pico 71%, zero intervalos sem amostra; rota física desconhecida, microfones ativos listados=0. Não inferir microfone físico nem ausência de sinal.
 - T01/T02 no fluxo de abrir app tiveram finais vazios/no-match, mas parcial allowlisted atingiu os passos de confirmação/abertura do ReVanced. T03 pós-abertura também teve final vazio/no-match; um parcial allowlisted chegou à Acessibilidade e à intenção de mídia. Transcrição nunca é salva: não inferir a frase literal ou conteúdo correto.
@@ -730,6 +735,13 @@ O dono rodou o `.bat` 0.105.75 e o **`[3/4]` travou**: *"Procurando versao nova 
 - **Gatilho de segurança:** o frontend checa `window.isSecureContext`. Se for `false`, **não abre o microfone** e mostra a mensagem "O microfone precisa de uma conexão segura…". `http://localhost:8000` e `http://127.0.0.1:8000` são **secure context** (o navegador permite mic), mas `http://192.168.x.x:8000` (IP de rede em HTTP) **não é** — o mic bloqueia.
 - **Garantia para o botão verde:** quando o dono abre **`http://localhost:8000` no PC**, `isSecureContext` é `true` → o botão verde abre o `SpeechRecognition` → captura o **microfone do PC** → transcreve em pt-BR → envia a ordem ao JARVIS do PC. A garantia de que funciona é: (1) página aberta em `localhost`/`127.0.0.1` (secure context), (2) o PC tem entrada de microfone, (3) o navegador (Chrome/Edge) tem reconhecimento de voz. Se abrir pelo IP de rede em HTTP, o mic não abre — não é erro do JARVIS, é a restrição do navegador.
 - **Não inferir:** não há evidência de que o mic usado é o do celular quando a página está no PC. A captura é do dispositivo onde o navegador está aberto (PC → mic do PC).
+
+## Teste de captura do mic era falso — `wave` nunca gravou (0.105.85, 2027-01-02)
+- **Motivo:** o problema aberto era "falar e não ser reconhecido" no PC. O diagnóstico `pc.microfone` (image-41) dizia que o teste RMS "não conseguiu ouvir o aparelho", o que **não** diagnostica o reconhecimento do navegador — captura server-side ≠ reconhecimento browser-side.
+- **Causa provada no código:** `server/pc.py::teste_captura_audio()` (0.105.84) fazia `wave.open(0, "wb")`. O `wave` da stdlib só lê/escreve arquivo WAV; abrir o fd 0 em `"wb"` cria um `Wave_write` (sem `readframes` → `AttributeError`), então o teste **sempre** caía em "não consegui gravar", com mic bom ou ruim. Os testes da 0.105.84 fakeavam o módulo `wave`, escondendo o bug.
+- **Correção:** gravação real via **WinMM** (`ctypes`, stdlib, `waveInOpen`/`WAVE_MAPPER` — o dispositivo de entrada padrão do Windows, o mesmo que o Chrome usa), PCM 16-bit mono 16 kHz por 3 s, RMS como antes (`audioop`/fallback manual). Gravador injetável (`gravar=`) para os testes; falha de gravação (sem dispositivo padrão/ocupado) agora é relatório separado de "gravou e veio mudo". `diagnostico_microfone` repassa o `gravar`.
+- **Testes:** `server/tests/test_pc.py` → **40 passed** (fake do `wave` removido; entra o caso gravação-vazia e a separação gravar-falhou vs mudo).
+- **Continua aberto (browser-side):** por que o `SpeechRecognition` do Chrome/Edge em `http://127.0.0.1:8000` não reconhece a fala no PC. Hipóteses a confirmar **no PC** (não no código): (1) dispositivo de entrada padrão do Windows é virtual (`MAHDAudio`, `Comunicação de Áudio (GPYA Audio)`, `Áudio do CD` vistos na image-41) em vez do mic real — o Chrome usa o padrão; (2) código do relatório ao tocar no mic e falar (`no-speech`/`audio-capture`/`network`/`not-allowed`/`sem-resposta` + pico % da medição `getUserMedia`, que é independente deste teste server-side). Com o teste WinMM corrigido, rodar de novo o diagnóstico diz se o **dispositivo padrão** entrega áudio de verdade.
 
 ## Como atualizar este palácio
 
