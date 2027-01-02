@@ -13,6 +13,14 @@ export type EstadoDaVersao = {
   texto: string;
   /** A tela servida é mais velha que o servidor: o build não chegou. */
   velha: boolean;
+  /**
+   * 0.105.100 — a tela é MAIS NOVA que o servidor: os arquivos atualizaram,
+   * mas o processo antigo não reiniciou. `velha` continua true nos dois
+   * sentidos de divergência (é o gatilho do aviso); quem distingue a
+   * direção para o texto é este campo — o banner mostrava sempre o texto
+   * de "tela velha, rode atualizar.bat" até para o processo travado.
+   */
+  telaNova: boolean;
   detalhe: string;
 };
 
@@ -28,6 +36,7 @@ export function estadoDaVersao(
     return {
       texto: 'MODO NAVEGADOR',
       velha: false,
+      telaNova: false,
       detalhe: 'A API Python não respondeu: só as funções do navegador estão ativas.',
     };
   }
@@ -52,6 +61,7 @@ export function estadoDaVersao(
     return {
       texto: `v${servidor} · TELA ${mesmoNumero ? 'VELHA' : `v${tela} (${telaMaisNova ? 'nova no disco' : 'velha'})`}`,
       velha: true,
+      telaNova: telaMaisNova,
       detalhe: mesmoNumero
         ? `A tela diz ser a ${tela}, mas o código compilado dela é outro: rode atualizar.bat e recarregue.`
         : telaMaisNova
@@ -62,6 +72,7 @@ export function estadoDaVersao(
   return {
     texto: `v${servidor}`,
     velha: false,
+    telaNova: false,
     detalhe: `Servidor ${servidor} · tela ${tela || 'sem carimbo'}`,
   };
 }

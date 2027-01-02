@@ -17,6 +17,7 @@ describe('estadoDaVersao', () => {
   it('avisa em destaque quando a tela é mais velha que o servidor', () => {
     const estado = estadoDaVersao(true, '0.99.27', '0.99.24');
     expect(estado.velha).toBe(true);
+    expect(estado.telaNova).toBe(false);
     expect(estado.texto).toContain('TELA v0.99.24');
     expect(estado.texto).toContain('velha');
     expect(estado.detalhe).toContain('atualizar.bat');
@@ -26,9 +27,20 @@ describe('estadoDaVersao', () => {
     // Tela do dono: web-dist .95 no disco, servidor .93 em execução.
     const estado = estadoDaVersao(true, '0.105.93', '0.105.95');
     expect(estado.velha).toBe(true);
+    expect(estado.telaNova).toBe(true);
     expect(estado.texto).toContain('TELA v0.105.95');
     expect(estado.texto).not.toContain('(velha)');
     expect(estado.detalhe).toContain('não reiniciou');
+    expect(estado.detalhe).not.toContain('atualizar.bat');
+  });
+
+  it('marca a direção do print real das 03:10 (tela .98, servidor .97)', () => {
+    // 0.105.100 — o banner lia só `velha` e mostrava sempre "tela mais
+    // velha, rode atualizar.bat", até para o disco atualizado com o
+    // processo travado. A direção tem de vir no estado.
+    const estado = estadoDaVersao(true, '0.105.97', '0.105.98');
+    expect(estado.velha).toBe(true);
+    expect(estado.telaNova).toBe(true);
     expect(estado.detalhe).not.toContain('atualizar.bat');
   });
 

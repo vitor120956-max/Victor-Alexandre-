@@ -156,6 +156,43 @@ def test_netstat_do_windows_em_portugues_ouvindo():
     assert instancia.pids_da_saida_netstat(texto, 8000) == [20788]
 
 
+def test_netstat_aceita_escuta_e_rejeita_transiente_em_portugues():
+    """0.105.100 — leitura por colunas: ESCUTANDO conta como escuta;
+    ESTABELECIDO (conexão aberta) não; linha sem estado também conta."""
+    texto = (
+        "  TCP    127.0.0.1:8000         0.0.0.0:0            ESCUTANDO     5150\n"
+        "  TCP    127.0.0.1:8000         127.0.0.1:9000        ESTABELECIDO  5150\n"
+        "  TCP    0.0.0.0:8000           0.0.0.0:0                         6000\n"
+    )
+    assert instancia.pids_da_saida_netstat(texto, 8000) == [5150, 6000]
+
+
+def test_pids_da_saida_powershell_um_por_linha():
+    """0.105.100 — a fonte primária é o PowerShell (Get-NetTCPConnection):
+    um PID por linha, sem palavra localizada para o parser errar."""
+    assert instancia.pids_da_saida_powershell("4242\n777\n4242\n\n") == [4242, 777]
+    assert instancia.pids_da_saida_powershell("") == []
+    assert instancia.pids_da_saida_powershell("lixo\n12x\n36 \n") == [36]
+
+
+def test_pids_na_porta_prefere_powershell_e_dispensa_netstat(monkeypatch):
+    """0.105.100 — Get-NetTCPConnection primeiro; achou PID, o netstat nem roda."""
+    import subprocess as _subprocess
+
+    chamadas: list[list[str]] = []
+
+    def run_falso(args, **kwargs):
+        chamadas.append(list(args))
+        return _subprocess.CompletedProcess(args, 0, "4242\n", "")
+
+    monkeypatch.setattr(instancia.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(instancia.subprocess, "run", run_falso)
+    assert instancia.pids_na_porta(8000) == [4242]
+    assert chamadas and chamadas[0][0] == "powershell"
+    assert "Get-NetTCPConnection" in chamadas[0][-1]
+    assert all(c[0] != "netstat" for c in chamadas)
+
+
 # ------------------------------------------------------------ encerramento
 
 

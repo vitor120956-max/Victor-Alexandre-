@@ -1542,6 +1542,45 @@ def plano_de_reinicio(*, porta: int = 8000, projeto: Path | None = None) -> dict
     }
 
 
+
+def _log_reinicio(raiz: Path, mensagem: str) -> None:
+    """Trilha do reinício em `storage/atualizacao/reinicio.log`.
+
+    O filho desacoplado roda com stdout/stderr para DEVNULL (para não
+    prender a janela de ninguém): sem este arquivo, uma falha no meio do
+    caminho sumia sem deixar rastro nenhum — foi assim que o disco foi
+    para a .98 e o processo ficou na .97 sem ninguém ver por quê.
+    Melhor esforço: qualquer erro aqui é engolido.
+    """
+    try:
+        destino = Path(raiz) / "storage" / "atualizacao" / "reinicio.log"
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        carimbo = time.strftime("%Y-%m-%d %H:%M:%S")
+        with destino.open("a", encoding="utf-8") as arq:
+            arq.write(f"[{carimbo}] {mensagem}\n")
+    except Exception:  # noqa: BLE001 - log nunca pode derrubar o reinício
+        pass
+
+
+def _confirmar_versao_no_ar(porta: int, *, esperada: str, prazo: float = 60.0) -> str:
+    """Espera a versão nova responder na porta.
+
+    Devolve "nova" (a esperada está no ar), "antiga" (um JARVIS mais velho
+    ainda responde — o novo morreu no bind ou o velho não morreu) ou
+    "muda" (ninguém respondeu até o prazo).
+    """
+    from . import instancia  # noqa: PLC0415
+
+    limite = time.monotonic() + max(float(prazo), 0.0)
+    while True:
+        health = instancia.ler_health(porta=porta, timeout=1.0)
+        if health and health.get("service") == instancia.SERVICO:
+            return "nova" if str(health.get("version") or "") == esperada else "antiga"
+        if time.monotonic() >= limite:
+            return "muda"
+        time.sleep(1.0)
+
+
 def reiniciar(
     *,
     porta: int = 8000,
@@ -1549,15 +1588,28 @@ def reiniciar(
     espera: float = 0.0,
     encerrar: Callable[..., dict[str, Any]] | None = None,
     abrir: Callable[..., Any] | None = None,
+    confirmar: Callable[[int], str] | None = None,
+    confirmar_por: float = 60.0,
+    tentativas: int = 3,
 ) -> dict[str, Any]:
-    """Reinicia a API por conta própria. Devolve o que fez, sem prometer demais.
+    """Reinicia a API por conta própria — e confere se a versão nova subiu.
 
     `encerrar` e `abrir` são injetáveis porque o teste não pode matar o processo
     que roda a suíte — e porque no Linux (aqui) `taskkill` não existe.
+    `confirmar` (porta → "nova"/"antiga"/"muda") é da mesma família.
 
     `espera` é o tempo que se dorme **antes** de matar a API antiga. O
     `reiniciar_desacoplado()` usa um valor positivo para deixar a resposta HTTP
     sair antes do `taskkill`; o CLI (`--reiniciar`, processo separado) usa 0.
+
+    0.105.100 — `abrir()` não é prova de nada: o print das 03:10 do dono
+    mostrou disco .98 com o processo .97 servindo (disco novo, processo
+    velho), ou seja, o caminho encerrou/subiu — ou nem isso — e ninguém
+    conferiu o resultado; a saída do filho vai para DEVNULL e o estado
+    travado durava até a mão humana. Agora cada rodada confere a versão
+    que está respondendo na porta e, se não for a nova, tenta de novo
+    (encerrar + subir) até `tentativas` rodadas. Cada passo fica em
+    `storage/atualizacao/reinicio.log`.
     """
     import sys  # noqa: PLC0415
 
@@ -1580,34 +1632,83 @@ def reiniciar(
             "motivo": "Não tenho como encerrar o processo nesta máquina (falta o módulo de instância).",
         }
 
-    encerrado = encerrar(porta=porta)
-    if not encerrado.get("encerrado"):
-        return {
-            "reiniciado": False,
-            "plano": plano,
-            "encerrado": encerrado,
-            "motivo": encerrado.get("motivo") or "Não consegui encerrar o processo antigo.",
-        }
-
-    try:
-        abrir([sys.executable, "iniciar.py", "--sem-atualizar"], raiz)
-    except OSError as exc:
-        return {
-            "reiniciado": False,
-            "plano": plano,
-            "encerrado": encerrado,
-            "motivo": f"Encerrei o processo antigo, mas não consegui subir o novo: {exc}",
-        }
+    confirmar_local = confirmar or (
+        lambda p: _confirmar_versao_no_ar(p, esperada=VERSAO, prazo=confirmar_por)
+    )
+    total = max(int(tentativas), 1)
+    encerrado: dict[str, Any] = {}
+    estado = "muda"
+    for rodada in range(1, total + 1):
+        encerrado = encerrar(porta=porta)
+        if not encerrado.get("encerrado"):
+            if rodada == 1:
+                _log_reinicio(
+                    raiz,
+                    f"reiniciar porta {porta}: processo antigo não encerrou: "
+                    f"{encerrado.get('motivo') or 'sem motivo'}",
+                )
+                return {
+                    "reiniciado": False,
+                    "confirmado": False,
+                    "tentativas": rodada,
+                    "plano": plano,
+                    "encerrado": encerrado,
+                    "motivo": encerrado.get("motivo") or "Não consegui encerrar o processo antigo.",
+                }
+            # Rodadas seguintes: a porta pode já estar livre (ninguém
+            # respondendo) — aí "não encerrou" é o estado esperado e a
+            # subida é a única coisa que falta.
+            _log_reinicio(
+                raiz,
+                f"reiniciar porta {porta}: rodada {rodada}, encerrar devolveu "
+                f"'{encerrado.get('motivo') or 'porta livre'}' — subindo mesmo assim",
+            )
+        try:
+            abrir([sys.executable, "iniciar.py", "--sem-atualizar"], raiz)
+        except OSError as exc:
+            _log_reinicio(raiz, f"reiniciar porta {porta}: rodada {rodada} não subiu: {exc}")
+            return {
+                "reiniciado": False,
+                "confirmado": False,
+                "tentativas": rodada,
+                "plano": plano,
+                "encerrado": encerrado,
+                "motivo": f"Encerrei o processo antigo, mas não consegui subir o novo: {exc}",
+            }
+        estado = confirmar_local(porta)
+        _log_reinicio(
+            raiz,
+            f"reiniciar porta {porta}: rodada {rodada} — versão {VERSAO} no ar? {estado}",
+        )
+        if estado == "nova":
+            return {
+                "reiniciado": True,
+                "confirmado": True,
+                "tentativas": rodada,
+                "plano": plano,
+                "encerrado": encerrado,
+                "resposta": (
+                    "Encerrei a API antiga e subi a nova — a versão nova já está "
+                    "respondendo na porta. A tela reconecta em alguns segundos — "
+                    "se ela pedir para recarregar, o F5 resolve."
+                ),
+            }
+    _log_reinicio(
+        raiz,
+        f"reiniciar porta {porta}: DESISTI após {total} rodadas; última confirmação: {estado}",
+    )
     return {
-        "reiniciado": True,
+        "reiniciado": False,
+        "confirmado": False,
+        "tentativas": total,
         "plano": plano,
         "encerrado": encerrado,
-        "resposta": (
-            "Encerrei a API antiga e subi a nova. A tela reconecta em alguns segundos — "
-            "se ela pedir para recarregar, o F5 resolve."
+        "motivo": (
+            f"Subi o processo novo {total}x, mas a versão {VERSAO} não passou a "
+            f"responder na porta {porta} (última confirmação: {estado}). "
+            "O rastro completo está em storage/atualizacao/reinicio.log."
         ),
     }
-
 
 def reiniciar_desacoplado(
     *,
@@ -1646,12 +1747,14 @@ def reiniciar_desacoplado(
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
     except OSError as exc:
+        _log_reinicio(raiz, f"reiniciar_desacoplado porta {porta}: NÃO consegui lançar o filho: {exc}")
         return {
             "reiniciado": False,
             "desacoplado": True,
             "motivo": f"Não consegui lançar o processo de reinício: {exc}",
             "plano": plano,
         }
+    _log_reinicio(raiz, f"reiniciar_desacoplado porta {porta}: filho lançado (espera {espera}s)")
     return {
         "reiniciado": True,
         "desacoplado": True,
