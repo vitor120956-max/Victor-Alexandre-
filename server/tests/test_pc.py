@@ -324,6 +324,26 @@ def test_recusa_da_camada_indica_o_remedio_certo(monkeypatch):
     assert "arrumar-pc.bat" not in mensagem
 
 
+def test_microfone_diagnostico_usa_timeout_longo(monkeypatch):
+    """0.105.94 — evidência na tela do dono (02:35): com a camada ligada, o
+    PowerShell frio enumerando PnP passou dos 25 s do TIMEOUT genérico e o
+    diagnóstico foi interrompido sem relatório. O diagnóstico tem timeout
+    próprio (90 s); o genérico continua valendo para rodar_comando."""
+    import subprocess
+
+    capturado: dict = {}
+
+    def run_falso(*args, **kwargs):
+        capturado.update(kwargs)
+        raise subprocess.TimeoutExpired(args[0] if args else "powershell", kwargs.get("timeout"))
+
+    monkeypatch.setattr(pc.subprocess, "run", run_falso)
+    with pytest.raises(pc.PcError, match="90s"):
+        pc.diagnostico_microfone()
+    assert capturado["timeout"] == pc.TIMEOUT_MICROFONE
+    assert pc.TIMEOUT_MICROFONE > pc.TIMEOUT
+
+
 def test_microfone_diagnostico_comando_poro_seguro():
     """O PowerShell do diagnóstico é um comando fixo: não há injeção."""
     def executar(linha: list[str]):
