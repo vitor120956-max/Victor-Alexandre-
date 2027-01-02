@@ -31,6 +31,8 @@
 - Web 717/717; `tsc --noEmit` limpo; `build:embutido` ok (versão 0.105.90 no `web-dist`).
 - Contratos Python: Android + confirmação de Acessibilidade + recomendação + novo `server/tests/test_midia_silenciosa_e_retomada.py` — **61/61** focados.
 - JUnit: `rejectsActionMenuLabelsAsTrackTitles` (Menu de ações / Mais opções / card de canal recusados; título real aceito).
+- CI [53246750285](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/53246750285): `Build debug APK (Android 13+)` (JUnit incluído) e `Instrumented media simulator` passaram em `1fc6fd2`.
+- Release assinada [android-v0.105.90-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.90-auto-update), versionCode 105090, workflow [53247107583](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/53247107583). Full 51.569.495 bytes; BankSafe 51.569.215 bytes; `android-update.json` 244 bytes.
 - Dois contratos antigos foram atualizados de propósito: o roteamento agora é `conversaDeMidiaAtiva()` (não só `isYouTubeMediaConversation()`) e a narração de sucesso deixou de existir, então a asserção passou a exigir a pergunta ordinal (“Qual você quer? Diga …”) e a frase curta “Tocando …”.
 
 ## Limite honesto
