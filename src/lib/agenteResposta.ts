@@ -29,5 +29,14 @@ export function respostaVeioDeSkill(resultado: AgenteResultado): boolean {
   if (['executado', 'criado', 'guardado', 'biblioteca', 'confirmar'].includes(resultado.acao)) {
     return Boolean(resultado.resposta.trim()) || resultado.acao === 'confirmar';
   }
+  // 0.105.87 — a skill casou, executou e RECUSOU (ex.: `pc.microfone` com
+  // `JARVIS_HOST_PC` desligado): o servidor devolve isso como `acao: 'nada'`
+  // com o texto "A skill … recusou o pedido: …". Sem esta checagem, a passada
+  // de skill jogava a recusa fora, o modelo respondia por cima com um
+  // "não tenho essa habilidade" inventado (visto no PC em 2027-01-02) — e a
+  // causa real (env/token/PowerShell) nunca chegava ao dono.
+  if (resultado.acao === 'nada' && resultado.resposta.includes('recusou o pedido')) {
+    return true;
+  }
   return resultado.acao === 'faltando' && resultado.confianca >= 0.5;
 }

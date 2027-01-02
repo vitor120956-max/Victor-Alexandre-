@@ -59,6 +59,23 @@ describe('respostaVeioDeSkill', () => {
   it('sem skill, o modelo responde', () => {
     expect(respostaVeioDeSkill(resultado({ acao: 'nada' }))).toBe(false);
     expect(respostaVeioDeSkill(resultado({ acao: 'sugerir', confianca: 0.4 }))).toBe(false);
+    // `nada` genérico (não achou skill/receita/web) continua indo ao modelo.
+    expect(respostaVeioDeSkill(resultado({
+      acao: 'nada',
+      resposta: 'Não achei skill, receita nem web para este pedido.',
+    }))).toBe(false);
+  });
+
+  it('skill que casou e recusou conta como resposta de skill, não vai ao modelo', () => {
+    // Forma que o `_resolver` devolve quando a execução falha: acao `nada`,
+    // mas com skill e confiança do casamento. Antes disto, o chat jogava a
+    // recusa fora e o modelo inventava "não tenho essa habilidade".
+    expect(respostaVeioDeSkill(resultado({
+      acao: 'nada',
+      confianca: 1.0,
+      skill: { id: 'pc.microfone', nome: 'Diagnosticar e consertar o microfone do PC', categoria: 'PC', descricao: '' },
+      resposta: 'A skill “Diagnosticar e consertar o microfone do PC” recusou o pedido: JARVIS_HOST_PC desligado',
+    }))).toBe(true);
   });
 
   it('“falta um campo” só vale com confiança alta', () => {
