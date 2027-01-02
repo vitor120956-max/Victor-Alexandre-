@@ -24,9 +24,36 @@ import { estadoDaVersao } from '../lib/versaoDaTela';
  * A direção vem do mesmo cálculo do selo do topo (`estadoDaVersao`).
  */
 export function InterfaceBanner() {
-  const { interfaceServida, backendVersion, backendOnline } = useApp();
+  const { interfaceServida, backendVersion, backendOnline, abaVelha, versaoDaAba } = useApp();
   const [fechado, setFechado] = useState(false);
-  if (fechado || !interfaceServida.velha) return null;
+  // 0.105.109 — dois casos, dois avisos: a pasta servida divergir do
+  // processo (disco) OU esta aba estar velha em memória (o servidor
+  // atualizou sozinho; o health não enxerga a aba). A aba tem prioridade
+  // quando o disco está certo — recarregar resolve na hora.
+  const abaAntiga = abaVelha && !interfaceServida.velha;
+  if (fechado || (!interfaceServida.velha && !abaAntiga)) return null;
+  if (abaAntiga) {
+    return (
+      <div className="update-banner interface-banner">
+        <MonitorSmartphone size={15} />
+        <span>
+          <b>Esta aba ficou velha.</b>{' '}
+          Ela abriu na v{versaoDaAba || '?'} e o JARVIS já está na {backendVersion ?? '?'}. O servidor atualizou
+          sozinho, mas esta página continua com o código antigo em memória — recarregue para entrar na versão nova.
+        </span>
+        <button
+          type="button"
+          className="button"
+          onClick={() => window.location.reload()}
+        >
+          Recarregar
+        </button>
+        <button className="icon-button" onClick={() => setFechado(true)} aria-label="Fechar aviso de interface">
+          <X size={15} />
+        </button>
+      </div>
+    );
+  }
   const telaNova = estadoDaVersao(
     backendOnline,
     backendVersion,
@@ -42,15 +69,14 @@ export function InterfaceBanner() {
             <b>A tela é mais nova que o servidor.</b>{' '}
             A interface servida ({interfaceServida.pasta}) é a {interfaceServida.versao ?? 'sem carimbo'} e o servidor em
             execução é {backendVersion ?? '?'}. Os arquivos da versão nova já estão no disco, mas o processo antigo não
-            reiniciou: o JARVIS está reiniciando sozinho — se demorar muito, feche a janela e abra de novo. Para
-            conferir, clique duas vezes em <code>conferir-versao.bat</code>.
+            reiniciou: o JARVIS se reinicia sozinho — se demorar, recarregue a página (F5).
           </>
         ) : (
           <>
             <b>A tela é mais velha que o servidor.</b>{' '}
             A interface servida ({interfaceServida.pasta}) é a {interfaceServida.versao ?? 'sem carimbo'} e o servidor é{' '}
-            {backendVersion ?? '?'}. A atualização não chegou nesta pasta: rode <code>atualizar.bat</code> e abra de novo.
-            Para conferir, clique duas vezes em <code>conferir-versao.bat</code>.
+            {backendVersion ?? '?'}. O ciclo automático de atualização tenta de novo sozinho a cada 2 min: recarregue a
+            página (F5) ou, se persistir, rode <code>atualizar.bat</code>.
           </>
         )}
       </span>

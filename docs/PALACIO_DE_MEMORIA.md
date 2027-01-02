@@ -1017,6 +1017,49 @@ transcreve local pelo Whisper) não depende deste ajuste; o braço da .108
 remove a causa-raiz no Chrome (o seletor interno passar a apontar o VIA HD
 Audio), o que também destrava o caminho `SpeechRecognition` e qualquer site.
 
+## 0.105.109 — o log provou: aba velha em memória não se enxergava; agora se enxerga (2027-01-02)
+
+**O log colado pelo dono (resumo fiel):** servidor sobe na `.104`, watchdog
+repete "sem versao nova (0.105.104 segue no ar)", então "Versao nova
+detectada — aplicando..." → "Atualização 0.105.105 aplicada. Reiniciando..."
+→ "Reinício automático lançado (sem precisar de .bat)". Depois do restart a
+página recarregou os assets da `.105` (`index-5kjAO4uO.js`,
+`ChatPanel-DX-XMlAh.js`, `RelatorioDeVoz-B_B5UWam.js`). Um
+`POST /api/voz/falha 200` no meio = relatório da era `.104` (esperado).
+
+**Leitura do log (sem defeito de código):** o atualizador é por
+manifesto/hash (`server/atualizacao.py`): busca o manifesto atual da
+`main` e baixa só o que mudou — **pula direto pra mais nova**, não sobe uma
+por uma. A checagem dele caiu na janela em que a `.105` era a mais nova
+(merge 07:02Z, `.106` só 07:07Z); o próximo ciclo aplica a `.108` de uma
+vez. Autonomia da .93 confirmada no PC real (fechou e reabriu sozinho, sem
+ele apertar `.bat` nenhum).
+
+**O problema que o log escancarou:** a aba aberta continua com o JS velho
+em memória após o servidor atualizar — e nada enxergava isso: o banner
+existente (`InterfaceBanner`) e o selo do topo usam `interfaceVelha`/
+`interfaceServida.versao`, que comparam o **disco** servido com o processo
+(disacia já nova ⇒ sem aviso) — a aba velha passava invisível (o print da
+.104 com selo certo e cartão velho foi exatamente isso).
+
+**Correção (.109):**
+
+- `vite.config.ts`: `define __VERSAO_DA_TELA__` lido do `package.json` —
+  a versão gravada **nesta aba** no build.
+- `versaoDaTela.ts`: `VERSAO_DA_ABA` + `abaEstaVelha()` (puro, numérico,
+  só afirma com os dois números lidos) + testes (inclusive guarda de que a
+  versão da aba é a do `package.json`).
+- `AppContext`: expõe `versaoDaAba`/`abaVelha` (polling de health já
+  existia, 30s).
+- `InterfaceBanner`: ramo "Esta aba ficou velha" com botão **Recarregar**
+  (sem auto-reload no meio de digitação). Copy dos ramos de disco trocada
+  de "rode atualizar.bat" para o ciclo automático de 2 min (o `.bat` virou
+  reserva, não caminho); `detalhe` do selo idem.
+
+**Falta confirmar (dispositivo real):** com a .108+ aplicada no PC dele, a
+aba na .105 deve mostrar o banner "Esta aba ficou velha" sozinha; ele toca
+Recarregar e o selo sobe pra versão nova com o cartão/voz novos juntos.
+
 ## Como atualizar este palácio
 
 Acrescente apenas fatos úteis em sessões futuras: problema observado, causa confirmada, correção/commit, validações e o que ainda falta. Se o aparelho confirmar que funciona, atualize o estado aberto acima e anote as condições do teste. Se uma regressão reaparecer, registre o sintoma e o teste que a impede — não apenas a aparência desejada.

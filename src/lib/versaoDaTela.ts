@@ -9,6 +9,29 @@
  *
  * Aqui a decisão é pura, sem React: o que mostrar, e se a tela está velha.
  */
+declare const __VERSAO_DA_TELA__: string | undefined;
+
+/**
+ * 0.105.109 — a versão gravada NESTA aba no momento do build (define do
+ * Vite). Sem isto, "servidor novo + aba velha em memória" era invisível: o
+ * /api/health compara o DISCO com o processo, e o disco já está novo.
+ */
+export const VERSAO_DA_ABA: string =
+  typeof __VERSAO_DA_TELA__ !== 'undefined' && __VERSAO_DA_TELA__ ? __VERSAO_DA_TELA__ : '';
+
+function tripla(txt: string): [number, number, number] | null {
+  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(txt || '');
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+/** A aba em memória é mais velha que o servidor? Só afirma com os dois lidos. */
+export function abaEstaVelha(versaoDaAba: string, versaoDoServidor: string | null): boolean {
+  const a = tripla(versaoDaAba);
+  const s = tripla(versaoDoServidor ?? '');
+  if (!a || !s) return false;
+  return a[0] * 1_000_000 + a[1] * 1_000 + a[2] < s[0] * 1_000_000 + s[1] * 1_000 + s[2];
+}
+
 export type EstadoDaVersao = {
   texto: string;
   /** A tela servida é mais velha que o servidor: o build não chegou. */
@@ -63,10 +86,10 @@ export function estadoDaVersao(
       velha: true,
       telaNova: telaMaisNova,
       detalhe: mesmoNumero
-        ? `A tela diz ser a ${tela}, mas o código compilado dela é outro: rode atualizar.bat e recarregue.`
+        ? `A tela diz ser a ${tela}, mas o código compilado dela é outro: recarregue a página (F5); se voltar, rode atualizar.bat.`
         : telaMaisNova
           ? `A tela servida é a ${tela}, mais nova que o servidor (${servidor}): os arquivos já atualizaram, mas o processo antigo não reiniciou. Feche a janela do JARVIS e abra de novo.`
-          : `A tela servida é a ${tela} e o servidor é ${servidor}: rode atualizar.bat e recarregue.`,
+          : `A tela servida é a ${tela} e o servidor é ${servidor}: o ciclo automático de atualização busca a versão nova sozinho (a cada 2 min) — recarregue a página (F5).`,
     };
   }
   return {
