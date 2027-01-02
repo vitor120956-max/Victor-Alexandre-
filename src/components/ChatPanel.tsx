@@ -6,6 +6,7 @@ import { useEscutaContinua } from '../hooks/useEscutaContinua';
 import { useSpeechInput } from '../hooks/useSpeechInput';
 import { BlocoDaChamadaDoMicrofone, RelatorioDeVoz, SeletorDeMicrofoneDoRelatorio } from './RelatorioDeVoz';
 import { motivoDoNavegador } from '../lib/vozDiagnostico';
+import { gravarComMicrofoneEscolhido } from '../lib/medirMicrofone';
 import { useNow } from '../hooks/useNow';
 import { avisoDaSituacao, formatarDecorrido, situacao } from '../lib/progresso';
 import { classNames } from '../lib/utils';
@@ -506,7 +507,7 @@ export function ChatPanel({ full = false }: { full?: boolean }) {
             maxLength={1000}
             aria-label="Mensagem para o JARVIS"
           />
-          <button className={classNames('mic-button', (voice.listening || conversationVoice.listening) && 'active')} onClick={startVoice} disabled={vozSilenciada || Boolean(conversaAppAndroid)} aria-label={vozSilenciada ? 'Comandos de voz mutados' : conversaAppAndroid ? 'Comandos de voz da conversa ativos' : voice.listening ? 'Parar de ouvir' : 'Falar com o JARVIS'} title={vozSilenciada ? 'Reative o JARVIS no botão de mudo para usar a voz' : conversaAppAndroid ? 'A conversa com o app está ouvindo por voz' : 'Comando por voz'}>
+          <button className={classNames('mic-button', (voice.listening || conversationVoice.listening) && 'active')} onClick={startVoice} disabled={vozSilenciada || Boolean(conversaAppAndroid)} aria-label={vozSilenciada ? 'Comandos de voz mutados' : conversaAppAndroid ? 'Comandos de voz da conversa ativos' : voice.listening ? gravarComMicrofoneEscolhido() ? 'Parar de gravar e transcrever' : 'Parar de ouvir' : 'Falar com o JARVIS'} title={vozSilenciada ? 'Reative o JARVIS no botão de mudo para usar a voz' : conversaAppAndroid ? 'A conversa com o app está ouvindo por voz' : 'Comando por voz'}>
             <Mic size={17} />
           </button>
           <button

@@ -212,7 +212,7 @@ describe('relatorioDaFalha', () => {
     // 0.105.105 — o padrão DO NAVEGADOR pode ser outro caminho mudo: os
     // passos nomeiam a escolha no Chrome e o padrão de comunicação do
     // Windows, não só o padrão comum.
-    expect(relatorio.passos.join(' ')).toContain('chrome://settings/content/microphone');
+    expect(relatorio.passos.join(' ')).toContain('seletor de microfone');
     expect(relatorio.passos.join(' ')).toContain('comunicação padrão');
   });
 

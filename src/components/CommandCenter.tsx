@@ -3,6 +3,7 @@ import { ArrowUpRight, AudioLines, CheckSquare2, Clock3, Mic, Sparkles } from 'l
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { useSpeechInput } from '../hooks/useSpeechInput';
+import { gravarComMicrofoneEscolhido } from '../lib/medirMicrofone';
 import { BlocoDaChamadaDoMicrofone, RelatorioDeVoz, SeletorDeMicrofoneDoRelatorio } from './RelatorioDeVoz';
 // O painel do agente de diagnóstico carrega sob demanda: mantém o chunk
 // principal do PC abaixo do limite (ele não é usado em todo fluxo).
@@ -98,8 +99,13 @@ export function CommandCenter() {
   };
 
   const orbOuvindo = (orbCaptureAtiva && !pendingAndroidApp && !androidActionBusy) || voice.listening;
+  // 0.105.106 — no caminho gravar+transcrever, a cópia final é o texto do
+  // Whisper: o segundo toque encerra e transcreve na hora.
+  const gravandoLocal = voice.listening && gravarComMicrofoneEscolhido();
   const listeningCopy = voice.transcript || (voice.listening
-    ? 'Pode falar. Estou ouvindo...'
+    ? gravandoLocal
+      ? 'Gravando com o microfone escolhido. Toque no orbe de novo quando terminar de falar — transcrevo aqui mesmo.'
+      : 'Pode falar. Estou ouvindo...'
     : falando || processing
       ? 'Aguarde a resposta; vou continuar ouvindo depois.'
       : 'Preparando a próxima escuta...');

@@ -351,7 +351,7 @@ function textoDaCausa(causa: CausaDaFalha, entrada: EntradaDaFalha, medicao: Med
           texto: `${cabeca}Se você estava falando durante a barra, o caminho do navegador até este microfone não está passando.`,
           passos: [
             'Fale durante a barra do teste: a medição dura poucos segundos, e silêncio nela não é microfone quebrado.',
-            'No Chrome: abra chrome://settings/content/microphone e escolha o Microfone (VIA HD Audio) em vez de “Padrão” — o botão de voz usa o microfone padrão do navegador, que pode não ser o que o Windows inteiro usa.',
+            'Se o relatório mostrar o seletor de microfone, escolha o Microfone (VIA HD Audio) nele: a medição e a gravação passam a usar esse microfone — o JARVIS escolhe sozinho quando o nome é de microfone de verdade.',
             'No Windows: Configurações → Sistema → Som → Entrada — escolha o microfone de verdade, fale vendo a barra mexer; se mal mexe, suba o volume da entrada. Botão direito no Microfone → Definir padrão e Definir como dispositivo de comunicação padrão.',
             'No cadeado da barra de endereço do navegador, confira Microfone = Permitir.',
             'Configurações → Privacidade e segurança → Microfone: deixe “Permitir que apps acessem o microfone” ligado.',

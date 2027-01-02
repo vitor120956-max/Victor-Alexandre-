@@ -880,6 +880,58 @@ O dono rodou o `.bat` 0.105.75 e o **`[3/4]` travou**: *"Procurando versao nova 
 - **Correção (0.105.105):** `medirMicrofone` aceita `deviceId` (exato, com retry no padrão se o escolhido sumiu) e ganha `listarMicrofonesDoNavegador` + `microfonePreferido/salvarMicrofonePreferido` (localStorage); `useSpeechInput` mede e faz o pré-check no microfone escolhido; o cartão de relatório (conversa e tela inicial) ganha o **seletor** quando há mais de um microfone. Os passos de PC do relatório ganham os dois cliques que faltavam: escolher o VIA em `chrome://settings/content/microphone` e **Definir como dispositivo de comunicação padrão** no Som. **Limite honesto:** o `SpeechRecognition` em si não aceita `deviceId` — quem manda no botão continua sendo o padrão do navegador/Windows, por isso os passos manuais seguem no relatório; o seletor crava a **medição** no dispositivo certo e nomeia quem foi aberto. Bump **0.105.104 → 0.105.105**; testes novos (constraint exata, listagem, preferência, passos PC).
 - **Próximos passos para o dono:** 1) conferir o topo em `v0.105.104` ou mais novo (se estiver na .103, um duplo clique em `iniciar-jarvis.bat` acelera — exceção rápida ao zero-manual); 2) `chrome://settings/content/microphone` → escolher **Microfone (VIA HD Audio)** em vez de "Padrão"; 3) Som → Gravação → botão direito no Microfone → **Definir padrão** e **Definir como dispositivo de comunicação padrão**; 4) botão de microfone falando **durante a barra** ("123 testando" sem parar) — pico tem de sair de 0%; 5) com a .105, se o relatório mostrar o seletor, escolher o VIA nele e Testar de novo; 6) print do topo + pico/dispositivo. **Reconhecimento continua não confirmado** até o botão transcrever uma frase.
 
+## 0.105.106 — o JARVIS faz sozinho: grava no microfone escolhido e transcreve local (2027-01-02)
+
+**A correção do dono (literal):** diante do passo manual "1. No Chrome, abre
+`chrome://settings/content/microphone` e escolhe Microfone (VIA HD Audio)",
+ele respondeu: **"pq vc nao faz o jarvis fazer isso lebra nao quero ter q
+fazer nd"** — reforço da regra permanente (zero manual: o JARVIS faz tudo o
+que é executável por software; só o físico fica com o dono).
+
+**O limite real:** página web **não pode** mexer em `chrome://settings`
+(regra de segurança do navegador) — nenhum código JS muda a tela de
+configuração do Chrome. E o `SpeechRecognition` não aceita `deviceId`: o
+botão de voz herdava o padrão mudo do navegador. A saída automática,
+portanto, não é configurar o Chrome — é **não depender dele**:
+
+1. **Escolha automática do microfone** (`medirMicrofone.ts`):
+   `escolherMicrofoneAutomatico()` pega, pelo nome, o primeiro microfone de
+   verdade da lista (`microfone`/`microphone`/`headset`/`mic`), **nunca
+   loopback** (Mixagem estéreo/Áudio CD gravam a saída, não a voz).
+   `garantirMicrofonePreferido()` salva essa escolha uma vez só; a medição e
+   o seletor do relatório também escolhem sozinhos na primeira visita.
+2. **Gravar com o escolhido** (`gravarAudio.ts`, novo): `comecarAGravar()`
+   abre `getUserMedia` com `deviceId: { exact }`, grava com `MediaRecorder`
+   com nível ao vivo, e `pcm16DeAudio()` converte para PCM16 16 kHz (mistura
+   canais, reamostra, limita em [-1, 1]) — formato exato do Whisper local.
+3. **Transcrever aqui mesmo**: `useSpeechInput.iniciarGravacao()` +
+   `finalizarGravacao()` entregam o PCM ao `transcreverPcmWhisper` já
+   embutido (AppContext) e o texto pelo mesmo `onFinal` de sempre. Segundo
+   toque no botão/orbe encerra e transcreve; cancelamento e desmontagem
+   descartam; teto de 60s por gravação. Se `getUserMedia` recusar o
+   dispositivo, o caminho volta ao `SpeechRecognition` e desliga o automático.
+4. **Autoativação sem clique**: `deveAtivarGravacao()` liga o caminho quando
+   a medição do microfone ESCOLHIDO entregou som audível (pico ≥
+   `LIMIAR_BAIXO`), fora do celular. A chave vive em
+   `localStorage jarvis:gravar-transcrever` e o relatório da falha avisa:
+   "A partir de agora o botão de microfone grava com ele e transcreve aqui
+   mesmo".
+
+**Problemas encontrados nesta volta:** (a) a captura doprint do dono mostrava
+cartão pré-.104 (celular + pico 0%) com selo **v0.105.104** — página já aberta
+em memória segurando o bundle velho após a atualização do servidor; o
+servidor confirma a versão, o JS aberto não recarrega sozinho. (b) O caminho
+manual de `chrome://settings` para o ramo `mudo` foi substituído pelo passo
+do seletor (o ramo de serviço negado mantém o Chrome, pois ali o próprio
+Chrome é o problema). (c) Testes: 91 verdes (4 arquivos) — PCM/remix,
+escolha automática, garantia de preferência, autoativação.
+
+**Falta confirmar (dispositivo real):** o dono toca o botão, fala e manda o
+print com o texto transcrito. Servidor ≠ navegador: o RMS=193 do WinMM já
+provava o microfone no Windows; esta versão prova o caminho gravar→Whisper
+no navegador. Primeira transcrição baixa o modelo (~76 MiB) com progresso na
+tela — automático, sem clique.
+
 ## Como atualizar este palácio
 
 Acrescente apenas fatos úteis em sessões futuras: problema observado, causa confirmada, correção/commit, validações e o que ainda falta. Se o aparelho confirmar que funciona, atualize o estado aberto acima e anote as condições do teste. Se uma regressão reaparecer, registre o sintoma e o teste que a impede — não apenas a aparência desejada.

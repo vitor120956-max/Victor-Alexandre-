@@ -15,6 +15,8 @@
  *   deixa o reconhecedor de voz sem áudio.
  */
 
+import { ehEntradaDeLoopback, LIMIAR_BAIXO } from './vozDiagnostico';
+
 export interface MedicaoDoMicrofone {
   /** `false` quando o navegador não deixou abrir o microfone. */
   feita: boolean;
@@ -272,6 +274,65 @@ export function salvarMicrofonePreferido(deviceId: string): void {
   } catch {
     // Sem storage acessível: a escolha vale só nesta visita.
   }
+}
+
+const CHAVE_GRAVAR_COM_MICROFONE = 'jarvis:gravar-transcrever';
+
+/** 0.105.106 — o botão grava com o microfone escolhido e transcreve local? */
+export function gravarComMicrofoneEscolhido(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(CHAVE_GRAVAR_COM_MICROFONE) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function definirGravarComMicrofone(ativo: boolean): void {
+  try {
+    if (ativo) globalThis.localStorage?.setItem(CHAVE_GRAVAR_COM_MICROFONE, '1');
+    else globalThis.localStorage?.removeItem(CHAVE_GRAVAR_COM_MICROFONE);
+  } catch {
+    // Sem storage acessível: vale só nesta visita.
+  }
+}
+
+const RE_NOME_DE_MICROFONE = /microfone|microphone|headset|(?<![a-zA-Z])mic(?![a-zA-Z])/i;
+
+/**
+ * 0.105.106 — escolha automática, sem a mão do dono: o primeiro microfone
+ * pelo nome (nunca loopback — Mixagem/Áudio CD gravam a saída, não a voz).
+ * Devolve '' quando nada na lista parece microfone de verdade.
+ */
+export function escolherMicrofoneAutomatico(lista: MicrofoneDoNavegador[]): string {
+  const achado = lista.find(
+    (m) => RE_NOME_DE_MICROFONE.test(m.rotulo) && !ehEntradaDeLoopback(m.rotulo),
+  );
+  return achado?.deviceId ?? '';
+}
+
+/** Preferência salva; sem ela, escolhe (e salva) pelo nome, uma vez só. */
+export function garantirMicrofonePreferido(lista: MicrofoneDoNavegador[]): string {
+  const salvo = microfonePreferido();
+  if (salvo) return salvo;
+  const automatico = escolherMicrofoneAutomatico(lista);
+  if (automatico) salvarMicrofonePreferido(automatico);
+  return automatico;
+}
+
+/**
+ * 0.105.106 — quando ligar o caminho automático: o microfone ESCOLHIDO
+ * entregou som na medição (`pico` audível), então gravar nele funciona;
+ * o botão passa a gravar e transcrever local, contornando o padrão mudo do
+ * navegador. Sem dispositivo escolhido ou no celular, não liga (o
+ * reconhecedor segue sendo o caminho lá).
+ */
+export function deveAtivarGravacao(
+  medicao: MedicaoDoMicrofone | null,
+  deviceIdEscolhido: string,
+  noCelular: boolean,
+): boolean {
+  if (noCelular || !deviceIdEscolhido || !medicao?.feita) return false;
+  return medicao.pico >= LIMIAR_BAIXO;
 }
 
 /**

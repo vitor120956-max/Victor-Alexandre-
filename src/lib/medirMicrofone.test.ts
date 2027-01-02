@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   analisarAmostras,
+  definirGravarComMicrofone,
+  deveAtivarGravacao,
+  escolherMicrofoneAutomatico,
+  garantirMicrofonePreferido,
+  gravarComMicrofoneEscolhido,
   listarMicrofonesDoNavegador,
   medirCom,
   medirMicrofone,
@@ -347,5 +352,60 @@ describe('nomeDoErro', () => {
 
   it('valor que não é erro vira texto', () => {
     expect(nomeDoErro('falhou')).toBe('falhou');
+  });
+});
+
+
+describe('caminho automático gravar+transcrever (0.105.106)', () => {
+  function localStorageFalso() {
+    const mapa = new Map<string, string>();
+    return {
+      getItem: (k: string) => mapa.get(k) ?? null,
+      setItem: (k: string, v: string) => mapa.set(k, v),
+      removeItem: (k: string) => mapa.delete(k),
+    };
+  }
+
+  it('chave gravarComMicrofone salva, lê e limpa', () => {
+    const storage = localStorageFalso();
+    vi.stubGlobal('localStorage', storage);
+    expect(gravarComMicrofoneEscolhido()).toBe(false);
+    definirGravarComMicrofone(true);
+    expect(gravarComMicrofoneEscolhido()).toBe(true);
+    definirGravarComMicrofone(false);
+    expect(gravarComMicrofoneEscolhido()).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it('escolhe o microfone de verdade pelo nome e pula loopback', () => {
+    expect(
+      escolherMicrofoneAutomatico([
+        { deviceId: 'a', rotulo: 'Microfone (VIA HD Audio)' },
+        { deviceId: 'b', rotulo: 'Mixagem estéreo' },
+      ]),
+    ).toBe('a');
+    expect(
+      escolherMicrofoneAutomatico([{ deviceId: 'x', rotulo: 'Microfone (loopback)' }]),
+    ).toBe('');
+    expect(escolherMicrofoneAutomatico([])).toBe('');
+  });
+
+  it('garante preferência: salva a automática uma vez só e respeita a salva', () => {
+    const storage = localStorageFalso();
+    vi.stubGlobal('localStorage', storage);
+    const lista = [{ deviceId: 'auto1', rotulo: 'Headset Mic Realtek' }];
+    expect(garantirMicrofonePreferido(lista)).toBe('auto1');
+    expect(microfonePreferido()).toBe('auto1');
+    expect(garantirMicrofonePreferido([{ deviceId: 'outro', rotulo: 'Microphone USB' }])).toBe('auto1');
+    vi.unstubAllGlobals();
+  });
+
+  it('só liga a gravação com medição audível + dispositivo + fora do celular', () => {
+    const medicao = { feita: true, pico: 0.2 } as never;
+    expect(deveAtivarGravacao(medicao, 'dev1', false)).toBe(true);
+    expect( deveAtivarGravacao(medicao, '', false)).toBe(false);
+    expect(deveAtivarGravacao(medicao, 'dev1', true)).toBe(false);
+    expect(deveAtivarGravacao({ feita: true, pico: 0.01 } as never, 'dev1', false)).toBe(false);
+    expect(deveAtivarGravacao(null, 'dev1', false)).toBe(false);
   });
 });
