@@ -1,6 +1,6 @@
 {
- "versao": "0.105.95",
- "gerado": "2027-01-02T05:39:28+00:00",
+ "versao": "0.105.96",
+ "gerado": "2027-01-02T05:43:22+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -1363,11 +1363,11 @@
    "bytes": 8845
   },
   "automatico-windows-desligar.bat": {
-   "sha256": "6d5439568510a49fdc9dd0eb26912b55cc2d9874c6e9227465ed68fa28710431",
+   "sha256": "2d9a0118394238b3f742904b669b474205f105e79b0548e59efb5365d3c23504",
    "bytes": 602
   },
   "automatico-windows.bat": {
-   "sha256": "ad9ada09319fac360ffedea7dca21be31bdd1263fc18f3a77676f762f58ee341",
+   "sha256": "5790ad592b30f6b71285f08ecfb8dd99bff29e063cafafd17655cf6d20fd3079",
    "bytes": 1284
   },
   "chave-no-navegador.py": {
@@ -1391,7 +1391,7 @@
    "bytes": 17504
   },
   "conferir-versao.bat": {
-   "sha256": "dd09c205e4b37d488aa5bebd63a2f4c9bbcccdcb0584ef3276f591ab6ea8c824",
+   "sha256": "b228039bd52b42d39b934e77f6f2b91cce4892fb84358356880a4415b8eb372b",
    "bytes": 763
   },
   "configurar-celular.py": {
@@ -1659,8 +1659,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "bc651663fb0cb8eb00f2a81e0b6a057497e78ffa250ce4247033cac1dee8f26e",
-   "bytes": 263728
+   "sha256": "12f74d18b32025583b73fb4819fe527e97f355ab1d950b293c88789454dfbbb4",
+   "bytes": 265737
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1895,11 +1895,11 @@
    "bytes": 13450
   },
   "package-lock.json": {
-   "sha256": "db42f15f46a411650eaf39f073b688d01c7bdebc8074663791b4f47505b17176",
+   "sha256": "99d667a6f1cd9ef9a94e522379e5163f30e2f92a54b6439233f19c60d1d64d4c",
    "bytes": 88915
   },
   "package.json": {
-   "sha256": "7a99527ea43066cce56e754febe3e07ab2422cf8d047c7ae3e6aaabf99e4fb49",
+   "sha256": "6a53e7dac1dc1e75e3ba6e64954da94050fefd44c91bb99272964598917632e4",
    "bytes": 1497
   },
   "parar-jarvis.bat": {
@@ -2067,8 +2067,8 @@
    "bytes": 78891
   },
   "server/atualizacao.py": {
-   "sha256": "104e635bb3aefe67145f6a8b9f308bdd588d3e26656e9cf1b74000cb8dbd8b94",
-   "bytes": 69974
+   "sha256": "afe34f1338adea03bf7910ef3b728959e45bd9c4372dfe890b1f922b171f750e",
+   "bytes": 71896
   },
   "server/autenticacao_instalacao.py": {
    "sha256": "745b3a91f6063a99c9aeef04edf5c73899047505057fd2d230598970cbdeb6e6",
@@ -2599,8 +2599,8 @@
    "bytes": 70497
   },
   "server/tests/test_atualizacao.py": {
-   "sha256": "6b16cd983580d62e61b47b4ba374bc882d2bfbc4afb2bb7ad6c60124db552ef4",
-   "bytes": 77403
+   "sha256": "91a26c6e29183c9c4e3f5140923791cc65c4721a6b5e09552a45e1fc387548a4",
+   "bytes": 78649
   },
   "server/tests/test_atualizador.py": {
    "sha256": "20ca354235bb63f067c87ec343dd018483daca3b2c3678616833246921cd36b6",
@@ -3883,7 +3883,7 @@
    "bytes": 38
   },
   "teclado-pelo-pc.bat": {
-   "sha256": "8f6ff6a746a06474db36e582cdef577f850528998157660b38027e86e3df9de7",
+   "sha256": "588be286591f812261be0b83cc6ad525fc4229d15eceeb968c1c015b1464dc06",
    "bytes": 5844
   },
   "testar-no-iphone.bat": {
@@ -4683,7 +4683,7 @@
    "bytes": 812
   },
   "web-dist/versao.json": {
-   "sha256": "1645af1557090738b5f036aa9117fcdd9e712f9ca0482eb9ff88ed856750be39",
+   "sha256": "ac0ae0eb7647863ffc1d25d0afbbc4bcc2b070a514ba17d4dbef7ad41e036204",
    "bytes": 69
   }
  }
