@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { classNames } from '../lib/utils';
 import { lerModoDeChamadaDoAparelho, type ModoDoAparelho } from '../lib/api';
@@ -9,6 +9,12 @@ import {
   type ResultadoDaChamada,
 } from '../lib/chamadaDeTeste';
 import { LIMIAR_BAIXO, mereceTesteDaChamada, type CausaDaFalha } from '../lib/vozDiagnostico';
+import {
+  listarMicrofonesDoNavegador,
+  microfonePreferido,
+  salvarMicrofonePreferido,
+  type MicrofoneDoNavegador,
+} from '../lib/medirMicrofone';
 
 /**
  * 0.105.0 — o cartão que aparece quando a voz do JARVIS não sai.
@@ -65,6 +71,54 @@ export function BlocoDaChamadaDoMicrofone({ causa }: { causa: CausaDaFalha }) {
   const { relatorioDeVoz } = useApp();
   if (relatorioDeVoz || !mereceTesteDaChamada(causa)) return null;
   return <BlocoDaChamada />;
+}
+
+
+/**
+ * 0.105.105 — seletor de microfone do navegador dentro do relatório.
+ *
+ * O padrão do navegador pode ser um caminho mudo que nem o diagnóstico do
+ * servidor vê (o WinMM ouve o microfone certo; o Chrome abre outro). Aqui
+ * o dono escolhe o microfone de verdade para a MEDIÇÃO e o pré-check — a
+ * escolha fica salva e o relatório seguinte nomeia o dispositivo aberto.
+ * Limite honesto: o reconhecedor de voz em si não aceita `deviceId` — ele
+ * usa o padrão do navegador (chrome://settings), e os passos do relatório
+ * dizem isso. Sem nada para escolher (0 ou 1 microfone), não aparece.
+ */
+export function SeletorDeMicrofoneDoRelatorio() {
+  const [lista, setLista] = useState<MicrofoneDoNavegador[]>([]);
+  const [escolhido, setEscolhido] = useState<string>(() => microfonePreferido());
+  useEffect(() => {
+    let vivo = true;
+    void listarMicrofonesDoNavegador().then((l) => {
+      if (vivo) setLista(l);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, []);
+  if (lista.length <= 1) return null;
+  return (
+    <div className="voice-report-device">
+      <p>
+        <b>Microfone do navegador:</b> a medição usa o padrão — se ele abriu um
+        caminho mudo, escolha o microfone de verdade e toque em Testar de novo.
+      </p>
+      <select
+        aria-label="Microfone do navegador"
+        value={escolhido}
+        onChange={(e) => {
+          setEscolhido(e.target.value);
+          salvarMicrofonePreferido(e.target.value);
+        }}
+      >
+        <option value="">Padrão do navegador</option>
+        {lista.map((m) => (
+          <option key={m.deviceId} value={m.deviceId}>{m.rotulo}</option>
+        ))}
+      </select>
+    </div>
+  );
 }
 
 type EstadoDaChamada = FaseDaChamada | 'pronto';

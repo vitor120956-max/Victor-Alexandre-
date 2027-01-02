@@ -13,7 +13,7 @@ import {
   type EventoDeVozAndroid,
   type PonteDeVozAndroid,
 } from '../lib/vozAndroid';
-import { medirMicrofone, type AnalisadorDeAudio, type MedicaoDoMicrofone } from '../lib/medirMicrofone';
+import { medirMicrofone, microfonePreferido, type AnalisadorDeAudio, type MedicaoDoMicrofone } from '../lib/medirMicrofone';
 import { liberarMicrofone, novoNomeDeMicrofone, pedirMicrofone } from '../lib/microfone';
 import { juntarPassos, limparMarcacao, mereceLeituraDoAparelho, relatorioDaFalha, type RelatorioDaFalha } from '../lib/vozDiagnostico';
 import { registrarEvento } from '../lib/vozAgenteDiagnostico';
@@ -231,6 +231,8 @@ export function useSpeechInput() {
       }
       medicao = await medirMicrofone({
         duracaoMs,
+        // 0.105.105 — mede no microfone escolhido no seletor do relatório.
+        deviceId: microfonePreferido() || undefined,
         aoAbrir: (analisador) => {
           analisadorRef.current = analisador;
         },
@@ -516,7 +518,19 @@ export function useSpeechInput() {
     microfoneAcessivelRef.current = undefined;
     if (seguro && typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function') {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const preferido = microfonePreferido();
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia(
+            preferido ? { audio: { deviceId: { exact: preferido } } } : { audio: true },
+          );
+        } catch (erroPre) {
+          // 0.105.105 — microfone escolhido sumiu (desplugado?): o padrão
+          // do navegador vale pela tentativa, sem declarar negação.
+          const nomePre = erroPre instanceof Error ? erroPre.name : '';
+          if (!preferido || (nomePre !== 'OverconstrainedError' && nomePre !== 'NotFoundError')) throw erroPre;
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        }
         microfoneAcessivelRef.current = true;
         stream.getTracks().forEach((track) => track.stop());
       } catch {

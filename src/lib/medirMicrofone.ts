@@ -48,6 +48,12 @@ export interface OpcoesDaMedicao {
   aoNivel?: (nivel: number, pico: number) => void;
   /** Devolve `true` para parar a medição antes do tempo (o microfone foi tomado). */
   interromper?: () => boolean;
+  /**
+   * 0.105.105 — abre ESTE microfone (`deviceId` do `enumerateDevices`) em
+   * vez do padrão do navegador. Sumido/desplugado, a medição tenta o padrão
+   * uma vez antes de desistir.
+   */
+  deviceId?: string;
   agora?: () => number;
   dormir?: (ms: number) => Promise<void>;
 }
@@ -121,7 +127,7 @@ export async function medirCom(
  * "corrige" o sinal e um microfone mudo pode virar ruído de fundo — que é
  * exatamente o que não queremos medir.
  */
-export async function abrirAnalisadorDoMicrofone(): Promise<AnalisadorDeAudio> {
+export async function abrirAnalisadorDoMicrofone(deviceId?: string): Promise<AnalisadorDeAudio> {
   const navegador = typeof navigator === 'undefined' ? undefined : navigator;
   const midia = navegador?.mediaDevices;
   if (!midia?.getUserMedia) {
@@ -137,7 +143,14 @@ export async function abrirAnalisadorDoMicrofone(): Promise<AnalisadorDeAudio> {
   }
 
   const stream = await midia.getUserMedia({
-    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    audio: {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+      // 0.105.105 — microfone escolhido no seletor do relatório: o padrão
+      // do navegador pode ser outro caminho (mudo) que nem o WinMM vê.
+      ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+    },
   });
   // 0.105.86 — o rótulo diz QUAL dispositivo abriu ("Áudio CD", "Microfone
   // (Realtek…)"): sem ele, uma entrada de loopback muda parece mic mudo.
@@ -217,6 +230,50 @@ export async function abrirAnalisadorDoMicrofone(): Promise<AnalisadorDeAudio> {
   }
 }
 
+export interface MicrofoneDoNavegador {
+  deviceId: string;
+  rotulo: string;
+}
+
+/**
+ * 0.105.105 — microfones que o navegador enxerga. O rótulo vem vazio antes
+ * da primeira permissão concedida (aí vai "Microfone"); depois de uma
+ * medição, os nomes reais ("Microfone (VIA HD Audio)"...).
+ */
+export async function listarMicrofonesDoNavegador(): Promise<MicrofoneDoNavegador[]> {
+  const navegador = typeof navigator === 'undefined' ? undefined : navigator;
+  const midia = navegador?.mediaDevices;
+  if (!midia?.enumerateDevices) return [];
+  try {
+    const lista = await midia.enumerateDevices();
+    return lista
+      .filter((d) => d.kind === 'audioinput' && d.deviceId)
+      .map((d) => ({ deviceId: d.deviceId, rotulo: d.label?.trim() || 'Microfone' }));
+  } catch {
+    return [];
+  }
+}
+
+const CHAVE_MICROFONE_PREFERIDO = 'jarvis:microfone-preferido';
+
+/** Microfone escolhido no seletor do relatório ('' = padrão do navegador). */
+export function microfonePreferido(): string {
+  try {
+    return globalThis.localStorage?.getItem(CHAVE_MICROFONE_PREFERIDO) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function salvarMicrofonePreferido(deviceId: string): void {
+  try {
+    if (deviceId) globalThis.localStorage?.setItem(CHAVE_MICROFONE_PREFERIDO, deviceId);
+    else globalThis.localStorage?.removeItem(CHAVE_MICROFONE_PREFERIDO);
+  } catch {
+    // Sem storage acessível: a escolha vale só nesta visita.
+  }
+}
+
 /**
  * A medição inteira: abre, mede, solta. Nunca estoura — o erro vira `erro`.
  * `aoAbrir` entrega o analisador assim que o microfone abre, para quem chama
@@ -227,9 +284,20 @@ export async function medirMicrofone(
 ): Promise<MedicaoDoMicrofone> {
   let analisador: AnalisadorDeAudio;
   try {
-    analisador = await abrirAnalisadorDoMicrofone();
+    analisador = await abrirAnalisadorDoMicrofone(opcoes.deviceId || undefined);
   } catch (erro) {
-    return { feita: false, nivel: 0, pico: 0, erro: nomeDoErro(erro) };
+    // 0.105.105 — microfone escolhido sumiu (desplugado): tenta o padrão
+    // uma vez em vez de declarar o aparelho sem microfone.
+    const nome = nomeDoErro(erro);
+    if (opcoes.deviceId && (nome === 'OverconstrainedError' || nome === 'NotFoundError')) {
+      try {
+        analisador = await abrirAnalisadorDoMicrofone(undefined);
+      } catch (erroPadrao) {
+        return { feita: false, nivel: 0, pico: 0, erro: nomeDoErro(erroPadrao) };
+      }
+    } else {
+      return { feita: false, nivel: 0, pico: 0, erro: nome };
+    }
   }
   try {
     opcoes.aoAbrir?.(analisador);
