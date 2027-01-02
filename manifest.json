@@ -1,6 +1,6 @@
 {
  "versao": "0.105.75",
- "gerado": "2027-01-02T04:32:47+00:00",
+ "gerado": "2027-01-02T04:39:01+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -1651,8 +1651,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "139fc0c1e80e08ae569b855cfc807d49db9922d7e5487750fbe6c2ad7d035039",
-   "bytes": 241141
+   "sha256": "a7f3a46333cac5a31077db94b4e91513a41112be1391944141a614c075ba596e",
+   "bytes": 246055
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -3395,12 +3395,12 @@
    "bytes": 14492
   },
   "src/lib/agenteResposta.test.ts": {
-   "sha256": "f306c23f39c080e6302d8b19143fee1fde2c8452976b9609f4d75ac15865fe10",
-   "bytes": 2688
+   "sha256": "b0a2dfa1473baa8692e1930b16f44ac3f016d54e503f678891adeaadb8ee2725",
+   "bytes": 3594
   },
   "src/lib/agenteResposta.ts": {
-   "sha256": "8ff35b3e77b36ab4c4dfb3083bd8a650ef2776de47fe30fe425e86f215867fb1",
-   "bytes": 1366
+   "sha256": "4a7238c481bde1fc4774d5de5c580878c6f8d8413d09f829c380085cfb1c68f2",
+   "bytes": 1924
   },
   "src/lib/api.ts": {
    "sha256": "d1932b01a44ab974ceece1acee3dbc517ad19e6a24f0e0f5ff39ec4b6102cba1",
@@ -4090,6 +4090,14 @@
    "sha256": "2f8feeb20943e963bd583ea3bdc22ab724845d282be549e485b744dc74edc441",
    "bytes": 804
   },
+  "web-dist/assets/ibm-plex-mono-cyrillic-400-normal-BSMlKf0J.woff2": {
+   "sha256": "7635422bd10ddbbcb0e0caa1154b928298f5c8319b8c00b30978d4395f4783ce",
+   "bytes": 8356
+  },
+  "web-dist/assets/ibm-plex-mono-cyrillic-400-normal-CEL4l2ZJ.woff": {
+   "sha256": "42da81a28bbcddda6768a25a4b3105ee291e69d5fa6c74747bc51bbc6718c538",
+   "bytes": 7204
+  },
   "web-dist/assets/ibm-plex-mono-cyrillic-ext-400-normal-DMdlQ8Kv.woff": {
    "sha256": "0e4a2393e8ed3185ae300e4a202b6d9149d47d8a0e5bb8f1d1db33e76b86ecd1",
    "bytes": 5820
@@ -4097,6 +4105,54 @@
   "web-dist/assets/ibm-plex-mono-cyrillic-ext-400-normal-xuaO2J-f.woff2": {
    "sha256": "f8c22ec1804bd6966b70f43ac7c327025645b4c09597117fca2a5a6c750106fe",
    "bytes": 6912
+  },
+  "web-dist/assets/ibm-plex-mono-latin-400-normal-CvHOgSBP.woff": {
+   "sha256": "328d50b6ece9ca25c46eea3e885ba497f6237f2fb84ef7b92f88e14a1a25e381",
+   "bytes": 13144
+  },
+  "web-dist/assets/ibm-plex-mono-latin-400-normal-DMJ8VG8y.woff2": {
+   "sha256": "08949f728dc52d528e69b1667d15c89a5686a4ee9a296ff90983985f99c380f7",
+   "bytes": 14708
+  },
+  "web-dist/assets/ibm-plex-mono-latin-ext-400-normal-BmRBH3aV.woff2": {
+   "sha256": "6bc0f226a5b7884a8170e3f62c63d7675609d4631bdc5931b5cdab81821f00eb",
+   "bytes": 13348
+  },
+  "web-dist/assets/ibm-plex-mono-latin-ext-400-normal-D3D2R8hC.woff": {
+   "sha256": "f8ddaa0ab9d3c052c9fe035751c8214b7e0d59e6e7b69b045f8659c2fe4dced2",
+   "bytes": 11768
+  },
+  "web-dist/assets/ibm-plex-mono-vietnamese-400-normal-BulugwFq.woff2": {
+   "sha256": "62632b6375305e70ddcafdd895218e6ae41a184fcd280a69c739460604ca00a9",
+   "bytes": 5868
+  },
+  "web-dist/assets/ibm-plex-mono-vietnamese-400-normal-DDuiU_S-.woff": {
+   "sha256": "bced561d991e3f81c150c08e71f7fa849fcbff523560f6059245f2edce19b600",
+   "bytes": 5620
+  },
+  "web-dist/assets/index-ta-MrCym.css": {
+   "sha256": "d2b51ee516eb730582e7809c4454554fac2f129f1036e8fe3ccf2b8d3a3399f0",
+   "bytes": 113998
+  },
+  "web-dist/assets/manrope-cyrillic-wght-normal-Dvxsihut.woff2": {
+   "sha256": "c268b459a9329e59fecf39a17618efd44c71735532048d60b12aab76a8c14914",
+   "bytes": 14500
+  },
+  "web-dist/assets/manrope-greek-wght-normal-DL7QRZyv.woff2": {
+   "sha256": "2fb2e8cbfd52ae46179a8b6024eb162f1f9c6de3d22d6e3a30d8f395de7220be",
+   "bytes": 9444
+  },
+  "web-dist/assets/manrope-latin-ext-wght-normal-Ch3YOpNY.woff2": {
+   "sha256": "3911b66d9f2e005a4b989223405d0e5032619c668597ba467cc76a23c8fffcfb",
+   "bytes": 15120
+  },
+  "web-dist/assets/manrope-latin-wght-normal-DHIcAJRg.woff2": {
+   "sha256": "a30ddcd349703aff7464c34bef3fffdff405ee50c113440d7c8693c02d210972",
+   "bytes": 24836
+  },
+  "web-dist/assets/manrope-vietnamese-wght-normal-usUDDRr7.woff2": {
+   "sha256": "6bbb044ab420e07edb0a3042d2eb314b85e83a0182e945a15ab3b9092668dfd5",
+   "bytes": 8520
   },
   "web-dist/assets/onnxRuntimeRemoto-B8EQrFDN.js": {
    "sha256": "cdb14b0eef65fa75bb44822ab5ffe5bf56ee1fd36a1158601257c42f740bdc36",
@@ -4118,6 +4174,10 @@
    "sha256": "86b753c1ff7969d501705ccd01815176d71748b47b4090134d8942341b72ed08",
    "bytes": 3220
   },
+  "web-dist/assets/vision_bundle-CnUcSwBm.js": {
+   "sha256": "b34c5a015ecfdd2ca0df94daafdfdafec29be457a5c3735abd6b3504d0f5cfa7",
+   "bytes": 154420
+  },
   "web-dist/assets/voz-diagnostico-C_0GZixa.js": {
    "sha256": "dcf54b5f886af80bc1869b4b331e87367098f11d6d6585eee07d814cda25fcb6",
    "bytes": 11095
@@ -4131,7 +4191,7 @@
    "bytes": 21406
   },
   "web-dist/assets.sha256": {
-   "sha256": "5122d1f32e2c677d7a7597566ec0db0fc6dc6d4bfde99285dbb6f4e024ff0911",
+   "sha256": "8b68307190d0d299aa984bd102df9cb720faba039b0a457ddb5724dd3c43fccf",
    "bytes": 33
   },
   "web-dist/browser-handoff/README.md": {
@@ -4151,11 +4211,11 @@
    "bytes": 266
   },
   "web-dist/index.html": {
-   "sha256": "0f52ce07ba8e167eb2582a1f6cec188a964d7a881cd804eb535e9b5d8833b55e",
+   "sha256": "bf29a96de518851dd792455e6647c52ef69ad1d0d4f5b6ed416b83ba8f46a815",
    "bytes": 812
   },
   "web-dist/versao.json": {
-   "sha256": "0b7538003823213a190a55321b0ec44591d0e863cc452e287d6d406b308ca042",
+   "sha256": "b80923cff7693e4e100aab602dc1f5eed5386e0782c36acd0ec8082dfd231954",
    "bytes": 69
   }
  }
