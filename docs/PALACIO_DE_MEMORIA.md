@@ -932,6 +932,48 @@ provava o microfone no Windows; esta versão prova o caminho gravar→Whisper
 no navegador. Primeira transcrição baixa o modelo (~76 MiB) com progresso na
 tela — automático, sem clique.
 
+## 0.105.107 — as duas metades do JARVIS: os braços do PC enxergam a configuração do Chrome (2027-01-02)
+
+**A correção do dono (literal):** "chrome://settings — como assim ele nao
+consegue acessar, filho meu jarvis consegue! ele nao e so uma pagina ele tem
+braços e visao e cerebro e para ele conseguir mexer e acessar isso ai sim".
+Ele está certo na parte que importa — e a resposta separa as duas metades:
+
+- **A metade-página** (o JS dentro da aba) não sai da aba: regra do navegador.
+  Daí vinha a frase anterior ("página nenhuma mexe em chrome://settings").
+- **A metade instalada no PC** (servidor Python + PowerShell, `server/pc.py`)
+  tem braços e visão de verdade: abre arquivos, roda PowerShell, grava pelo
+  WinMM (RMS=193 provado), tentou virar o padrão do Windows via COM. Essa
+  metade **alcança o mundo do Chrome**: pode abrir `chrome://settings/...`
+  no Chrome dele e ler os arquivos de configuração do navegador.
+
+**O limite honesto do seletor interno do Chrome:** girar o seletor de
+microfone *dentro* do Chrome de fora para dentro não tem caminho confiável —
+o Chrome sobrescreve o `Preferences` com o estado em memória (editar com o
+Chrome aberto se perde; editar com o Chrome fechado exigiria fechar o
+navegador dele, o que não se faz sem pedir), não existe policy do Chrome
+para "microfone padrão", e clique simulado dentro da tela de configurações
+num PC antigo é frágil (pode clicar no lugar errado). Por isso a .106
+contorna o seletor em vez de disputá-lo — e continua valendo.
+
+**Esta volta (.107) — visão antes de mexer:** `diagnostico_microfone`
+(`server/pc.py`) ganha o bloco **"O que o JARVIS enxerga na configuração do
+Chrome"**: lê (só leitura, não escreve nada) o `Preferences` de cada perfil
+(`%LOCALAPPDATA%\Google\Chrome\User Data\Default` e `Profile *`), extrai
+`profile.content_settings.exceptions.media_stream_mic` e mostra as entradas
+de `127.0.0.1`/`localhost` — incluindo se o Chrome guardou um **dispositivo
+escolhido** (`_chaves_de_dispositivo`) ou só permitir/bloquear. Sem Chrome,
+o bloco some e o diagnóstico segue igual. Helper puro
+(`_linhas_config_chrome`) + 5 testes novos em `test_pc.py` (59 verdes no
+arquivo). Se o print dele mostrar chave de dispositivo guardada, o próximo
+braço pode tentar o ajuste com backup — decisão com o arquivo real dele na
+mão, não no chute.
+
+**Próximo passo (só físico, do dono):** rodar o diagnóstico de novo
+("diagnostica o microfone") e mandar o print com o bloco do Chrome; e o
+teste do botão de voz da .106 (falar + tocar de novo) segue sendo a prova do
+caminho gravar→transcrever.
+
 ## Como atualizar este palácio
 
 Acrescente apenas fatos úteis em sessões futuras: problema observado, causa confirmada, correção/commit, validações e o que ainda falta. Se o aparelho confirmar que funciona, atualize o estado aberto acima e anote as condições do teste. Se uma regressão reaparecer, registre o sintoma e o teste que a impede — não apenas a aparência desejada.

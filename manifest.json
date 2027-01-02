@@ -1,6 +1,6 @@
 {
- "versao": "0.105.106",
- "gerado": "2027-01-02T07:07:25+00:00",
+ "versao": "0.105.107",
+ "gerado": "2027-01-02T07:09:38+00:00",
  "arquivos": {
   ".agents/skills/watch/SKILL.md": {
    "sha256": "12ce7c355f1e4b9035eb96c0e73647c81b5c7153325cff3a81d495b6aa29e599",
@@ -1363,11 +1363,11 @@
    "bytes": 8845
   },
   "automatico-windows-desligar.bat": {
-   "sha256": "6064e5b51afcee421356e1ed53a4d07bfc44bd8d398eac2cdf4447553bec17ac",
+   "sha256": "59fbe9cd7f5c3269a373ad4d3a605dc76a8c3ca7b407aa05663d193acb8a0f22",
    "bytes": 588
   },
   "automatico-windows.bat": {
-   "sha256": "4dc4216bba694a66ed92f9fe40b603a4975d9077a0decc74059ce111a3d4363d",
+   "sha256": "a8a90b33a1969a1f94dd9bf93a5d89922f3df80c2b494279ce4702e643b9278c",
    "bytes": 1256
   },
   "chave-no-navegador.py": {
@@ -1391,7 +1391,7 @@
    "bytes": 17504
   },
   "conferir-versao.bat": {
-   "sha256": "b5fc29a85bed980523d12153355fe8b4a34b940292a8320c8b3ac146eec7576f",
+   "sha256": "57a0958b1d57a30d7b5ba1b6890e5b3fb594b2ea5eb7a5fe339ff6f38fcd61fd",
    "bytes": 739
   },
   "configurar-celular.py": {
@@ -1659,8 +1659,8 @@
    "bytes": 13944
   },
   "docs/PALACIO_DE_MEMORIA.md": {
-   "sha256": "acc867ae1b474b4446e215b620851633dc4981f380b400011875714eee63fac5",
-   "bytes": 290477
+   "sha256": "aebf3df383b7d0e883f3ea7bca7ca529b7dbfe34c9c79356943ff00591ec2576",
+   "bytes": 293112
   },
   "docs/PC.md": {
    "sha256": "2da9abd125401324ecc79eb2f3ab565878da57f63ef3661facaf89c1a07d88a6",
@@ -1895,11 +1895,11 @@
    "bytes": 13450
   },
   "package-lock.json": {
-   "sha256": "b92949cdcd620448af10bef497c800c4e96e01fde3ab3fb45b4265c14d4238fa",
+   "sha256": "de6e2a39a19420a9bcddca85c3e3c4f76104263bf1e0b402d557813109027291",
    "bytes": 88917
   },
   "package.json": {
-   "sha256": "10e242baf6e12167852c75b20f833185e4f74f2105bbfc68e4523fe3ee171229",
+   "sha256": "7dbdf041d7f1ef1146767a154a7e7563837c7f1f8918ab24fe26d5b403351c62",
    "bytes": 1498
   },
   "parar-jarvis.bat": {
@@ -2427,8 +2427,8 @@
    "bytes": 9005
   },
   "server/pc.py": {
-   "sha256": "a68f69964e0de5fc065773608eae03df6b508b716ca35ab9ff725f73dd12f22c",
-   "bytes": 48140
+   "sha256": "a76eb9d15075f65b81505779744c72dbeb722dbbffcda4a2b5d4a3c5eb41b4e0",
+   "bytes": 52744
   },
   "server/pesquisa.py": {
    "sha256": "83538e39c42952660e59c589edbf41a50b0e20fe071190fa8f3ba178c3e4bfbf",
@@ -3007,8 +3007,8 @@
    "bytes": 19463
   },
   "server/tests/test_pc.py": {
-   "sha256": "219f1ae712dea15a84413a68b44b937a78252d2c8d1ecdee50242d56ea5d86c1",
-   "bytes": 26877
+   "sha256": "f391798f7fddcd8c74350fbd7df38cdf7e92e4dae4666b6c9c3bc1df2bcf843f",
+   "bytes": 29126
   },
   "server/tests/test_pesquisa.py": {
    "sha256": "13c50c971c87095ec2e5525b7771c249e893ef9d2df5b54dee6d064467358f3b",
@@ -3891,7 +3891,7 @@
    "bytes": 38
   },
   "teclado-pelo-pc.bat": {
-   "sha256": "4364e7f347f2ef094a1845e15e1bca0b35166afbcf16d92323b32f0763f60909",
+   "sha256": "98e923b66f018f7937d5b7bb81160d1a6db84d73393b793d2ee1b7097557922f",
    "bytes": 5693
   },
   "testar-no-iphone.bat": {
@@ -4691,7 +4691,7 @@
    "bytes": 812
   },
   "web-dist/versao.json": {
-   "sha256": "b0ca7577dfe93c353f37e08a2ac6985d4d7f20dd6dffd78818db176e41631991",
+   "sha256": "00e0555cee6c782b9c6cfd2fd5f2b85a9d705629512f9a9801e2c02da222a79f",
    "bytes": 70
   }
  }

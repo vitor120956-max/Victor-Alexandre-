@@ -656,3 +656,70 @@ def test_tentar_definir_padrao_rejeita_id_invalido_sem_chamar_powershell():
     assert nome == ""
     assert "id" in erro
 
+
+
+def _preferencias_fake(excecoes: dict) -> dict:
+    return {
+        "profile": {
+            "content_settings": {"exceptions": {"media_stream_mic": excecoes}}
+        }
+    }
+
+
+def test_config_chrome_mostra_origem_local_e_sem_dispositivo():
+    linhas = pc._linhas_config_chrome(
+        _preferencias_fake({"https://127.0.0.1:8765,*": {"setting": 1}}), "Default"
+    )
+    texto = "\n".join(linhas)
+    assert "127.0.0.1:8765" in texto
+    assert "sem dispositivo escolhido guardado" in texto
+
+
+def test_config_chrome_detecta_dispositivo_escolhido_guardado():
+    linhas = pc._linhas_config_chrome(
+        _preferencias_fake(
+            {"https://localhost:8765,*": {"setting": {"device_id": "abc123"}}}
+        ),
+        "Profile 1",
+    )
+    texto = "\n".join(linhas)
+    assert "localhost" in texto
+    assert "guarda dispositivo escolhido" in texto
+    assert "device_id" in texto
+
+
+def test_config_chrome_vazio_e_so_outros_sites():
+    vazio = "\n".join(pc._linhas_config_chrome({}, "Default"))
+    assert "nenhuma permissão de microfone guardada" in vazio
+    outros = "\n".join(
+        pc._linhas_config_chrome(
+            _preferencias_fake({"https://exemplo.com,*": {"setting": 1}}), "Default"
+        )
+    )
+    assert "nenhuma para 127.0.0.1/localhost" in outros
+
+
+def test_diagnostico_chrome_le_preferences_do_perfil(monkeypatch, tmp_path):
+    import json as _json
+
+    dados_dir = tmp_path / "Google" / "Chrome" / "User Data" / "Default"
+    dados_dir.mkdir(parents=True)
+    (dados_dir / "Preferences").write_text(
+        _json.dumps(
+            _preferencias_fake({"https://127.0.0.1:8765,*": {"setting": 1}})
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    linhas = pc._diagnostico_chrome_microfone()
+    texto = "\n".join(linhas)
+    assert "O que o JARVIS enxerga na configuração do Chrome" in texto
+    assert "127.0.0.1:8765" in texto
+    assert "só leitura" in texto
+
+
+def test_diagnostico_chrome_sem_chrome_nao_inventa(monkeypatch, tmp_path):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    assert pc._diagnostico_chrome_microfone() == []
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    assert pc._diagnostico_chrome_microfone() == []

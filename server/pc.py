@@ -912,6 +912,107 @@ def _tentar_definir_padrao(alvo: dict, *, executar) -> tuple[str, str]:
         erro = erro[:300] + " … " + erro[-300:]
     return "", erro
 
+def _chaves_de_dispositivo(valor: Any, profundidade: int = 0) -> list[str]:
+    """0.105.107 — chaves que parecem guardar um dispositivo escolhido
+    (`device`, `selected`, `id`) dentro da entrada do Chrome. Só para o
+    relatório dizer se o Chrome guardou QUAL microfone, ou só permitir/
+    bloquear o site."""
+    achadas: list[str] = []
+    if profundidade > 2:
+        return achadas
+    if isinstance(valor, dict):
+        for chave, item in valor.items():
+            nome = str(chave).lower()
+            if any(marca in nome for marca in ("device", "selected")) or nome in {"id", "_id"}:
+                achadas.append(str(chave))
+            achadas.extend(_chaves_de_dispositivo(item, profundidade + 1))
+    elif isinstance(valor, list):
+        for item in valor:
+            achadas.extend(_chaves_de_dispositivo(item, profundidade + 1))
+    return achadas
+
+
+def _linhas_config_chrome(dados: Any, rotulo_perfil: str) -> list[str]:
+    """0.105.107 — o que o Chrome guardou sobre o microfone dos sites locais
+    (`profile.content_settings.exceptions.media_stream_mic` do Preferences).
+    Pura e testável; nunca levanta. Só leitura: este relatório não altera
+    arquivo nenhum do Chrome."""
+    try:
+        excecoes = (
+            dados.get("profile", {})
+            .get("content_settings", {})
+            .get("exceptions", {})
+            .get("media_stream_mic", {})
+        )
+    except AttributeError:
+        excecoes = {}
+    if not isinstance(excecoes, dict) or not excecoes:
+        return [f"• Chrome ({rotulo_perfil}): nenhuma permissão de microfone guardada site a site."]
+    locais = {
+        origem: entrada
+        for origem, entrada in excecoes.items()
+        if "127.0.0.1" in str(origem) or "localhost" in str(origem)
+    }
+    if not locais:
+        return [
+            f"• Chrome ({rotulo_perfil}): há permissões de microfone guardadas para outros "
+            "sites, nenhuma para 127.0.0.1/localhost (o botão de voz pede na hora)."
+        ]
+    import json as _json
+
+    linhas = []
+    for origem, entrada in sorted(locais.items()):
+        bruto = _json.dumps(entrada, ensure_ascii=False, sort_keys=True)
+        if len(bruto) > 280:
+            bruto = bruto[:280] + "…"
+        linhas.append(f"• Chrome ({rotulo_perfil}) — {origem}: {bruto}")
+        chaves = _chaves_de_dispositivo(entrada)
+        if chaves:
+            linhas.append(f"  ↳ guarda dispositivo escolhido ({', '.join(sorted(set(chaves)))}).")
+        else:
+            linhas.append("  ↳ sem dispositivo escolhido guardado — só permitir/bloquear o site.")
+    return linhas
+
+
+def _diagnostico_chrome_microfone() -> list[str]:
+    """0.105.107 — braços do JARVIS no PC: abre (só lê) o `Preferences` de
+    cada perfil do Chrome e mostra o que ele guardou sobre o microfone.
+    Sem Chrome/perfil, devolve [] e o diagnóstico segue como estava.
+    Nunca levanta: visão acessória jamais derruba o diagnóstico principal."""
+    try:
+        base_local = os.environ.get("LOCALAPPDATA", "")
+        if not base_local:
+            return []
+        raiz = Path(base_local) / "Google" / "Chrome" / "User Data"
+        if not raiz.is_dir():
+            return []
+        import json as _json
+
+        perfis = [raiz / "Default"] + sorted(raiz.glob("Profile *"))
+        linhas: list[str] = []
+        for perfil in perfis:
+            arquivo = perfil / "Preferences"
+            if not arquivo.is_file():
+                continue
+            try:
+                dados = _json.loads(arquivo.read_text(encoding="utf-8", errors="replace"))
+            except (OSError, ValueError):
+                linhas.append(f"• Chrome ({perfil.name}): não consegui ler o Preferences.")
+                continue
+            linhas.extend(_linhas_config_chrome(dados, perfil.name))
+        if not linhas:
+            return []
+        return [
+            "**O que o JARVIS enxerga na configuração do Chrome** "
+            "(só leitura — nada foi alterado):",
+            *linhas,
+            "A escolha do microfone no Chrome (Padrão ou um específico) é guardada por ele "
+            "nessa configuração; esta leitura mostra o estado real antes de qualquer ajuste.",
+        ]
+    except Exception:
+        return []
+
+
 def diagnostico_microfone(
     *,
     executar: Callable[[list[str]], tuple[int, str, str]] | None = None,
@@ -1110,6 +1211,12 @@ def diagnostico_microfone(
                 f"(se estiver desabilitado, Ativar antes). Depois rode o diagnóstico de novo."
             )
 
+    # 0.105.107 — visão dos braços: o que o Chrome guardou sobre o
+    # microfone (só leitura). Append por último, depois do padrão/captura.
+    linhas_chrome = _diagnostico_chrome_microfone()
+    if linhas_chrome:
+        resposta = f"{resposta}\n\n" + "\n".join(linhas_chrome)
+
     return {
         "microfones": microfones,
         "habilitados": habilitados,
@@ -1118,6 +1225,7 @@ def diagnostico_microfone(
         "endpoints_falharam": endpoints_falharam,
         "padrao_definido": padrao_definido,
         "padrao_falhou": padrao_falhou,
+        "chrome_microfone": linhas_chrome,
         "vazio": not bool(texto),
         "teste": teste,
         "resposta": resposta,
