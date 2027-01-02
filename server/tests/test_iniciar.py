@@ -259,6 +259,21 @@ def test_bracos_padrao_ligam_mesmo_com_env_so_de_chaves(tmp_path, monkeypatch):
         assert iniciar.os.environ[nome] == "1", nome
 
 
+def test_abrir_sozinho_com_o_windows_tem_ligar_e_desligar():
+    """0.105.95 — o dono esperou o topo mudar com o JARVIS fechado: programa
+    fechado não se atualiza nem se abre. O automático de verdade é o
+    atalho na pasta Inicializar (login do Windows) + watchdog; e tem
+    botão para desfazer, sem apagar arquivo do projeto."""
+    liga = (RAIZ / "automatico-windows.bat").read_text(encoding="ascii")
+    desliga = (RAIZ / "automatico-windows-desligar.bat").read_text(encoding="ascii")
+    assert "GetFolderPath('Startup')" in liga
+    assert "CreateShortcut" in liga
+    assert "JARVIS.lnk" in liga
+    assert "iniciar-jarvis.bat" in liga
+    assert "Remove-Item" in desliga
+    assert "JARVIS.lnk" in desliga
+
+
 def test_bracos_padrao_respeitam_o_env_explicito(tmp_path, monkeypatch):
     """Linha explícita no `.env` manda: `JARVIS_HOST_PC=0` continua
     desligando (o helper não seta nada e o `load_dotenv` lê o 0)."""
