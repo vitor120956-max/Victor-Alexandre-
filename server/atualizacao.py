@@ -1401,6 +1401,13 @@ def _cli(argv: list[str] | None = None) -> int:
             dados = aplicar(confirmado=True)
             if args.reiniciar:
                 dados["reinicio"] = reiniciar(porta=args.porta, espera=args.espera)
+        elif args.reiniciar:
+            # 0.105.93 — o filho do `reiniciar_desacoplado()` roda SÓ com
+            # --reiniciar (sem --aplicar): sem este ramo ele caía no
+            # `estado()` e não reiniciava nada — o "aplicar e reiniciar"
+            # desacoplado era um no-op em produção. Aqui é reiniciar puro:
+            # espera a resposta sair, encerra a API antiga e sobe a nova.
+            dados = reiniciar(porta=args.porta, espera=args.espera)
         else:
             dados = estado()
     except Exception as exc:
@@ -1410,7 +1417,7 @@ def _cli(argv: list[str] | None = None) -> int:
     if args.json:
         print(json.dumps(dados, ensure_ascii=False, indent=2))
         return 0
-    resumo = dados.get("resumo") or dados.get("motivo") or dados.get("reiniciar") or ""
+    resumo = dados.get("resumo") or dados.get("resposta") or dados.get("motivo") or dados.get("reiniciar") or ""
     if resumo:
         print(f"  {resumo}")
     if dados.get("aplicado") and dados.get("reinicio"):
@@ -1423,6 +1430,8 @@ def _cli(argv: list[str] | None = None) -> int:
     # Códigos que o `atualizar.bat` lê: 0 seguiu, 1 falhou (cai no zip),
     # 2 palco com falha (cai no zip), 3 já está na última, 5 fonte mais velha
     # que a instalação (bloqueia sem fallback para um zip possivelmente antigo).
+    if "reiniciado" in dados and not dados.get("reiniciado"):
+        return 1
     if dados.get("remota_mais_antiga"):
         return 5
     if dados.get("falhas"):
