@@ -26,7 +26,8 @@ O erro não foi abrir a trilha. Foi **parar nela**: a tela já tinha as faixas c
 - Novo JUnit `recognizesAlbumPlaylistAndTrilhaAsContainerLines` (“Álbum · 9 vídeos · 67.380 visualizações” = contêiner; “Playlist · Atualizado há 4 dias” e faixa comum = não).
 - Novo contrato Python `test_album_playlist_ou_trilha_aberta_toca_a_primeira_faixa_da_lista` (descida, saída, rolagem por acessibilidade, sem “Reproduzir tudo” automático).
 - 65 contratos Android verdes; build embutido 0.105.94; web 717/717; `tsc` limpo.
-- CI e release assinada registrados abaixo após a publicação.
+- CI [53256615130](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/53256615130): `Build debug APK (Android 13+)` (JUnit) e `Instrumented media simulator` passaram em `082dd3f`.
+- Release assinada [android-v0.105.94-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.94-auto-update), versionCode 105094, workflow [53256976433](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/53256976433). Full 51.574.131 bytes; BankSafe 51.573.287 bytes; `android-update.json` 244 bytes.
 
 ## Limite honesto
 
