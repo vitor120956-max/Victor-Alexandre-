@@ -192,8 +192,13 @@ def resumo(situacao: dict[str, Any]) -> str:
 # Processo: achar o PID e encerrar só o JARVIS
 # ---------------------------------------------------------------------------
 
+# 0.105.97 — o estado de escuta é localizado: o netstat do Windows pt-BR
+# escreve OUVINDO (não LISTENING), o es-ES escreve ESCUCHANDO. Com o regex
+# só em inglês, `pids_na_porta` voltava vazio no PC do dono, `encerrar()`
+# desistia sem matar ninguém e a atualização aplicada nunca reiniciava
+# (disco .95, processo .93 servindo).
 LINHA_NETSTAT = re.compile(
-    r"^\s*(?P<proto>TCP)\s+(?P<local>\S+)\s+(?P<remoto>\S+)\s+(?P<estado>LISTENING)\s+(?P<pid>\d+)\s*$",
+    r"^\s*(?P<proto>TCP)\s+(?P<local>\S+)\s+(?P<remoto>\S+)\s+(?P<estado>LISTENING|OUVINDO|ESCUCHANDO)\s+(?P<pid>\d+)\s*$",
     re.IGNORECASE,
 )
 

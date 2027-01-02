@@ -22,6 +22,16 @@ describe('estadoDaVersao', () => {
     expect(estado.detalhe).toContain('atualizar.bat');
   });
 
+  it('avisa que a tela é mais nova quando o disco atualizou e o processo não reiniciou (0.105.97)', () => {
+    // Tela do dono: web-dist .95 no disco, servidor .93 em execução.
+    const estado = estadoDaVersao(true, '0.105.93', '0.105.95');
+    expect(estado.velha).toBe(true);
+    expect(estado.texto).toContain('TELA v0.105.95');
+    expect(estado.texto).not.toContain('(velha)');
+    expect(estado.detalhe).toContain('não reiniciou');
+    expect(estado.detalhe).not.toContain('atualizar.bat');
+  });
+
   it('não chama de velha uma tela sem carimbo', () => {
     // Sem carimbo não se sabe a idade: acusar "velha" seria chute.
     const estado = estadoDaVersao(true, '0.99.27', null);

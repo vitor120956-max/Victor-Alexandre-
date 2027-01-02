@@ -144,6 +144,18 @@ def test_saida_vazia_nao_quebra():
     assert instancia.pids_da_saida_netstat("", 8000) == []
 
 
+def test_netstat_do_windows_em_portugues_ouvindo():
+    """0.105.97 — o caso real do PC do dono (Windows pt-BR): o netstat
+    escreve OUVINDO, não LISTENING. Sem isso, encerrar() achava "netstat
+    vazio", a versão antiga nunca fechava e a atualização aplicada
+    (.95 no disco, .93 no ar) nunca reiniciava."""
+    texto = (
+        "  TCP    0.0.0.0:8000           0.0.0.0:0              OUVINDO       20788\n"
+        "  TCP    127.0.0.1:8000         127.0.0.1:55600        ESTABLISHED   20788\n"
+    )
+    assert instancia.pids_da_saida_netstat(texto, 8000) == [20788]
+
+
 # ------------------------------------------------------------ encerramento
 
 

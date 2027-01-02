@@ -211,6 +211,17 @@ def estado(base: Path | None = None, versao_servidor: str = "", servida: Path | 
             "dela é outro: o `npm run build` foi rodado sem `npm run build:embutido`, "
             "que é o que copia a tela nova para `web-dist/`. Rode `npm run build:embutido`."
         )
+    elif desatualizada and versao and versao_servidor and mais_nova(str(versao), str(versao_servidor)):
+        # 0.105.97 — o inverso da tela velha: os arquivos da versão nova já
+        # estão no disco (o watchdog aplicou), mas o processo antigo não
+        # reiniciou (tela do dono: interface .95, servidor .93). Mandar
+        # rodar atualizar.bat aqui era conselho errado: o que falta é o
+        # reinício, não o download.
+        aviso = (
+            f"A tela servida é a {versao}, mais nova que o servidor em execução ({versao_servidor}): "
+            f"os arquivos da versão nova já estão no disco, mas o processo antigo não reiniciou. "
+            f"Feche a janela do JARVIS e abra `iniciar-jarvis.bat` de novo."
+        )
     elif desatualizada:
         aviso = (
             f"A tela que está sendo servida é a {versao} e o servidor é {versao_servidor}. "
