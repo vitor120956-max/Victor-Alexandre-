@@ -7,6 +7,18 @@
 - **Não fazer:** apresentar método implementado, teste unitário, emulador ou CI como prova de sucesso físico; chamar tentativa sem resultado visível de “quase funcionando”; inferir seleção/reprodução pelo simples fato de uma tela/lista/vídeo estar visível; atribuir a falha ao parser se o texto nem chegou ao filtro; reinstalar/desinstalar versão antiga sem preservar dados; remover gates de segurança ou tratar qualquer parcial arbitrário como comando.
 - **Regra de encerramento:** só marcar um defeito corrigido após a usuária relatar que o mesmo cenário funcionou na versão identificada. Se regressar, abrir novo item ligado ao anterior, preservar a tentativa e primeiro comparar a última versão observada funcionando com a primeira versão falha. “Nunca mais” é a meta; prevenção concreta exige teste de regressão repetível, mas não se deve prometer risco zero.
 
+## Candidata 0.105.91 — segunda música depois de pausar, com player em segundo plano (2027-01-02)
+- **(1) Versão/aparelho:** `0.105.89`/`0.105.90` em uso no YouTube ReVanced; relato da própria usuária: “pedi uma música, pausei, fui pedir outra e ele falou que não havia encontrado a aba de pesquisa”. Correções dela: **quem pausou foi ela** e **o player só aparece se sair do ReVanced**, porque toca em segundo plano.
+- **(2) Passos/frase:** pedir música → tocar → **pausar manualmente** → pedir outra música.
+- **(3) Esperado:** buscar a nova música e tocar, sem afirmar que não encontrou a busca.
+- **(4) Observado:** “Não encontrei um campo de busca acessível”; o JARVIS não “via” o player porque os controles estão na barra de mídia do sistema.
+- **(5) Evidência:** `pesquisarMusica` só usava campo visível ou botão único de busca; `telaDoPlayerVisivel`/`controlePausarVisivel` olhavam a árvore do app e a janela de notificação apenas para “Pausar” (quando pausado o rótulo vira “Reproduzir”).
+- **(6) Hipótese:** a tela do vídeo não expõe busca e a barra de mídia do sistema é o único sinal acessível do player; voltar com ação global leva à tela anterior (resultados/home), onde há busca.
+- **(7) Mudanças:** `controleDeMidiaNaJanelaDeNotificacao()` (Pausar/Reproduzir/Play/Retomar na janela `TYPE_SYSTEM`), `telaDoPlayerVisivel()` considerando notificação + página de vídeo + rótulos do app, `tentarSairDoPlayerParaBusca(voltas)` com `GLOBAL_ACTION_BACK` (máx. 2, sem coordenadas, sem gestos) e nova mensagem honesta; journals `player_em_segundo_plano_reconhecido` e `volta_do_player_para_busca_aceita|recusada|falhou`. Contrato novo `test_busca_funciona_depois_de_pausar_no_player`.
+- **(8) Testes:** web 717/717, build embutido 0.105.91, contratos Android verdes.
+- **(9) Reteste pendente:** pausar manualmente, pedir outra música e conferir busca/tocar; repetir tocando em segundo plano.
+- **(10) Instruções:** **fazer** — reconhecer player via barra de mídia, voltar do player com ação global antes de desistir, manter silêncio no sucesso. **Evitar** — exigir “Pausar” na árvore do app, usar coordenadas/gestos, culpar a usuária pela pausa.
+
 ## Candidata 0.105.90 — silêncio após tocar, “Menu de ações” recusado e retomada da conversa do YouTube (2027-01-02)
 - **(1) Versão/aparelho:** `0.105.89-auto-update` em uso; relato às 01:02 com print da página de canal do “Sorriso Maroto” (busca “Sorriso Maroto”).
 - **(2) Passos/frase:** pedir música e deixar o fluxo concluir; voltar ao chat do JARVIS; retornar ao ReVanced e pedir outra coisa. A fala observada foi: “Pesquisei ‘300 no site’, selecionei a primeira opção acessível (‘Menu de ações’); o player roda em segundo plano, sem controle na tela, mas o áudio de mídia do sistema ficou ativo depois do toque, então a reprodução começou.”

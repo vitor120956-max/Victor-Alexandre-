@@ -62,3 +62,35 @@ def test_conversa_de_midia_retoma_quando_youtube_volta_ao_foco():
     assert "private boolean conversaDeMidiaAtiva()" in escuta
     assert "boolean conversaMidia = conversaDeMidiaAtiva();" in escuta
     assert "JarvisAccessibilityService.rearmarConversaDeMidiaYouTube()" in escuta
+
+
+def test_busca_funciona_depois_de_pausar_no_player():
+    """Relato físico de 0.105.89: pediu música, pausou, pediu outra e o JARVIS
+    respondeu que não havia encontrado a aba de pesquisa."""
+    acessibilidade = ACESSIBILIDADE.read_text(encoding="utf-8")
+    assert "MAX_VOLTAS_DO_PLAYER_PARA_BUSCA = 2" in acessibilidade
+    assert "private boolean telaDoPlayerVisivel()" in acessibilidade
+    assert "private boolean tentarSairDoPlayerParaBusca(int voltasDoPlayer)" in acessibilidade
+    assert "performGlobalAction(GLOBAL_ACTION_BACK)" in acessibilidade
+    assert "volta_do_player_para_busca_aceita" in acessibilidade
+
+    # O player do ReVanced toca em segundo plano: os controles ficam na janela
+    # do sistema, não na árvore do app. Sem isso, o JARVIS não “via” o player.
+    assert "private boolean controleDeMidiaNaJanelaDeNotificacao()" in acessibilidade
+    assert "player_em_segundo_plano_reconhecido" in acessibilidade
+    jogador = acessibilidade[acessibilidade.index("private boolean telaDoPlayerVisivel()"):]
+    jogador = jogador[:jogador.index("private boolean controleDeMidiaNaJanelaDeNotificacao()")]
+    assert "controleDeMidiaNaJanelaDeNotificacao()" in jogador
+    assert "paginaDeVideoVisivel()" in jogador
+
+    bloco = acessibilidade[acessibilidade.index("private boolean tentarSairDoPlayerParaBusca("):]
+    bloco = bloco[:bloco.index("private void submeterBuscaAposAtualizarCampo(")]
+    assert "dispatchGesture" not in bloco and "GestureDescription" not in bloco
+    assert "telaDoPlayerVisivel()" in bloco
+
+    busca = acessibilidade[acessibilidade.index("private void pesquisarMusica(String consulta, boolean podeAbrirBusca, Consumer<Boolean> aoEnviarBusca,\n                                 int tentativaCampoBusca, int voltasDoPlayer)"):]
+    busca = busca[:busca.index("private boolean telaDoPlayerVisivel()")]
+    assert "tentarSairDoPlayerParaBusca(voltasDoPlayer)" in busca
+    assert "voltasDoPlayer + 1" in busca
+    # A saída do player acontece antes de desistir da busca.
+    assert busca.index("tentarSairDoPlayerParaBusca") < busca.index("Não encontrei a busca do YouTube")

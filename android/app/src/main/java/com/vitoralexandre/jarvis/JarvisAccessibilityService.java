@@ -117,6 +117,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     /** Marca a última conversa de mídia do YouTube para retomá-la se a pessoa voltar ao app. */
     private static final String CHAVE_MIDIA_YOUTUBE_EM = "media_youtube_conversation_at";
     private static final long JANELA_RETOMADA_MIDIA_MS = 30 * 60 * 1000L;
+    /** Quantas vezes saímos da tela do player para reabrir a busca, sem coordenadas. */
+    private static final int MAX_VOLTAS_DO_PLAYER_PARA_BUSCA = 2;
     private static final Pattern GOOGLE_PROJECT_ID_VISIBLE = Pattern.compile(
             "(?i)(?:[?&]project=|(?:project|projeto)\\s*id\\s*[:\\n ]+)([a-z][a-z0-9-]{4,28}[a-z0-9])");
     private static final int GOOGLE_MAX_NOS_AUTOMACAO = 3000;
@@ -3815,6 +3817,17 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     }
 
     private void pesquisarMusica(String consulta, boolean podeAbrirBusca, Consumer<Boolean> aoEnviarBusca, int tentativaCampoBusca) {
+        pesquisarMusica(consulta, podeAbrirBusca, aoEnviarBusca, tentativaCampoBusca, 0);
+    }
+
+    /**
+     * 0.105.91 — se a pessoa pausou no player e pede outra música, a tela do
+     * vídeo não tem campo de busca. Antes o JARVIS desistia com “não encontrei
+     * um campo de busca”; agora ele volta do player (ação global BACK, nunca
+     * coordenada) e refaz a busca na tela anterior.
+     */
+    private void pesquisarMusica(String consulta, boolean podeAbrirBusca, Consumer<Boolean> aoEnviarBusca,
+                                 int tentativaCampoBusca, int voltasDoPlayer) {
         VoiceDiagnosticJournal.setPhase(this, "acao_midia", "busca_midia_iniciada");
         VoiceDiagnosticJournal.record(this, "acessibilidade_busca", "tentativa", "Busca solicitada; termo omitido; tentativa de campo=" + tentativaCampoBusca + ".");
         if (!exigirReVancedConfirmado()) {
@@ -3869,12 +3882,16 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                         reciclar(botoesBusca);
                     }
                 }
+                if (nenhumCampo && podeAbrirBusca && tentarSairDoPlayerParaBusca(voltasDoPlayer)) {
+                    principal.postDelayed(() -> pesquisarMusica(termo, true, aoEnviarBusca, 0, voltasDoPlayer + 1), 900L);
+                    return;
+                }
                 if (nenhumCampo && !podeAbrirBusca && tentativaCampoBusca < 3) {
                     principal.postDelayed(() -> pesquisarMusica(termo, false, aoEnviarBusca, tentativaCampoBusca + 1), 500L);
                     return;
                 }
                 definirEstado(nenhumCampo
-                        ? "Não encontrei um campo de busca acessível. Abra a busca do YouTube e repita o pedido; nada foi digitado."
+                        ? "Não encontrei a busca do YouTube nesta tela, nem depois de voltar do player. Abra a busca e repita o pedido; nada foi digitado."
                         : "Encontrei mais de um campo de busca possível; nada foi digitado.");
                 if (aoEnviarBusca != null) aoEnviarBusca.accept(false);
                 return;
@@ -3953,6 +3970,94 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             for (AccessibilityWindowInfo janela : janelas) janela.recycle();
         }
         return false;
+    }
+
+    /**
+     * 0.105.91 — o ReVanced toca em segundo plano e o controle do player só
+     * aparece fora do app (barra de mídia do sistema). Procurar “Pausar” apenas
+     * na árvore do app não reconhece o player; aqui também valem a página do
+     * vídeo e os controles da janela de sistema.
+     */
+    private boolean telaDoPlayerVisivel() {
+        if (controleDeMidiaNaJanelaDeNotificacao()) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade_busca", "player_em_segundo_plano_reconhecido",
+                    "Os controles de mídia aparecem na janela do sistema, não na árvore do app; o player existe e está ativo.");
+            return true;
+        }
+        if (paginaDeVideoVisivel()) return true;
+        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz == null) return false;
+        try {
+            for (String rotulo : new String[]{"Pausar", "Pause", "Pausar vídeo", "Pause video",
+                    "Reproduzir", "Play", "Reproduzir vídeo", "Retomar", "Resume"}) {
+                List<AccessibilityNodeInfo> controles = encontrarBotoesPorRotulo(raiz, rotulo);
+                if (!controles.isEmpty()) {
+                    reciclar(controles);
+                    return true;
+                }
+            }
+            return false;
+        } catch (RuntimeException ignorado) {
+            return false;
+        } finally {
+            raiz.recycle();
+        }
+    }
+
+    /**
+     * A barra de mídia do sistema existe tanto tocando (“Pausar”) quanto pausada
+     * (“Reproduzir”). Ela é a única prova acessível de player em segundo plano.
+     */
+    private boolean controleDeMidiaNaJanelaDeNotificacao() {
+        List<AccessibilityWindowInfo> janelas = getWindows();
+        if (janelas == null) return false;
+        boolean encontrado = false;
+        try {
+            for (AccessibilityWindowInfo janela : janelas) {
+                if (janela.getType() != AccessibilityWindowInfo.TYPE_SYSTEM) continue;
+                AccessibilityNodeInfo raiz = janela.getRoot();
+                if (raiz == null) continue;
+                try {
+                    for (String rotulo : new String[]{"Pausar", "Pause", "Reproduzir", "Play", "Retomar", "Resume"}) {
+                        List<AccessibilityNodeInfo> controles = encontrarBotoesPorRotulo(raiz, rotulo);
+                        if (!controles.isEmpty()) {
+                            reciclar(controles);
+                            encontrado = true;
+                            break;
+                        }
+                    }
+                } finally {
+                    raiz.recycle();
+                }
+                if (encontrado) break;
+            }
+            return encontrado;
+        } catch (RuntimeException ignorado) {
+            return false;
+        } finally {
+            for (AccessibilityWindowInfo janela : janelas) janela.recycle();
+        }
+    }
+
+    /**
+     * Sai da tela do player com BACK para reabrir a busca. Usa somente ação
+     * global do Android: nenhuma coordenada e nenhum gesto.
+     */
+    private boolean tentarSairDoPlayerParaBusca(int voltasDoPlayer) {
+        if (voltasDoPlayer >= MAX_VOLTAS_DO_PLAYER_PARA_BUSCA) return false;
+        if (!modoConversa || appDaConversa == null || !"youtube".equals(appDaConversa)) return false;
+        if (!telaDoPlayerVisivel()) return false;
+        try {
+            boolean voltou = performGlobalAction(GLOBAL_ACTION_BACK);
+            VoiceDiagnosticJournal.record(this, "acessibilidade_busca",
+                    voltou ? "volta_do_player_para_busca_aceita" : "volta_do_player_para_busca_recusada",
+                    "A tela do player não expõe campo de busca; tentativa de voltar com ação global do Android. Nenhuma coordenada foi usada.");
+            return voltou;
+        } catch (Throwable erro) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade_busca", "volta_do_player_para_busca_falhou",
+                    "A ação global de voltar não pôde ser executada; nada foi digitado.");
+            return false;
+        }
     }
 
     private void submeterBuscaAposAtualizarCampo(Consumer<Boolean> aoEnviarBusca) {
