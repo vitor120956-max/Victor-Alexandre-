@@ -514,6 +514,39 @@ def test_microfone_diagnostico_script_usa_nome_amigavel_do_endpoint():
     assert "*VIA*" not in pc.POWERSHELL_MICROFONE
 
 
+def test_microfone_diagnostico_script_tenta_definir_padrao():
+    """0.105.99 — pedido do dono: o JARVIS faz tudo sozinho. O script tenta
+    definir o endpoint ativo como padrão via IPolicyConfigVista
+    (SetDefaultEndpoint), com try/catch total: falhou, o JSON sai igual e o
+    relatório manda o clique manual."""
+    assert "SetDefaultEndpoint" in pc.POWERSHELL_MICROFONE
+    assert "PadraoDefinido" in pc.POWERSHELL_MICROFONE
+    assert "PadraoFalhou" in pc.POWERSHELL_MICROFONE
+    assert "{0.0.1.00000000}" in pc.POWERSHELL_MICROFONE
+
+
+def test_microfone_diagnostico_padrao_definido_pelo_jarvis():
+    def executar(linha: list[str]):
+        return 0, (
+            '{"Dispositivos":[{"Nome":"Microfone","Status":"OK","Habilitado":1,"Id":"X"}],'
+            '"Habilitados":[],'
+            '"Endpoints":[{"Nome":"Microfone","Estado":"ativo"}],'
+            '"EndpointsAtivados":[],'
+            '"EndpointsFalharam":[],'
+            '"PadraoDefinido":"Microfone",'
+            '"PadraoFalhou":""}'
+        ), ""
+
+    # Áudio audível (1000/-1000 alternado): a captura abriu no padrão novo.
+    resultado = pc.diagnostico_microfone(
+        executar=executar, gravar=lambda _s: b"\xe8\x03\x18\xfc" * 32
+    )
+    assert resultado["padrao_definido"] == "Microfone"
+    assert resultado["teste"]["captura"] is True
+    assert "definido pelo JARVIS" in resultado["resposta"]
+    assert "falta definir o padrão" not in resultado["resposta"]
+
+
 def test_microfone_diagnostico_sem_padrao_manda_definir_padrao():
     """0.105.98 — o caso real: endpoint ativo no Som, mas waveInOpen código
     2 (nenhum captura padrão — o Áudio CD era o padrão e foi desabilitado).

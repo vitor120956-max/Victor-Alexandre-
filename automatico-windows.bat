@@ -4,7 +4,7 @@ cd /d "%~dp0"
 title JARVIS - iniciar com o Windows
 echo.
 echo   JARVIS - abrir sozinho quando o Windows ligar
-echo   Versao deste arquivo: 0.105.98
+echo   Versao deste arquivo: 0.105.99
 echo.
 echo   Isto cria um atalho JARVIS na pasta Inicializar do Windows:
 echo   toda vez que voce entrar no Windows, o JARVIS abre sozinho
