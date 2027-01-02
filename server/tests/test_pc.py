@@ -502,3 +502,37 @@ def test_microfone_diagnostico_endpoint_sem_presenca_manda_checar_jack():
     assert "Sem nada ligado detectado" in resultado["resposta"]
     assert "jack" in resultado["resposta"]
 
+
+def test_microfone_diagnostico_script_usa_nome_amigavel_do_endpoint():
+    """0.105.98 — no relatório real do dono, todos os endpoints se chamavam
+    só "VIA HD Audio" (a primeira string com VIA das Properties é o nome da
+    interface, igual para todos). O nome certo é a PKEY_Device_FriendlyName;
+    e saída óbvia (Alto-falantes/SPDIF) sem a propriedade IsRenderEndpoint
+    não entra mais como se fosse microfone."""
+    assert "{a45c254e-df1c-4efd-8020-67d146a850e0},2" in pc.POWERSHELL_MICROFONE
+    assert "alto.falantes" in pc.POWERSHELL_MICROFONE
+    assert "*VIA*" not in pc.POWERSHELL_MICROFONE
+
+
+def test_microfone_diagnostico_sem_padrao_manda_definir_padrao():
+    """0.105.98 — o caso real: endpoint ativo no Som, mas waveInOpen código
+    2 (nenhum captura padrão — o Áudio CD era o padrão e foi desabilitado).
+    O relatório tem de mandar o clique exato de Definir padrão."""
+    def executar(linha: list[str]):
+        return 0, (
+            '{"Dispositivos":[{"Nome":"Microfone","Status":"OK","Habilitado":1,"Id":"X"}],'
+            '"Habilitados":[],'
+            '"Endpoints":[{"Nome":"Microfone","Estado":"ativo"}],'
+            '"EndpointsAtivados":[],'
+            '"EndpointsFalharam":[]}'
+        ), ""
+
+    def gravar_falha(_segundos):
+        raise RuntimeError("waveInOpen falhou (código 2): sem dispositivo de captura padrão")
+
+    resultado = pc.diagnostico_microfone(executar=executar, gravar=gravar_falha)
+    assert resultado["teste"]["captura"] is False
+    assert "falta definir o padrão" in resultado["resposta"]
+    assert "Definir padrão" in resultado["resposta"]
+    assert "Microfone" in resultado["resposta"]
+
