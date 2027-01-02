@@ -37,6 +37,7 @@ import os
 import shutil
 import subprocess
 import sys
+import unicodedata
 import webbrowser
 from pathlib import Path
 from typing import Any, Callable
@@ -515,7 +516,7 @@ def rodar_comando(
 # shell=False (sem injeção). Filtra endpoints de captura (entrada) pelo
 # DEVPKEY_Device_AudioEndpoint_IsRenderEndpoint (0 = captura/entrada); se o
 # key não existir num sistema, inclui o endpoint como fallback seguro.
-POWERSHELL_MICROFONE = r"""$ErrorActionPreference='SilentlyContinue'; $d=@(); Get-PnpDevice -Class AudioEndpoint | ForEach-Object { $rp=Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_AudioEndpoint_IsRenderEndpoint -ErrorAction SilentlyContinue; $isInput=$true; if($rp -and $null -ne $rp.Data){ $isInput=($rp.Data -eq 0) }; if($isInput){ $p=Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_IsEnabled -ErrorAction SilentlyContinue; $en=if($p -and $null -ne $p.Data){[int]$p.Data}else{-1}; $d += [pscustomobject]@{Nome=$_.FriendlyName; Status=$_.Status; Habilitado=$en; Id=$_.InstanceId} } }; $hab=@(); foreach($x in $d){ if($x.Habilitado -eq 0){ Enable-PnpDevice -InstanceId $x.Id -Confirm:$false -ErrorAction SilentlyContinue; $hab += $x.Nome } }; @{Dispositivos=$d; Habilitados=$hab} | ConvertTo-Json -Depth 5"""
+POWERSHELL_MICROFONE = r"""$ErrorActionPreference='SilentlyContinue'; $d=@(); Get-PnpDevice -Class AudioEndpoint | ForEach-Object { $rp=Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_AudioEndpoint_IsRenderEndpoint -ErrorAction SilentlyContinue; $isInput=$true; if($rp -and $null -ne $rp.Data){ $isInput=($rp.Data -eq 0) }; if($isInput){ $p=Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_IsEnabled -ErrorAction SilentlyContinue; $en=if($p -and $null -ne $p.Data){[int]$p.Data}else{-1}; $d += [pscustomobject]@{Nome=$_.FriendlyName; Status=$_.Status; Habilitado=$en; Id=$_.InstanceId} } }; $hab=@(); foreach($x in $d){ if($x.Habilitado -eq 0){ Enable-PnpDevice -InstanceId $x.Id -Confirm:$false -ErrorAction SilentlyContinue; $hab += $x.Nome } }; $eps=@(); $habEp=@(); $falEp=@(); $base='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Capture'; if(Test-Path $base){ Get-ChildItem $base | ForEach-Object { $st=$null; try{$st=(Get-ItemProperty -Path $_.PSPath -Name DeviceState -ErrorAction Stop).DeviceState}catch{}; $nomes=@(); try{(Get-ItemProperty -Path ($_.PSPath+'\Properties') -ErrorAction Stop).PSObject.Properties | ForEach-Object { if($_.Value -is [string] -and $_.Value){$nomes+=$_.Value} }}catch{}; $estado='desconhecido'; if($null -ne $st){ if(($st -band 1) -eq 1){$estado='ativo'}elseif(($st -band 2) -eq 2){$estado='desabilitado'}elseif(($st -band 4) -eq 4){$estado='nao-presente'}elseif(($st -band 8) -eq 8){$estado='desconectado'} }; $nome=($nomes | Where-Object {$_ -like '*VIA*'} | Select-Object -First 1); if(-not $nome){$nome=($nomes | Select-Object -First 1)}; if($estado -eq 'desabilitado'){ try{ Set-ItemProperty -Path $_.PSPath -Name DeviceState -Value 1 -Type DWord -ErrorAction Stop; $habEp+=$nome; $estado='ativo' }catch{ $falEp+=$nome } }; $eps += [pscustomobject]@{Nome=$nome; Estado=$estado; DeviceState=$st} } }; @{Dispositivos=$d; Habilitados=$hab; Endpoints=$eps; EndpointsAtivados=$habEp; EndpointsFalharam=$falEp} | ConvertTo-Json -Depth 5"""
 
 
 def _gravar_pcm_winmm(segundos: int = 3) -> bytes:
@@ -745,14 +746,52 @@ def _rms_do_audio(dados: bytes, *, sample_width: int = 2) -> int:
     return int((soma / n) ** 0.5)
 
 
+def _nome_normalizado(texto: Any) -> str:
+    """Nome sem acento/caixa/espaço repetido, para casar PnP com endpoint."""
+    sem_acento = "".join(
+        c for c in unicodedata.normalize("NFD", str(texto or "")) if not unicodedata.combining(c)
+    )
+    return " ".join(sem_acento.lower().split())
+
+
+_ROTULOS_DE_ENDPOINT = {
+    "ativo": "ativo no Som do Windows",
+    "desabilitado": "endpoint desabilitado no Som do Windows",
+    "nao-presente": "sem presença (nada ligado detectado)",
+    "desconectado": "desconectado (nada ligado detectado)",
+}
+
+
+def _como_lista(valor: Any) -> list[Any]:
+    """O PowerShell serializa lista de um item como objeto solto às vezes."""
+    if isinstance(valor, list):
+        return valor
+    return [valor] if valor else []
+
+
+def _endpoint_do_dispositivo(nome: str, endpoints: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """O endpoint MMDevices que corresponde ao dispositivo PnP de mesmo nome."""
+    alvo = _nome_normalizado(nome)
+    if not alvo:
+        return None
+    primeiro = alvo.split()[0]
+    for endpoint in endpoints:
+        nome_do_endpoint = _nome_normalizado(endpoint.get("nome"))
+        if not nome_do_endpoint:
+            continue
+        if alvo in nome_do_endpoint or nome_do_endpoint in alvo or primeiro in nome_do_endpoint.split():
+            return endpoint
+    return None
+
+
 def diagnostico_microfone(
     *,
     executar: Callable[[list[str]], tuple[int, str, str]] | None = None,
     gravar: Callable[[int], bytes] | None = None,
 ) -> dict[str, Any]:
     """Diagnostica o microfone do PC e o conserta: lista os dispositivos de
-    entrada de áudio, habilita os que estão desabilitados, testa a captura
-    (RMS) e devolve o relatório em português.
+    entrada de áudio, habilita os que estão desabilitados (PnP e endpoint do
+    Som, 0.105.88), testa a captura (RMS) e devolve o relatório em português.
 
     Exige `JARVIS_HOST_PC=1` e Windows. A execução é via PowerShell com
     shell=False (sem injeção). O comando PowerShell é fixo (não vem do usuário),
@@ -803,14 +842,29 @@ def diagnostico_microfone(
             "resposta": f"Não deu para interpretar o diagnóstico do microfone.\n\n{_cortar(texto)}",
         }
 
-    dispositivos = dados.get("Dispositivos") or []
-    habilitados = dados.get("Habilitados") or []
+    dispositivos = _como_lista(dados.get("Dispositivos"))
+    habilitados = _como_lista(dados.get("Habilitados"))
+    # 0.105.88 — endpoint é o estado na janela Som (mmsys), outra coisa do PnP:
+    # o dispositivo pode estar habilitado no Gerenciador e o endpoint seguir
+    # "Atualmente indisponível" (desabilitado) ou sem presença (nada no jack).
+    endpoints = [
+        {"nome": str(item.get("Nome") or ""), "estado": str(item.get("Estado") or "desconhecido")}
+        for item in _como_lista(dados.get("Endpoints"))
+        if isinstance(item, dict)
+    ]
+    endpoints_ativados = [str(x) for x in _como_lista(dados.get("EndpointsAtivados"))]
+    endpoints_falharam = [str(x) for x in _como_lista(dados.get("EndpointsFalharam"))]
     microfones = []
     for item in dispositivos:
+        if not isinstance(item, dict):
+            continue
+        nome = str(item.get("Nome", ""))
+        endpoint = _endpoint_do_dispositivo(nome, endpoints)
         microfones.append({
-            "nome": str(item.get("Nome", "")),
+            "nome": nome,
             "status": str(item.get("Status", "")),
             "habilitado": item.get("Habilitado"),
+            "endpoint": endpoint["estado"] if endpoint else None,
         })
 
     if microfones:
@@ -818,13 +872,43 @@ def diagnostico_microfone(
         for m in microfones:
             h = m["habilitado"]
             estado = "habilitado" if h == 1 else ("desabilitado" if h == 0 else "desconhecido")
-            linhas.append(f"• {m['nome']} — {estado} (status: {m['status']})")
+            sufixo = ""
+            if m["endpoint"]:
+                sufixo = f" — endpoint: {_ROTULOS_DE_ENDPOINT.get(m['endpoint'], m['endpoint'])}"
+            linhas.append(f"• {m['nome']} — {estado} (status: {m['status']}){sufixo}")
         if habilitados:
             linhas.append("")
             linhas.append(f"**Habilitados pelo JARVIS:** {', '.join(str(x) for x in habilitados)}")
+            linhas.append("(reabra a janela Som para conferir)")
         else:
             linhas.append("")
-            linhas.append("Nenhum dispositivo estava desabilitado; nada a habilitar.")
+            linhas.append("Nenhum dispositivo PnP estava desabilitado; nada a habilitar no Gerenciador.")
+        if endpoints:
+            linhas.append("")
+            linhas.append("**Estado no Som do Windows (endpoint):**")
+            for ep in endpoints:
+                rotulo = _ROTULOS_DE_ENDPOINT.get(ep["estado"], ep["estado"])
+                linhas.append(f"• {ep['nome'] or '(sem nome)'} — {rotulo}")
+        if endpoints_ativados:
+            linhas.append("")
+            linhas.append(
+                f"**Endpoints ativados pelo JARVIS:** {', '.join(endpoints_ativados)} "
+                "(reabra a janela Som para conferir; depois escolha o Microfone em Definir padrão)."
+            )
+        if endpoints_falharam:
+            linhas.append("")
+            linhas.append(
+                f"**Não consegui ativar pelo JARVIS:** {', '.join(endpoints_falharam)}. "
+                "Ative na mão: Som → aba Gravação → botão direito no Microfone → Ativar; depois Definir padrão."
+            )
+        sem_presenca = [ep["nome"] or "(sem nome)" for ep in endpoints if ep["estado"] in {"nao-presente", "desconectado"}]
+        if sem_presenca:
+            linhas.append("")
+            linhas.append(
+                f"**Sem nada ligado detectado:** {', '.join(sem_presenca)}. "
+                "Confira o cabo no jack do microfone (traseiro, cor-de-rosa, ou frontal) "
+                "e se a janela Som deve mostrar dispositivos desconectados."
+            )
         resposta = "\n".join(linhas)
     else:
         resposta = (
@@ -841,6 +925,9 @@ def diagnostico_microfone(
     return {
         "microfones": microfones,
         "habilitados": habilitados,
+        "endpoints": endpoints,
+        "endpoints_ativados": endpoints_ativados,
+        "endpoints_falharam": endpoints_falharam,
         "vazio": not bool(texto),
         "teste": teste,
         "resposta": resposta,

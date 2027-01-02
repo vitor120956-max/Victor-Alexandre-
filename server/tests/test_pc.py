@@ -280,7 +280,7 @@ def test_microfone_diagnostico_nenhum_desabilitado():
         ), ""
 
     resultado = pc.diagnostico_microfone(executar=executar)
-    assert "Nenhum dispositivo estava desabilitado" in resultado["resposta"]
+    assert "Nenhum dispositivo PnP estava desabilitado" in resultado["resposta"]
 
 
 def test_microfone_diagnostico_sem_o_windows_recusa(monkeypatch):
@@ -387,4 +387,69 @@ def test_microfone_diagnostico_inclui_teste_de_captura(monkeypatch):
     assert "teste" in resultado
     assert resultado["teste"]["captura"] is False
     assert "mudo" in resultado["resposta"]
+
+
+# 0.105.88 — endpoint do Som (mmsys) é outra camada do PnP: dispositivo
+# habilitado no Gerenciador pode seguir "Atualmente indisponível" na Gravação.
+
+def test_microfone_diagnostico_script_le_endpoints():
+    assert "MMDevices\\Audio\\Capture" in pc.POWERSHELL_MICROFONE
+    assert "EndpointsAtivados" in pc.POWERSHELL_MICROFONE
+    assert "Enable-PnpDevice" in pc.POWERSHELL_MICROFONE
+
+
+def test_microfone_diagnostico_endpoint_desabilitado_que_falhou():
+    def executar(linha: list[str]):
+        return 0, (
+            '{"Dispositivos":[{"Nome":"Microfone","Status":"OK","Habilitado":1,"Id":"X"}],'
+            '"Habilitados":[],'
+            '"Endpoints":[{"Nome":"Microfone (VIA HD Audio)","Estado":"desabilitado"}],'
+            '"EndpointsAtivados":[],'
+            '"EndpointsFalharam":["Microfone (VIA HD Audio)"]}'
+        ), ""
+
+    resultado = pc.diagnostico_microfone(
+        executar=executar, gravar=lambda _segundos: b"\x00\x00" * 32
+    )
+    assert resultado["microfones"][0]["endpoint"] == "desabilitado"
+    assert resultado["endpoints_falharam"] == ["Microfone (VIA HD Audio)"]
+    assert "endpoint desabilitado" in resultado["resposta"]
+    assert "Não consegui ativar pelo JARVIS" in resultado["resposta"]
+    assert "Ativar" in resultado["resposta"]
+
+
+def test_microfone_diagnostico_endpoint_ativado_pelo_jarvis():
+    def executar(linha: list[str]):
+        return 0, (
+            '{"Dispositivos":[{"Nome":"Microfone","Status":"OK","Habilitado":1,"Id":"X"}],'
+            '"Habilitados":[],'
+            '"Endpoints":[{"Nome":"Microfone (VIA HD Audio)","Estado":"ativo"}],'
+            '"EndpointsAtivados":["Microfone (VIA HD Audio)"],'
+            '"EndpointsFalharam":[]}'
+        ), ""
+
+    resultado = pc.diagnostico_microfone(
+        executar=executar, gravar=lambda _segundos: b"\x00\x00" * 32
+    )
+    assert resultado["endpoints_ativados"] == ["Microfone (VIA HD Audio)"]
+    assert "Endpoints ativados pelo JARVIS" in resultado["resposta"]
+    assert "Definir padrão" in resultado["resposta"]
+
+
+def test_microfone_diagnostico_endpoint_sem_presenca_manda_checar_jack():
+    def executar(linha: list[str]):
+        return 0, (
+            '{"Dispositivos":[{"Nome":"Microfone","Status":"OK","Habilitado":1,"Id":"X"}],'
+            '"Habilitados":[],'
+            '"Endpoints":[{"Nome":"Microfone (VIA HD Audio)","Estado":"nao-presente"}],'
+            '"EndpointsAtivados":[],'
+            '"EndpointsFalharam":[]}'
+        ), ""
+
+    resultado = pc.diagnostico_microfone(
+        executar=executar, gravar=lambda _segundos: b"\x00\x00" * 32
+    )
+    assert resultado["microfones"][0]["endpoint"] == "nao-presente"
+    assert "Sem nada ligado detectado" in resultado["resposta"]
+    assert "jack" in resultado["resposta"]
 
