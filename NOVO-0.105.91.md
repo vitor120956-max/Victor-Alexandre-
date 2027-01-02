@@ -29,7 +29,8 @@
 ## Validação
 
 - Web 717/717; `build:embutido` ok (0.105.91 no `web-dist`); contratos Android + `test_midia_silenciosa_e_retomada.py` verdes (inclui o novo caso `test_busca_funciona_depois_de_pausar_no_player`).
-- CI e release assinada registrados abaixo.
+- CI [53248039894](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/53248039894): `Build debug APK (Android 13+)` (JUnit) e `Instrumented media simulator` passaram em `b431c33`.
+- Release assinada [android-v0.105.91-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.91-auto-update), versionCode 105091, workflow [53248374963](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/53248374963). Full 51.570.247 bytes; BankSafe 51.569.287 bytes; `android-update.json` 244 bytes.
 
 ## Limite honesto
 
