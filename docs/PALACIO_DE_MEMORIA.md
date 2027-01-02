@@ -974,6 +974,49 @@ mão, não no chute.
 teste do botão de voz da .106 (falar + tocar de novo) segue sendo a prova do
 caminho gravar→transcrever.
 
+## 0.105.108 — criado: o braço que gira o seletor do Chrome por fora (com autorização) (2027-01-02)
+
+**A autorização do dono (literal):** "cara nao a nada q nao possamos fazer
+vamos criar e adicionar ent confiável é girar o seletor *interno* do Chrome
+de fora: o Chrome sobrescreve o arquivo de configuração com o que está na
+memória dele e ditar com o Chrome aberto e editar com o Chrome fechado e
+como vc falou e perguntou sem perguntar eu autorizo". Traduzindo o recado:
+fechar o Chrome para editar com ele fechado está **autorizado sem perguntar**
+— vale a regra permanente de merge/publicação.
+
+**O que foi criado (de ponta a ponta):**
+
+1. **Braço no PC** — `definir_microfone_do_chrome()` em `server/pc.py`:
+   fecha o Chrome pela janela (`CloseMainWindow` via PowerShell fixo, espera
+   até 20s; se não fechar, **aborta sem editar nada**), faz backup
+   `Preferences.jarvis-backup-<AAAA-MM-DD-HHMMSS>` em cada perfil, troca o
+   microfone guardado e reabre o Chrome já na página do JARVIS. A troca é
+   por plano nomeado: escopo A = exceções `media_stream_mic` de
+   `127.0.0.1`/`localhost` (chaves `device_id`, `selected_device_id`, `id`
+   etc.); escopo B (só se A não achar) = chave global com `mic`+`device`.
+   Escreve o arquivo **só se achou o que trocar** (escrita atômica via
+   tmp+replace); sem campo conhecido, não reescreve — e o relatório o diz.
+2. **Skill** `pc.microfone_chrome` (`server/skill_registry.py`,
+   `side_effects`, confirmação, dry-run que não fecha nada) — inventário de
+   skills regenerado (`docs/INVENTARIO-SKILLS.md`).
+3. **Botão no cartão do relatório** (`RelatorioDeVoz.tsx`): "Fazer o Chrome
+   usar este microfone (fecha e reabre sozinho)" — executa a skill com o
+   `deviceId` do seletor; avisa que a página some e volta quando o Chrome
+   fecha/reabre (a resposta cair nesse meio é esperado).
+
+**Honestidade de escopo:** a busca do campo é genérica por nome de chave —
+é o máximo que dá sem o arquivo real do Chrome dele na mão. Se a versão do
+Chrome guardar o dispositivo num formato exótico, o bloco de leitura da
+.107 mostra esse formato no próximo diagnóstico e o plano mira nele na
+.109. Testes: `test_pc.py` 63 verdes (plano A/B, fecha-edita-com-backup-
+reabre, aborta-sem-editar, sem-campo-não-reescreve), inventário 2 verdes,
+vitest 91, tsc limpo.
+
+**O que continua valendo:** a .106 (botão grava no microfone escolhido e
+transcreve local pelo Whisper) não depende deste ajuste; o braço da .108
+remove a causa-raiz no Chrome (o seletor interno passar a apontar o VIA HD
+Audio), o que também destrava o caminho `SpeechRecognition` e qualquer site.
+
 ## Como atualizar este palácio
 
 Acrescente apenas fatos úteis em sessões futuras: problema observado, causa confirmada, correção/commit, validações e o que ainda falta. Se o aparelho confirmar que funciona, atualize o estado aberto acima e anote as condições do teste. Se uma regressão reaparecer, registre o sintoma e o teste que a impede — não apenas a aparência desejada.

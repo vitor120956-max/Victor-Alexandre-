@@ -1,15 +1,15 @@
 # Inventário do catálogo de skills do JARVIS
 
-> Gerado do registro ativo em `server/skill_registry.py` — 391 skills. Atualize com `python scripts/gerar-inventario-skills.py`; confira sem gravar com `python scripts/gerar-inventario-skills.py --check`.
+> Gerado do registro ativo em `server/skill_registry.py` — 393 skills. Atualize com `python scripts/gerar-inventario-skills.py`; confira sem gravar com `python scripts/gerar-inventario-skills.py --check`.
 >
 > Este inventário descreve capacidades declaradas, não garante que integrações externas, permissões do sistema ou hardware estejam disponíveis. `sideEffects`, `requiresConfirmation` e `dryRunSupported` são metadados do catálogo; leia a confirmação e o escopo antes de qualquer ação. Skills que não declaram efeitos colaterais ainda podem consultar rede, SO ou arquivos. Não execute todas indiscriminadamente.
 
 ## Resumo
 
 - Categorias: **64**.
-- Com efeitos colaterais declarados: **97**.
-- Exigem confirmação declarada: **96**.
-- Suportam modo de simulação (`dry_run`): **78**.
+- Com efeitos colaterais declarados: **99**.
+- Exigem confirmação declarada: **98**.
+- Suportam modo de simulação (`dry_run`): **80**.
 - A cobertura automatizada exercita contratos e fluxos selecionados; não significa que cada uma das skills foi executada contra serviços reais, dispositivos ou dados do usuário.
 
 ## Catálogo
@@ -572,7 +572,7 @@
 | `navegador.roteiro` | Montar roteiro de rodadas | Transforma objetivo, URL e snapshot em três rodadas com código, alvos resolvidos, verificação observável, orçamento e ponto de confirmação humana. | Não declarados | Não | Não |
 | `navegador.alvo` | Resolver alvo | Resolve @ref, texto, papel + nome, CSS e href contra o snapshot, aplica a regra do documento principal antes dos frames e monta o comando da ação sem adivinhar. | Não declarados | Não | Não |
 
-### PC (6)
+### PC (8)
 
 | ID | Skill | Descrição | Efeitos | Confirmação | Simulação |
 |---|---|---|---|---|---|
@@ -581,6 +581,8 @@
 | `pc.abrir-site` | Abrir site no PC | Abre um site no navegador do PC, não no celular — lista aberta: qualquer endereço HTTPS entra (atalhos: youtube, gov, drive, gmail). Exige `JARVIS_HOST_PC=1` e confirmação. | Sim | Sim | Sim |
 | `pc.comando` | Comando do PC | Roda um comando no PC — lista aberta: qualquer linha é aceita (ipconfig, systeminfo, tasklist, ver…). Executa com shell=False e shlex.split, sem injeção de shell. Atalhos conhecidos: ip, ip-tudo, sistema, processos, usuarios, versao, disco, data, boot. | Sim | Sim | Sim |
 | `pc.energia` | Desligar, hibernar e acordar o PC | Desliga, hiberna e acorda o PC. **Hibernar** é o recomendado: o Windows arma a placa de rede para acordar em S4 e o próprio firmware guarda o pedido; de **desligado** (S5) só o Wake-on-LAN acorda, e apenas se a BIOS aceitar — o Windows não arma nada nesse estado. `diagnostico` **mede** antes de prometer: placa no cabo ou Wi-Fi, MAC, opção de pacote mágico e Fast Startup. Wi-Fi quase nunca acorda o PC. Nada de BIOS pelo JARVIS: a UEFI roda antes do sistema, sem rede e sem serviço — só leitura do que ela decidiu. Desligar exige `confirmado: true` e dá 60s para `cancelar`; o chat não sobrevive ao desligamento, então não há como desfazer depois. | Sim | Sim | Sim |
+| `pc.microfone` | Diagnosticar e consertar o microfone do PC | Lista os dispositivos de entrada de áudio do PC, habilita os que estão desabilitados ('indisponíveis') e devolve o relatório. Resolve o caso do microfone que fica 'Atualmente indisponível' e o botão 'Definir padrão' travado. Usa PowerShell com shell=False (comando fixo, sem injeção). Exige `JARVIS_HOST_PC=1`; no Linux/macOS a skill recusa e explica. | Sim | Sim | Sim |
+| `pc.microfone_chrome` | Fazer o Chrome usar o microfone escolhido | Fecha o Chrome pela janela (com backup do Preferences), troca o microfone guardado pelo deviceId escolhido e reabre o Chrome na página do JARVIS. Autorizado pelo dono (0.105.108) — ele não toca em chrome://settings. Se o Chrome não fechar em 20s, aborta sem editar. | Sim | Sim | Sim |
 | `pc.programas` | Programas e comandos do PC | Lista o que ele consegue abrir (bloco de notas, calculadora, paint, explorer, cmd, powershell…) e quais comandos de leitura sabe rodar. Só lê a lista; não abre nada. | Não declarados | Não | Não |
 
 ### Pessoa (9)

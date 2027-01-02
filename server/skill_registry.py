@@ -2466,6 +2466,13 @@ class PcMicrofoneInput(BaseModel):
     )
 
 
+class PcMicrofoneChromeInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    device_id: str = Field(min_length=1, max_length=256, title="Microfone escolhido", json_schema_extra={"description": "deviceId do microfone que o Chrome deve passar a usar (o mesmo do seletor do relatório do navegador)."})
+    rotulo: str = Field(default="", max_length=200, title="Nome do microfone")
+    url: str = Field(default="", max_length=500, title="Página para reabrir", json_schema_extra={"description": "URL local do JARVIS onde o Chrome reabre depois do ajuste (só loopback é aceito)."})
+
+
 class PcEnergiaInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     acao: Literal["diagnostico", "desligar", "hibernar", "suspender", "cancelar", "acordar"] = Field(
@@ -5542,6 +5549,15 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         except pc.PcError as exc:
             raise SkillError(str(exc)) from exc
 
+    def pc_microfone_chrome_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
+        assert isinstance(data, PcMicrofoneChromeInput)
+        if dry_run:
+            return {"ajustaria": "o microfone guardado pelo Chrome", "nota": "Simulação: o Chrome não foi fechado nem editado."}
+        try:
+            return pc.definir_microfone_do_chrome(data.device_id, data.rotulo, data.url)
+        except pc.PcError as exc:
+            raise SkillError(str(exc)) from exc
+
     def celular_mapeamento_handler(data: BaseModel, dry_run: bool) -> dict[str, Any]:
         assert isinstance(data, CelularMapeamentoInput)
         if data.acao == "explicar":
@@ -7840,6 +7856,7 @@ def build_registry(files_root: Path, ai_provider: Any | None = None) -> "SkillRe
         SkillDefinition("pc.abrir-arquivo", "Abrir arquivo no PC", "Abre um documento com o programa padrão do Windows, só dentro de storage/, Downloads, Documentos, Desktop ou OneDrive, e só de formato de leitura — `.exe`, `.bat`, `.ps1` e `.lnk` são recusados.", "PC", PcArquivoInput, pc_abrir_arquivo_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=20),
         SkillDefinition("pc.comando", "Comando do PC", "Roda um comando no PC — lista aberta: qualquer linha é aceita (ipconfig, systeminfo, tasklist, ver…). Executa com shell=False e shlex.split, sem injeção de shell. Atalhos conhecidos: ip, ip-tudo, sistema, processos, usuarios, versao, disco, data, boot.", "PC", PcComandoInput, pc_comando_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=60),
         SkillDefinition("pc.microfone", "Diagnosticar e consertar o microfone do PC", "Lista os dispositivos de entrada de áudio do PC, habilita os que estão desabilitados ('indisponíveis') e devolve o relatório. Resolve o caso do microfone que fica 'Atualmente indisponível' e o botão 'Definir padrão' travado. Usa PowerShell com shell=False (comando fixo, sem injeção). Exige `JARVIS_HOST_PC=1`; no Linux/macOS a skill recusa e explica.", "PC", PcMicrofoneInput, pc_microfone_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=120, keywords=("microfone", "mic", "áudio de entrada", "gravação", "microfone indisponível", "consertar microfone")),
+        SkillDefinition("pc.microfone_chrome", "Fazer o Chrome usar o microfone escolhido", "Fecha o Chrome pela janela (com backup do Preferences), troca o microfone guardado pelo deviceId escolhido e reabre o Chrome na página do JARVIS. Autorizado pelo dono (0.105.108) — ele não toca em chrome://settings. Se o Chrome não fechar em 20s, aborta sem editar.", "PC", PcMicrofoneChromeInput, pc_microfone_chrome_handler, side_effects=True, dry_run_supported=True, requires_confirmation=True, timeout_seconds=120, keywords=("chrome microfone", "microfone do chrome", "usar este microfone no chrome", "ajustar chrome")),
         SkillDefinition(
             "celular.orientacao",
             "Tela do celular: vertical ou horizontal",
