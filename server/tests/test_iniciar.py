@@ -221,3 +221,54 @@ def test_o_atalho_marca_que_a_atualizacao_ja_foi_checada():
     pos_python = texto.index("-m server.atualizacao --auto")
     pos_marca = texto.index("set JARVIS_AUTO_FEITO=1")
     assert pos_marca > pos_python, "a marca tem de vir depois da checagem"
+
+
+# ------------------------------------------------- automático sem .bat (0.105.93)
+
+
+def _carregar_iniciar(monkeypatch):
+    """Importa o `iniciar.py` sem o re-exec para o .venv do topo do arquivo."""
+    import importlib.util
+
+    monkeypatch.setenv("JARVIS_SEM_VENV", "1")
+    spec = importlib.util.spec_from_file_location("jarvis_iniciar_teste", RAIZ / "iniciar.py")
+    modulo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modulo)
+    return modulo
+
+
+def test_watchdog_reinicia_sozinho_sem_depender_do_bat():
+    """Pedido do dono: "não quero ter que ficar apertando atualizar.bat ou
+    iniciar.bat toda vez que tiver uma atualização". O watchdog usa o
+    reinício desacoplado; o código 42 fica só de plano B."""
+    texto = (RAIZ / "iniciar.py").read_text(encoding="utf-8")
+    assert "reiniciar_desacoplado()" in texto
+    assert "os._exit(42)" in texto  # plano B, para quem subiu pelo .bat
+
+
+def test_bracos_padrao_ligam_mesmo_com_env_so_de_chaves(tmp_path, monkeypatch):
+    """0.105.93 — quem liga os braços é o `iniciar.py`, não só o `.bat`:
+    subir direto (ou voltar por reinício desacoplado) com `.env` só de
+    chaves tem de deixar `pc=ligado`, como o `.bat` já fazia."""
+    iniciar = _carregar_iniciar(monkeypatch)
+    (tmp_path / ".env").write_text("OPENAI_API_KEY=segredo\n", encoding="utf-8")
+    for nome in ("JARVIS_HOST_PC", "JARVIS_HOST_CELULAR", "JARVIS_HOST_ARRUMAR"):
+        monkeypatch.delenv(nome, raising=False)
+    iniciar._ligar_bracos_padrao(tmp_path)
+    for nome in ("JARVIS_HOST_PC", "JARVIS_HOST_CELULAR", "JARVIS_HOST_ARRUMAR"):
+        assert iniciar.os.environ[nome] == "1", nome
+
+
+def test_bracos_padrao_respeitam_o_env_explicito(tmp_path, monkeypatch):
+    """Linha explícita no `.env` manda: `JARVIS_HOST_PC=0` continua
+    desligando (o helper não seta nada e o `load_dotenv` lê o 0)."""
+    iniciar = _carregar_iniciar(monkeypatch)
+    (tmp_path / ".env").write_text(
+        "JARVIS_HOST_PC=0\n# JARVIS_HOST_CELULAR=0 (comentário não conta)\n",
+        encoding="utf-8",
+    )
+    for nome in ("JARVIS_HOST_PC", "JARVIS_HOST_CELULAR", "JARVIS_HOST_ARRUMAR"):
+        monkeypatch.delenv(nome, raising=False)
+    iniciar._ligar_bracos_padrao(tmp_path)
+    assert "JARVIS_HOST_PC" not in iniciar.os.environ
+    assert iniciar.os.environ["JARVIS_HOST_CELULAR"] == "1"

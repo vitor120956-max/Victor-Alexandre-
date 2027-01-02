@@ -31,6 +31,41 @@ if (VENV / "Scripts" / "python.exe").is_file() or (VENV / "bin" / "python").is_f
         os.execv(str(candidato), [str(candidato), str(Path(__file__).resolve()), *sys.argv[1:]])
 
 
+def _env_declarou(raiz: Path, nome: str) -> bool:
+    """O `.env` deste projeto declara `nome=`? (comentário não conta.)"""
+    caminho = raiz / ".env"
+    if not caminho.is_file():
+        return False
+    try:
+        linhas = caminho.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return False
+    for linha in linhas:
+        limpa = linha.strip()
+        if not limpa or limpa.startswith("#") or "=" not in limpa:
+            continue
+        if limpa.partition("=")[0].strip().strip('"').strip("'") == nome:
+            return True
+    return False
+
+
+def _ligar_bracos_padrao(raiz: Path = RAIZ) -> None:
+    """0.105.93 — os braços NÃO dependem mais do `.bat` para ligar.
+
+    O dono pediu: nada de ficar rodando `.bat` a cada atualização. O
+    `.bat` só setava `JARVIS_HOST_PC=1` quando o `.env` não existia (com
+    `.env` de chaves, a camada subia desligada — corrigido no `.bat` na
+    0.105.91, mas quem sobe pelo `iniciar.py` direto, ou volta pelo
+    reinício desacoplado, herdava um ambiente sem a variável). Agora o
+    próprio launcher liga PC/celular/arrumar por padrão, salvo linha
+    explícita no `.env` (aí manda o `.env`, via `load_dotenv` no
+    `create_app`) ou variável já definida no shell.
+    """
+    for nome in ("JARVIS_HOST_PC", "JARVIS_HOST_CELULAR", "JARVIS_HOST_ARRUMAR"):
+        if nome not in os.environ and not _env_declarou(raiz, nome):
+            os.environ[nome] = "1"
+
+
 def _atualizar_sozinho() -> None:
     """Atualiza antes de subir — só quando ninguém fez isso nesta execução.
 
@@ -156,10 +191,16 @@ def _watchdog_atualizacao(intervalo_s: int = 300) -> None:
     0.105.82 — o dono queria o JARVIS já aberto puxando as atualizações
     sozinho, sem fechar o .bat. Roda em thread daemon: a cada `intervalo_s`
     (padrão 5 min) checa o manifesto da main. Se há versão nova, prepara o
-    delta, aplica em disco e encerra o processo com code 42 — o .bat detecta
-    o 42 e re-lança o server, que sobe com o código novo (a skill, o OCR...).
-    Se alguns arquivos ficaram em uso (falhas), o reinício libera eles e o
-    .bat aplica o restante no próximo início (via _atualizar_sozinho).
+    delta e aplica em disco.
+
+    0.105.93 — o reinício NÃO depende mais do `.bat`: o watchdog usa o
+    `reiniciar_desacoplado()` (filho separado encerra este processo e sobe
+    o novo), e o código 42 vira só plano B para quem subiu pelo `.bat`.
+    Pedido do dono: "não quero ter que ficar apertando atualizar.bat ou
+    iniciar.bat toda vez que tiver uma atualização". Se alguns arquivos
+    ficaram em uso (falhas), o reinício libera eles e a próxima checagem
+    do watchdog (ou o `_atualizar_sozinho` da próxima subida)026 aplica o
+    restante sozinho.
 
     Desligar: JARVIS_WATCHDOG=0 no .env.
     """
@@ -196,7 +237,16 @@ def _watchdog_atualizacao(intervalo_s: int = 300) -> None:
                     falhas = aplicacao.get("falharam") or []
                     print(f"[JARVIS] Atualização {aplicacao.get('versao', '')} aplicada. Reiniciando...")
                     if falhas:
-                        print(f"[JARVIS] {len(falhas)} arquivo(s) em uso; o .bat aplica o restante no reinício.")
+                        print(f"[JARVIS] {len(falhas)} arquivo(s) em uso; a próxima checagem aplica o restante.")
+                    # 0.105.93 — reinício desacoplado: funciona suba o JARVIS
+                    # pelo .bat, pelo iniciar.py direto ou por um reinício
+                    # anterior. O filho espera, encerra este processo e sobe
+                    # o novo; a tela reconecta sozinha.
+                    reinicio = atualizacao.reiniciar_desacoplado()
+                    if reinicio.get("reiniciado"):
+                        print("[JARVIS] Reinício automático lançado (sem precisar de .bat).")
+                        return
+                    print("[JARVIS] Reinício desacoplado falhou; tentando via código 42 (o .bat relança).")
                     os._exit(42)
             except Exception as exc:  # noqa: BLE001 - o watchdog não derruba o server
                 print(f"[JARVIS] Watchdog de atualização: {exc}")

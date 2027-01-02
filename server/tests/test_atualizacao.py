@@ -545,6 +545,30 @@ def test_cli_auto_devolve_0_quando_nao_havia_nada(projeto_zip: Path, dados: Path
     assert atualizacao._cli(["--auto"]) == 0
 
 
+def test_cli_reiniciar_sozinho_chama_reiniciar(monkeypatch: pytest.MonkeyPatch):
+    """0.105.93 — o filho do `reiniciar_desacoplado()` roda só com
+    `--reiniciar` (sem `--aplicar`). Sem o ramo próprio no `_cli`, ele
+    caía no `estado()` e não reiniciava nada: o "aplicar e reiniciar"
+    desacoplado era um no-op e o dono tinha de apertar `.bat` na mão."""
+    chamadas: dict = {}
+
+    def falso_reiniciar(**kwargs):
+        chamadas.update(kwargs)
+        return {"reiniciado": True, "resposta": "ok"}
+
+    monkeypatch.setattr(atualizacao, "reiniciar", falso_reiniciar)
+    assert atualizacao._cli(["--reiniciar", "--espera", "2", "--porta", "8000"]) == 0
+    assert chamadas == {"porta": 8000, "espera": 2.0}
+
+
+def test_cli_reiniciar_sozinho_devolve_1_quando_falha(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(
+        atualizacao, "reiniciar",
+        lambda **_k: {"reiniciado": False, "motivo": "porta ocupada"},
+    )
+    assert atualizacao._cli(["--reiniciar"]) == 1
+
+
 def test_a_pergunta_do_dono_cai_no_estado_e_nao_em_checagem():
     """“ué, o JARVIS ainda não se auto atualiza?” tem de explicar, não checar."""
     for frase in (
