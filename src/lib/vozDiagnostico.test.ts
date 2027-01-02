@@ -209,6 +209,11 @@ describe('relatorioDaFalha', () => {
     expect(relatorio.passos.join(' ')).not.toContain('WhatsApp');
     expect(relatorio.passos.join(' ')).toContain('Som → Entrada');
     expect(relatorio.passos.join(' ')).toContain('cadeado');
+    // 0.105.105 — o padrão DO NAVEGADOR pode ser outro caminho mudo: os
+    // passos nomeiam a escolha no Chrome e o padrão de comunicação do
+    // Windows, não só o padrão comum.
+    expect(relatorio.passos.join(' ')).toContain('chrome://settings/content/microphone');
+    expect(relatorio.passos.join(' ')).toContain('comunicação padrão');
   });
 
   it('baixo no PC pede volume de entrada, não microfone de baixo (0.105.104)', () => {

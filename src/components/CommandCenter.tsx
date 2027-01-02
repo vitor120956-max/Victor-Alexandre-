@@ -3,7 +3,7 @@ import { ArrowUpRight, AudioLines, CheckSquare2, Clock3, Mic, Sparkles } from 'l
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { useSpeechInput } from '../hooks/useSpeechInput';
-import { BlocoDaChamadaDoMicrofone, RelatorioDeVoz } from './RelatorioDeVoz';
+import { BlocoDaChamadaDoMicrofone, RelatorioDeVoz, SeletorDeMicrofoneDoRelatorio } from './RelatorioDeVoz';
 // O painel do agente de diagnóstico carrega sob demanda: mantém o chunk
 // principal do PC abaixo do limite (ele não é usado em todo fluxo).
 const AgenteDeDiagnosticoVoz = lazy(() =>
@@ -192,6 +192,7 @@ export function CommandCenter() {
             </div>
           )}
           <BlocoDaChamadaDoMicrofone causa={voice.relatorio.causa} />
+          <SeletorDeMicrofoneDoRelatorio />
           <div className="voice-report-foot">
             <span>O navegador encerrou com: {motivoDoNavegador(voice.relatorio.codigo)}.</span>
             <button type="button" onClick={voice.medirDeNovo}>Testar de novo</button>

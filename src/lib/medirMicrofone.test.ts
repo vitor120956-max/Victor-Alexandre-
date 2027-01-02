@@ -1,5 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import { analisarAmostras, medirCom, medirMicrofone, nomeDoErro, type AnalisadorDeAudio } from './medirMicrofone';
+import {
+  analisarAmostras,
+  listarMicrofonesDoNavegador,
+  medirCom,
+  medirMicrofone,
+  microfonePreferido,
+  nomeDoErro,
+  salvarMicrofonePreferido,
+  type AnalisadorDeAudio,
+} from './medirMicrofone';
 
 /** Relógio de mentira: cada chamada anda `passo` milissegundos. */
 function relogio(passo: number): () => number {
@@ -153,6 +162,81 @@ describe('medirCom', () => {
 
     expect(analisador.chamadas).toBe(0);
     expect(medicao).toEqual({ feita: true, nivel: 0, pico: 0 });
+  });
+});
+
+describe('microfone escolhido (0.105.105)', () => {
+  it('pede o deviceId exato ao abrir o microfone', async () => {
+    let restricoes: MediaStreamConstraints | undefined;
+    const stream = {
+      getTracks: () => [{ stop: () => undefined }],
+      getAudioTracks: () => [{ label: 'Microfone (VIA HD Audio)' }],
+    };
+    const getUserMedia = vi.fn(async (c: MediaStreamConstraints) => {
+      restricoes = c;
+      return stream;
+    });
+    class ContextoFalso {
+      state = 'running';
+      async resume() { return undefined; }
+      createMediaStreamSource() { return { connect: () => undefined, disconnect: () => undefined }; }
+      createAnalyser() {
+        return {
+          fftSize: 2048,
+          getFloatTimeDomainData: (arr: Float32Array) => { arr.fill(0.25); },
+        };
+      }
+      async close() { return undefined; }
+    }
+
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+    vi.stubGlobal('AudioContext', ContextoFalso);
+    try {
+      const medicao = await medirMicrofone({ duracaoMs: 5, intervaloMs: 1, deviceId: 'mic-via' });
+
+      expect((restricoes?.audio as MediaTrackConstraints)?.deviceId).toEqual({ exact: 'mic-via' });
+      expect(medicao.feita).toBe(true);
+      expect(medicao.dispositivo).toBe('Microfone (VIA HD Audio)');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('lista só entradas de áudio, com rótulo de reserva', async () => {
+    const enumerateDevices = vi.fn(async () => [
+      { kind: 'audioinput', deviceId: 'a', label: 'Microfone (VIA HD Audio)' },
+      { kind: 'videoinput', deviceId: 'c', label: 'Câmera' },
+      { kind: 'audioinput', deviceId: '', label: 'Sem id' },
+      { kind: 'audioinput', deviceId: 'b', label: '' },
+    ]);
+
+    vi.stubGlobal('navigator', { mediaDevices: { enumerateDevices } });
+    try {
+      await expect(listarMicrofonesDoNavegador()).resolves.toEqual([
+        { deviceId: 'a', rotulo: 'Microfone (VIA HD Audio)' },
+        { deviceId: 'b', rotulo: 'Microfone' },
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('a escolha do seletor fica salva e limpar volta ao padrão', () => {
+    const memoria = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => memoria.get(k) ?? null,
+      setItem: (k: string, v: string) => { memoria.set(k, v); },
+      removeItem: (k: string) => { memoria.delete(k); },
+    });
+    try {
+      expect(microfonePreferido()).toBe('');
+      salvarMicrofonePreferido('mic-via');
+      expect(microfonePreferido()).toBe('mic-via');
+      salvarMicrofonePreferido('');
+      expect(microfonePreferido()).toBe('');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
