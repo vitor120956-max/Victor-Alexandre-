@@ -773,6 +773,15 @@ O dono rodou o `.bat` 0.105.75 e o **`[3/4]` travou**: *"Procurando versao nova 
 - **Testes:** `test_versao_unica` + `test_pc` + selo do `.bat` + ASCII/CRLF = **48 passed**. (O `test_banner_mostra_o_estado_do_celular` falha neste sandbox por falta de `fastapi` no venv descartável — ambiente, não o repositório.)
 - **Pendente no PC:** atualizar (watchdog se já estiver em .82+; senão `iniciar-jarvis.bat` uma vez) e recarregar — só então o topo passa a mostrar `v0.105.89`. Daqui não dá para afirmar a build instalada dele pelo selo antigo.
 
+## PC seguiu mostrando v0.105.75 depois da 0.105.89: updater endurecido (0.105.90, 2027-01-02)
+- **Relato do dono:** depois do merge da 0.105.89 (PR #71), o topo do JARVIS no PC **ainda mostrava `v0.105.75`**. Conferido no repo: a `main` está em 0.105.89 (`package.json` e `manifest.json` da `main` conferidos) — ou seja, o selo no PC é o **processo/código antigo em memória**, não a versão publicada. Merge sozinho não muda o PC: ele só muda quando o updater aplica e o processo reinicia.
+- **Brechas encontradas no caminho de atualização (corrigidas):**
+  1. `_base()` neutralizava no `.env` só a branch arquivada `arena/cb946edc-...`. **Qualquer outra branch de sessão `arena/<...>`** deste repo gravada em `JARVIS_ATUALIZACAO_URL` continuava servida como fonte (manifesto congelado = updater nunca vê a versão nova). Agora qualquer rota (raw/API/codeload) deste repo com ref `arena/` vira `main`; fork (outro repo) com branch `arena/` segue respeitado.
+  2. O `iniciar-jarvis.bat` só retirava do `.env` a linha da `cb946edc`. Agora retira a URL de qualquer branch `arena/` deste repo antes do `--auto`.
+  3. O watchdog de atualização (0.105.82) só checava a primeira vez após o intervalo inteiro (5 min): versão publicada com o JARVIS aberto demorava até 5 min para aparecer. Primeira checagem agora aos ~20 s de subir; depois, de 5 em 5 min.
+- **Correção:** bump canônico **0.105.89 → 0.105.90** (`package.json`/`package-lock.json`, selos dos `.bat`, build embutido e manifesto regenerados) + os três endurecimentos acima (`server/atualizacao.py`, `iniciar-jarvis.bat`, `iniciar.py`) + 2 testes novos em `test_atualizacao.py`.
+- **Pendente no PC (não afirmar sem reteste):** o dono roda o **`atualizar.bat`** uma vez (é o caminho com plano B de zip da `main`, para o caso de o updater antigo estar preso numa fonte morta — ovo-e-galinha já registrado em 2026-12-28), abre o JARVIS e confere o topo: tem que mostrar **`v0.105.90`**. Se continuar em 0.105.75 depois disso, rodar o `conferir-versao.bat` e mandar a tela — ele separa disco/API/tela. Reconhecimento de microfone segue **não confirmado** até o reteste do item 0.105.88.
+
 ## Como atualizar este palácio
 
 Acrescente apenas fatos úteis em sessões futuras: problema observado, causa confirmada, correção/commit, validações e o que ainda falta. Se o aparelho confirmar que funciona, atualize o estado aberto acima e anote as condições do teste. Se uma regressão reaparecer, registre o sintoma e o teste que a impede — não apenas a aparência desejada.

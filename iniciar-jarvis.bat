@@ -116,7 +116,9 @@ REM zip inteiro. Antes de varreduzir, tira do .env essa linha (se ela tem a
 REM branch arquivada): o updater passa a usar main sozinho - nem depende do
 REM server/atualizacao.py local estar corrigido. So toca nessa linha; o resto
 REM do .env (chaves, storage, .env do Drive) fica intocado.
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$p = Join-Path $PWD '.env'; if (Test-Path $p) { $l = [System.IO.File]::ReadAllLines($p); $m = $false; $n = @(); foreach ($linha in $l) { if ($linha -match '^\s*JARVIS_ATUALIZACAO_URL\s*=' -and $linha -match 'arena/cb946edc-victor-alexandre') { $m = $true } else { $n += $linha } }; if ($m) { [System.IO.File]::WriteAllLines($p, $n); Write-Output '   [.env] retirei a URL da branch antiga; o updater usa main.' } }"
+REM 0.105.90 - vale para qualquer branch de sessao arena/<...> deste repo,
+REM nao so a cb946edc: branch de sessao arquivada nunca e a fonte.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$p = Join-Path $PWD '.env'; if (Test-Path $p) { $l = [System.IO.File]::ReadAllLines($p); $m = $false; $n = @(); foreach ($linha in $l) { if ($linha -match '^\s*JARVIS_ATUALIZACAO_URL\s*=' -and $linha -match '/arena/' -and $linha -match 'Victor-Alexandre-') { $m = $true } else { $n += $linha } }; if ($m) { [System.IO.File]::WriteAllLines($p, $n); Write-Output '   [.env] retirei a URL da branch antiga; o updater usa main.' } }"
 echo   [3/4] Procurando versao nova (so o que mudou)...
 ".venv\Scripts\python.exe" -m server.atualizacao --auto
 set AUTO=%errorlevel%
