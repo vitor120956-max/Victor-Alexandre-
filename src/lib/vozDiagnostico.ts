@@ -57,6 +57,14 @@ export interface EntradaDaFalha {
    * acontece com a permissão do microfone já permitida.
    */
   microfoneAcessivel?: boolean;
+  /**
+   * 0.105.104 — aparelho do teste: `true` = celular, `false` = PC. Sem ele,
+   * o texto decide pelo userAgent; sem UA legível, vale o comportamento
+   * antigo (celular). Caso real: pico 2% no PC com o microfone real aberto
+   * e o relatório mandando mexer no "painel rápido do celular" — o ramo
+   * genérico de `mudo` assumia celular sempre (a .86 corrigiu só o loopback).
+   */
+  noCelular?: boolean;
 }
 
 export interface RelatorioDaFalha {
@@ -166,6 +174,26 @@ export function ehEntradaDeLoopback(nome?: string | null): boolean {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
   return PADROES_DE_LOOPBACK.some((padrao) => normalizado.includes(padrao));
+}
+
+/** 0.105.104 — sinais de navegador móvel no user-agent. */
+const TOKENS_DE_CELULAR = /android|iphone|ipad|ipod|mobile|windows phone/i;
+
+/**
+ * 0.105.104 — o teste rodou em celular? UA vazio/desconhecido mantém o
+ * comportamento antigo (`true`): quem chamava sem dizer a plataforma segue
+ * recebendo o texto de celular de antes.
+ */
+export function pareceCelular(userAgent?: string | null): boolean {
+  const ua = (userAgent ?? '').trim();
+  if (!ua) return true;
+  return TOKENS_DE_CELULAR.test(ua);
+}
+
+function noCelularDa(entrada: EntradaDaFalha): boolean {
+  if (typeof entrada.noCelular === 'boolean') return entrada.noCelular;
+  const ua = typeof navigator === 'undefined' ? undefined : navigator.userAgent;
+  return pareceCelular(ua);
 }
 
 const ERROS_DE_PERMISSAO = new Set(['notallowederror', 'securityerror']);
@@ -296,16 +324,37 @@ function textoDaCausa(causa: CausaDaFalha, entrada: EntradaDaFalha, medicao: Med
       // 0.105.86 — abriu uma entrada de loopback ("Áudio CD", "Mixagem"): não
       // é microfone mudo, é o dispositivo errado. O caminho é o do Windows,
       // não o do celular.
-      const dispositivoLoopback = medicao?.dispositivo;
-      if (ehEntradaDeLoopback(dispositivoLoopback)) {
+      const dispositivoAberto = medicao?.dispositivo;
+      if (ehEntradaDeLoopback(dispositivoAberto)) {
         return {
           titulo: 'A entrada aberta não é um microfone',
-          texto: `O navegador abriu "${dispositivoLoopback}" e ficou em silêncio (pico ${pico}). Áudio CD e Mixagem estéreo gravam o que sai da placa de som, não a sua voz: por isso o bip sai e nada volta.`,
+          texto: `O navegador abriu "${dispositivoAberto}" e ficou em silêncio (pico ${pico}). Áudio CD e Mixagem estéreo gravam o que sai da placa de som, não a sua voz: por isso o bip sai e nada volta.`,
           passos: [
             'No Windows: Configurações → Sistema → Som → Entrada — escolha o microfone de verdade (headset, USB ou da placa), nunca "Áudio CD" nem "Mixagem estéreo".',
             'Fale e veja a barra de volume da entrada mexer. Sem mexer, o Windows também não está ouvindo esse microfone.',
             'Confira no Gravador de Voz do Windows: grave 5 segundos e ouça. Se sair mudo lá, é o dispositivo ou o volume 0 — não o JARVIS.',
             'Depois toque em Testar de novo (ou no microfone de novo) e fale durante a barra.',
+          ],
+        };
+      }
+      if (!noCelularDa(entrada)) {
+        // 0.105.104 — PC com microfone de verdade aberto e mudo NESTE teste
+        // (janela curta de medição): a voz existe — o diagnóstico do
+        // servidor já mediu o RMS subindo ao falar. O que falta é o
+        // navegador ouvi-la falando durante a barra, com permissão e nível
+        // certos; texto de celular aqui mandava o dono para o lugar errado.
+        const cabeca = dispositivoAberto
+          ? `O navegador abriu "${dispositivoAberto}" e ficou em silêncio (pico ${pico}). `
+          : `Durante o teste o microfone ficou em silêncio (pico ${pico}). `;
+        return {
+          titulo: 'O microfone não entregou som',
+          texto: `${cabeca}Se você estava falando durante a barra, o caminho do navegador até este microfone não está passando.`,
+          passos: [
+            'Fale durante a barra do teste: a medição dura poucos segundos, e silêncio nela não é microfone quebrado.',
+            'No cadeado da barra de endereço do navegador, confira Microfone = Permitir.',
+            'No Windows: Configurações → Sistema → Som → Entrada — escolha o microfone de verdade, fale vendo a barra mexer; se mal mexe, suba o volume da entrada.',
+            'Configurações → Privacidade e segurança → Microfone: deixe “Permitir que apps acessem o microfone” ligado.',
+            'Feche outros apps usando o microfone (Discord, gravador de voz) e toque em Testar de novo.',
           ],
         };
       }
@@ -326,7 +375,19 @@ function textoDaCausa(causa: CausaDaFalha, entrada: EntradaDaFalha, medicao: Med
         ],
       };
     }
-    case 'baixo':
+    case 'baixo': {
+      // 0.105.104 — no PC, som fraco pede nível de entrada, não o
+      // "microfone de baixo do aparelho" do texto de celular.
+      if (!noCelularDa(entrada)) {
+        return {
+          titulo: 'O microfone entregou um som muito baixo',
+          texto: `Durante o teste o som chegou fraco (pico ${pico}).`,
+          passos: [
+            'Fale mais perto do microfone, em volume de conversa.',
+            'No Windows: Configurações → Sistema → Som → Entrada — suba o volume do microfone até a barra quase encher quando você fala.',
+          ],
+        };
+      }
       return {
         titulo: 'O microfone entregou um som muito baixo',
         texto: `Durante o teste o som chegou fraco (pico ${pico}).`,
@@ -335,6 +396,7 @@ function textoDaCausa(causa: CausaDaFalha, entrada: EntradaDaFalha, medicao: Med
           'Tire a capa e não cubra o microfone com o dedo.',
         ],
       };
+    }
     case 'sem-rede':
       return {
         titulo: 'O reconhecedor de voz ficou sem internet',

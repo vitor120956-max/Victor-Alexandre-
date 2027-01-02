@@ -10,6 +10,7 @@ import {
   mereceLeituraDoAparelho,
   mereceTesteDaChamada,
   motivoDoNavegador,
+  pareceCelular,
   relatorioDaFalha,
   type EntradaDaFalha,
 } from './vozDiagnostico';
@@ -152,7 +153,7 @@ describe('classificarFalha', () => {
 
 describe('relatorioDaFalha', () => {
   it('microfone mudo diz o que foi medido e o que fazer', () => {
-    const relatorio = relatorioDaFalha({ ...base, codigo: 'no-speech', medicao: mediu(0.003) });
+    const relatorio = relatorioDaFalha({ ...base, codigo: 'no-speech', noCelular: true, medicao: mediu(0.003) });
 
     expect(relatorio.causa).toBe('mudo');
     expect(relatorio.medido).toBe(true);
@@ -189,6 +190,44 @@ describe('relatorioDaFalha', () => {
     // Nada do caminho de celular para quem está no PC.
     expect(relatorio.passos.join(' ')).not.toContain('painel rápido do celular');
     expect(relatorio.passos.join(' ')).not.toContain('WhatsApp');
+  });
+
+  it('mudo no PC: orientação é de Windows e navegador, não de celular (0.105.104)', () => {
+    // Caso real colado pelo dono: pico 2% no teste do navegador, com o
+    // diagnóstico do servidor já provando que o microfone entrega áudio.
+    const relatorio = relatorioDaFalha({
+      ...base,
+      codigo: 'no-speech',
+      noCelular: false,
+      medicao: { feita: true, nivel: 0.001, pico: 0.01, dispositivo: 'Microfone (VIA HD Audio)' },
+    });
+
+    expect(relatorio.causa).toBe('mudo');
+    expect(relatorio.titulo).toBe('O microfone não entregou som');
+    expect(relatorio.texto).toContain('Microfone (VIA HD Audio)');
+    expect(relatorio.passos.join(' ')).not.toContain('painel rápido do celular');
+    expect(relatorio.passos.join(' ')).not.toContain('WhatsApp');
+    expect(relatorio.passos.join(' ')).toContain('Som → Entrada');
+    expect(relatorio.passos.join(' ')).toContain('cadeado');
+  });
+
+  it('baixo no PC pede volume de entrada, não microfone de baixo (0.105.104)', () => {
+    const relatorio = relatorioDaFalha({
+      ...base,
+      codigo: 'no-speech',
+      noCelular: false,
+      medicao: mediu(0.05),
+    });
+    expect(relatorio.causa).toBe('baixo');
+    expect(relatorio.passos.join(' ')).toContain('volume do microfone');
+    expect(relatorio.passos.join(' ')).not.toContain('microfone de baixo do aparelho');
+  });
+
+  it('pareceCelular lê o user-agent e mantém o padrão antigo sem ele (0.105.104)', () => {
+    expect(pareceCelular('Mozilla/5.0 (Linux; Android 13; SM-G991B) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36')).toBe(true);
+    expect(pareceCelular('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36')).toBe(false);
+    expect(pareceCelular(undefined)).toBe(true);
+    expect(pareceCelular('')).toBe(true);
   });
 
   it('microfone bom e sem texto diz as duas coisas', () => {
