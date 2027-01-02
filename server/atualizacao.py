@@ -1083,21 +1083,57 @@ def conferir_arvore(projeto: Path | None = None) -> dict[str, Any]:
         except (OSError, SyntaxError):
             return set()
         nomes: set[str] = set()
-        for no in arvore.body:
-            if isinstance(no, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                nomes.add(no.name)
-            elif isinstance(no, ast.Assign):
-                for alvo in no.targets:
-                    if isinstance(alvo, ast.Name):
-                        nomes.add(alvo.id)
-            elif isinstance(no, ast.AnnAssign) and isinstance(no.target, ast.Name):
-                nomes.add(no.target.id)
-            elif isinstance(no, ast.Import):
-                for alias in no.names:
-                    nomes.add(alias.asname or alias.name.split(".")[0])
-            elif isinstance(no, ast.ImportFrom):
-                for alias in no.names:
-                    nomes.add(alias.asname or alias.name)
+
+        def colher_alvo(alvo: ast.expr) -> None:
+            if isinstance(alvo, ast.Name):
+                nomes.add(alvo.id)
+            elif isinstance(alvo, (ast.Tuple, ast.List)):
+                for item in alvo.elts:
+                    colher_alvo(item)
+
+        def colher(corpo: list[ast.stmt]) -> None:
+            # 0.105.92 — só o corpo principal não basta: `pydantic_compat.py`
+            # define BaseModel/Field/ConfigDict... dentro de `if _MAJOR >= 2:
+            # ... else: ...` (pydantic v2/v1). Sem descer nos ramos de
+            # módulo, o conferidor via 13 imports "quebrados" numa árvore
+            # sã e desfazia TODA atualização automática (o PC ficou na
+            # 0.105.90 com a 0.105.91 "incompleta"). Desce em If/Try/With/
+            # laços de módulo; NÃO desce em def/class (nome de função ou de
+            # método não é nome de módulo).
+            for no in corpo:
+                if isinstance(no, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    nomes.add(no.name)
+                elif isinstance(no, ast.Assign):
+                    for alvo in no.targets:
+                        colher_alvo(alvo)
+                elif isinstance(no, ast.AnnAssign):
+                    colher_alvo(no.target)
+                elif isinstance(no, ast.Import):
+                    for alias in no.names:
+                        nomes.add(alias.asname or alias.name.split(".")[0])
+                elif isinstance(no, ast.ImportFrom):
+                    for alias in no.names:
+                        nomes.add(alias.asname or alias.name)
+                elif isinstance(no, ast.If):
+                    colher(no.body)
+                    colher(no.orelse)
+                elif isinstance(no, ast.Try) or type(no).__name__ == "TryStar":
+                    colher(no.body)  # type: ignore[attr-defined]
+                    for tratador in no.handlers:  # type: ignore[attr-defined]
+                        colher(tratador.body)
+                    colher(no.orelse)  # type: ignore[attr-defined]
+                    colher(no.finalbody)  # type: ignore[attr-defined]
+                elif isinstance(no, (ast.With, ast.AsyncWith)):
+                    colher(no.body)
+                elif isinstance(no, (ast.For, ast.AsyncFor)):
+                    colher_alvo(no.target)
+                    colher(no.body)
+                    colher(no.orelse)
+                elif isinstance(no, ast.While):
+                    colher(no.body)
+                    colher(no.orelse)
+
+        colher(arvore.body)
         return nomes
 
     for arquivo in sorted((raiz / "server").glob("*.py")):
@@ -1225,6 +1261,34 @@ def auto_atualizar(
     # arquivos vieram, mas um ficou de versao antiga e o JARVIS nao subiu. Aqui
     # a conta fecha antes do start: se a arvore nao importa, volta o backup.
     conferencia = conferir_arvore(raiz_projeto)
+    # 0.105.92 — só problema em arquivo MEXIDO por esta atualização pode
+    # desfazer. Import quebrado entre dois arquivos que esta atualização
+    # não tocou é problema pré-existente (ou falso positivo do conferidor):
+    # desfazer por causa dele trava o PC na versão velha para sempre — foi
+    # o que aconteceu com a 0.105.91 (13 imports do pydantic_compat, que a
+    # atualização nem tocou). O caso LeanError continua barrado: quem pede
+    # o nome (`arquivo`) ou quem devia defini-lo (`em`) está nos mexidos.
+    if mexidos and not conferencia.get("ok"):
+        mexidos_set = set(mexidos)
+        relevantes = [
+            prob for prob in (conferencia.get("problemas") or [])
+            if f"server/{prob.get('arquivo')}" in mexidos_set
+            or f"server/{prob.get('em')}" in mexidos_set
+        ]
+        conferencia = {
+            **conferencia,
+            "ok": not relevantes,
+            "problemas": relevantes,
+            "resumo": (
+                "A árvore confere: tudo o que é importado existe."
+                if not relevantes
+                else (
+                    f"{len(relevantes)} import(s) apontam para nome que não existe "
+                    f"(primeiro: {relevantes[0]['arquivo']} pede {relevantes[0].get('falta')} "
+                    f"de {relevantes[0].get('em')})."
+                )
+            ),
+        }
     volta: dict[str, Any] | None = None
     if mexidos and not conferencia.get("ok"):
         volta = desfazer(raiz=raiz, projeto=raiz_projeto)

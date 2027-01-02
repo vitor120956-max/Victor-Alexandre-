@@ -55,7 +55,7 @@ def _atualizar_sozinho() -> None:
         print(f"  [atualizacao] nao deu para atualizar agora ({type(exc).__name__}); seguindo.")
 
 
-def _conferir_depois_de_atualizar(atualizacao) -> None:
+def _conferir_depois_de_atualizar(atualizacao, arquivos_mexidos: list[str] | None = None) -> None:
     """A árvore ainda fecha depois de aplicar? Se não, desfaz na hora.
 
     O dono já levou `ImportError: cannot import name 'LeanError'` **depois** de
@@ -68,6 +68,19 @@ def _conferir_depois_de_atualizar(atualizacao) -> None:
     — subir com a árvore mista é pior do que subir com a antiga.
     """
     conferencia = atualizacao.conferir_arvore(RAIZ)
+    if arquivos_mexidos and not conferencia.get("ok"):
+        # 0.105.92 — mesmo filtro do auto_atualizar: problema fora dos
+        # arquivos que esta atualização mexeu não desfaz nada (foi o falso
+        # positivo do pydantic_compat que segurou a 0.105.91 no PC).
+        mexidos = set(arquivos_mexidos)
+        conferencia = {
+            **conferencia,
+            "ok": not any(
+                f"server/{prob.get('arquivo')}" in mexidos
+                or f"server/{prob.get('em')}" in mexidos
+                for prob in (conferencia.get("problemas") or [])
+            ),
+        }
     if conferencia.get("ok"):
         print("  Arvore conferida: nada ficou pela metade.")
         return
