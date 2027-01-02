@@ -94,3 +94,34 @@ def test_busca_funciona_depois_de_pausar_no_player():
     assert "voltasDoPlayer + 1" in busca
     # A saída do player acontece antes de desistir da busca.
     assert busca.index("tentarSairDoPlayerParaBusca") < busca.index("Não encontrei a busca do YouTube")
+
+
+def test_lista_de_resultados_e_lida_na_tela_cheia_e_toca_a_primeira_opcao():
+    """Relatório de 04:40 (0.105.91): a busca foi enviada e a tela tinha resultados
+    (prints), mas o JARVIS registrou `resultados_visiveis_0` treze vezes e não tocou
+    na primeira música. Ele também narrou o texto técnico que a usuária recusou."""
+    acessibilidade = ACESSIBILIDADE.read_text(encoding="utf-8")
+
+    # 1) A varredura da lista não pode parar nos 600 nós da árvore de busca.
+    assert "MAX_NOS_RESULTADOS = 4000" in acessibilidade
+    assert "MAX_PROFUNDIDADE_RESULTADOS = 60" in acessibilidade
+    coleta = acessibilidade[acessibilidade.index("private void coletarResultadosEstruturais("):]
+    coleta = coleta[:coleta.index("private void coletarResultadosCorrespondentes(")]
+    assert "MAX_NOS_RESULTADOS" in coleta and "MAX_NOS\b" not in coleta
+    assert "diagnostico[0]++" in coleta and "diagnostico[3]++" in coleta
+    assert "estrutura_sem_resultados_metadados_" in acessibilidade
+
+    # 2) O título falado é o mais longo (título real), não o primeiro rótulo do card.
+    assert "private void coletarMelhorTitulo(" in acessibilidade
+    melhor = acessibilidade[acessibilidade.index("private void coletarMelhorTitulo("):]
+    melhor = melhor[:melhor.index("private void solicitarEscolhaResultado(")]
+    assert "limpo.length() > melhor[0].length()" in melhor
+
+    # 3) Pedido explícito (“coloca X”) toca a primeira opção; lista estrutural
+    #    também dispensa a pergunta ordinal.
+    assert "buscarEIniciarMusica(termo, requestId, comandoOriginal, true);" in acessibilidade
+    assert "escolhaExplicita || selecaoAutomaticaAutorizada || listaEstrutural" in acessibilidade
+
+    # 4) Falha fala curto; o detalhe técnico fica no journal.
+    assert "Não consegui abrir a música agora, senhor." in acessibilidade
+    assert "Já enviei a pesquisa e reli a tela" not in acessibilidade

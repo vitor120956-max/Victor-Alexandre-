@@ -99,7 +99,14 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private static final long INTERVALO_HISTORICO_MS = 520L;
     private static final long LIMITE_COMANDO_VOZ_MS = 15000L;
     private static final int MAX_NOS = 600;
-    private static final int MAX_NOS_TITULO = 120;
+    private static final int MAX_NOS_TITULO = 400;
+    /**
+     * 0.105.92 — a tela de resultados do ReVanced tem muito mais nós que a busca;
+     * com 600 nós a varredura terminava antes dos cards (relatório de 04:40:
+     * “resultados_visiveis_0” treze vezes numa tela cheia de resultados).
+     */
+    private static final int MAX_NOS_RESULTADOS = 4000;
+    private static final int MAX_PROFUNDIDADE_RESULTADOS = 60;
     private static final int MAX_TENTATIVAS_LISTA_MIDIA = 10;
     private static final int MAX_TENTATIVAS_CONFIRMACAO_RESULTADO = 6;
     private static final int INTERVALO_CONFIRMACAO_RESULTADO_MS = 650;
@@ -2055,7 +2062,9 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     }
 
     private void buscarEIniciarMusica(String termo, String requestId, String comandoOriginal) {
-        buscarEIniciarMusica(termo, requestId, comandoOriginal, false);
+        // 0.105.92 — “coloca/toca <nome>” quer a primeira opção da lista, não uma
+        // pergunta. A lista viva continua disponível para “segunda opção”.
+        buscarEIniciarMusica(termo, requestId, comandoOriginal, true);
     }
 
     private void buscarEIniciarMusica(String termo, String requestId, String comandoOriginal,
@@ -2207,10 +2216,16 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             // A lista de faixas muda a cada pesquisa e os títulos não precisam
             // conter literalmente o termo digitado (ex.: "300 no site" → "300 no 7").
             // Reconhecer primeiro os cards pela estrutura de metadados de vídeo.
-            coletarResultadosEstruturais(raiz, chaveTermo, correspondencias, new int[]{0}, 0, false);
+            int[] diagnostico = new int[4]; // 0 metadados, 1 sem clicável, 2 clicável sem título, 3 nós visitados
+            coletarResultadosEstruturais(raiz, chaveTermo, correspondencias, new int[]{0}, 0, false, diagnostico);
             listaEstrutural = !correspondencias.isEmpty();
             if (!listaEstrutural) {
                 coletarResultadosCorrespondentes(raiz, chaveTermo, correspondencias, new int[]{0}, 0, false);
+                VoiceDiagnosticJournal.record(this, "acessibilidade",
+                        "estrutura_sem_resultados_metadados_" + diagnostico[0]
+                                + "_sem_clicavel_" + diagnostico[1] + "_clicavel_sem_titulo_" + diagnostico[2]
+                                + "_nos_" + diagnostico[3],
+                        "A varredura da lista terminou sem candidatos; os contadores separam árvore incompleta de card sem título legível. Nenhum título foi salvo.");
             }
         } finally {
             raiz.recycle();
@@ -2250,7 +2265,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             return;
         }
         if (indiceDesejado == 0 && MediaResultChoice.shouldAskBeforeClick(correspondencias.size(),
-                escolhaExplicita || selecaoAutomaticaAutorizada)) {
+                escolhaExplicita || selecaoAutomaticaAutorizada || listaEstrutural)) {
             solicitarEscolhaResultado(requestId, termo, correspondencias, assinaturasAtuais, comandoOriginal);
             return;
         }
@@ -2266,9 +2281,11 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             reciclar(correspondencias);
             VoiceDiagnosticJournal.record(this, "acessibilidade", "opcao_solicitada_indisponivel_" + indiceDesejado,
                     "A opção pedida não existe entre os resultados acessíveis; nenhum clique foi feito.");
+            // 0.105.92 — a usuária não quer ouvir o texto técnico do que falhou:
+            // o detalhe fica no journal e a fala é curta.
             concluirComandoMedia(requestId, false, quantidade == 0
-                    ? "Já enviei a pesquisa e reli a tela antes de responder. Ainda não consegui localizar os resultados pela Acessibilidade, então não toquei em nada nem vou pesquisar de novo."
-                    : "Não encontrei essa opção entre os resultados visíveis depois de reler a tela. Mantive a faixa atual sem selecionar outro resultado.", comandoOriginal);
+                    ? "Não consegui abrir a música agora, senhor."
+                    : "Não achei essa opção agora, senhor.", comandoOriginal);
             return;
         }
         limparEscolhaResultadoPendente();
@@ -2535,24 +2552,35 @@ public final class JarvisAccessibilityService extends AccessibilityService {
 
     private String encontrarTituloEmSubarvore(AccessibilityNodeInfo no, String chaveTermo,
                                               int[] contagem, int profundidade) {
-        if (no == null || contagem[0]++ >= MAX_NOS_TITULO || profundidade > 10) return null;
-        if (no.isVisibleToUser()
-                && MediaResultChoice.isVideoTitleCandidate(rotuloDoNo(no), chaveTermo)) {
-            return rotuloDoNo(no);
+        String[] melhor = new String[]{null};
+        coletarMelhorTitulo(no, chaveTermo, melhor, contagem, profundidade);
+        return melhor[0];
+    }
+
+    /**
+     * 0.105.92 — o primeiro texto válido do card podia ser um rótulo curto de
+     * interface, e não o título. Agora fica o texto válido mais longo, que é o
+     * título de verdade (“Set dos Casados - MC Kevin, Davi, Hariel…”).
+     */
+    private void coletarMelhorTitulo(AccessibilityNodeInfo no, String chaveTermo, String[] melhor,
+                                     int[] contagem, int profundidade) {
+        if (no == null || contagem[0]++ >= MAX_NOS_TITULO || profundidade > 10) return;
+        String rotulo = rotuloDoNo(no);
+        if (no.isVisibleToUser() && MediaResultChoice.isVideoTitleCandidate(rotulo, chaveTermo)) {
+            String limpo = rotulo.trim();
+            if (melhor[0] == null || limpo.length() > melhor[0].length()) melhor[0] = limpo;
         }
         for (int i = 0; i < no.getChildCount(); i++) {
             AccessibilityNodeInfo filho = no.getChild(i);
             if (filho == null) continue;
             try {
-                String titulo = encontrarTituloEmSubarvore(filho, chaveTermo, contagem, profundidade + 1);
-                if (titulo != null) return titulo;
+                coletarMelhorTitulo(filho, chaveTermo, melhor, contagem, profundidade + 1);
             } catch (RuntimeException ignorado) {
                 // Nó invalidado durante a leitura; não propagar falha ao serviço.
             } finally {
                 filho.recycle();
             }
         }
-        return null;
     }
 
     private void solicitarEscolhaResultado(String requestId, String termo,
@@ -2683,38 +2711,20 @@ public final class JarvisAccessibilityService extends AccessibilityService {
 
     private void coletarResultadosEstruturais(AccessibilityNodeInfo no, String chaveTermo,
                                               List<AccessibilityNodeInfo> encontrados,
-                                              int[] contagem, int profundidade, boolean dentroDeSugestao) {
-        if (no == null || contagem[0]++ >= MAX_NOS || profundidade > 40 || encontrados.size() > 3) return;
+                                              int[] contagem, int profundidade, boolean dentroDeSugestao,
+                                              int[] diagnostico) {
+        if (no == null || contagem[0]++ >= MAX_NOS_RESULTADOS
+                || profundidade > MAX_PROFUNDIDADE_RESULTADOS || encontrados.size() > 3) return;
+        diagnostico[3]++;
         boolean dentroDeSugestaoAtual = dentroDeSugestao
                 || isSearchSuggestionResourceId(no.getViewIdResourceName());
         if (!dentroDeSugestaoAtual && no.isVisibleToUser()
                 && MediaResultChoice.isVideoMetadataLine(rotuloDoNo(no))) {
-            AccessibilityNodeInfo candidato = AccessibilityNodeInfo.obtain(no);
-            try {
-                for (int nivel = 0; candidato != null && nivel <= 8; nivel++) {
-                    if (isSearchSuggestionResourceId(candidato.getViewIdResourceName())
-                            || MediaResultChoice.isSearchSuggestionLabel(rotuloDoNo(candidato))) {
-                        candidato.recycle();
-                        candidato = null;
-                        break;
-                    }
-                    if (candidato.isVisibleToUser() && candidato.isEnabled() && candidato.isClickable()
-                            && !candidato.isEditable() && !candidato.isPassword()
-                            && !isSearchSuggestionResourceId(candidato.getViewIdResourceName())
-                            && !MediaResultChoice.isSearchSuggestionLabel(rotuloDoNo(candidato))
-                            && MediaResultChoice.isVideoTitleCandidate(
-                                    tituloDoResultado(candidato, chaveTermo), chaveTermo)) {
-                        adicionarResultadoUnico(candidato, encontrados);
-                        break;
-                    }
-                    AccessibilityNodeInfo pai = candidato.getParent();
-                    candidato.recycle();
-                    candidato = pai;
-                }
-            } catch (RuntimeException ignorado) {
-                // A árvore do app pode mudar durante a leitura; não derrubar o serviço.
-            } finally {
-                if (candidato != null) candidato.recycle();
+            diagnostico[0]++;
+            AccessibilityNodeInfo candidato = ancestralClicavelDoResultado(no, chaveTermo, diagnostico);
+            if (candidato != null) {
+                adicionarResultadoUnico(candidato, encontrados);
+                candidato.recycle();
             }
         }
         for (int i = 0; i < no.getChildCount() && encontrados.size() <= 3; i++) {
@@ -2722,7 +2732,7 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             if (filho == null) continue;
             try {
                 coletarResultadosEstruturais(filho, chaveTermo, encontrados, contagem,
-                        profundidade + 1, dentroDeSugestaoAtual);
+                        profundidade + 1, dentroDeSugestaoAtual, diagnostico);
             } catch (RuntimeException ignorado) {
                 // Nó filho invalidado pela atualização da tela; seguir com os demais.
             } finally {
@@ -2730,6 +2740,46 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             }
         }
     }
+
+    /**
+     * O card de resultado nem sempre expõe um título legível no ancestral
+     * clicável. Como o gate de entrada é uma linha de metadados com
+     * visualizações (nunca “inscritos”), o card já é estruturalmente um vídeo:
+     * aceitamos o ancestral clicável mesmo sem título, registrando a ocorrência.
+     */
+    private AccessibilityNodeInfo ancestralClicavelDoResultado(AccessibilityNodeInfo no, String chaveTermo,
+                                                                int[] diagnostico) {
+        AccessibilityNodeInfo atual = AccessibilityNodeInfo.obtain(no);
+        try {
+            for (int nivel = 0; atual != null && nivel <= 8; nivel++) {
+                if (isSearchSuggestionResourceId(atual.getViewIdResourceName())
+                        || MediaResultChoice.isSearchSuggestionLabel(rotuloDoNo(atual))) {
+                    return null;
+                }
+                if (atual.isVisibleToUser() && atual.isEnabled() && atual.isClickable()
+                        && !atual.isEditable() && !atual.isPassword()) {
+                    String titulo = tituloDoResultado(atual, chaveTermo);
+                    if (MediaResultChoice.isVideoTitleCandidate(titulo, chaveTermo)) {
+                        return AccessibilityNodeInfo.obtain(atual);
+                    }
+                    // Título vazio ou que só descreve uma ação (“Menu de ações”)
+                    // continua recusado; o card precisa de um título legível.
+                    diagnostico[2]++;
+                    return null;
+                }
+                AccessibilityNodeInfo pai = atual.getParent();
+                atual.recycle();
+                atual = pai;
+            }
+            diagnostico[1]++;
+            return null;
+        } catch (RuntimeException ignorado) {
+            return null;
+        } finally {
+            if (atual != null) atual.recycle();
+        }
+    }
+
 
     private void coletarResultadosCorrespondentes(AccessibilityNodeInfo no, String termo,
                                                     List<AccessibilityNodeInfo> encontrados,

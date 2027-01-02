@@ -692,7 +692,9 @@ def test_resultados_musicais_ambiguos_perguntam_e_so_clicam_escolha_ordinal():
     assert "A lista de resultados mudou desde que perguntei." not in selecionar
     assert "raiz.refresh()" in selecionar
     assert "MAX_TENTATIVAS_LISTA_MIDIA" in selecionar
-    assert "nem vou pesquisar de novo" in selecionar
+    # 0.105.92: a fala de falha é curta; o compromisso de não repetir a busca
+    # continua garantido pelo próprio fluxo (sem nova chamada de busca).
+    assert "Não consegui abrir a música agora, senhor." in selecionar
     inicio_proxima = acessibilidade.index("private void buscarProximaOpcaoMedia(")
     fim_proxima = acessibilidade.index("private void buscarOpcaoDaConsulta(", inicio_proxima)
     proxima = acessibilidade[inicio_proxima:fim_proxima]
@@ -709,7 +711,8 @@ def test_resultados_musicais_ambiguos_perguntam_e_so_clicam_escolha_ordinal():
     assert "acionarReproduzirTudoSeDisponivel" in acessibilidade
     assert "isRepeatSearchCommand" in choice
     assert "busca_anterior_repetida" in acessibilidade
-    assert "localizar os resultados pela Acessibilidade" in acessibilidade
+    # 0.105.92: a fala de falha ficou curta; o detalhe técnico vive no journal.
+    assert "Não consegui abrir a música agora, senhor." in acessibilidade
     assert "asksBeforeClickingWhenSeveralResultsExistAndParsesExplicitOrdinalChoices" in unidade
     assert "repeatsThePreviousSearchOnlyForExplicitRetryPhrases" in unidade
     assert "[resultadoDoEvento, resultadoFinalAnterior]" in voz
