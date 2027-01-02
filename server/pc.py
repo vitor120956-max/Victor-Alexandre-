@@ -37,7 +37,6 @@ import os
 import shutil
 import subprocess
 import sys
-import wave
 import webbrowser
 from pathlib import Path
 from typing import Any, Callable
@@ -519,58 +518,194 @@ def rodar_comando(
 POWERSHELL_MICROFONE = r"""$ErrorActionPreference='SilentlyContinue'; $d=@(); Get-PnpDevice -Class AudioEndpoint | ForEach-Object { $rp=Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_AudioEndpoint_IsRenderEndpoint -ErrorAction SilentlyContinue; $isInput=$true; if($rp -and $null -ne $rp.Data){ $isInput=($rp.Data -eq 0) }; if($isInput){ $p=Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_IsEnabled -ErrorAction SilentlyContinue; $en=if($p -and $null -ne $p.Data){[int]$p.Data}else{-1}; $d += [pscustomobject]@{Nome=$_.FriendlyName; Status=$_.Status; Habilitado=$en; Id=$_.InstanceId} } }; $hab=@(); foreach($x in $d){ if($x.Habilitado -eq 0){ Enable-PnpDevice -InstanceId $x.Id -Confirm:$false -ErrorAction SilentlyContinue; $hab += $x.Nome } }; @{Dispositivos=$d; Habilitados=$hab} | ConvertTo-Json -Depth 5"""
 
 
-def teste_captura_audio(*, segundos: int = 3) -> dict[str, Any]:
-    """Grava do dispositivo de captura padrão (device 0) e mede o RMS do áudio.
+def _gravar_pcm_winmm(segundos: int = 3) -> bytes:
+    """Grava PCM 16-bit mono 16 kHz do dispositivo de entrada padrão (WinMM).
+
+    0.105.85 — substitui o `wave.open(0, "wb")` da 0.105.84, que **nunca
+    gravou microfone nenhum**: o módulo `wave` da stdlib só lê/escreve arquivo
+    WAV; abrir o fd 0 em modo `"wb"` cria um `Wave_write` (sem `readframes`),
+    então o teste sempre caía no "não consegui gravar" — inclusive com o
+    microfone perfeito. Os testes da 0.105.84 fakeavam esse `wave`, então o
+    bug passava despercebido e o dono recebia um diagnóstico que não media
+    nada.
+
+    Aqui a gravação é de verdade, via `winmm` (ctypes, stdlib, só Windows):
+    `waveInOpen` com `WAVE_MAPPER` (o dispositivo padrão do sistema — o mesmo
+    que o Chrome usa no reconhecimento de voz), buffers preparados, grava por
+    `segundos` e devolve os bytes PCM. Qualquer falha (sem dispositivo padrão,
+    outro app com o microfone, `winmm` ausente) levanta exceção com o código —
+    quem chama separa "o teste não conseguiu gravar" de "gravou e veio mudo".
+    """
+    import ctypes
+    import time
+
+    winmm_factory = getattr(ctypes, "WinDLL", None)
+    if winmm_factory is None:  # pragma: no cover - só fora do Windows
+        raise RuntimeError("winmm indisponível nesta plataforma")
+    winmm = winmm_factory("winmm")
+
+    class WAVEFORMATEX(ctypes.Structure):
+        _fields_ = [
+            ("wFormatTag", ctypes.c_ushort),
+            ("nChannels", ctypes.c_ushort),
+            ("nSamplesPerSec", ctypes.c_ulong),
+            ("nAvgBytesPerSec", ctypes.c_ulong),
+            ("nBlockAlign", ctypes.c_ushort),
+            ("wBitsPerSample", ctypes.c_ushort),
+            ("cbSize", ctypes.c_ushort),
+        ]
+
+    class WAVEHDR(ctypes.Structure):
+        _fields_ = [
+            ("lpData", ctypes.c_void_p),
+            ("dwBufferLength", ctypes.c_ulong),
+            ("dwBytesRecorded", ctypes.c_ulong),
+            ("dwUser", ctypes.c_void_p),
+            ("dwFlags", ctypes.c_ulong),
+            ("dwLoops", ctypes.c_ulong),
+            ("lpNext", ctypes.c_void_p),
+            ("reserved", ctypes.c_void_p),
+        ]
+
+    WAVE_MAPPER = ctypes.c_uint(0xFFFF_FFFF)  # -1 como UINT
+    WAVE_FORMAT_PCM = 1
+    WHDR_DONE = 0x0000_0001
+    CALLBACK_NULL = 0
+    MMSYSERR_NOERROR = 0
+    TAXA = 16000
+    CANAIS = 1
+    BITS = 16
+    TAMANHO_BUFFER = 4096
+
+    for nome in ("waveInOpen", "waveInPrepareHeader", "waveInAddBuffer",
+                 "waveInStart", "waveInStop", "waveInReset",
+                 "waveInUnprepareHeader", "waveInClose"):
+        funcao = getattr(winmm, nome)
+        funcao.restype = ctypes.c_uint
+
+    formato = WAVEFORMATEX(
+        wFormatTag=WAVE_FORMAT_PCM,
+        nChannels=CANAIS,
+        nSamplesPerSec=TAXA,
+        nAvgBytesPerSec=TAXA * CANAIS * BITS // 8,
+        nBlockAlign=CANAIS * BITS // 8,
+        wBitsPerSample=BITS,
+        cbSize=0,
+    )
+
+    # Buffers bastantes para a janela inteira: com CALLBACK_NULL cada buffer
+    # é entregue uma vez, então é preciso buffer para todos os segundos.
+    bytes_por_segundo = TAXA * CANAIS * BITS // 8
+    total_buffers = max(4, -(-segundos * bytes_por_segundo // TAMANHO_BUFFER) + 2)
+    entrada = ctypes.c_void_p()
+    buffers: list[Any] = []
+    cabecalhos: list[Any] = []
+    preparados: list[Any] = []
+    dados = b""
+    try:
+        codigo = winmm.waveInOpen(
+            ctypes.byref(entrada), WAVE_MAPPER, ctypes.byref(formato),
+            None, None, CALLBACK_NULL,
+        )
+        if codigo != MMSYSERR_NOERROR:
+            raise RuntimeError(
+                f"waveInOpen falhou (código {codigo}): sem dispositivo de "
+                "captura padrão ou microfone ocupado por outro aplicativo"
+            )
+
+        for _ in range(total_buffers):
+            buffer = ctypes.create_string_buffer(TAMANHO_BUFFER)
+            cabecalho = WAVEHDR(
+                lpData=ctypes.cast(buffer, ctypes.c_void_p).value,
+                dwBufferLength=TAMANHO_BUFFER,
+                dwBytesRecorded=0,
+                dwUser=None,
+                dwFlags=0,
+                dwLoops=0,
+                lpNext=None,
+                reserved=None,
+            )
+            buffers.append(buffer)
+            cabecalhos.append(cabecalho)
+
+        for cabecalho in cabecalhos:
+            codigo = winmm.waveInPrepareHeader(
+                entrada, ctypes.byref(cabecalho), ctypes.sizeof(cabecalho)
+            )
+            if codigo != MMSYSERR_NOERROR:
+                raise RuntimeError(f"waveInPrepareHeader falhou (código {codigo})")
+            preparados.append(cabecalho)
+            codigo = winmm.waveInAddBuffer(
+                entrada, ctypes.byref(cabecalho), ctypes.sizeof(cabecalho)
+            )
+            if codigo != MMSYSERR_NOERROR:
+                raise RuntimeError(f"waveInAddBuffer falhou (código {codigo})")
+
+        codigo = winmm.waveInStart(entrada)
+        if codigo != MMSYSERR_NOERROR:
+            raise RuntimeError(f"waveInStart falhou (código {codigo})")
+
+        fim = time.monotonic() + segundos
+        while time.monotonic() < fim:
+            if all(cabecalho.dwFlags & WHDR_DONE for cabecalho in cabecalhos):
+                break
+            time.sleep(0.05)
+
+        winmm.waveInStop(entrada)
+        winmm.waveInReset(entrada)
+        dados = b"".join(
+            ctypes.string_at(cabecalho.lpData, cabecalho.dwBytesRecorded)
+            for cabecalho in cabecalhos
+            if cabecalho.dwBytesRecorded
+        )
+        return dados
+    finally:
+        for cabecalho in preparados:
+            winmm.waveInUnprepareHeader(
+                entrada, ctypes.byref(cabecalho), ctypes.sizeof(cabecalho)
+            )
+        if entrada:
+            winmm.waveInClose(entrada)
+
+
+def teste_captura_audio(
+    *,
+    segundos: int = 3,
+    gravar: Callable[[int], bytes] | None = None,
+) -> dict[str, Any]:
+    """Grava do dispositivo de captura padrão e mede o RMS do áudio.
 
     0.105.84 — a skill `pc.microfone` habilitava dispositivos desabilitados,
     mas não dizia se o mic **entrega áudio de verdade**. O Windows pode mostrar
     o dispositivo "ligado/gravando" enquanto o áudio é mudo (volume 0%).
-    Este teste grava alguns segundos com `wave` (stdlib, sem dependências) e
-    calcula o RMS com `audioop`: RMS próximo de zero = captura muda.
+    RMS próximo de zero = captura muda.
+
+    0.105.85 — a gravação deixou de ser o `wave.open(0, "wb")` (que nunca
+    gravou: ver `_gravar_pcm_winmm`) e passou a ser WinMM de verdade, com o
+    gravador injetável para os testes. Agora "não consegui gravar" significa
+    o teste falhou (sem dispositivo padrão / ocupado), e "veio mudo" significa
+    que gravou e o RMS foi ~0 — os dois casos que a 0.105.84 confundia.
 
     Exige `JARVIS_HOST_PC=1` e Windows. Sem injeção: o dispositivo é o padrão.
     """
     _exigir_ligado()
     _exigir_windows("Testar a captura do microfone")
 
-    import time
-
+    gravador = gravar or _gravar_pcm_winmm
     try:
-        onda = wave.open(0, "wb")
-    except Exception as exc:  # noqa: BLE001 - sem dispositivo de captura padrão
+        dados = gravador(segundos)
+    except Exception as exc:  # noqa: BLE001 - o teste não conseguiu gravar
         return {
             "captura": False,
             "rms": 0,
             "resposta": (
-                "Não consegui abrir o dispositivo de captura padrão para gravar. "
-                f"Verifique se há um microfone padrão escolhido nas configurações de som. "
-                f"({type(exc).__name__})"
+                "Não consegui gravar do microfone padrão "
+                "(dispositivo de captura padrão do Windows) para o teste. "
+                "Verifique se há um microfone escolhido como padrão nas "
+                "configurações de som e se outro aplicativo não está com ele. "
+                f"({type(exc).__name__}: {exc})"
             ),
         }
-    try:
-        onda.setnchannels(1)
-        onda.setsampwidth(2)
-        onda.setframerate(16000)
-        quadros: list[bytes] = []
-        fim = time.time() + segundos
-        while time.time() < fim:
-            quadros.append(onda.readframes(1024))
-    except Exception as exc:  # noqa: BLE001 - erro de gravação
-        return {
-            "captura": False,
-            "rms": 0,
-            "resposta": (
-                "Não consegui gravar do microfone padrão para o teste. "
-                f"({type(exc).__name__})"
-            ),
-        }
-    finally:
-        try:
-            onda.close()
-        except Exception:  # noqa: BLE001
-            pass
-
-    dados = b"".join(quadros)
     if not dados:
         return {
             "captura": False,
@@ -610,7 +745,11 @@ def _rms_do_audio(dados: bytes, *, sample_width: int = 2) -> int:
     return int((soma / n) ** 0.5)
 
 
-def diagnostico_microfone(*, executar: Callable[[list[str]], tuple[int, str, str]] | None = None) -> dict[str, Any]:
+def diagnostico_microfone(
+    *,
+    executar: Callable[[list[str]], tuple[int, str, str]] | None = None,
+    gravar: Callable[[int], bytes] | None = None,
+) -> dict[str, Any]:
     """Diagnostica o microfone do PC e o conserta: lista os dispositivos de
     entrada de áudio, habilita os que estão desabilitados, testa a captura
     (RMS) e devolve o relatório em português.
@@ -695,7 +834,8 @@ def diagnostico_microfone(*, executar: Callable[[list[str]], tuple[int, str, str
         )
 
     # 0.105.84 — além de habilitar, testar se o mic entrega áudio de verdade.
-    teste = teste_captura_audio()
+    # 0.105.85 — a gravação é WinMM real (injetável nos testes).
+    teste = teste_captura_audio(gravar=gravar)
     resposta = f"{resposta}\n\n{teste['resposta']}"
 
     return {
