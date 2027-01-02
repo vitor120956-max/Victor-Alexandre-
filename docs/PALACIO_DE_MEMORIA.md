@@ -1109,6 +1109,33 @@ a falha do PID pode ter sido transitória); (2) se o selo continuar
 morre com a janela, o `iniciar.py` novo aplica o pendente na subida e
 sobe limpo. Um gesto manual, uma vez só, para sair do estado herdado.
 
+## 0.105.111 — atalho da Inicializar nascia sem pasta de trabalho (PathInfo) (2027-01-02)
+
+**Evidência (colar do dono ao rodar `automatico-windows.bat`):** o cabeçalho
+do bat dele dizia `Versao deste arquivo: 0.105.105` (disco dele ainda na
+.105, processo na .104 — o estado preso da .110 segue lá até o destrave) e o
+PowerShell respondeu:
+
+> Configuração de exceção "WorkingDirectory": não é possível converter o
+> valor "D:\\JARVIS" do tipo "PathInfo" em tipo "string".
+> `... $s.WorkingDirectory=$PWD; ...` — SetValueInvocationException
+
+O script continuou e imprimiu "Atalho criado:
+`C:\\Users\\pc\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\JARVIS.lnk`"
+— ou seja, o atalho **nasceu sem pasta de trabalho** (o `iniciar-jarvis.bat`
+provavelmente se viraria pelo `%~dp0`, mas nascer certo é o requisito).
+
+**Correção (.111):** `$s.WorkingDirectory=$PWD.Path;` no
+`automatico-windows.bat` (único lugar com o padrão nos `.bat`; `.Path` é
+texto puro, sem aspas novas dentro do comando já citado). Teste de fonte em
+`test_iniciar.py` trava o padrão (presente `$PWD.Path`, ausente
+`WorkingDirectory=$PWD;`). `test_iniciar.py` 30 verdes.
+
+**O que o dono faz depois que a .111 entrar:** rodar o
+`automatico-windows.bat` **uma vez** — recria o mesmo atalho já com a pasta
+de trabalho certa e sem o erro. É o único gesto manual novo desta volta, e
+só porque o atalho atual já nasceu torto; dali em diante, nada.
+
 ## Como atualizar este palácio
 
 Acrescente apenas fatos úteis em sessões futuras: problema observado, causa confirmada, correção/commit, validações e o que ainda falta. Se o aparelho confirmar que funciona, atualize o estado aberto acima e anote as condições do teste. Se uma regressão reaparecer, registre o sintoma e o teste que a impede — não apenas a aparência desejada.

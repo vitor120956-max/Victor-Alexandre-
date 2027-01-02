@@ -357,3 +357,12 @@ def test_watchdog_nao_morre_depois_de_lancar_o_reinicio():
     texto = (RAIZ / "iniciar.py").read_text(encoding="utf-8")
     watchdog = texto[texto.index("def _watchdog_atualizacao"):]
     assert "NÃO morrer aqui" in watchdog
+
+
+def test_automatico_windows_define_pasta_de_trabalho_como_texto():
+    """0.105.111 — colar real do dono: "não é possível converter o valor
+    D:\\JARVIS do tipo PathInfo em string" em $s.WorkingDirectory=$PWD —
+    o atalho era criado sem pasta de trabalho. $PWD.Path é texto."""
+    texto = (RAIZ / "automatico-windows.bat").read_text(encoding="ascii")
+    assert "$s.WorkingDirectory=$PWD.Path" in texto
+    assert "$s.WorkingDirectory=$PWD;" not in texto
