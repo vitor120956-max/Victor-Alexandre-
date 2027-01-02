@@ -1060,6 +1060,55 @@ existente (`InterfaceBanner`) e o selo do topo usam `interfaceVelha`/
 aba na .105 deve mostrar o banner "Esta aba ficou velha" sozinha; ele toca
 Recarregar e o selo sobe pra versão nova com o cartão/voz novos juntos.
 
+## 0.105.110 — o processo velho preso: reinício agora tenta até trocar (2027-01-02)
+
+**Evidência (print `image-10.png` do dono, "acho q ja passou 2 min"):**
+selo no topo `v0.105.104`; faixa vermelha "A tela é mais nova que o
+servidor. A interface servida (web-dist) é a 0.105.105 e o servidor em
+execução é 0.105.104"; faixa verde "Versão 0.105.109 disponível (a sua é
+0.105.105): 146 arquivo(s), 3224 KB". Tradução: os arquivos da .105
+baixaram pro disco, **o processo antigo .104 nunca morreu**, a .109 ficou
+pendente e o ciclo automático parou de tentar.
+
+**Causa-raíz composta (as três peças juntas):**
+
+1. `atualizacao.reiniciar()`: falha de `encerrar()` na rodada 1 era
+   **terminal** — uma busca de PID vazia (PowerShell frio no PC antigo) e o
+   filho de reinício desistia sem deixar rastro visível pro dono.
+2. Watchdog (`iniciar.py`): depois de lançar o reinício desacoplado, a
+   thread **encerrava** (`return`) — se o filho falhasse, ninguém tentava
+   de novo. Era o "passou 2 min e nada".
+3. `instancia.encerrar()`: busca de PID vazia na primeira vez = desistência
+   imediata, com o JARVIS respondendo na porta.
+
+**Correção (.110):**
+
+- `reiniciar()`: falha de encerrar ganha as rodadas seguintes (tenta
+  encerrar de novo a cada rodada); terminais continuam sendo só: quem
+  responde não é o JARVIS (segurança, nunca outro programa) e erro ao
+  subir depois de encerrar. Desistência honesta preserva o motivo certo
+  ("não consegui encerrar o processo antigo em N rodadas") e o log.
+- Watchdog: **não morre** após lançar o reinício — continua o loop; se o
+  processo não trocar, a próxima checagem aplica o restante e tenta de
+  novo até trocar (se trocar, o processo morre e a thread vai junto).
+- `instancia.encerrar()`: procura o PID de novo (2 retries curtos) quando
+  a primeira busca volta vazia com o JARVIS respondendo; `encerrar_pid`
+  cai para `taskkill /T` (árvore) quando o PID direto recusa; retorno
+  "sem JARVIS na porta" agora marca `porta_livre: True` estruturado.
+- Testes: 2 novos em `test_atualizacao.py` (retry de encerrar; desistência
+  honesta sem subir por cima), 1 em `test_instancia.py` (retry de PID),
+  1 fonte em `test_iniciar.py` (watchdog não morre). Suíte dos três
+  arquivos verde (180+) após regenerar o manifesto.
+
+**Destrave do estado atual dele (registrado porque a .110 só vale depois
+que sobe):** o processo rodando é o código `.104` com a thread do watchdog
+morta — a .110 não chega sozinha. Caminhos, em ordem: (1) botão "Baixar só
+o que mudou" da faixa verde (aplica a .109 e tenta o reinício verificado;
+a falha do PID pode ter sido transitória); (2) se o selo continuar
+`.104`, fechar a janela preta do JARVIS no X e abrir de novo — o processo
+morre com a janela, o `iniciar.py` novo aplica o pendente na subida e
+sobe limpo. Um gesto manual, uma vez só, para sair do estado herdado.
+
 ## Como atualizar este palácio
 
 Acrescente apenas fatos úteis em sessões futuras: problema observado, causa confirmada, correção/commit, validações e o que ainda falta. Se o aparelho confirmar que funciona, atualize o estado aberto acima e anote as condições do teste. Se uma regressão reaparecer, registre o sintoma e o teste que a impede — não apenas a aparência desejada.

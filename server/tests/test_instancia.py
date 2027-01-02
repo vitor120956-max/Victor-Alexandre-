@@ -328,3 +328,29 @@ def test_iniciar_py_usa_o_modulo_em_vez_de_logica_duplicada():
     assert "instancia.ler_health" in texto
     assert "def _ja_esta_rodando" not in texto
     assert '"jarvis-python-api"' not in texto, "a comparação de identidade mora em server/instancia.py"
+
+
+def test_encerrar_retenta_a_busca_do_pid_quando_a_primeira_volta_vazia(monkeypatch):
+    """0.105.110 — PowerShell frio no PC antigo devolveu vazio com o JARVIS
+    respondendo na porta: procurar de novo antes de desistir do PID."""
+    buscas = {"n": 0}
+    mortos: list[int] = []
+
+    def pids_instaveis(*a, **k):
+        buscas["n"] += 1
+        return [4242] if buscas["n"] >= 2 else []
+
+    chamadas = {"n": 0}
+
+    def health_que_some(*a, **k):
+        chamadas["n"] += 1
+        return SAUDAVEL if chamadas["n"] <= 1 else None
+
+    monkeypatch.setattr(instancia, "ler_health", health_que_some)
+    monkeypatch.setattr(instancia, "pids_na_porta", pids_instaveis)
+    monkeypatch.setattr(instancia, "encerrar_pid", lambda pid, *a, **k: mortos.append(pid) or True)
+    monkeypatch.setattr(instancia.time, "sleep", lambda *_: None)
+
+    resultado = instancia.encerrar(8000, espera=1)
+    assert mortos == [4242]
+    assert resultado["encerrado"] is True

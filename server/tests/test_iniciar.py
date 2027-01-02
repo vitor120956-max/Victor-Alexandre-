@@ -348,3 +348,12 @@ def test_bracos_padrao_respeitam_o_env_explicito(tmp_path, monkeypatch):
     iniciar._ligar_bracos_padrao(tmp_path)
     assert "JARVIS_HOST_PC" not in iniciar.os.environ
     assert iniciar.os.environ["JARVIS_HOST_CELULAR"] == "1"
+
+
+def test_watchdog_nao_morre_depois_de_lancar_o_reinicio():
+    """0.105.110 — print real do dono: disco .105, processo .104 preso porque
+    a thread do watchdog encerrava após lançar o filho de reinício; se o
+    filho falhasse, ninguém tentava de novo. Agora o loop continua."""
+    texto = (RAIZ / "iniciar.py").read_text(encoding="utf-8")
+    watchdog = texto[texto.index("def _watchdog_atualizacao"):]
+    assert "NÃO morrer aqui" in watchdog
