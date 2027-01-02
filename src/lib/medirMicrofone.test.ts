@@ -11,7 +11,11 @@ function relogio(passo: number): () => number {
   };
 }
 
-function analisadorDe(quadros: number[][], parar = vi.fn()): AnalisadorDeAudio & { chamadas: number } {
+function analisadorDe(
+  quadros: number[][],
+  parar = vi.fn(),
+  dispositivo?: string,
+): AnalisadorDeAudio & { chamadas: number } {
   const estado = { chamadas: 0 };
   return {
     get chamadas() {
@@ -23,6 +27,7 @@ function analisadorDe(quadros: number[][], parar = vi.fn()): AnalisadorDeAudio &
       return quadro;
     },
     parar,
+    ...(dispositivo ? { dispositivo } : {}),
   };
 }
 
@@ -70,6 +75,13 @@ describe('medirCom', () => {
     });
 
     expect(niveis.map(([, pico]) => pico)).toEqual([0.1, 0.5, 0.5]);
+  });
+
+  it('propaga o nome do dispositivo que o navegador abriu', async () => {
+    const analisador = analisadorDe([[0, 0]], vi.fn(), 'Padrão - Áudio CD (VIA HD Audio)');
+    const medicao = await medirCom(analisador, { duracaoMs: 200, intervaloMs: 100, agora: relogio(100), dormir: async () => undefined });
+
+    expect(medicao.dispositivo).toBe('Padrão - Áudio CD (VIA HD Audio)');
   });
 
   it('microfone mudo devolve zero, e não "sem medição"', async () => {
