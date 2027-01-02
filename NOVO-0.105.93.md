@@ -39,7 +39,8 @@ estrutura_sem_resultados_metadados_3_sem_clicavel_0_clicavel_sem_titulo_3_nos_49
 
 - Web 717/717; `tsc` limpo; `build:embutido` ok (0.105.93 no `web-dist`).
 - Contratos Android + `test_midia_silenciosa_e_retomada.py` (novo `test_card_com_metadados_de_video_e_aceito_mesmo_sem_titulo_no_filtro`) — 63 verdes.
-- CI e release assinada registrados abaixo.
+- CI [53253644345](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/53253644345): `Build debug APK (Android 13+)` (JUnit) e `Instrumented media simulator` passaram em `4bb9e28`.
+- Release assinada [android-v0.105.93-auto-update](https://github.com/vitor120956-max/Victor-Alexandre-/releases/tag/android-v0.105.93-auto-update), versionCode 105093, workflow [53254026031](https://github.com/vitor120956-max/Victor-Alexandre-/actions/runs/53254026031). Full 51.572.735 bytes; BankSafe 51.571.763 bytes; `android-update.json` 244 bytes.
 
 ## Limite honesto
 
