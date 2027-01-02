@@ -465,7 +465,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const fecharRelatorioDeVoz = useCallback(() => setRelatorioDeVoz(null), []);
 
-  const appendJarvisMessage = useCallback((content: string, source: 'local' | 'python' | 'ai' | 'tempo' | 'calendario' | 'jogo' = 'local') => {
+  const appendJarvisMessage = useCallback((content: string, source: 'local' | 'python' | 'ai' | 'tempo' | 'calendario' | 'jogo' = 'local', falarAlto = true) => {
     const message: ChatMessage = {
       id: createId('message'),
       role: 'jarvis',
@@ -481,7 +481,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       texto: textoDoPedido,
     });
     if (textoDoPedido) ultimoTextoDePedidoRef.current = '';
-    speak(content);
+    // 0.105.90 — resultado de mídia confirmado não é narrado: quem confirma é o
+    // áudio tocando, não a voz do JARVIS.
+    if (falarAlto) speak(content);
   }, [setMessages, speak]);
 
   useEffect(() => ouvirEventosDeVozAndroid((evento) => {
@@ -674,7 +676,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!atual || !podeIniciarComandoDeMidiaNaConversa(atual.fase, atual.requestId, evento.requestId)) return;
       pedidoPorVoz.current = true;
       definirConversaAppAndroid({ ...atual, fase: 'executando-midia', requestId: evento.requestId });
-      appendJarvisMessage(evento.mensagem);
+      appendJarvisMessage(evento.mensagem, 'local', false);
       return;
     }
     if (evento.tipo !== 'interacao-app') return;
@@ -720,7 +722,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       definirConversaAppAndroid({ ...limpa, fase: 'midia' });
       const acessibilidadeOff = !evento.ok && Boolean(evento.mensagem?.includes('Acessibilidade do JARVIS'));
       if (acessibilidadeOff) setAccessibilitySettingsVisible(true);
-      appendJarvisMessage(evento.mensagem || 'Entendido, senhor. Quer ouvir ou assistir a mais alguma coisa?');
+      // Sucesso confirmado fica em silêncio: a própria música é a resposta.
+      // Só falamos quando algo falhou ou ficou sem confirmação.
+      const silencioso = evento.ok && evento.confirmado !== false;
+      appendJarvisMessage(
+        evento.mensagem || 'Entendido, senhor. Quer ouvir ou assistir a mais alguma coisa?',
+        'local',
+        !silencioso,
+      );
     }
   }), [appendJarvisMessage, definirConversaAppAndroid]);
 

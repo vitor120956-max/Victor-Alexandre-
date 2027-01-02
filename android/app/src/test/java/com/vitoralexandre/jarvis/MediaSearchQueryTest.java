@@ -14,6 +14,21 @@ public class MediaSearchQueryTest {
                 JarvisAccessibilityService.extrairConsultaDeMidia("colocar 300 no sete de J Vila"));
     }
 
+    @Test public void rejectsActionMenuLabelsAsTrackTitles() {
+        // Relato físico de 01:02 na 0.105.89: o JARVIS tocou no botão de três pontos
+        // e anunciou "selecionei a primeira opção acessível ('Menu de ações')".
+        assertTrue(MediaResultChoice.isNavigationOrShelfLabel("Menu de ações"));
+        assertTrue(MediaResultChoice.isNavigationOrShelfLabel("Mais opções"));
+        assertFalse(MediaResultChoice.isVideoTitleCandidate("Menu de ações", "sorriso maroto"));
+        assertFalse(MediaResultChoice.isVideoTitleCandidate("Mais opções", "sorriso maroto"));
+        assertTrue(MediaResultChoice.isVideoTitleCandidate(
+                "Sorriso Maroto As Antigas e As Melhores | Estação/Stations", "sorriso maroto"));
+        // Card de canal (print de 01:02) não pode virar faixa.
+        assertFalse(MediaResultChoice.isVideoTitleCandidate("@SorrisoMaroto", "sorriso maroto"));
+        assertFalse(MediaResultChoice.isVideoTitleCandidate(
+                "Sorriso Maroto · 5,03 mi de inscritos", "sorriso maroto"));
+    }
+
     @Test public void playsAiSuggestionWithSongAndArtist() {
         // O fluxo de recomendação fala "música e artista" e envia o mesmo par como comando de mídia.
         assertEquals("Tom de Voz Marília Mendonça",

@@ -23,7 +23,7 @@ export type EventoDeVozAndroid =
   | { tipo: 'verificacao-app'; requestId: string; app: 'whatsapp' | 'youtube' | 'youtube-revanced'; permitido: boolean; mensagem?: string }
   | { tipo: 'acao-app'; requestId: string; app: 'whatsapp' | 'youtube' | 'youtube-revanced'; resultado: 'aberto' | 'nao-encontrado' | 'acessibilidade-desligada' | 'erro'; mensagem?: string; packageId?: string; conversaSolicitada?: boolean; controleTelaSolicitado?: boolean }
   | { tipo: 'interacao-app-iniciada'; requestId: string; acao: 'comando-midia'; mensagem: string }
-  | { tipo: 'interacao-app'; requestId: string; acao: 'selecionar-contato' | 'preparar-mensagem' | 'enviar-mensagem' | 'comando-midia' | 'encerrar-conversa'; ok: boolean; mensagem: string; contato?: string; texto?: string }
+  | { tipo: 'interacao-app'; requestId: string; acao: 'selecionar-contato' | 'preparar-mensagem' | 'enviar-mensagem' | 'comando-midia' | 'encerrar-conversa'; ok: boolean; confirmado?: boolean; mensagem: string; contato?: string; texto?: string }
   | { tipo: 'conversa-encerrada'; mensagem: string }
   | { tipo: 'transcricao-midia'; arquivo: string; texto: string }
   | { tipo: 'transcricao-midia-pcm-inicio'; streamId: string; arquivo: string; bytes: number; taxaAmostragem: 16000 }

@@ -80,6 +80,9 @@ final class MediaResultChoice {
                 || isVideoMetadataLine(titulo) || isDurationLabel(titulo)) return false;
         String norm = normalizeLabel(titulo);
         if (isNavigationOrShelfLabel(norm)) return false;
+        // Card de canal: nome começando com “@” ou linha de inscritos não é faixa.
+        if (titulo.startsWith("@")) return false;
+        if (norm.contains("inscritos") || norm.contains("subscribers")) return false;
         return true;
     }
 
@@ -98,13 +101,20 @@ final class MediaResultChoice {
                 "mostrar mais", "reproduzir tudo", "inscrever se", "inscrito", "inscrever",
                 "compartilhar", "salvar", "curtir", "like", "share", "save", "downloads",
                 "comentarios", "comments", "proximo", "anterior", "patrocinado", "publicidade",
-                "channels", "collab channels", "trending channels"
+                "channels", "collab channels", "trending channels",
+                // 0.105.90: botões de ação aparecem como "primeiro acessível" no card
+                // e não são faixas. O print de 01:02 mostrou "Menu de ações".
+                "menu de acoes", "menu de acao", "menu de opcoes", "mais opcoes",
+                "mais acoes", "more options", "actions", "opcoes", "acoes", "menu",
+                "youtube music", "abrir menu"
         };
         for (String item : exatos) if (norm.equals(item)) return true;
         String[] trechos = {
                 "acessar o canal", "acessar canal", "ver o canal", "abrir o canal",
                 "canais de collab", "canais em alta", "ir para o canal", "visit channel",
-                "view channel", "go to channel", "canal verificado", "inscrever se no canal"
+                "view channel", "go to channel", "canal verificado", "inscrever se no canal",
+                "menu de acoes", "menu de acao", "menu de opcoes", "mais opcoes",
+                "abrir o menu", "abrir menu", "opcoes do video", "acoes do video"
         };
         for (String trecho : trechos) if (norm.contains(trecho)) return true;
         // Prateleiras e cabeçalhos costumam terminar em "canal" ou "canais".

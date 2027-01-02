@@ -114,6 +114,9 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     private static final String CHAVE_DESATIVADO_POR_FINANCEIRO = "accessibility_auto_disabled_finance";
     private static final String CHAVE_NOME_APP_FINANCEIRO = "accessibility_auto_disabled_finance_name";
     private static final String MEDIA_CHOICE_UTTERANCE_PREFIX = "jarvis-media-choice-";
+    /** Marca a última conversa de mídia do YouTube para retomá-la se a pessoa voltar ao app. */
+    private static final String CHAVE_MIDIA_YOUTUBE_EM = "media_youtube_conversation_at";
+    private static final long JANELA_RETOMADA_MIDIA_MS = 30 * 60 * 1000L;
     private static final Pattern GOOGLE_PROJECT_ID_VISIBLE = Pattern.compile(
             "(?i)(?:[?&]project=|(?:project|projeto)\\s*id\\s*[:\\n ]+)([a-z][a-z0-9-]{4,28}[a-z0-9])");
     private static final int GOOGLE_MAX_NOS_AUTOMACAO = 3000;
@@ -440,6 +443,52 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     }
 
     public static void pararConversa() { pararSessao(); }
+
+    /**
+     * 0.105.90 — a conversa de mídia do YouTube sobrevive a uma passada pelo app
+     * do JARVIS. Antes, abrir o chat trocava o alvo da escuta para “JARVIS” e os
+     * pedidos seguintes no ReVanced deixavam de ser reconhecidos como mídia.
+     */
+    static boolean conversaDeMidiaYouTubeAtiva() {
+        JarvisAccessibilityService servico = instancia;
+        if (servico == null) return false;
+        try {
+            return servico.modoConversa && "youtube".equals(servico.appDaConversa)
+                    && servico.estaAtiva() && servico.pacoteAlvo != null
+                    && servico.pacoteAlvo.equals(servico.pacoteEmPrimeiroPlano());
+        } catch (Throwable erro) {
+            return false;
+        }
+    }
+
+    /**
+     * Retoma a última conversa de mídia do YouTube quando o ReVanced está de fato
+     * em primeiro plano e a conversa aconteceu há menos de 30 minutos. Só rearma
+     * o alvo; nenhum toque acontece aqui.
+     */
+    static boolean rearmarConversaDeMidiaYouTube() {
+        JarvisAccessibilityService servico = instancia;
+        if (servico == null) return false;
+        try {
+            long ultima = servico.getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .getLong(CHAVE_MIDIA_YOUTUBE_EM, 0L);
+            if (ultima <= 0L || System.currentTimeMillis() - ultima > JANELA_RETOMADA_MIDIA_MS) return false;
+            String pacote = servico.localizarPacoteYouTubeReVanced();
+            if (pacote == null || !pacote.equals(servico.pacoteEmPrimeiroPlano())) return false;
+            servico.modoConversa = true;
+            servico.appDaConversa = "youtube";
+            servico.sessaoAtiva = true;
+            servico.sessaoAte = Long.MAX_VALUE;
+            servico.pacoteAlvo = pacote;
+            servico.nomeAppAlvo = servico.nomeDoApp(pacote);
+            servico.youtubeReVancedConfirmado = true;
+            VoiceDiagnosticJournal.record(servico, "conversa", "conversa_de_midia_retomada",
+                    "O YouTube ReVanced voltou ao foco e a conversa de mídia recente foi retomada sem nova abertura.");
+            return true;
+        } catch (Throwable erro) {
+            return false;
+        }
+    }
 
     /** Opens a persistent, explicitly user-confirmed voice dialogue scoped to the launched app. */
     public static boolean iniciarConversa(String app, String pacote) {
@@ -1482,6 +1531,14 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         pacoteAlvo = pacote;
         nomeAppAlvo = nomeDoApp(pacote);
         youtubeReVancedConfirmado = pacoteYouTubeReVanced(pacote);
+        if ("youtube".equals(appDaConversa)) {
+            try {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .putLong(CHAVE_MIDIA_YOUTUBE_EM, System.currentTimeMillis()).apply();
+            } catch (RuntimeException ignorado) {
+                // Sem a marca, a conversa ainda vale enquanto este processo viver.
+            }
+        }
         envioPendente = null;
         rascunhoPendente = null;
         limparHistorico();
@@ -1938,8 +1995,8 @@ public final class JarvisAccessibilityService extends AccessibilityService {
                     playerAtivo ? "playlist_reproducao_confirmada_pelo_player" : "playlist_reproducao_confirmada_pelo_audio",
                     "Playlist iniciada e reprodução observada depois do toque; nada foi inferido do toque isolado.");
             String nome = limitar(MediaResultChoice.playlistName(comando), 60);
-            concluirComandoMedia(requestId, true,
-                    "Abri a playlist ‘" + nome + "’ e iniciei a reprodução; o player está ativo.", comando);
+            concluirComandoMedia(requestId, true, true,
+                    "Playlist ‘" + nome + "’ tocando, senhor.", comando);
             return;
         }
         VoiceDiagnosticJournal.record(this, "acessibilidade", "playlist_reproducao_nao_confirmada",
@@ -2283,6 +2340,14 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         // mesmo sem controle de player acessível. Isso confirma a abertura, não o áudio.
         boolean paginaVideoAberta = cliqueAceito && !tecladoVisivel && !sugestoesVisiveis
                 && !confirmadoPeloPlayer && !confirmadoPeloAudio && paginaDeVideoVisivel();
+        if (!confirmadoPeloPlayer && !confirmadoPeloAudio && !paginaVideoAberta && tentativa > 0
+                && cliqueAceito && !tecladoVisivel && !sugestoesVisiveis && paginaDeCanalVisivel()) {
+            VoiceDiagnosticJournal.record(this, "acessibilidade", "pagina_de_canal_aberta_sem_video",
+                    "O toque abriu a página de um canal, não um vídeo; nada foi declarado como reprodução.");
+            concluirComandoMedia(requestId, false,
+                    "O toque abriu a página de um canal, não um vídeo; não confirmei reprodução.", comandoOriginal);
+            return;
+        }
         if (!confirmadoPeloPlayer && !confirmadoPeloAudio && !paginaVideoAberta) {
             if (tentativa < MAX_TENTATIVAS_CONFIRMACAO_RESULTADO) {
                 principal.postDelayed(() -> verificarResultadoTocado(termo, comandoOriginal, requestId,
@@ -2322,21 +2387,19 @@ public final class JarvisAccessibilityService extends AccessibilityService {
             VoiceDiagnosticJournal.record(this, "acessibilidade", "pagina_video_aberta_sem_player_acessivel",
                     "A busca saiu da tela e a página do vídeo abriu, mas não apareceu Pausar nem áudio novo; declarei apenas a abertura, sem afirmar reprodução.");
         }
-        String escolha = indiceDesejado == 0 ? "primeira opção acessível" : "opção acessível número " + (indiceDesejado + 1);
-        String tituloConfirmado = tituloEscolhido == null || tituloEscolhido.trim().isEmpty()
-                ? "" : " (‘" + limitar(tituloEscolhido.trim(), 90) + "’)";
-        String mensagem = selecaoAutomaticaAutorizada
-                ? "Como você autorizou a escolha automática, usei o primeiro resultado musical acessível"
-                : "Pesquisei ‘" + limitar(termo, 60) + "’, selecionei a " + escolha + tituloConfirmado;
-        if (playlistIniciada) mensagem += " e toquei em Reproduzir tudo";
-        if (confirmadoPeloPlayer) {
-            mensagem += "; o player exibiu Pausar, indicando que a reprodução foi iniciada.";
-        } else if (confirmadoPeloAudio) {
-            mensagem += "; o player roda em segundo plano, sem controle na tela, mas o áudio de mídia do sistema ficou ativo depois do toque, então a reprodução começou.";
+        // 0.105.90 — a usuária pediu silêncio depois de um fluxo que deu certo.
+        // O detalhe técnico continua nos journals; a fala fica curta e só aparece
+        // quando algo não foi confirmado.
+        boolean reproduzindo = confirmadoPeloPlayer || confirmadoPeloAudio;
+        String tituloLimpo = tituloEscolhido == null ? "" : tituloEscolhido.trim();
+        String nomeCurto = tituloLimpo.isEmpty() ? "" : " ‘" + limitar(tituloLimpo, 70) + "’";
+        String mensagem;
+        if (reproduzindo) {
+            mensagem = (tituloLimpo.isEmpty() ? "Tocando agora, senhor." : "Tocando " + nomeCurto + ", senhor.");
         } else {
-            mensagem += "; a página do vídeo abriu, mas o player está em segundo plano e sem controle acessível, então não consigo afirmar que o áudio já começou.";
+            mensagem = "Abri a página do vídeo, mas não consigo afirmar que o áudio já começou.";
         }
-        concluirComandoMedia(requestId, true, mensagem, comandoOriginal);
+        concluirComandoMedia(requestId, true, reproduzindo, mensagem, comandoOriginal);
     }
 
     private boolean audioDeMidiaAtivo() {
@@ -2348,9 +2411,41 @@ public final class JarvisAccessibilityService extends AccessibilityService {
         }
     }
 
+    /**
+     * 0.105.90 — o print de 01:02 mostrou o JARVIS declarando “página do vídeo”
+     * numa página de canal, onde só existia “Inscrever-se”. Página de canal não
+     * é vídeo e nunca confirma reprodução.
+     */
+    private boolean paginaDeCanalVisivel() {
+        AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
+        if (raiz == null) return false;
+        try {
+            for (String rotulo : new String[]{"Curtir", "Like", "Compartilhar", "Share", "Salvar", "Comentários", "Comments"}) {
+                List<AccessibilityNodeInfo> acoes = encontrarBotoesPorRotulo(raiz, rotulo);
+                if (!acoes.isEmpty()) {
+                    reciclar(acoes);
+                    return false; // ações de vídeo presentes: não é só o cabeçalho do canal
+                }
+            }
+            for (String rotulo : new String[]{"YouTube Music", "Ver canal", "View channel"}) {
+                List<AccessibilityNodeInfo> achados = encontrarBotoesPorRotulo(raiz, rotulo);
+                if (!achados.isEmpty()) {
+                    reciclar(achados);
+                    return true;
+                }
+            }
+            return false;
+        } catch (RuntimeException ignorado) {
+            return false;
+        } finally {
+            raiz.recycle();
+        }
+    }
+
     private boolean paginaDeVideoVisivel() {
         AccessibilityNodeInfo raiz = obterRaizDoAppAlvo();
         if (raiz == null) return false;
+        if (paginaDeCanalVisivel()) return false;
         try {
             for (String rotulo : new String[]{"Curtir", "Like", "Compartilhar", "Share",
                     "Inscrever-se", "Subscribe", "Salvar", "Comentários", "Comments"}) {
@@ -2730,10 +2825,20 @@ public final class JarvisAccessibilityService extends AccessibilityService {
     }
 
     private void concluirComandoMedia(String requestId, boolean sucesso, String mensagem, String comandoOriginal) {
+        concluirComandoMedia(requestId, sucesso, sucesso, mensagem, comandoOriginal);
+    }
+
+    /**
+     * `confirmado` separa “a página abriu” de “a reprodução começou”. A conversa
+     * só fica em silêncio quando a reprodução foi confirmada; sem confirmação, o
+     * JARVIS fala uma frase curta em vez de fingir que tocou.
+     */
+    private void concluirComandoMedia(String requestId, boolean sucesso, boolean confirmado,
+                                      String mensagem, String comandoOriginal) {
         if (!requestId.equals(pedidoMediaId)) return;
         resultadoMedia = mensagem;
         JarvisListeningService.reportMediaResult(sucesso);
-        NativeVoiceBridge.emitirInteracao(requestId, "comando-midia", sucesso, mensagem, "", comandoOriginal);
+        NativeVoiceBridge.emitirInteracao(requestId, "comando-midia", sucesso, confirmado, mensagem, "", comandoOriginal);
         pedidoMediaId = null;
     }
 

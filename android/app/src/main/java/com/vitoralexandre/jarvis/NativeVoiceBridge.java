@@ -473,6 +473,16 @@ public final class NativeVoiceBridge {
     }
 
     static void emitirInteracao(String requestId, String acao, boolean ok, String mensagem, String contato, String texto) {
+        emitirInteracao(requestId, acao, ok, null, mensagem, contato, texto);
+    }
+
+    /**
+     * 0.105.90 — `confirmado` diz se a reprodução foi realmente confirmada.
+     * Sucesso com confirmação fica em silêncio no chat; sucesso sem confirmação
+     * ainda fala uma frase curta, porque o JARVIS não pode fingir que tocou.
+     */
+    static void emitirInteracao(String requestId, String acao, boolean ok, Boolean confirmado,
+                                String mensagem, String contato, String texto) {
         NativeVoiceBridge bridge = atual;
         if (bridge == null) return;
         String eventKey = (requestId == null ? "" : requestId) + ":" + (acao == null ? "" : acao);
@@ -494,6 +504,7 @@ public final class NativeVoiceBridge {
         bridge.put(event, "mensagem", mensagem);
         bridge.put(event, "contato", contato);
         bridge.put(event, "texto", texto);
+        if (confirmado != null) bridge.put(event, "confirmado", confirmado.booleanValue());
         bridge.emit(event);
     }
 

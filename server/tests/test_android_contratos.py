@@ -238,7 +238,10 @@ def test_transcritor_midia_usa_whisper_int8_local_e_nao_envia_audio():
 def test_ordem_de_midia_falada_no_youtube_em_background_vai_direto_a_acessibilidade():
     listener = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisListeningService.java").read_text(encoding="utf-8")
     acessibilidade = (ANDROID / "src/main/java/com/vitoralexandre/jarvis/JarvisAccessibilityService.java").read_text(encoding="utf-8")
-    assert "boolean conversaMidia = isYouTubeMediaConversation();" in listener
+    # 0.105.90: o roteamento aceita a conversa de mídia retomada quando o
+    # ReVanced volta ao foco depois de uma passada pelo chat do JARVIS.
+    assert "boolean conversaMidia = conversaDeMidiaAtiva();" in listener
+    assert "if (isYouTubeMediaConversation()) return true;" in listener
     assert "boolean pedidoMidia = isMediaRequest(normalized);" in listener
     assert "if (conversaMidia && pedidoMidia)" in listener
     assert 'String[] skipPrefixes = {"pula", "pular", "pule", "troca", "trocar", "troque"}' in listener
@@ -667,8 +670,10 @@ def test_resultados_musicais_ambiguos_perguntam_e_so_clicam_escolha_ordinal():
     assert "Ainda não selecionei nenhuma faixa." in pergunta
     assert "listaDeResultados.append(ordinais[i])" in pergunta
     assert "tituloDoResultado(resultados.get(i)" in pergunta
-    assert "opção acessível número " in acessibilidade
-    assert "tituloConfirmado" in acessibilidade
+    # 0.105.90: o sucesso confirmado deixou de narrar passo a passo; a pergunta
+    # ordinal continua anunciando a ordem e o título de cada opção.
+    assert "Qual você quer? Diga " in acessibilidade
+    assert "nomeCurto" in acessibilidade and "Tocando " in acessibilidade
     assert "reportMediaChoicePending()" in pergunta
     assert "anunciarEscolhaResultado(mensagem, requestId)" in pergunta
     assert "performAction(AccessibilityNodeInfo.ACTION_CLICK)" not in pergunta

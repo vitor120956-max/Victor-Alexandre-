@@ -492,6 +492,19 @@ public final class JarvisListeningService extends Service implements CamcorderSp
         return target.contains("youtube");
     }
 
+    /**
+     * 0.105.90 — a conversa de mídia do YouTube não pode depender só do alvo
+     * desta escuta. Se a pessoa passou pelo chat do JARVIS (que troca o alvo
+     * para “JARVIS”) e voltou ao ReVanced, o pedido de música continua sendo
+     * mídia: retoma a conversa registrada pela Acessibilidade, com o ReVanced
+     * realmente em primeiro plano.
+     */
+    private boolean conversaDeMidiaAtiva() {
+        if (isYouTubeMediaConversation()) return true;
+        if (JarvisAccessibilityService.conversaDeMidiaYouTubeAtiva()) return true;
+        return JarvisAccessibilityService.rearmarConversaDeMidiaYouTube();
+    }
+
     static boolean isMediaRequest(String normalized) {
         String command = normalized == null ? "" : normalized.trim().replaceFirst("^jarvis\\s+", "");
         if (MediaResultChoice.isRepeatSearchCommand(command)) return true;
@@ -534,7 +547,7 @@ public final class JarvisListeningService extends Service implements CamcorderSp
                         NativeVoiceBridge.interruptForWakeCommand("presente", text);
                         return;
                     }
-                    boolean conversaMidia = isYouTubeMediaConversation();
+                    boolean conversaMidia = conversaDeMidiaAtiva();
                     boolean pedidoMidia = isMediaRequest(normalized);
                     if (!pedidoMidia && conversaMidia && MediaResultChoice.isBareMediaName(normalized)) {
                         // Nome dito sem verbo ("tom de voz de Marília Mendonça") na conversa do YouTube.
