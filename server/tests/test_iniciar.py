@@ -284,6 +284,46 @@ def test_abrir_sozinho_com_o_windows_tem_ligar_e_desligar():
     assert "JARVIS.lnk" in desliga
 
 
+def test_principal_chama_bracos_e_atalho():
+    """0.105.99 — a chamada dos braços no principal() se perdeu numa edição
+    em paralelo da .93 (o helper existia e era testado, mas quem subia pelo
+    iniciar.py direto nunca ligava os braços). Travado aqui: o corpo do
+    principal tem de CHAMAR os dois helpers."""
+    texto = (RAIZ / "iniciar.py").read_text(encoding="utf-8")
+    principal = texto[texto.index("def principal"):]
+    assert "_ligar_bracos_padrao()" in principal
+    assert "_atalho_de_inicializacao()" in principal
+
+
+def test_atalho_e_criado_uma_vez_e_respeita_o_desligado(tmp_path, monkeypatch):
+    """0.105.99 — o JARVIS cria o próprio atalho de inicialização ao subir
+    (pedido do dono: nada manual). Já existindo, não roda nada; com
+    JARVIS_AUTOSTART=0, também não."""
+    import subprocess as _subprocess
+
+    iniciar = _carregar_iniciar(monkeypatch)
+    appdata = tmp_path / "AppData" / "Roaming"
+    monkeypatch.setenv("APPDATA", str(appdata))
+    monkeypatch.delenv("JARVIS_AUTOSTART", raising=False)
+    chamadas: list = []
+
+    def run_falso(args, **kwargs):
+        chamadas.append(args)
+        return _subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(_subprocess, "run", run_falso)
+    assert iniciar._atalho_de_inicializacao(tmp_path) is True
+    assert chamadas, "devia ter criado o atalho via PowerShell"
+    comando = " ".join(chamadas[0])
+    assert "JARVIS.lnk" in comando
+    assert "iniciar-jarvis.bat" in comando
+
+    monkeypatch.setenv("JARVIS_AUTOSTART", "0")
+    chamadas.clear()
+    assert iniciar._atalho_de_inicializacao(tmp_path) is False
+    assert not chamadas
+
+
 def test_bracos_padrao_respeitam_o_env_explicito(tmp_path, monkeypatch):
     """Linha explícita no `.env` manda: `JARVIS_HOST_PC=0` continua
     desligando (o helper não seta nada e o `load_dotenv` lê o 0)."""

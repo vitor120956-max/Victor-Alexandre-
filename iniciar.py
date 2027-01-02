@@ -66,6 +66,52 @@ def _ligar_bracos_padrao(raiz: Path = RAIZ) -> None:
             os.environ[nome] = "1"
 
 
+def _atalho_de_inicializacao(raiz: Path = RAIZ) -> bool:
+    """0.105.99 — o JARVIS cria o próprio atalho de inicialização ao subir.
+
+    Pedido do dono: "sou um humano preguiçoso que não gosta de fazer nada
+    manual — quanto mais automático for e eu não precisar fazer nada,
+    melhor". Nem o `automatico-windows.bat` ele precisa rodar: na primeira
+    subida de uma versão com isto, o atalho `JARVIS.lnk` aparece na pasta
+    Inicializar e o JARVIS passa a abrir sozinho em todo login. Desligar:
+    `JARVIS_AUTOSTART=0` no ambiente/`.env`, ou apagar o atalho
+    (`automatico-windows-desligar.bat` também remove). Melhor esforço:
+    qualquer falha devolve False e a subida segue normal.
+    """
+    import subprocess  # noqa: PLC0415
+
+    if os.environ.get("JARVIS_AUTOSTART", "1").strip().lower() in {"0", "off", "false", "no"}:
+        return False
+    appdata = os.environ.get("APPDATA", "")
+    if not appdata:
+        return False
+    pasta = Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
+    atalho = pasta / "JARVIS.lnk"
+    if atalho.is_file():
+        return True
+    alvo = str(raiz / "iniciar-jarvis.bat")
+    comando = (
+        "$ws=New-Object -ComObject WScript.Shell; "
+        f"$s=$ws.CreateShortcut('{atalho}'); "
+        f"$s.TargetPath='{alvo}'; "
+        f"$s.WorkingDirectory='{raiz}'; "
+        "$s.WindowStyle=7; "
+        "$s.Description='JARVIS - abre sozinho e se atualiza sozinho'; "
+        "$s.Save()"
+    )
+    try:
+        concluido = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", comando],
+            shell=False,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        return concluido.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def _atualizar_sozinho() -> None:
     """Atualiza antes de subir — só quando ninguém fez isso nesta execução.
 
@@ -255,6 +301,12 @@ def _watchdog_atualizacao(intervalo_s: int = 300) -> None:
 
 
 def principal() -> int:
+    _ligar_bracos_padrao()
+    try:
+        if _atalho_de_inicializacao():
+            print("  [automatico] JARVIS abre sozinho na proxima entrada no Windows.")
+    except Exception:  # noqa: BLE001 - atalho é melhor esforço, nunca trava a subida
+        pass
     parser = argparse.ArgumentParser(description="Sobe o JARVIS com Python apenas (sem Node).")
     parser.add_argument("--host", default="127.0.0.1", help="Endereço de escuta (padrão: 127.0.0.1).")
     parser.add_argument("--porta", "--port", dest="porta", type=int, default=8000, help="Porta (padrão: 8000).")
