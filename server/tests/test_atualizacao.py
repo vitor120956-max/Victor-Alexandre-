@@ -875,8 +875,16 @@ def test_reiniciar_encerra_o_antigo_e_sobe_o_novo(tmp_path):
         chamadas["argumentos"] = argumentos
         chamadas["cwd"] = cwd
 
-    resultado = atualizacao.reiniciar(porta=8000, projeto=tmp_path, encerrar=encerrar_falso, abrir=abrir_falso)
+    resultado = atualizacao.reiniciar(
+        porta=8000,
+        projeto=tmp_path,
+        encerrar=encerrar_falso,
+        abrir=abrir_falso,
+        confirmar=lambda porta: "nova",
+    )
     assert resultado["reiniciado"] is True
+    assert resultado["confirmado"] is True
+    assert resultado["tentativas"] == 1
     assert chamadas["porta"] == 8000
     assert "iniciar.py" in chamadas["argumentos"]
     assert "--sem-atualizar" in chamadas["argumentos"], (
@@ -913,6 +921,58 @@ def test_reiniciar_avisa_se_encerrou_mas_nao_subiu(tmp_path):
     assert resultado["reiniciado"] is False
     assert "não consegui subir" in resultado["motivo"].lower()
     assert resultado["plano"]["se_falhar"]
+
+
+def test_reiniciar_confirma_e_tenta_de_novo_quando_a_velha_responde(tmp_path):
+    """0.105.100 — o caso do print das 03:10: subiu, mas quem responde na
+    porta ainda é a versão velha (disco .98, processo .97). Tem de tentar
+    de novo sozinho em vez de declarar vitória."""
+    from server import atualizacao
+
+    subidas = {"n": 0}
+
+    def abrir_falso(argumentos, cwd):
+        subidas["n"] += 1
+
+    respostas = iter(["antiga", "nova"])
+    resultado = atualizacao.reiniciar(
+        porta=8000,
+        projeto=tmp_path,
+        encerrar=lambda *, porta: {"encerrado": True, "porta_livre": True},
+        abrir=abrir_falso,
+        confirmar=lambda porta: next(respostas),
+    )
+    assert resultado["reiniciado"] is True
+    assert resultado["confirmado"] is True
+    assert resultado["tentativas"] == 2
+    assert subidas["n"] == 2
+
+
+def test_reiniciar_desiste_sem_mentir_depois_das_tentativas(tmp_path):
+    """0.105.100 — nada respondeu: desiste no limite, diz que desistiu e
+    deixa o rastro em disco (a saída do filho desacoplado é DEVNULL)."""
+    from server import atualizacao
+
+    subidas = {"n": 0}
+
+    def abrir_falso(argumentos, cwd):
+        subidas["n"] += 1
+
+    resultado = atualizacao.reiniciar(
+        porta=8000,
+        projeto=tmp_path,
+        encerrar=lambda *, porta: {"encerrado": True, "porta_livre": True},
+        abrir=abrir_falso,
+        confirmar=lambda porta: "muda",
+        tentativas=2,
+    )
+    assert resultado["reiniciado"] is False
+    assert resultado["confirmado"] is False
+    assert resultado["tentativas"] == 2
+    assert subidas["n"] == 2
+    assert "reinicio.log" in resultado["motivo"]
+    log = tmp_path / "storage" / "atualizacao" / "reinicio.log"
+    assert log.is_file() and "rodada 1" in log.read_text(encoding="utf-8")
 
 
 def test_reiniciar_desacoplado_dispara_filho_sem_matar_em_processo(tmp_path, monkeypatch):

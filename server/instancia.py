@@ -197,39 +197,104 @@ def resumo(situacao: dict[str, Any]) -> str:
 # só em inglês, `pids_na_porta` voltava vazio no PC do dono, `encerrar()`
 # desistia sem matar ninguém e a atualização aplicada nunca reiniciava
 # (disco .95, processo .93 servindo).
-LINHA_NETSTAT = re.compile(
-    r"^\s*(?P<proto>TCP)\s+(?P<local>\S+)\s+(?P<remoto>\S+)\s+(?P<estado>LISTENING|OUVINDO|ESCUCHANDO)\s+(?P<pid>\d+)\s*$",
-    re.IGNORECASE,
-)
+# 0.105.100 — o print das 03:10 mostrou o travamento DE NOVO (disco .98,
+# processo .97): confiando só na palavra de estado do netstat, qualquer
+# formato que a lista não preveja volta a esconder o PID — e sem PID o
+# `encerrar()` desiste e a versão velha fica servindo os arquivos novos.
+# A fonte primária agora é o PowerShell (`Get-NetTCPConnection` +
+# `OwningProcess`), que não tem palavra localizada nenhuma; o netstat
+# fica de reserva, lido por colunas (estado transitório fora, o resto é
+# escuta).
+_ESTADOS_SEM_ESCUTA = {
+    "ESTABLISHED",
+    "ESTABELECIDO",
+    "TIME_WAIT",
+    "CLOSE_WAIT",
+    "SYN_SENT",
+    "SYN_RECEIVED",
+    "FIN_WAIT_1",
+    "FIN_WAIT_2",
+    "LAST_ACK",
+    "CLOSING",
+    "TIMEOUT",
+}
 
 
 def pids_da_saida_netstat(texto: str, porta: int) -> list[int]:
-    """PIDs que escutam na porta, lidos da saída do `netstat -ano`. Puro."""
+    """PIDs que escutam na porta, lidos da saída do `netstat -ano`. Puro.
+
+    Lê por colunas: o 1º token é o protocolo, o 2º o endereço local (porta
+    no fim, número exato), o último o PID e o penúltimo o estado. Estado de
+    conexão transitória (ESTABLISHED e afins) fica fora; qualquer outro —
+    LISTENING, OUVINDO, ESCUCHANDO, ESCUTANDO ou até linha sem estado —
+    conta como escuta.
+    """
     encontrados: list[int] = []
     for linha in texto.splitlines():
-        achado = LINHA_NETSTAT.match(linha)
-        if not achado:
+        colunas = linha.split()
+        if len(colunas) < 4 or colunas[0].upper() != "TCP":
             continue
-        local = achado.group("local")
-        if not local.rsplit(":", 1)[-1] == str(porta):
+        if not colunas[-1].isdigit():
             continue
-        pid = int(achado.group("pid"))
+        if colunas[1].rsplit(":", 1)[-1] != str(porta):
+            continue
+        estado = colunas[-2].upper() if len(colunas) >= 5 else ""
+        if estado in _ESTADOS_SEM_ESCUTA:
+            continue
+        pid = int(colunas[-1])
         if pid and pid not in encontrados:
             encontrados.append(pid)
     return encontrados
 
 
+def pids_da_saida_powershell(texto: str) -> list[int]:
+    """PIDs da saída do `Get-NetTCPConnection ... OwningProcess`. Puro: um por linha."""
+    encontrados: list[int] = []
+    for linha in (texto or "").splitlines():
+        token = linha.strip()
+        if token.isdigit():
+            pid = int(token)
+            if pid and pid not in encontrados:
+                encontrados.append(pid)
+    return encontrados
+
+
 def pids_na_porta(porta: int = 8000, timeout: int = 20) -> list[int]:
-    """Consulta o Windows. Fora dele, lista vazia com o motivo em `NotImplemented`."""
+    """Consulta o Windows. Fora dele, lista vazia.
+
+    0.105.100 — primário: PowerShell `Get-NetTCPConnection` (sem palavra
+    localizada para o parser errar). Reserva: `netstat -ano` lido por
+    colunas. Sem os dois, lista vazia — e `encerrar()` desiste sem matar
+    ninguém, que é o comportamento seguro.
+    """
     if platform.system() != "Windows":
         return []
+    flags = CRIACAO_SEM_JANELA if hasattr(subprocess, "CREATE_NO_WINDOW") else 0
+    try:
+        comando = (
+            "Get-NetTCPConnection -LocalPort %d -State Listen "
+            "-ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess"
+            % int(porta)
+        )
+        concluido = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", comando],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            creationflags=flags,
+        )
+        pids = pids_da_saida_powershell(concluido.stdout or "")
+        if pids:
+            return pids
+    except (OSError, subprocess.SubprocessError):
+        pass  # PowerShell inutilizável nesta máquina: cai para o netstat
     try:
         concluido = subprocess.run(
             ["netstat", "-ano", "-p", "TCP"],
             capture_output=True,
             text=True,
             timeout=timeout,
-            creationflags=CRIACAO_SEM_JANELA if hasattr(subprocess, "CREATE_NO_WINDOW") else 0,
+            creationflags=flags,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         raise InstanciaError("Não consegui rodar o netstat.") from exc
@@ -272,7 +337,7 @@ def encerrar(porta: int = 8000, *, espera: float = 8.0) -> dict[str, Any]:
     if not pids:
         return {
             "encerrado": False,
-            "motivo": "O JARVIS responde, mas não achei o processo dono da porta (netstat vazio).",
+            "motivo": "O JARVIS responde, mas não achei o processo dono da porta (netstat vazio — nem o PowerShell achou).",
             "versao": versao,
         }
     fechados: list[int] = []
